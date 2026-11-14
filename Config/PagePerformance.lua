@@ -1,0 +1,397 @@
+local ADDON, ns = ...
+
+local C, E, DB, L, Config, Schema, Perf = ns.C, ns.E, ns.DB, ns.L, ns.Config, ns.Schema, ns.Perf
+local Kit = Config.Kit
+
+-- Performance: profile and animation level, live readout (once per second while the page is visible), the
+-- profiler per owner, the targets of KONZEPT section 11 and the 60-second comparison measurement.
+
+Schema.Page({ id = "performance", order = 720, icon = "performance",
+    title = L("Performance", "Performance"),
+    desc = L("Leistungsprofil einstellen, Rechenzeit und Speicher messen und mit und ohne Module vergleichen.",
+        "Set the performance profile, measure CPU time and memory and compare with and without modules."),
+})
+
+local RECORD_SECONDS = 60
+local MAX_OWNERS = 12
+local GROWTH_AFTER = 10 -- seconds before the memory change per minute is shown
+local TICK_KEY = "config.page.performance"
+local LABEL_WITH, LABEL_WITHOUT = "with", "without"
+local LIMITS = { cpuSolo = 0.30, cpuRaid = 0.80, peak = 3, memory = 8 * 1024, growth = 100, fpsLoss = 2 }
+
+local function labelName(label)
+    if label == LABEL_WITH then
+        return L("Mit ZenialUI-Modulen", "With ZenialUI modules")
+    elseif label == LABEL_WITHOUT then
+        return L("Ohne ZenialUI-Module", "Without ZenialUI modules")
+    end
+    return tostring(label or "")
+end
+
+local function settingValues(path)
+    local _, def = Schema.Find(path)
+    return def and def.values or {}
+end
+
+local function latestRun(label)
+    local runs = DB.global and DB.global.perfRuns or {}
+    for i = #runs, 1, -1 do
+        if runs[i].label == label then
+            return runs[i]
+        end
+    end
+end
+
+-- Percentage of the average frame rate that the modules cost; nil without both runs.
+local function comparison()
+    local with, without = latestRun(LABEL_WITH), latestRun(LABEL_WITHOUT)
+    if not (with and without and with.fpsAvg and without.fpsAvg and without.fpsAvg > 0) then
+        return nil
+    end
+    return { with = with, without = without,
+        loss = (without.fpsAvg - with.fpsAvg) / without.fpsAvg * 100,
+        fps = with.fpsAvg - without.fpsAvg,
+        cpu = (with.cpuMsPerSec or 0) - (without.cpuMsPerSec or 0) }
+end
+
+-- nil when there is no reading to judge; otherwise whether it is inside the limit.
+local function inside(reading, limit)
+    if reading == nil then
+        return nil
+    end
+    return reading <= limit
+end
+
+local function mark(ok)
+    if ok == nil then
+        return { "–", "muted" }
+    end
+    if ok then
+        return { L("im Ziel", "within target"), "success" }
+    end
+    return { L("darüber", "above target"), "danger" }
+end
+
+local function clientMs()
+    if not C.has.profiler then
+        return nil
+    end
+    local metric = Enum.AddOnProfilerMetric.RecentAverageTime
+    return C.guard("perf.clientMetric", C_AddOnProfiler.GetAddOnMetric, ns.addonName, metric)
+end
+
+local function timeText(stamp)
+    if type(stamp) ~= "number" or stamp <= 0 then
+        return "–"
+    end
+    return date("%d.%m. %H:%M", stamp)
+end
+
+local function build(content)
+    local S = { rows = {} }
+    local page = Kit.Page("performance", content)
+    page.tickerKey = TICK_KEY
+    local child = page.scroll.child
+    local headers = Kit.Pool(function() return Kit.Header(child) end)
+    local notes = Kit.Pool(function() return Kit.Note(child) end)
+    local cards = Kit.Pool(function() return Kit.Card(child) end)
+    local settings = Kit.Pool(function() return Kit.ListRow(child) end)
+    local profilerBar = Kit.Bar(child)
+    local ownerTable = Kit.Table(child, { {}, { width = 90 }, { width = 90 }, { width = 90 } })
+    local targetTable = Kit.Table(child, { {}, { width = 190, align = "LEFT" }, { width = 110 }, { width = 80 } })
+    local recordRow = Kit.ListRow(child)
+    local recordBar = Kit.Bar(child)
+    local runTable = Kit.Table(child, { {}, { width = 78 }, { width = 52 }, { width = 52 }, { width = 62 },
+        { width = 62 }, { width = 66 } })
+    S.label = LABEL_WITH
+
+    local function header(text)
+        local h = headers:Next()
+        h:Set(text)
+        page.flow:Row(h.frame, 38)
+    end
+
+    local function note(text, key)
+        local n = notes:Next()
+        local height = n:Set(text, key, page.flow.inner)
+        page.flow:Row(n.frame, height + 4)
+    end
+
+    -- One reading per second: frame rate, memory, memory change and the client profiler.
+    local function read()
+        S.fps = Perf.Fps()
+        S.mem = Perf.Memory()
+        local now = GetTime()
+        S.growth = nil
+        if S.mem and S.baseMem and now - S.baseTime >= GROWTH_AFTER then
+            S.growth = (S.mem - S.baseMem) / ((now - S.baseTime) / 60)
+        end
+        S.client = clientMs()
+    end
+
+    local function stats()
+        S.rows = Perf.IsProfiling() and Perf.Stats() or {}
+        S.totalMs, S.peak = 0, 0
+        for i = 1, #S.rows do
+            S.totalMs = S.totalMs + S.rows[i].msps
+            if S.rows[i].peak > S.peak then
+                S.peak = S.rows[i].peak
+            end
+        end
+        S.cpu = nil
+        if Perf.IsProfiling() and type(S.fps) == "number" and S.fps > 0 then
+            S.cpu = S.totalMs / S.fps
+        end
+    end
+
+    local function startRecording()
+        if Perf.Record(RECORD_SECONDS, S.label) then
+            S.recording, S.recordStart, S.recordDone = true, GetTime(), false
+        end
+        page:Refresh()
+    end
+
+    local function liveCards(flow)
+        local items = {}
+        local card = cards:Next()
+        card:HideSelect()
+        card:Set(L("Bilder pro Sekunde", "Frames per second"), type(S.fps) == "number" and Kit.Num(S.fps, 0) or "–",
+            L("aktuelle Anzeige des Spiels", "current reading of the game"))
+        items[#items + 1] = card.frame
+        card = cards:Next()
+        card:HideSelect()
+        card:Set(L("Speicher", "Memory"), S.mem and (Kit.Num(S.mem / 1024, 2) .. " MB") or "–",
+            S.mem and L("Lua-Speicher von ZENIAL UI", "Lua memory of ZENIAL UI") or L("nicht verfügbar", "not available"))
+        items[#items + 1] = card.frame
+        card = cards:Next()
+        card:HideSelect()
+        card:Set(L("Speicheränderung", "Memory change"),
+            S.growth and (Kit.Num(S.growth, 0, true) .. " KB/min") or "–",
+            S.growth and L("seit dem Öffnen dieser Seite", "since this page was opened")
+                or L("wird nach wenigen Sekunden berechnet", "calculated after a few seconds"))
+        items[#items + 1] = card.frame
+        flow:Cols(items, 78, 170)
+    end
+
+    local function profilerSection(flow)
+        local profiling = Perf.IsProfiling()
+        local row = settings:Next()
+        row:Set({ title = L("Profiler", "Profiler"),
+            sub = L("Misst die Rechenzeit der ZENIAL-UI-Ereignisse. Er kostet selbst etwas Leistung; schalte ihn nach der Messung aus.",
+                "Measures the CPU time of the ZENIAL UI events. It costs a little performance itself; switch it off after measuring."),
+            switch = { on = profiling, onChange = function(value)
+                Perf.SetProfiling(value)
+                stats()
+                page:Refresh()
+            end } })
+        flow:Row(row.frame, Kit.ROW_H)
+        flow:Gap(8)
+        profilerBar:Set({ { label = L("Zurücksetzen", "Reset"), enabled = profiling, run = function()
+            Perf.ResetStats()
+            stats()
+            page:Refresh()
+        end } })
+        flow:Row(profilerBar.frame, Kit.BUTTON_H)
+        flow:Gap(8)
+        if profiling then
+            local cells = {}
+            for i = 1, math.min(#S.rows, MAX_OWNERS) do
+                local r = S.rows[i]
+                cells[i] = { r.owner, Kit.Num(r.cps, 1), Kit.Num(r.msps, 3), Kit.Num(r.peak, 3) }
+            end
+            local height = ownerTable:Set({ L("Besitzer", "Owner"), L("Aufrufe/s", "Calls/s"), "ms/s",
+                L("Spitze ms", "Peak ms") }, cells)
+            ownerTable.frame:Show()
+            flow:Row(ownerTable.frame, height)
+            flow:Gap(8)
+            if #S.rows == 0 then
+                note(L("Noch keine Messwerte: Sie erscheinen, sobald ZENIAL UI etwas ausführt.",
+                    "No readings yet: they appear as soon as ZENIAL UI runs something."), "muted")
+            end
+        else
+            ownerTable.frame:Hide()
+            note(L("Der Profiler ist aus. Schalte ihn ein, um die Rechenzeit je Besitzer zu sehen.",
+                "The profiler is off. Switch it on to see the CPU time per owner."), "muted")
+        end
+        if S.client then
+            note(string.format(L("Profiler des Clients: %s ms pro Bild für ZENIAL UI (Durchschnitt der letzten Bilder).",
+                "Client profiler: %s ms per frame for ZENIAL UI (average of recent frames)."), Kit.Num(S.client, 3)), "text")
+        else
+            note(L("Der Profiler des Clients ist nicht verfügbar.", "The client's own profiler is not available."), "muted")
+        end
+    end
+
+    local function targetSection(flow, compare)
+        local situation = ns.Situation.current
+        local cpuText = S.cpu and (Kit.Num(S.cpu, 2) .. " ms/" .. L("Bild", "frame")) or "–"
+        local frame = L("Bild", "frame")
+        local rows = {}
+        local soloOk
+        if situation == "solo" then
+            soloOk = inside(S.cpu, LIMITS.cpuSolo)
+        end
+        rows[1] = { L("CPU, solo", "CPU, solo"),
+            L("höchstens 0,30 ms/Bild im Mittel", "at most 0.30 ms/frame on average"), cpuText,
+            mark(soloOk) }
+        local raidOk
+        if S.cpu and situation == "raid" and C.inCombat() then
+            raidOk = S.cpu <= LIMITS.cpuRaid and S.peak <= LIMITS.peak
+        end
+        rows[2] = { L("CPU, Raid im Kampf", "CPU, raid in combat"),
+            L("höchstens 0,80 ms/Bild, Spitze 3 ms", "at most 0.80 ms/frame, peak 3 ms"),
+            S.cpu and (Kit.Num(S.cpu, 2) .. " ms/" .. frame .. ", " .. Kit.Num(S.peak, 1) .. " ms") or "–", mark(raidOk) }
+        rows[3] = { L("Speicher, Fenster offen", "Memory, window open"), L("höchstens 8 MB", "at most 8 MB"),
+            S.mem and (Kit.Num(S.mem / 1024, 2) .. " MB") or "–", mark(inside(S.mem, LIMITS.memory)) }
+        rows[4] = { L("Speicherwachstum", "Memory growth"), L("höchstens 100 KB/min", "at most 100 KB/min"),
+            S.growth and (Kit.Num(S.growth, 0, true) .. " KB/min") or "–",
+            mark(inside(S.growth, LIMITS.growth)) }
+        rows[5] = { L("FPS-Verlust durch Module", "FPS loss caused by modules"),
+            L("höchstens 2 % gegenüber ohne Module", "at most 2 % compared with no modules"),
+            compare and (Kit.Num(compare.loss, 1) .. " %") or "–", mark(compare and inside(compare.loss, LIMITS.fpsLoss)) }
+        local height = targetTable:Set({ L("Größe", "Measure"), L("Ziel", "Target"), L("Messwert", "Reading"),
+            L("Stand", "Status") }, rows)
+        flow:Row(targetTable.frame, height)
+        flow:Gap(6)
+        note(L("Die Ziele sind Vorgaben; ein Wert erscheint nur, wenn die Messung dazu vorliegt. Gemessen im Spiel ist noch nichts.",
+            "The targets are guidelines; a status appears only when the matching measurement exists. Nothing has been measured in game yet."),
+            "muted")
+    end
+
+    local function recordSection(flow, compare)
+        note(L("So misst du ohne ZenialUI-Module: Schalte auf dem Dashboard alle Module aus, gib /reload ein, stelle dich an dieselbe Stelle und starte die Messung mit „Ohne ZenialUI-Module“.",
+            "To measure without ZenialUI modules: switch all modules off on the dashboard, type /reload, stand in the same place and start the measurement with \"Without ZenialUI modules\"."),
+            "muted")
+        recordRow:Set({ title = L("Beschriftung der Messung", "Label of the measurement"),
+            sub = L("Ordnet den Lauf der Vergleichstabelle zu.", "Assigns the run to the comparison."),
+            select = { values = { { LABEL_WITH, labelName(LABEL_WITH) }, { LABEL_WITHOUT, labelName(LABEL_WITHOUT) } },
+                current = S.label, onPick = function(value)
+                    S.label = value
+                    page:Refresh()
+                end } })
+        flow:Row(recordRow.frame, Kit.ROW_H)
+        flow:Gap(8)
+        if S.recording and not Perf.recording then
+            S.recording, S.recordDone = false, true
+        end
+        recordBar:Set({ { label = string.format(L("Messung starten (%d s)", "Start measurement (%d s)"), RECORD_SECONDS),
+            primary = true, enabled = not Perf.recording, run = startRecording } })
+        flow:Row(recordBar.frame, Kit.BUTTON_H)
+        flow:Gap(6)
+        if Perf.recording then
+            local elapsed = S.recordStart and math.min(RECORD_SECONDS, math.floor(GetTime() - S.recordStart)) or nil
+            note(elapsed and string.format(L("Messung läuft: %d von %d Sekunden. Bleib an derselben Stelle.",
+                "Measuring: %d of %d seconds. Stay in the same place."), elapsed, RECORD_SECONDS)
+                or L("Eine Messung läuft.", "A measurement is running."), "warning")
+        elseif S.recordDone then
+            note(L("Die Messung ist abgeschlossen und steht in der Tabelle.", "The measurement is finished and listed in the table."),
+                "success")
+        end
+        local runs = DB.global and DB.global.perfRuns or {}
+        local cells = {}
+        for i = #runs, 1, -1 do
+            local r = runs[i]
+            local mem = r.memStart and r.memEnd and Kit.Num(r.memEnd - r.memStart, 0, true) .. " KB" or "–"
+            cells[#cells + 1] = { labelName(r.label), timeText(r.time), Kit.Num(r.fpsAvg or 0, 1), Kit.Num(r.fpsMin or 0, 1),
+                Kit.Num(r.cpuMsPerSec or 0, 2), r.clientMs and Kit.Num(r.clientMs, 2) or "–", mem }
+        end
+        if #cells > 0 then
+            local height = runTable:Set({ L("Messung", "Run"), L("Zeit", "Time"), "FPS Ø", "FPS min", "CPU ms/s", "Client ms",
+                L("Speicher", "Memory") }, cells)
+            runTable.frame:Show()
+            flow:Row(runTable.frame, height)
+            flow:Gap(8)
+        else
+            runTable.frame:Hide()
+            note(L("Noch keine Messung gespeichert.", "No measurement stored yet."), "muted")
+        end
+        if compare then
+            note(string.format(L("FPS im Mittel: mit Modulen %s, ohne Module %s, Unterschied %s (%s %%).",
+                "Average FPS: with modules %s, without modules %s, difference %s (%s %%)."),
+                Kit.Num(compare.with.fpsAvg, 1), Kit.Num(compare.without.fpsAvg, 1), Kit.Num(compare.fps, 1, true),
+                Kit.Num(compare.loss, 1)), "text")
+            note(string.format(L("CPU-Zeit: mit Modulen %s ms/s, ohne Module %s ms/s, Unterschied %s ms/s.",
+                "CPU time: with modules %s ms/s, without modules %s ms/s, difference %s ms/s."),
+                Kit.Num(compare.with.cpuMsPerSec or 0, 2), Kit.Num(compare.without.cpuMsPerSec or 0, 2),
+                Kit.Num(compare.cpu, 2, true)), "text")
+        elseif #cells > 0 then
+            note(L("Für den Vergleich fehlt noch ein Lauf: je einer mit und ohne ZenialUI-Module.",
+                "The comparison still needs a run: one with and one without ZenialUI modules."), "muted")
+        end
+    end
+
+    page.build = function(p)
+        local flow = p.flow
+        headers:Reset()
+        notes:Reset()
+        cards:Reset()
+        settings:Reset()
+        stats()
+        local compare = comparison()
+
+        header(L("Leistungsprofil", "Performance profile"))
+        local row = settings:Next()
+        local perf = DB.Get("general.perfProfile")
+        row:Set({ title = L("Leistungsprofil", "Performance profile"),
+            sub = L("Legt fest, wie viele Effekte und Details die Oberfläche verwenden darf.",
+                "Sets how many effects and details the interface may use."),
+            select = { values = settingValues("general.perfProfile"), current = perf, onPick = function(value)
+                DB.Set("general.perfProfile", value)
+            end } })
+        flow:Row(row.frame, Kit.ROW_H)
+        flow:Gap(6)
+        row = settings:Next()
+        row:Set({ title = L("Animationsstufe", "Animation level"),
+            sub = L("Bestimmt, wie viel Bewegung Übergänge und Hervorhebungen zeigen.",
+                "Sets how much motion transitions and highlights show."),
+            select = { values = settingValues("general.animLevel"), current = DB.Get("general.animLevel"),
+                onPick = function(value)
+                    DB.Set("general.animLevel", value)
+                end } })
+        flow:Row(row.frame, Kit.ROW_H)
+        flow:Gap(12)
+
+        header(L("Live-Werte", "Live readout"))
+        liveCards(flow)
+        flow:Gap(12)
+
+        header(L("Profiler", "Profiler"))
+        profilerSection(flow)
+        flow:Gap(12)
+
+        header(L("Ziele", "Targets"))
+        targetSection(flow, compare)
+        flow:Gap(12)
+
+        header(L("Vergleichsmessung", "Comparison measurement"))
+        recordSection(flow, compare)
+    end
+
+    local function tick()
+        read()
+        page:Refresh()
+    end
+
+    local function onSetting(path)
+        if path == "general.perfProfile" or path == "general.animLevel" or path == "general.reduceMotion" then
+            page:Refresh()
+        end
+    end
+
+    page.onShow = function(p)
+        S.baseMem, S.baseTime = Perf.Memory(), GetTime()
+        read()
+        E.Every(TICK_KEY, 1, tick)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
+        p:Listen({ "ZUI_SITUATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }, function()
+            p:Refresh()
+        end)
+    end
+    page.onHide = function()
+        S.baseMem = nil
+    end
+    page.ui = { settings = settings, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
+        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, runTable = runTable, state = S }
+    return page
+end
+
+Config.RegisterCustomPage("performance", build)
