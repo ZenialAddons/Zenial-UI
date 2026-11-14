@@ -1,0 +1,464 @@
+local ADDON, ns = ...
+
+local C, E, D, L = ns.C, ns.E, ns.D, ns.L
+local Controls = ns.Controls
+local PAD = Controls.PAD
+local Read = Controls.Read
+
+-- Select (with its own-drawn list) and colour.
+
+local floor, max, min = math.floor, math.max, math.min
+
+-- List popup ----------------------------------------------------------------------------------------------------------
+
+local MAX_VISIBLE, ITEM_H, HINT_H = 8, 26, 40
+
+local Popup = { items = {}, active = 0, offset = 0, values = {} }
+Controls.Popup = Popup
+
+local function restylePopup()
+    local frame = Popup.frame
+    if not frame then
+        return
+    end
+    for i = 1, #Popup.items do
+        local item = Popup.items[i]
+        item.label:SetTextColor(D.color("text"))
+        item.hint:SetTextColor(D.color("muted"))
+        item.check:SetVertexColor(D.color("accent"))
+        local r, g, b = D.color("accent")
+        item.active:SetColorTexture(r, g, b, 0.16)
+    end
+    Popup.bar:SetColorTexture(D.color("lineStrong"))
+end
+
+local function getItem(i)
+    local item = Popup.items[i]
+    if item then
+        return item
+    end
+    item = CreateFrame("Button", nil, Popup.frame)
+    item:SetHeight(Popup.itemH)
+    item.active = item:CreateTexture(nil, "BACKGROUND")
+    item.active:SetAllPoints(item)
+    item.label = D.text(item, "body", "body")
+    item.label:SetJustifyH("LEFT")
+    item.hint = D.text(item, "body", "small")
+    item.hint:SetJustifyH("LEFT")
+    item.check = Controls.Icon(item, "check", 14, "accent")
+    item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+    item:SetScript("OnEnter", function()
+        Popup.SetActive(item.index)
+    end)
+    item:SetScript("OnClick", function()
+        Popup.Pick(item.index)
+    end)
+    Popup.items[i] = item
+    restylePopup()
+    return item
+end
+
+local function layout()
+    local frame, values = Popup.frame, Popup.values
+    local n, visible = #values, Popup.visible
+    for i = 1, #Popup.items do
+        Popup.items[i]:Hide()
+    end
+    local inset = n > visible and 10 or 4
+    for i = 1, visible do
+        local item = getItem(i)
+        local index = Popup.offset + i
+        local entry = values[index]
+        item.index = index
+        item:SetHeight(Popup.itemH)
+        item:ClearAllPoints()
+        item:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4 - (i - 1) * Popup.itemH)
+        item:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -inset, -4 - (i - 1) * Popup.itemH)
+        item.label:ClearAllPoints()
+        item.hint:ClearAllPoints()
+        if entry[3] then
+            item.label:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -5)
+            item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+            item.hint:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -21)
+            item.hint:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+            item.hint:SetText(entry[3])
+            item.hint:Show()
+        else
+            item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+            item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+            item.hint:SetText("")
+            item.hint:Hide()
+        end
+        item.label:SetText(entry[2])
+        item.check:SetShown(Controls.Same(entry[1], Popup.current))
+        item.active:SetShown(index == Popup.active)
+        item:Show()
+    end
+    if n > visible then
+        local travel = Popup.height - 8
+        local size = max(16, travel * visible / n)
+        Popup.bar:ClearAllPoints()
+        Popup.bar:SetSize(2, size)
+        Popup.bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -3, -4 - (travel - size) * Popup.offset / (n - visible))
+        Popup.bar:Show()
+    else
+        Popup.bar:Hide()
+    end
+end
+
+function Popup.SetActive(index)
+    local n, visible = #Popup.values, Popup.visible
+    index = max(1, min(n, index))
+    Popup.active = index
+    if index <= Popup.offset then
+        Popup.offset = index - 1
+    elseif index > Popup.offset + visible then
+        Popup.offset = index - visible
+    end
+    layout()
+end
+
+function Popup.Close()
+    if Popup.frame and Popup.frame:IsShown() then
+        Popup.frame:Hide()
+    end
+    Popup.owner = nil
+end
+
+function Popup.Pick(index)
+    local entry, onPick = Popup.values[index], Popup.onPick
+    Popup.Close()
+    if entry and onPick then
+        onPick(entry[1])
+    end
+end
+
+local function create()
+    if Popup.frame then
+        return
+    end
+    local catcher = CreateFrame("Button", "ZenialUIConfigCatcher", ns.Root)
+    catcher:SetAllPoints(ns.Root)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(1)
+    catcher:EnableMouse(true)
+    catcher:Hide()
+    catcher:SetScript("OnMouseDown", function()
+        Popup.Close()
+    end)
+    local frame = CreateFrame("Frame", "ZenialUIConfigPopup", ns.Root)
+    frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    frame:SetFrameLevel(20)
+    frame:EnableMouse(true)
+    frame:EnableMouseWheel(true)
+    frame:EnableKeyboard(true)
+    frame:Hide()
+    D.panel(frame, { surface = "raised" })
+    Popup.catcher, Popup.frame = catcher, frame
+    Popup.bar = frame:CreateTexture(nil, "OVERLAY")
+    Popup.itemH = ITEM_H
+    frame:SetScript("OnHide", function()
+        catcher:Hide()
+        local owner = Popup.owner
+        Popup.owner = nil
+        if owner and owner.input then
+            Controls.StyleField(owner.input, nil)
+        end
+    end)
+    frame:SetScript("OnMouseWheel", function(_, delta)
+        local n, visible = #Popup.values, Popup.visible
+        if n > visible then
+            Popup.offset = max(0, min(n - visible, Popup.offset - (delta > 0 and 1 or -1)))
+            layout()
+        end
+    end)
+    frame:SetScript("OnKeyDown", function(self, key)
+        local handled = true
+        if key == "UP" then
+            Popup.SetActive(Popup.active - 1)
+        elseif key == "DOWN" then
+            Popup.SetActive(Popup.active + 1)
+        elseif key == "HOME" then
+            Popup.SetActive(1)
+        elseif key == "END" then
+            Popup.SetActive(#Popup.values)
+        elseif key == "ENTER" or key == "NUMPADENTER" then
+            Popup.Pick(Popup.active)
+        elseif key == "ESCAPE" then
+            Popup.Close()
+        else
+            handled = false
+        end
+        if self.SetPropagateKeyboardInput then
+            C.call(self.SetPropagateKeyboardInput, self, not handled)
+        end
+    end)
+    D.register(Popup, restylePopup)
+end
+
+-- values: { { value, label, hint }, ... }. Anchored below `anchor`, above it when there is no room.
+function Popup.Open(owner, anchor, values, current, onPick, width)
+    create()
+    local frame = Popup.frame
+    local n, hasHint = #values, false
+    for i = 1, n do
+        if values[i][3] then
+            hasHint = true
+        end
+    end
+    Popup.owner, Popup.values, Popup.current, Popup.onPick = owner, values, current, onPick
+    Popup.itemH = hasHint and HINT_H or ITEM_H
+    Popup.visible = min(n, MAX_VISIBLE)
+    Popup.height = Popup.visible * Popup.itemH + 8
+    local active = 1
+    for i = 1, n do
+        if Controls.Same(values[i][1], current) then
+            active = i
+        end
+    end
+    Popup.active = active
+    Popup.offset = max(0, min(n - Popup.visible, active - 1 - floor(Popup.visible / 2)))
+    frame:SetSize(max(width or 0, hasHint and 300 or 0), Popup.height)
+    frame:ClearAllPoints()
+    local bottom = anchor:GetBottom()
+    if bottom and bottom - Popup.height - 8 < 0 then
+        frame:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 2)
+        Popup.above = true
+    else
+        frame:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
+        Popup.above = false
+    end
+    layout()
+    Popup.catcher:Show()
+    frame:Show()
+end
+
+function Controls.CloseAll()
+    if Popup.frame and Popup.frame:IsShown() then
+        Popup.Close()
+    end
+end
+
+-- Select ---------------------------------------------------------------------------------------------------------------------
+
+local function currentLabel(def, current)
+    local values = Controls.Values(def)
+    for i = 1, #values do
+        if Controls.Same(values[i][1], current) then
+            return values[i][2]
+        end
+    end
+    return tostring(current)
+end
+
+Controls.Class("select", {
+    inputWidth = 180,
+    create = function(c)
+        local btn = CreateFrame("Button", nil, c.frame)
+        btn:SetSize(180, 26)
+        btn:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
+        c.input = btn
+        Controls.Field(btn)
+        c.valueText = Controls.Text(c, btn, "body", "body", "text")
+        c.valueText:SetPoint("LEFT", btn, "LEFT", 10, 0)
+        c.valueText:SetPoint("RIGHT", btn, "RIGHT", -26, 0)
+        c.valueText:SetWordWrap(false)
+        c.chevron = Controls.Icon(btn, "down", 14, "muted")
+        c.chevron:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
+        btn:SetScript("OnEnter", function()
+            Controls.StyleField(btn, "hover")
+        end)
+        btn:SetScript("OnLeave", function()
+            Controls.StyleField(btn, Popup.owner == c and "focus" or nil)
+        end)
+        btn:SetScript("OnClick", function()
+            local def = c.def
+            if not def or c.disabled then
+                return
+            end
+            if Popup.owner == c then
+                Popup.Close()
+                return
+            end
+            Popup.Open(c, btn, Controls.Values(def), Read(def), function(value)
+                c:Commit(value)
+            end, 180)
+            Controls.StyleField(btn, "focus")
+        end)
+    end,
+    refresh = function(c)
+        local current = Read(c.def)
+        c.valueText:SetText(currentLabel(c.def, current))
+    end,
+    restyle = function(c)
+        c.chevron:SetVertexColor(D.color("muted"))
+    end,
+    cancel = function(c)
+        if Popup.owner == c then
+            Popup.Close()
+        end
+        Controls.StyleField(c.input, nil)
+    end,
+})
+
+-- Colour -----------------------------------------------------------------------------------------------------------------------
+
+local SW_W, SW_H = 44, 26
+local CELL = 10
+
+local function colorOf(def)
+    local v = Read(def)
+    if type(v) ~= "table" then
+        return 1, 1, 1, 1
+    end
+    return v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1
+end
+
+local function sameColor(a, b)
+    return Controls.Same(a, b)
+end
+
+local function makeColor(def, r, g, b, a)
+    local cur = Read(def)
+    local out = { r, g, b }
+    if def.alpha then
+        out[4] = a or 1
+    elseif type(cur) == "table" and cur[4] ~= nil then
+        out[4] = cur[4]
+    end
+    return out
+end
+
+local function flushColor(c)
+    local pending = c.pendingColor
+    c.pendingColor = nil
+    local def = c.def
+    if not pending or not def then
+        return
+    end
+    local value = makeColor(def, pending[1], pending[2], pending[3], pending[4])
+    if not sameColor(value, Read(def)) then
+        Controls.Write(def, value)
+    end
+    c:Refresh()
+end
+
+local function onPicker(c, token)
+    if c.pickerToken ~= token or c.pickerOpening or not c.def then
+        return
+    end
+    local r, g, b, a
+    C.guard("config.colorpicker.read", function()
+        local picker = _G.ColorPickerFrame
+        r, g, b = picker:GetColorRGB()
+        if c.def.alpha and picker.GetColorAlpha then
+            a = picker:GetColorAlpha()
+        end
+    end)
+    if type(r) ~= "number" then
+        return
+    end
+    c.pendingColor = { r, g, b, a }
+    E.NextFrame(c.key, function()
+        flushColor(c)
+    end)
+end
+
+local function openPicker(c)
+    local def = c.def
+    if not def or c.disabled then
+        return
+    end
+    local r, g, b, a = colorOf(def)
+    local previous = Read(def)
+    previous = type(previous) == "table" and { previous[1], previous[2], previous[3], previous[4] } or nil
+    c.pickerToken = (c.pickerToken or 0) + 1
+    local token = c.pickerToken
+    local info = {
+        r = r, g = g, b = b, hasOpacity = def.alpha == true, opacity = a,
+        swatchFunc = function()
+            onPicker(c, token)
+        end,
+        opacityFunc = function()
+            onPicker(c, token)
+        end,
+        cancelFunc = function()
+            if c.pickerToken ~= token then
+                return
+            end
+            c.pendingColor = nil
+            if previous and c.def then
+                c:Commit(previous)
+            end
+        end,
+    }
+    local done = false
+    c.pickerOpening = true
+    C.guard("config.colorpicker", function()
+        local picker = _G.ColorPickerFrame
+        picker:SetupColorPickerAndShow(info)
+        done = true
+    end)
+    c.pickerOpening = false
+    if not done then
+        c.pickerToken = nil
+        ns.Print(L("Der Farbwähler ist nicht verfügbar.", "The colour picker is not available."))
+    end
+end
+
+Controls.Class("color", {
+    inputWidth = SW_W,
+    create = function(c)
+        local btn = CreateFrame("Button", nil, c.frame)
+        btn:SetSize(SW_W, SW_H)
+        btn:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
+        c.input = btn
+        Controls.Field(btn)
+        c.checker = {}
+        c.checkBase = btn:CreateTexture(nil, "ARTWORK", nil, -1)
+        c.checkBase:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+        c.checkBase:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+        for row = 0, 1 do
+            for col = 0, 3 do
+                if (row + col) % 2 == 0 then
+                    local cell = btn:CreateTexture(nil, "ARTWORK", nil, 0)
+                    cell:SetSize(CELL, CELL + 1)
+                    cell:SetPoint("TOPLEFT", btn, "TOPLEFT", 2 + col * CELL, -2 - row * (CELL + 1))
+                    c.checker[#c.checker + 1] = cell
+                end
+            end
+        end
+        c.swatch = btn:CreateTexture(nil, "ARTWORK", nil, 2)
+        c.swatch:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
+        c.swatch:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+        btn:SetScript("OnEnter", function()
+            Controls.StyleField(btn, "hover")
+        end)
+        btn:SetScript("OnLeave", function()
+            Controls.StyleField(btn, nil)
+        end)
+        btn:SetScript("OnClick", function()
+            openPicker(c)
+        end)
+    end,
+    refresh = function(c)
+        local r, g, b, a = colorOf(c.def)
+        c.swatch:SetColorTexture(r, g, b, c.def.alpha and a or 1)
+        local alpha = c.def.alpha == true
+        c.checkBase:SetShown(alpha)
+        for i = 1, #c.checker do
+            c.checker[i]:SetShown(alpha)
+        end
+        c.class.restyle(c)
+    end,
+    restyle = function(c)
+        local base, light = 0.22, 0.45
+        c.checkBase:SetColorTexture(base, base, base + 0.02, 1)
+        for i = 1, #c.checker do
+            c.checker[i]:SetColorTexture(light, light, light + 0.03, 1)
+        end
+    end,
+    cancel = function(c)
+        c.pickerToken, c.pendingColor = nil, nil
+    end,
+})

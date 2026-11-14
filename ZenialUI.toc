@@ -35,6 +35,15 @@ Layout\LayoutData.lua
 Layout\Layout.lua
 
 # Config
+Config\Schema.lua
+Config\Controls.lua
+Config\ControlsInput.lua
+Config\ControlsPickers.lua
+Config\WindowScroll.lua
+Config\Window.lua
+Config\WindowPage.lua
+Config\WindowNav.lua
+Config\Pages.lua
 
 # Modules
 
