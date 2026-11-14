@@ -1,0 +1,154 @@
+local ADDON, ns = ...
+
+local GF = ns.GroupFrames
+
+local floor, ceil = math.floor, math.ceil
+local type = type
+
+-- The arrangement of the group frames, as pure arithmetic. The secure header places its buttons by the attributes
+-- this file derives (SecureGroupHeaders.lua, configureChildren); the preview frames and the size of the layout holder
+-- use the same numbers, so the three agree. Nothing here touches a frame.
+
+local PER_COLUMN = 5
+local MAX_COLUMNS = 8
+
+-- member direction -> dx, dy (sign), axis of the stack, the header's `point`
+local MEMBER = {
+    DOWN = { 0, -1, "vertical", "TOP" }, UP = { 0, 1, "vertical", "BOTTOM" },
+    RIGHT = { 1, 0, "horizontal", "LEFT" }, LEFT = { -1, 0, "horizontal", "RIGHT" },
+}
+-- group direction -> dx, dy, the header's `columnAnchorPoint`
+local GROUP = {
+    RIGHT = { 1, 0, "LEFT" }, LEFT = { -1, 0, "RIGHT" }, DOWN = { 0, -1, "TOP" }, UP = { 0, 1, "BOTTOM" },
+}
+
+GF.CAPACITY = { small = 10, medium = 25, large = 40 }
+GF.BRACKETS = { "small", "medium", "large" }
+
+-- The direction of the members along the stack: vertical stacks grow DOWN or UP, horizontal ones RIGHT or LEFT.
+-- A value for the other axis falls back to the default of the axis.
+function GF.MemberGrowth(orientation, growth)
+    if orientation == "horizontal" then
+        return growth == "LEFT" and "LEFT" or "RIGHT"
+    end
+    return growth == "UP" and "UP" or "DOWN"
+end
+
+-- The direction in which groups are added (the raid; a party has one column): across the stack.
+function GF.GroupGrowth(orientation, growth)
+    if orientation == "horizontal" then
+        return growth == "UP" and "UP" or "DOWN"
+    end
+    return growth == "LEFT" and "LEFT" or "RIGHT"
+end
+
+-- Up to 10 members, up to 25, more.
+function GF.Bracket(count)
+    if type(count) ~= "number" or count <= 10 then
+        return "small"
+    elseif count <= 25 then
+        return "medium"
+    end
+    return "large"
+end
+
+-- The size of one frame of this kind at this bracket.
+function GF.FrameSize(kind, gs, bracket)
+    if kind == "raid" then
+        local size = gs.sizes[bracket] or gs.sizes.small
+        return size.width, size.height
+    end
+    return gs.width, gs.height
+end
+
+-- Fills `out` (a table the caller keeps; nothing is allocated when it is reused) with the arrangement:
+--   w, h              frame size
+--   capacity, perColumn, columns
+--   holderW, holderH  the room the holder reserves: every frame of the bracket
+--   corner            the corner of the holder the frames grow away from
+--   mdx, mdy, gdx, gdy  sign of the member and group direction; mstep, gstep: distance of two members / groups
+--   attrs for the header: point, xOffset, yOffset, columnAnchorPoint (raid), columnSpacing, unitsPerColumn, maxColumns
+function GF.Spec(kind, gs, bracket, out)
+    out = out or {}
+    local orientation = gs.orientation == "horizontal" and "horizontal" or "vertical"
+    local member = MEMBER[GF.MemberGrowth(orientation, gs.growth)]
+    local group = GROUP[GF.GroupGrowth(orientation, kind == "raid" and gs.groupGrowth or nil)]
+    local w, h = GF.FrameSize(kind, gs, bracket)
+    local spacing = gs.spacing
+    local capacity
+    if kind == "raid" then
+        capacity = GF.CAPACITY[bracket] or GF.CAPACITY.small
+    else
+        capacity = gs.showPlayer and 5 or 4
+    end
+    local perColumn = capacity < PER_COLUMN and capacity or PER_COLUMN
+    local columns = ceil(capacity / PER_COLUMN)
+
+    out.kind, out.bracket, out.orientation = kind, bracket, orientation
+    out.w, out.h, out.spacing = w, h, spacing
+    out.capacity, out.perColumn, out.columns = capacity, perColumn, columns
+    local vertical = member[3] == "vertical"
+    out.mstep = (vertical and h or w) + spacing
+    out.gstep = (vertical and w or h) + spacing
+    if vertical then
+        out.holderW = columns * w + (columns - 1) * spacing
+        out.holderH = perColumn * h + (perColumn - 1) * spacing
+    else
+        out.holderW = perColumn * w + (perColumn - 1) * spacing
+        out.holderH = columns * h + (columns - 1) * spacing
+    end
+    out.mdx, out.mdy, out.gdx, out.gdy = member[1], member[2], group[1], group[2]
+    local hx = vertical and group[1] or member[1]
+    local vy = vertical and member[2] or group[2]
+    out.corner = (vy < 0 and "TOP" or "BOTTOM") .. (hx > 0 and "LEFT" or "RIGHT")
+
+    out.point = member[4]
+    out.xOffset, out.yOffset = member[1] * spacing, member[2] * spacing
+    out.columnSpacing = spacing
+    if kind == "raid" then
+        out.columnAnchorPoint = group[3]
+        out.unitsPerColumn, out.maxColumns = PER_COLUMN, MAX_COLUMNS
+    else
+        out.columnAnchorPoint, out.unitsPerColumn, out.maxColumns = nil, nil, nil
+    end
+    return out
+end
+
+-- Offset of frame number `index` (1-based) from the holder corner, as the header places it. Returns x, y.
+function GF.Offset(spec, index)
+    local i = index - 1
+    local column = floor(i / spec.perColumn)
+    local row = i - column * spec.perColumn
+    local m, g = row * spec.mstep, column * spec.gstep
+    return spec.mdx * m + spec.gdx * g, spec.mdy * m + spec.gdy * g
+end
+
+-- Sorting of the raid header: attributes for `raid.sort`.
+GF.CLASS_ORDER = "WARRIOR,PALADIN,PRIEST,SHAMAN,DRUID,ROGUE,MAGE,WARLOCK,HUNTER"
+GF.ROLE_ORDER = "TANK,HEALER,DAMAGER,NONE"
+GF.GROUP_ORDER = "1,2,3,4,5,6,7,8"
+
+-- groupBy, groupingOrder, sortMethod
+function GF.SortAttributes(sort)
+    if sort == "role" then
+        return "ASSIGNEDROLE", GF.ROLE_ORDER, "NAME"
+    elseif sort == "class" then
+        return "CLASS", GF.CLASS_ORDER, "NAME"
+    end
+    return "GROUP", GF.GROUP_ORDER, "INDEX"
+end
+
+-- The visibility driver string of a header (macro conditionals evaluated by the client: [group:raid] and
+-- [group:party]; the order decides, so a raid never counts as a party).
+function GF.Driver(kind, party)
+    if kind == "party" then
+        if party.useRaidStyle then
+            return "hide"
+        end
+        return "[group:raid] hide; [group:party] show; " .. (party.showSolo and "show" or "hide")
+    end
+    if party.useRaidStyle then
+        return "[group:raid] show; [group:party] show; " .. (party.showSolo and "show" or "hide")
+    end
+    return "[group:raid] show; hide"
+end

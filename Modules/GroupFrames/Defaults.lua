@@ -1,0 +1,80 @@
+local ADDON, ns = ...
+
+local DB = ns.DB
+
+-- Defaults of the group frames module (modules.groupframes.party and .raid). Sizes are root units (the root is 1080
+-- high). The database drops unknown keys and checks the types, so every key a setting can have is listed here.
+-- The raid has no width and height of its own: the size comes from the bracket of the group size (raid.sizes).
+local GF = {}
+ns.GroupFrames = GF
+
+local function copy(value)
+    if type(value) ~= "table" then
+        return value
+    end
+    local out = {}
+    for k, v in pairs(value) do
+        out[k] = copy(v)
+    end
+    return out
+end
+
+local function merge(base, over)
+    for k, v in pairs(over) do
+        if type(v) == "table" and type(base[k]) == "table" and #v == 0 then
+            merge(base[k], v)
+        else
+            base[k] = copy(v)
+        end
+    end
+    return base
+end
+
+local function kind(over)
+    return merge({
+        enabled = true,
+        spacing = 3,
+        orientation = "vertical", growth = "DOWN",
+        healthColor = "class", healthSingle = { 0.26, 0.55, 0.78 },
+        text = "name",
+        power = { mode = "healers", height = 3 },
+        range = { enabled = true, alpha = 0.45 },
+        role = true, leader = true, raidTarget = true, threat = true, targetHighlight = true,
+        readyCheck = true, resurrect = true, summon = true,
+        dispel = { enabled = true, size = 18 },
+        debuffs = { enabled = true, max = 3, size = 14 },
+        ownBuffs = { enabled = true, max = 3, size = 12 },
+        healPrediction = true, lowHealth = true,
+    }, over or {})
+end
+
+GF.defaults = {
+    party = kind({
+        width = 150, height = 44,
+        showPlayer = true, showSolo = false, useRaidStyle = false,
+    }),
+    raid = kind({
+        sort = "group", groupGrowth = "RIGHT",
+        sizes = {
+            small = { width = 84, height = 40 },
+            medium = { width = 76, height = 36 },
+            large = { width = 66, height = 30 },
+        },
+        power = { height = 2 },
+        dispel = { size = 16 },
+        debuffs = { size = 11 },
+        ownBuffs = { enabled = false, size = 11 },
+        lowHealth = false,
+    }),
+}
+
+-- Where the holders start: the left edge, below the focus frames of the unit frames module (root units from the
+-- top). The party sits on the HUD, the raid on the screen edge below it.
+GF.place = {
+    party = { point = "TOPLEFT", anchor = "hud", x = 16, y = -400 },
+    raid = { point = "TOPLEFT", anchor = "screen", x = 16, y = -650 },
+}
+
+GF.KINDS = { "party", "raid" }
+
+DB.RegisterDefaults("modules.groupframes", copy(GF.defaults))

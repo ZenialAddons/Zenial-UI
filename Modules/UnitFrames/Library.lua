@@ -133,11 +133,11 @@ local function rebuild(frame)
     end
     releaseEvents(frame)
     frame.zuiActive, frame.zuiEvents, frame.zuiGlobal, frame.zuiHover, frame.zuiFeedback = active, events, global, hover, feedback
-    if frame.zuiPreview or frame.zuiEventless or frame.zuiSuspended then
+    if frame.zuiPreview or frame.zuiEventless or frame.zuiSuspended or unit == nil then
         frame.zuiFeedback = {}
         return
     end
-    E.UnitEvents(frame, UF.owner, unit, names, onEvent)
+    E.UnitEvents(frame, frame.zuiOwner or UF.owner, unit, names, onEvent)
     for i = 1, #feedback do
         C.unitEvent(frame, feedback[i], "player")
     end
@@ -210,7 +210,7 @@ end
 
 -- Full update of every enabled element. Hidden frames and frames whose unit does not exist wait for OnShow.
 function UF.UpdateAll(frame)
-    if frame.zuiPreview or not frame:IsShown() or not UnitExists(frame.unit) then
+    if frame.zuiPreview or not frame:IsShown() or frame.unit == nil or not UnitExists(frame.unit) then
         return
     end
     if UF.UpdateChrome then
@@ -306,16 +306,13 @@ end
 
 -- Spawning --------------------------------------------------------------------------------------------------------
 
--- Protected creation: out of combat only. `cfg` is the unit's settings table (width, height, ...).
-function UF.Spawn(key, unit, holder, cfg, elementNames)
-    assert(not C.inCombat(), "UF.Spawn: unit frames are created out of combat")
-    assert(type(key) == "string" and type(unit) == "string" and holder and type(cfg) == "table", "UF.Spawn arguments")
-    local frame = CreateFrame("Button", "ZenialUIUnit_" .. key, holder, "SecureUnitButtonTemplate")
+-- The part of the setup that touches no protected attribute of the frame itself.
+local function init(frame, key, unit, cfg)
     frame.zuiKey, frame.unit, frame.zuiCfg = key, unit, cfg
     frame.zuiBoss = key:sub(1, 4) == "boss"
     frame.zuiEventKey = "zui_uf_update_" .. key
     frame.zuiUnitKey = "zui_uf_unit_" .. key
-    frame.zuiEventless = UF.IsEventless(unit)
+    frame.zuiEventless = unit ~= nil and UF.IsEventless(unit)
     frame.zuiW, frame.zuiH = cfg.width or 200, cfg.height or 40
     frame.zuiGeo = {}
     frame.zuiRun = function()
@@ -323,14 +320,11 @@ function UF.Spawn(key, unit, holder, cfg, elementNames)
     end
     frame.zuiElements = {}
     frame.zuiActive, frame.zuiEvents, frame.zuiGlobal, frame.zuiHover, frame.zuiFeedback = {}, {}, {}, {}, {}
+end
 
-    frame:SetAttribute("unit", unit)
-    frame:SetAttribute("*type1", "target")
-    frame:SetAttribute("*type2", "togglemenu")
-    frame:RegisterForClicks("AnyUp")
-    frame:SetSize(frame.zuiW, frame.zuiH)
-    frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
-
+-- Chrome, elements, scripts and the first restyle: child regions and scripts only, so it also runs on a
+-- protected frame in combat.
+local function build(frame, cfg, elementNames)
     if UF.CreateChrome then
         UF.CreateChrome(frame)
     end
@@ -349,6 +343,23 @@ function UF.Spawn(key, unit, holder, cfg, elementNames)
     UF.frames[#UF.frames + 1] = frame
     ensureSwitch()
     UF.Restyle(frame, cfg)
+end
+
+-- Protected creation: out of combat only. `cfg` is the unit's settings table (width, height, ...).
+function UF.Spawn(key, unit, holder, cfg, elementNames)
+    assert(not C.inCombat(), "UF.Spawn: unit frames are created out of combat")
+    assert(type(key) == "string" and type(unit) == "string" and holder and type(cfg) == "table", "UF.Spawn arguments")
+    local frame = CreateFrame("Button", "ZenialUIUnit_" .. key, holder, "SecureUnitButtonTemplate")
+    init(frame, key, unit, cfg)
+
+    frame:SetAttribute("unit", unit)
+    frame:SetAttribute("*type1", "target")
+    frame:SetAttribute("*type2", "togglemenu")
+    frame:RegisterForClicks("AnyUp")
+    frame:SetSize(frame.zuiW, frame.zuiH)
+    frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+
+    build(frame, cfg, elementNames)
 
     if unit == "player" then
         frame:Show()
@@ -358,6 +369,42 @@ function UF.Spawn(key, unit, holder, cfg, elementNames)
         frame.zuiWatch = true
     end
     return frame
+end
+
+-- Turns a frame somebody else created (a button of a secure group header, or a plain preview frame) into a
+-- library frame. No protected call on the frame: size, anchors, attributes, visibility and unit watch stay with the
+-- creator, so this also runs in combat. `unit` may be nil until the creator assigns one (see UF.Retarget);
+-- `owner` names the profiler owner of the unit events.
+function UF.Adopt(frame, key, unit, cfg, elementNames, owner)
+    assert(type(key) == "string" and frame and type(cfg) == "table", "UF.Adopt arguments")
+    frame.zuiOwner = owner
+    init(frame, key, unit, cfg)
+    build(frame, cfg, elementNames)
+    return frame
+end
+
+-- Re-points an adopted frame at another unit after its creator changed the unit attribute. Non-protected work
+-- only (also in combat): the unit events move to the new unit, the elements that keep per-unit state follow
+-- through their Retarget hook, and one full update is queued (several changes in a frame collapse into one).
+function UF.Retarget(frame, unit)
+    if frame.unit == unit then
+        return
+    end
+    frame.unit = unit
+    frame.zuiEventless = unit ~= nil and UF.IsEventless(unit)
+    rebuild(frame)
+    local elements = frame.zuiElements
+    for i = 1, #elements do
+        if elements[i].Retarget then
+            local ok, err = pcall(elements[i].Retarget, frame, unit)
+            if not ok then
+                report(err)
+            end
+        end
+    end
+    if unit ~= nil then
+        UF.Queue(frame)
+    end
 end
 
 -- Re-points a frame at another unit. The attribute is protected, so in combat it waits.

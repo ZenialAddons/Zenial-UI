@@ -1,0 +1,179 @@
+local ADDON, ns = ...
+
+local C, E, UF = ns.C, ns.E, ns.UF
+local GF = ns.GroupFrames
+
+local pcall, type = pcall, type
+
+-- The aura indicators of a group frame, built on the reusable display of the auras module (ns.Auras.Attach). Three
+-- indicators, each switched off on its own; the client filters (native filter strings), the display limits the
+-- number by the performance profile (kind = "group"):
+--   dispel    one larger icon at the centre right with a border by dispel type, harmful auras the player can dispel
+--   debuffs   small icons at the bottom left, harmful auras relevant for raids
+--   ownBuffs  small icons at the top right, the player's own helpful auras (healing effects) relevant for raids
+-- Without ns.Auras nothing is created. A frame that gets its unit in combat (a new raid member) gets its indicators
+-- after combat: creating the displays is not a job for a lockdown.
+
+local KINDS = { "dispel", "debuffs", "ownBuffs" }
+local FILTER = {
+    dispel = "HARMFUL|RAID_PLAYER_DISPELLABLE",
+    debuffs = "HARMFUL|RAID",
+    ownBuffs = "HELPFUL|PLAYER|RAID",
+}
+local PREVIEW_UNIT = "preview" -- a token no event ever carries: preview displays never read real auras
+
+local function available()
+    local Auras = ns.Auras
+    return type(Auras) == "table" and type(Auras.Attach) == "function"
+end
+
+local function specFor(frame, which)
+    local cfg = frame.zuiGS[which]
+    if which == "dispel" then
+        return { filter = FILTER.dispel, max = 1, size = cfg.size, spacing = 2, perRow = 1, growth = "LEFT_DOWN",
+            showDuration = true, showTime = false, showStacks = false, dispelBorder = true, tooltips = false,
+            kind = "group" }
+    end
+    local border = which == "debuffs"
+    return { filter = FILTER[which], max = cfg.max, size = cfg.size, spacing = 2, perRow = cfg.max,
+        growth = which == "debuffs" and "RIGHT_UP" or "LEFT_DOWN", showDuration = true, showTime = false,
+        showStacks = true, dispelBorder = border, tooltips = false, kind = "group" }
+end
+
+local function place(frame, which)
+    local d = frame.zuiAura[which]
+    if not d then
+        return
+    end
+    local gs, powerH = frame.zuiGS, frame.zuiGeo.powerH or 0
+    if which == "dispel" then
+        d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - gs.dispel.size) / 2, 2))
+    elseif which == "debuffs" then
+        d:SetAnchor(frame, "BOTTOMLEFT", 3, 3 + (powerH > 0 and powerH + 1 or 0))
+    else
+        d:SetAnchor(frame, "TOPRIGHT", -3, -3)
+    end
+end
+
+local function enabledFor(frame, which)
+    return frame.zuiGS[which].enabled == true
+end
+
+-- Brings the displays of one frame in line with the settings: release what is off, restyle what exists, create what
+-- is missing (out of combat, once the frame has a unit).
+local function sync(frame)
+    if not available() then
+        return
+    end
+    local displays = frame.zuiAura
+    local unit = frame.zuiPreview and PREVIEW_UNIT or frame.unit
+    for i = 1, #KINDS do
+        local which = KINDS[i]
+        local d = displays[which]
+        if not enabledFor(frame, which) then
+            if d then
+                d:Release()
+                displays[which] = nil
+            end
+        elseif d then
+            d:Restyle(specFor(frame, which))
+            place(frame, which)
+        elseif unit ~= nil then
+            if C.inCombat() then
+                E.AfterCombat(frame.zuiAuraKey, function()
+                    sync(frame)
+                end)
+                return
+            end
+            local ok, display = pcall(ns.Auras.Attach, frame, unit, specFor(frame, which))
+            if ok then
+                displays[which] = display
+                place(frame, which)
+            else
+                C.LogFailure("groupframes.auras", display)
+                GF.report(display)
+            end
+        end
+    end
+end
+
+-- Preview data by indicator.
+local function previewList(fake, which)
+    local list = {}
+    local auras = fake.auras or {}
+    for i = 1, #auras do
+        local a = auras[i]
+        if which == "dispel" then
+            if a.harmful and a.dispel then
+                list[#list + 1] = a
+            end
+        elseif which == "debuffs" then
+            if a.harmful then
+                list[#list + 1] = a
+            end
+        elseif a.own and not a.harmful then
+            list[#list + 1] = a
+        end
+    end
+    return list
+end
+
+UF.Element("groupauras", {
+    Update = function() end,
+
+    Create = function(frame)
+        frame.zuiAura = {}
+        frame.zuiAuraKey = "zui_gf_aura_" .. frame.zuiKey
+    end,
+
+    Style = function(frame)
+        sync(frame)
+    end,
+
+    Layout = function(frame)
+        for i = 1, #KINDS do
+            place(frame, KINDS[i])
+        end
+    end,
+
+    -- the unit changed: the displays follow, and a frame that had no unit yet gets its displays now
+    Retarget = function(frame, unit)
+        if frame.zuiPreview then
+            return
+        end
+        -- a button without a unit parks its displays on the idle token: no events, no work
+        local token = unit or PREVIEW_UNIT
+        for i = 1, #KINDS do
+            local d = frame.zuiAura[KINDS[i]]
+            if d then
+                C.guard("groupframes.auras.unit", d.SetUnit, d, token)
+            end
+        end
+        if unit ~= nil then
+            sync(frame)
+        end
+    end,
+
+    Preview = function(frame, fake)
+        sync(frame)
+        for i = 1, #KINDS do
+            local d = frame.zuiAura[KINDS[i]]
+            if d then
+                d:SetPreview(previewList(fake, KINDS[i]))
+            end
+        end
+    end,
+})
+
+-- The preview of this frame ends: the displays go back to their idle state.
+function GF.EndAuraPreview(frame)
+    local displays = frame.zuiAura
+    if not displays then
+        return
+    end
+    for i = 1, #KINDS do
+        if displays[KINDS[i]] then
+            displays[KINDS[i]]:SetPreview(nil)
+        end
+    end
+end
