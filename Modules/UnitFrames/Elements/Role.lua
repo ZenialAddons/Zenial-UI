@@ -54,14 +54,14 @@ UF.Element("role", {
         tex:ClearAllPoints()
         local point = geo.mirror and "BOTTOMLEFT" or "BOTTOMRIGHT"
         tex:SetPoint(point, frame, geo.mirror and "TOPLEFT" or "TOPRIGHT", geo.mirror and 4 or -4, 1)
+        -- the next update decides again; a role that has become unreadable or NONE must not leave the old icon behind
         frame.zuiRoleShown = nil
-        if cfg.role ~= true then
-            tex:Hide()
-        end
+        tex:Hide()
     end,
 
     Preview = function(frame, fake)
         frame.zuiRoleShown = nil
+        frame.zuiRole:Hide()
         show(frame, ICON[fake.role] and fake.role or nil)
     end,
 })

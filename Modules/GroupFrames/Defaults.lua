@@ -55,6 +55,10 @@ GF.defaults = {
     }),
     raid = kind({
         sort = "group", groupGrowth = "RIGHT",
+        -- "groups": one secure header per raid group, so every group has its own column; "flow": one header in
+        -- blocks of five (always used when the raid is sorted by role or class). hideEmptyGroups: groups without
+        -- members take no room.
+        layoutMode = "groups", hideEmptyGroups = true,
         sizes = {
             small = { width = 84, height = 40 },
             medium = { width = 76, height = 36 },
@@ -76,5 +80,9 @@ GF.place = {
 }
 
 GF.KINDS = { "party", "raid" }
+
+-- Shared options of the click bindings (the bindings themselves are the open map modules.groupframes.clicks, see
+-- Clicks.lua). unitFrames: the same bindings on the single unit frames (player, target, focus, pet ...).
+GF.defaults.clickcast = { enabled = true, unitFrames = false }
 
 DB.RegisterDefaults("modules.groupframes", copy(GF.defaults))

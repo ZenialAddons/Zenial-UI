@@ -18,18 +18,10 @@ GF.ALPHA_ON, GF.ALPHA_OFF = ALPHA_ON, ALPHA_OFF
 
 local function noop() end
 
+-- The chrome is the library's (UF.CreateChrome); the group frames' settings carry `shadow = false` (Style.lua), which
+-- gives the hairline panel with the accent edge and no shadow.
 UF.Element("groupbody", {
     Update = noop,
-
-    -- The library creates its chrome on first use (with a shadow). Creating it here first, before the library asks,
-    -- gives the group frames a hairline panel with the accent edge and no shadow.
-    Create = function(frame)
-        local chrome = CreateFrame("Frame", nil, frame)
-        chrome:SetAllPoints(frame)
-        chrome:SetFrameLevel(frame:GetFrameLevel())
-        D.panel(chrome, { edge = "LEFT", shadow = false })
-        frame.zuiChromes.LEFT = chrome
-    end,
 })
 
 -- Range ------------------------------------------------------------------------------------------------------------

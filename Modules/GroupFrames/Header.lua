@@ -12,7 +12,12 @@ local pcall, type = pcall, type
 -- does (creating the headers, their attributes, sizes, anchors, drivers) happens out of combat; the snippet gives the
 -- new button its size and click attributes and reaches the insecure styling through CallMethod.
 
+-- The raid has two arrangements (Geometry.lua, GF.RaidMode): "flow" is one header in blocks of five
+-- (GF.headers.raid, `ZenialUIRaidHeader`); "groups" is eight headers with a `groupFilter` each
+-- (GF.groupHeaders[1..8], `ZenialUIRaidHeader<n>`). Only the headers of the current mode are created, and only when
+-- it is first needed; the others of the other mode are hidden by their driver.
 GF.headers, GF.holders, GF.specs = {}, {}, { party = {}, raid = {} }
+GF.groupHeaders = {}
 
 local NAME = { party = "ZenialUIPartyHeader", raid = "ZenialUIRaidHeader" }
 local METHOD = "ZenialChild"
@@ -20,20 +25,29 @@ local DRIVER = "visibility"
 
 -- Runs for every new button. Restricted code: no `function`, no table constructor. The size and the click attributes
 -- are protected, so they are set here, in the secure environment, where they also work in combat; the styling is
--- insecure and goes through the header's method (CallMethod runs it with forceinsecure).
+-- insecure and goes through the header's method (CallMethod runs it with forceinsecure). The click bindings are
+-- the numbered attributes zuiClickCount, zuiClickName<i>, zuiClickValue<i> of the header (Clicks.lua): the snippet
+-- copies them onto the new button, after the two defaults, so a binding wins over a default.
 local SNIPPET = [[
 local header = self:GetParent()
 self:SetWidth(header:GetAttribute("zuiWidth") or 100)
 self:SetHeight(header:GetAttribute("zuiHeight") or 40)
 self:SetAttribute("*type1", "target")
 self:SetAttribute("*type2", "togglemenu")
+local count = header:GetAttribute("zuiClickCount") or 0
+for i = 1, count do
+    local name = header:GetAttribute("zuiClickName" .. i)
+    if name then
+        self:SetAttribute(name, header:GetAttribute("zuiClickValue" .. i))
+    end
+end
 header:CallMethod("ZenialChild", self:GetName())
 ]]
 GF.SNIPPET = SNIPPET
 
 -- The attributes the addon owns, in the order they are written. A nil value clears the attribute.
 local KEYS = { "template", "templateType", "initialConfigFunction", "showParty", "showRaid", "showPlayer", "showSolo",
-    "sortMethod", "groupBy", "groupingOrder", "point", "xOffset", "yOffset", "columnAnchorPoint", "columnSpacing",
+    "groupFilter", "sortMethod", "groupBy", "groupingOrder", "point", "xOffset", "yOffset", "columnAnchorPoint", "columnSpacing",
     "unitsPerColumn", "maxColumns", "zuiWidth", "zuiHeight" }
 
 local values = { party = {}, raid = {} }
@@ -42,8 +56,8 @@ local function report(err)
     GF.report(err)
 end
 
--- Settings -> attribute values of one header (a reused table).
-local function attributes(kind)
+-- Settings -> attribute values of one header (a reused table). `group` is the raid group of a group header.
+local function attributes(kind, group)
     local db = GF.module.db
     local gs, party = db[kind], db.party
     local spec = GF.Spec(kind, gs, kind == "raid" and GF.bracket or "small", GF.specs[kind])
@@ -53,8 +67,16 @@ local function attributes(kind)
         v.showRaid, v.showParty = true, party.useRaidStyle == true
         v.showPlayer = party.showPlayer == true
         v.showSolo = party.useRaidStyle == true and party.showSolo == true
-        v.groupBy, v.groupingOrder, v.sortMethod = GF.SortAttributes(gs.sort)
+        if group then
+            -- one raid group: filtered by number (non-strict filtering matches the subgroup alone), in raid order
+            v.groupFilter = tostring(group)
+            v.groupBy, v.groupingOrder, v.sortMethod = nil, nil, "INDEX"
+        else
+            v.groupFilter = nil
+            v.groupBy, v.groupingOrder, v.sortMethod = GF.SortAttributes(gs.sort)
+        end
     else
+        v.groupFilter = nil
         v.showRaid, v.showParty = false, true
         v.showPlayer, v.showSolo = gs.showPlayer == true, gs.showSolo == true
         v.groupBy, v.groupingOrder, v.sortMethod = nil, nil, "INDEX"
@@ -62,6 +84,10 @@ local function attributes(kind)
     v.point, v.xOffset, v.yOffset = spec.point, spec.xOffset, spec.yOffset
     v.columnAnchorPoint, v.columnSpacing = spec.columnAnchorPoint, spec.columnSpacing
     v.unitsPerColumn, v.maxColumns = spec.unitsPerColumn, spec.maxColumns
+    if group then
+        -- a raid group never has more than five members: one stack, no columns
+        v.columnAnchorPoint, v.unitsPerColumn, v.maxColumns = nil, nil, nil
+    end
     v.zuiWidth, v.zuiHeight = spec.w, spec.h
     return v, spec
 end
@@ -129,39 +155,147 @@ local function adopt(header, child)
     list[#list + 1] = child
 end
 
--- Out of combat only.
-function GF.CreateHeader(kind)
-    assert(not C.inCombat(), "GF.CreateHeader: headers are created out of combat")
+-- Calls fn(header) for every header that exists of `kind` (nil: all): the party header, the flowing raid header and
+-- the group headers in group order.
+function GF.EachHeader(kind, fn)
+    for _, k in ipairs(GF.KINDS) do
+        if kind == nil or kind == k then
+            if GF.headers[k] then
+                fn(GF.headers[k])
+            end
+            if k == "raid" then
+                for g = 1, GF.MAX_GROUPS do
+                    if GF.groupHeaders[g] then
+                        fn(GF.groupHeaders[g])
+                    end
+                end
+            end
+        end
+    end
+end
+
+function GF.HasHeader(kind)
+    if GF.headers[kind] then
+        return true
+    end
+    return kind == "raid" and next(GF.groupHeaders) ~= nil
+end
+
+-- Any header of this kind (they all carry the same size attributes); nil when there is none.
+function GF.AnyHeader(kind)
+    if GF.headers[kind] then
+        return GF.headers[kind]
+    end
+    if kind == "raid" then
+        for g = 1, GF.MAX_GROUPS do
+            if GF.groupHeaders[g] then
+                return GF.groupHeaders[g]
+            end
+        end
+    end
+end
+
+-- Anchors a header to the holder: the corner the frames grow away from, moved along the groups by its column.
+local function place(header, spec, slot)
+    local ox, oy = 0, 0
+    if slot then
+        ox, oy = GF.GroupOffset(spec, slot)
+    end
+    if header.zuiCorner ~= spec.corner or header.zuiOx ~= ox or header.zuiOy ~= oy then
+        header.zuiCorner, header.zuiOx, header.zuiOy = spec.corner, ox, oy
+        header:ClearAllPoints()
+        header:SetPoint(spec.corner, GF.holders[header.zuiKind], spec.corner, ox, oy)
+    end
+end
+
+-- A new header: kind "party" or "raid"; for the raid `group` makes a header of that raid group. Out of combat only.
+local function create(kind, group)
     local holder = GF.holders[kind] or GF.RegisterHolder(kind)
-    local header = CreateFrame("Frame", NAME[kind], holder, "SecureGroupHeaderTemplate")
-    header.zuiKind = kind
+    local name = NAME[kind] .. (group or "")
+    local header = CreateFrame("Frame", name, holder, "SecureGroupHeaderTemplate")
+    header.zuiKind, header.zuiGroup = kind, group
     header[METHOD] = function(self, childName)
         local child = type(childName) == "string" and _G[childName] or nil
         adopt(self, child or findNewChild(self))
     end
-    local v, spec = attributes(kind)
+    local v, spec = attributes(kind, group)
     writeAttributes(header, v)
-    header:ClearAllPoints()
-    header:SetPoint(spec.corner, holder, spec.corner, 0, 0)
-    header.zuiCorner = spec.corner
-    GF.headers[kind] = header
-    GF.ApplyDriver(kind)
+    if GF.WriteHeaderClicks then
+        GF.WriteHeaderClicks(header)
+    end
+    if group then
+        GF.groupHeaders[group] = header
+        place(header, spec, GF.slots and GF.slots[group] or group - 1)
+    else
+        GF.headers[kind] = header
+        place(header, spec, nil)
+    end
     return header
 end
 
--- The visibility driver (out of combat): which header shows for the current group is decided by the client.
-function GF.ApplyDriver(kind)
-    local header = GF.headers[kind]
+-- Creates the headers the current arrangement needs and does not have yet. A header that cannot be made does not keep
+-- the others from being made; the first error is returned for the caller to report. Out of combat only.
+function GF.EnsureHeaders(kind)
+    assert(not C.inCombat(), "GF.EnsureHeaders: headers are created out of combat")
+    local first
+    local function make(group)
+        local ok, err = pcall(create, kind, group)
+        if not ok then
+            first = first or err
+        end
+    end
+    if kind == "raid" and GF.RaidMode(GF.module.db.raid) == "groups" then
+        if GF.UpdateSlots then
+            GF.UpdateSlots()
+        end
+        for g = 1, GF.MAX_GROUPS do
+            if not GF.groupHeaders[g] then
+                make(g)
+            end
+        end
+    elseif not GF.headers[kind] then
+        make(nil)
+    end
+    return first
+end
+
+-- Out of combat only. Raises the error when not a single header of the kind exists afterwards.
+function GF.CreateHeader(kind)
+    assert(not C.inCombat(), "GF.CreateHeader: headers are created out of combat")
+    local err = GF.EnsureHeaders(kind)
+    if err then
+        if not GF.HasHeader(kind) then
+            error(err, 0)
+        end
+        C.LogFailure("groupframes." .. kind, err)
+        report(err)
+    end
+    GF.ApplyDriver(kind)
+    return GF.AnyHeader(kind)
+end
+
+-- The visibility driver of one header (out of combat): which header shows for the current group is decided by the
+-- client; a raid header of the arrangement not in use stays hidden.
+local function drive(header)
     -- a header the preview put away stays away until the preview ends (its driver would show it at once)
-    if not header or header.zuiSuspended then
+    if header.zuiSuspended then
         return
     end
+    local kind = header.zuiKind
     local gs = GF.module.db[kind]
-    local text = gs.enabled and GF.Driver(kind, GF.module.db.party) or "hide"
+    local wanted = gs.enabled
+    if kind == "raid" and (header.zuiGroup ~= nil) ~= (GF.RaidMode(gs) == "groups") then
+        wanted = false
+    end
+    local text = wanted and GF.Driver(kind, GF.module.db.party) or "hide"
     if header.zuiDriver ~= text then
         header.zuiDriver = text
         RegisterStateDriver(header, DRIVER, text)
     end
+end
+
+function GF.ApplyDriver(kind)
+    GF.EachHeader(kind, drive)
 end
 
 -- Sizes of the buttons that exist, and the frames' own restyle. Out of combat.
@@ -177,22 +311,44 @@ local function resizeChildren(kind, spec)
     end
 end
 
--- Applies the settings of one header: attributes, anchor, button size, driver and the room of the holder. Out of
--- combat only (callers use E.AfterCombat).
+-- Anchors the group headers by the columns of their groups (GF.slots). Out of combat only.
+function GF.PlaceGroupHeaders()
+    local spec = GF.specs.raid
+    for g = 1, GF.MAX_GROUPS do
+        local header = GF.groupHeaders[g]
+        if header and GF.holders.raid then
+            place(header, spec, GF.slots[g])
+        end
+    end
+end
+
+-- Applies the settings of one kind: the headers of the current arrangement (created when missing), their
+-- attributes, anchors, button size, drivers and the room of the holder. Out of combat only (callers use
+-- E.AfterCombat).
 function GF.ConfigureHeader(kind)
-    local header = GF.headers[kind]
-    if not header then
+    if not GF.HasHeader(kind) then
         return
     end
-    local v, spec = attributes(kind)
+    local err = GF.EnsureHeaders(kind)
+    if err then
+        C.LogFailure("groupframes." .. kind, err)
+        report(err)
+    end
+    local _, spec = attributes(kind)
     GF.RegisterHolder(kind)
     resizeChildren(kind, spec)
-    writeAttributes(header, v)
-    if header.zuiCorner ~= spec.corner then
-        header.zuiCorner = spec.corner
-        header:ClearAllPoints()
-        header:SetPoint(spec.corner, GF.holders[kind], spec.corner, 0, 0)
+    if kind == "raid" and GF.UpdateSlots then
+        GF.UpdateSlots()
     end
+    GF.EachHeader(kind, function(header)
+        local v = attributes(kind, header.zuiGroup)
+        writeAttributes(header, v)
+        if header.zuiGroup then
+            place(header, spec, GF.slots[header.zuiGroup])
+        else
+            place(header, spec, nil)
+        end
+    end)
     GF.ApplyDriver(kind)
 end
 

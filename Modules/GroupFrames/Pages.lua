@@ -17,6 +17,15 @@ Schema.Page({ id = "groupframes", order = 35, icon = "group", module = "groupfra
 Schema.Add("groupframes", {
     { type = "text", text = L("Die Gruppe und der Raid haben je eine Seite mit Größe, Anordnung, Anzeige und Auren. Wo die Frames stehen, legst du im Layout-Editor fest; Änderungen an Größe und Anordnung wirken im Kampf erst danach.",
         "The party and the raid each have a page with size, arrangement, display and auras. Where the frames sit is set in the layout editor; changes to size and arrangement only take effect after combat.") },
+    { type = "header", label = L("Klickbelegung", "Click casting") },
+    { type = "toggle", path = ROOT .. "clickcast.enabled", protected = true,
+        label = L("Klickbelegung verwenden", "Use click bindings"),
+        desc = L("Legt die Zauber und Aktionen der Seite Klickbelegung auf Mausklicks der Gruppen- und Raidframes; ausgeschaltet gelten nur die Standardklicks.",
+            "Puts the spells and actions of the click casting page on mouse clicks of the party and raid frames; when off only the default clicks apply.") },
+    { type = "toggle", path = ROOT .. "clickcast.unitFrames", protected = true,
+        label = L("Auch auf den Einheitenframes", "Also on the unit frames"),
+        desc = L("Legt dieselben Belegungen auch auf Spieler, Ziel, Fokus, Begleiter und die übrigen Einheitenframes.",
+            "Puts the same bindings on the player, target, focus, pet and the other unit frames.") },
 })
 
 local GROWTH = {
@@ -102,6 +111,21 @@ local function arrangement(kind)
                 "Orders the raid by raid group, by assigned role (tanks, healers, damage) or by class."),
             values = { { "group", L("Raidgruppe", "Raid group") }, { "role", L("Rolle", "Role") },
                 { "class", L("Klasse", "Class") } } }
+        out[#out + 1] = { type = "select", path = base .. "layoutMode", protected = true,
+            label = L("Anordnung der Raidgruppen", "Raid group arrangement"),
+            desc = L("Je Gruppe stellt jede Raidgruppe in eine eigene Spalte, Fließend füllt Blöcke zu fünf; nach Rolle oder Klasse sortiert gilt immer Fließend.",
+                "By group puts every raid group in a column of its own, flowing fills blocks of five; sorted by role or class it is always flowing."),
+            values = { { "groups", L("Je Gruppe", "By group") }, { "flow", L("Fließend", "Flowing") } },
+            disabled = function()
+                return ns.DB.Get(base .. "sort") ~= "group"
+            end }
+        out[#out + 1] = { type = "toggle", path = base .. "hideEmptyGroups", protected = true,
+            label = L("Leere Gruppen ausblenden", "Hide empty groups"),
+            desc = L("Gruppen ohne Mitglieder nehmen keinen Platz ein und die übrigen rücken zusammen; ausgeschaltet behält jede Gruppe ihre feste Spalte.",
+                "Groups without members take no room and the others close up; when off every group keeps its fixed column."),
+            disabled = function()
+                return ns.DB.Get(base .. "sort") ~= "group" or ns.DB.Get(base .. "layoutMode") ~= "groups"
+            end }
     else
         out[#out + 1] = { type = "toggle", path = base .. "showPlayer", protected = true,
             label = L("Mich selbst anzeigen", "Show myself"),

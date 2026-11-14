@@ -42,7 +42,7 @@ local done = {}
 -- Returns true when the frames of this kind were silenced now (false: not created, already done, or deferred to
 -- the end of combat).
 function GF.DisableBlizzard(kind)
-    if done[kind] or not FRAMES[kind] or not GF.headers[kind] then
+    if done[kind] or not FRAMES[kind] or not GF.HasHeader(kind) then
         return false
     end
     local function run()

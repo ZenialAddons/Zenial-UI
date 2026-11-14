@@ -97,24 +97,60 @@ function GF.EndPreviewFrame(frame)
     frame:Hide()
 end
 
+local function suspend(header)
+    if not header.zuiSuspended then
+        header.zuiSuspended = true
+        header.zuiDriver = nil
+        C.guard("gf.driver", _G.UnregisterStateDriver, header, DRIVER)
+        header:Hide()
+    end
+end
+
 local function suspendHeaders()
-    for _, header in pairs(GF.headers) do
-        if not header.zuiSuspended then
-            header.zuiSuspended = true
-            header.zuiDriver = nil
-            C.guard("gf.driver", _G.UnregisterStateDriver, header, DRIVER)
-            header:Hide()
+    GF.EachHeader(nil, suspend)
+end
+
+local function resumeHeaders()
+    for _, kind in ipairs(GF.KINDS) do
+        local any = false
+        GF.EachHeader(kind, function(header)
+            if header.zuiSuspended then
+                header.zuiSuspended = nil
+                any = true
+            end
+        end)
+        if any then
+            GF.ApplyDriver(kind)
         end
     end
 end
 
-local function resumeHeaders()
-    for kind, header in pairs(GF.headers) do
-        if header.zuiSuspended then
-            header.zuiSuspended = nil
-            GF.ApplyDriver(kind)
-        end
+-- The fake raid group of a preview unit: five per group by the index of the raid unit (a party shown with the raid
+-- frames is group 1).
+local function groupOf(key)
+    local n = tonumber(string.match(key, "^raid(%d+)$"))
+    if not n then
+        return 1
     end
+    local g = math.ceil(n / 5)
+    return g > GF.MAX_GROUPS and GF.MAX_GROUPS or g
+end
+GF.PreviewGroupOf = groupOf
+
+local groups, rows, slots = {}, {}, {}
+
+-- Offsets of every preview frame of the raid arranged by groups: one column per group (GF.GroupSlots), the members
+-- of a group one below the other.
+local function groupedOffsets(spec, keys, hide)
+    local populated = {}
+    for g = 1, GF.MAX_GROUPS do
+        populated[g], rows[g] = false, 0
+    end
+    for i = 1, #keys do
+        groups[i] = groupOf(keys[i])
+        populated[groups[i]] = true
+    end
+    GF.GroupSlots(populated, hide, slots)
 end
 
 local function show(kind, keys)
@@ -122,9 +158,20 @@ local function show(kind, keys)
     local spec = GF.Spec(kind, gs, GF.bracket, pspec[kind])
     local holder = GF.holders[kind]
     local frames = GF.previews[kind]
+    local grouped = kind == "raid" and spec.mode == "groups"
+    if grouped then
+        groupedOffsets(spec, keys, gs.hideEmptyGroups ~= false)
+    end
     for i = 1, #keys do
         local frame = ensureFrame(kind, i)
-        local x, y = GF.Offset(spec, i)
+        local x, y
+        if grouped then
+            local g = groups[i]
+            x, y = GF.SlotOffset(spec, slots[g], rows[g])
+            rows[g] = rows[g] + 1
+        else
+            x, y = GF.Offset(spec, i)
+        end
         frame:ClearAllPoints()
         frame:SetPoint(spec.corner, holder, spec.corner, x, y)
         frame:SetSize(spec.w, spec.h)
@@ -188,7 +235,7 @@ function GF.StopPreview()
     GF.UpdateBracket()
     resumeHeaders()
     for _, kind in ipairs(GF.KINDS) do
-        if GF.headers[kind] then
+        if GF.HasHeader(kind) then
             GF.ConfigureHeader(kind)
         end
     end

@@ -23,6 +23,7 @@ local GROUP = {
 }
 
 GF.CAPACITY = { small = 10, medium = 25, large = 40 }
+GF.MAX_GROUPS = MAX_COLUMNS
 GF.BRACKETS = { "small", "medium", "large" }
 
 -- The direction of the members along the stack: vertical stacks grow DOWN or UP, horizontal ones RIGHT or LEFT.
@@ -61,9 +62,19 @@ function GF.FrameSize(kind, gs, bracket)
     return gs.width, gs.height
 end
 
+-- How the raid is arranged: "groups" (one header per raid group, one column or row each) or "flow" (one header in
+-- blocks of five). Sorting by role or class mixes the groups, so it always means "flow".
+function GF.RaidMode(gs)
+    if gs.sort ~= "group" or gs.layoutMode == "flow" then
+        return "flow"
+    end
+    return "groups"
+end
+
 -- Fills `out` (a table the caller keeps; nothing is allocated when it is reused) with the arrangement:
 --   w, h              frame size
---   capacity, perColumn, columns
+--   capacity, perColumn, columns   (columns: the room of the holder; with "groups" and hideEmptyGroups off all eight)
+--   mode             raid only: "groups" or "flow" (GF.RaidMode)
 --   holderW, holderH  the room the holder reserves: every frame of the bracket
 --   corner            the corner of the holder the frames grow away from
 --   mdx, mdy, gdx, gdy  sign of the member and group direction; mstep, gstep: distance of two members / groups
@@ -83,8 +94,12 @@ function GF.Spec(kind, gs, bracket, out)
     end
     local perColumn = capacity < PER_COLUMN and capacity or PER_COLUMN
     local columns = ceil(capacity / PER_COLUMN)
+    local mode = kind == "raid" and GF.RaidMode(gs) or nil
+    if mode == "groups" and gs.hideEmptyGroups == false then
+        columns = MAX_COLUMNS
+    end
 
-    out.kind, out.bracket, out.orientation = kind, bracket, orientation
+    out.kind, out.bracket, out.orientation, out.mode = kind, bracket, orientation, mode
     out.w, out.h, out.spacing = w, h, spacing
     out.capacity, out.perColumn, out.columns = capacity, perColumn, columns
     local vertical = member[3] == "vertical"
@@ -114,13 +129,51 @@ function GF.Spec(kind, gs, bracket, out)
     return out
 end
 
--- Offset of frame number `index` (1-based) from the holder corner, as the header places it. Returns x, y.
+-- Offset of the frame in row `row` (0-based, along the members) of the column `slot` (0-based, along the groups) from
+-- the holder corner, as the header places it. Returns x, y.
+function GF.SlotOffset(spec, slot, row)
+    local m, g = row * spec.mstep, slot * spec.gstep
+    return spec.mdx * m + spec.gdx * g, spec.mdy * m + spec.gdy * g
+end
+
+-- Offset of frame number `index` (1-based) of the single flowing header from the holder corner. Returns x, y.
 function GF.Offset(spec, index)
     local i = index - 1
     local column = floor(i / spec.perColumn)
-    local row = i - column * spec.perColumn
-    local m, g = row * spec.mstep, column * spec.gstep
-    return spec.mdx * m + spec.gdx * g, spec.mdy * m + spec.gdy * g
+    return GF.SlotOffset(spec, column, i - column * spec.perColumn)
+end
+
+-- Where the header of a raid group sits: the offset of its column from the holder corner.
+function GF.GroupOffset(spec, slot)
+    return GF.SlotOffset(spec, slot, 0)
+end
+
+-- The column of every raid group (0-based, slot[1..8]). `populated[g]` says which groups have members. With
+-- `hide` the populated groups close up in group order and the empty ones follow after them (so a member who joins
+-- later, also in combat, appears in a free column and never on top of another group); without it every group has
+-- the column of its number. Fills and returns `out`.
+function GF.GroupSlots(populated, hide, out)
+    out = out or {}
+    if hide == false then
+        for g = 1, MAX_COLUMNS do
+            out[g] = g - 1
+        end
+        return out
+    end
+    local n = 0
+    for g = 1, MAX_COLUMNS do
+        if populated[g] then
+            out[g] = n
+            n = n + 1
+        end
+    end
+    for g = 1, MAX_COLUMNS do
+        if not populated[g] then
+            out[g] = n
+            n = n + 1
+        end
+    end
+    return out
 end
 
 -- Sorting of the raid header: attributes for `raid.sort`.

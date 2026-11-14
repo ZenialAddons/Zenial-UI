@@ -21,14 +21,15 @@ function UF.CreateChrome(frame)
     frame.zuiChromes = {}
 end
 
--- One panel per edge side: the edge cannot move, so a mirrored frame uses the other panel.
+-- One panel per edge side: the edge cannot move, so a mirrored frame uses the other panel. `cfg.shadow = false` leaves
+-- the drop shadow out (the group frames: many frames close together); every other frame keeps it.
 local function chromeFor(frame, side)
     local chrome = frame.zuiChromes[side]
     if not chrome then
         chrome = CreateFrame("Frame", nil, frame)
         chrome:SetAllPoints(frame)
         chrome:SetFrameLevel(frame:GetFrameLevel())
-        D.panel(chrome, { edge = side })
+        D.panel(chrome, { edge = side, shadow = frame.zuiCfg.shadow })
         frame.zuiChromes[side] = chrome
     end
     return chrome

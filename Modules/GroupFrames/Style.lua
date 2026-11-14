@@ -36,6 +36,7 @@ local function newCfg()
         status = { combat = false, resting = false, leader = false, assist = false, state = false, pvp = false },
         healPrediction = false, lowHealth = { enabled = false, threshold = 0.35 },
         mirror = false,
+        shadow = false, -- no drop shadow: up to 40 frames sit close together (UF.CreateChrome honours it)
     }
 end
 
@@ -86,7 +87,7 @@ end
 
 -- The size the buttons of a header really have: what its configuration snippet gives a new button.
 function GF.AppliedSize(kind)
-    local header = GF.headers[kind]
+    local header = GF.AnyHeader(kind)
     local w = header and header:GetAttribute("zuiWidth")
     local h = header and header:GetAttribute("zuiHeight")
     if type(w) == "number" and type(h) == "number" then

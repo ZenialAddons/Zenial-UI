@@ -11,7 +11,7 @@ local RegisterUnitWatch, UnregisterUnitWatch = RegisterUnitWatch, UnregisterUnit
 -- The unit frame element library (ARCHITECTURE section 9). A unit frame is a SecureUnitButtonTemplate button
 -- plus a list of elements; one OnEvent script per frame dispatches through prebuilt per-event arrays, so a
 -- unit event costs a table lookup and one call per interested element and allocates nothing.
-local UF = { elements = {}, frames = {}, owner = "unitframes", tickInterval = 0.25 }
+local UF = { elements = {}, frames = {}, singles = {}, owner = "unitframes", tickInterval = 0.25 }
 ns.UF = UF
 
 local TICK_KEY = "zui_uf_tick"
@@ -360,6 +360,15 @@ function UF.Spawn(key, unit, holder, cfg, elementNames)
     frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
 
     build(frame, cfg, elementNames)
+
+    -- the frames made by Spawn, for the click bindings of the group frames module (UF.OnSpawn is its hook)
+    UF.singles[#UF.singles + 1] = frame
+    if UF.OnSpawn then
+        local ok, err = pcall(UF.OnSpawn, frame)
+        if not ok then
+            report(err)
+        end
+    end
 
     if unit == "player" then
         frame:Show()

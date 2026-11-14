@@ -45,7 +45,7 @@ end
 
 -- Creates the header of one kind (once) and silences Blizzard's frames when it worked. Out of combat.
 local function createKind(kind)
-    if GF.headers[kind] then
+    if GF.HasHeader(kind) then
         GF.ConfigureHeader(kind)
         return
     end
@@ -62,7 +62,7 @@ local function applyEnabled(kind)
     E.AfterCombat("zui_gf_toggle_" .. kind, function()
         if M.db[kind].enabled then
             createKind(kind)
-        elseif GF.headers[kind] then
+        elseif GF.HasHeader(kind) then
             GF.ApplyDriver(kind)
         end
         GF.RefreshPreview()
@@ -72,7 +72,7 @@ end
 -- Header attributes, sizes, anchors and drivers: protected, so after combat.
 local function configure(kind)
     E.AfterCombat("zui_gf_configure_" .. kind, function()
-        if GF.headers[kind] then
+        if GF.HasHeader(kind) then
             GF.ConfigureHeader(kind)
         end
         GF.RefreshPreview()
@@ -127,13 +127,19 @@ local function onCombatStart()
     GF.StopPreview()
 end
 
--- The group changed: another bracket changes the size of the raid frames, after combat when need be.
+-- The group changed: another bracket changes the size of the raid frames, and another set of populated raid groups
+-- the columns of the group headers; both after combat when need be.
 local function onRoster()
+    local slots = GF.UpdateSlots()
     if GF.UpdateBracket() then
         E.AfterCombat("zui_gf_bracket", function()
-            if GF.headers.raid then
+            if GF.HasHeader("raid") then
                 GF.ConfigureHeader("raid")
             end
+        end)
+    elseif slots then
+        E.AfterCombat("zui_gf_slots", function()
+            GF.PlaceGroupHeaders()
         end)
     end
 end
@@ -143,11 +149,13 @@ end
 function M:OnEnable()
     requireClient()
     GF.UpdateBracket()
+    GF.UpdateSlots()
     for _, kind in ipairs(GF.KINDS) do
         if self.db[kind].enabled then
             createKind(kind)
         end
     end
+    GF.StartClicks()
     self:On("GROUP_ROSTER_UPDATE", onRoster)
     self:On("PLAYER_ENTERING_WORLD", onRoster)
     self:On("READY_CHECK_FINISHED", GF.StartReadyHold)
@@ -161,7 +169,7 @@ end
 
 -- Settings that change a protected property (attributes, sizes, anchors, drivers, the room of the holder).
 local PROTECTED = { width = true, height = true, spacing = true, orientation = true, growth = true,
-    groupGrowth = true, sort = true, sizes = true }
+    groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true }
 local PARTY_WIDE = { showPlayer = true, showSolo = true, useRaidStyle = true }
 
 function M:OnSettings(path)
@@ -171,6 +179,11 @@ function M:OnSettings(path)
             configure(kind)
             restyle(kind)
         end
+        GF.ClicksChanged()
+        return
+    end
+    if string.find(path, "^modules%.groupframes%.click") then
+        GF.ClicksChanged()
         return
     end
     local kind, rest = string.match(path, "^modules%.groupframes%.([^%.]+)%.?(.*)$")
