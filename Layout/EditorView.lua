@@ -1,0 +1,395 @@
+local ADDON, ns = ...
+
+local D, Layout, Pixel = ns.D, ns.Layout, ns.Pixel
+local Editor = ns.Editor
+local Geo = Editor.Geo
+
+local floor, abs = math.floor, math.abs
+local format = string.format
+
+-- The visible part of the layout editor: a stage over the whole root with one mover overlay per layout item,
+-- resize handles for the selected item, the grid and the snap guides. Built on the first Open, not at load.
+local View = { gridOn = false, spacing = 8, selected = nil }
+Editor.View = View
+
+local LEVEL = { overlay = 10, selected = 40, handle = 60, guide = 80, toolbar = 100 }
+View.LEVEL = LEVEL
+
+local stage, dim, gridFrame, guideFrame
+local overlays = {}
+local gridLines, guideX, guideY = {}, {}, {}
+local gridShown, guideShownX, guideShownY = 0, 0, 0
+local canvasLines = {}
+local handles = {}
+
+function View.Stage()
+    return stage
+end
+
+function View.Overlay(id)
+    return overlays[id]
+end
+
+-- Hairlines ------------------------------------------------------------------------------------------------------------
+
+local function restyleLine(t)
+    local r, g, b = D.color(t.zuiKey)
+    t:SetColorTexture(r, g, b, t.zuiAlpha)
+    if t.zuiVertical then
+        t:SetWidth(Pixel.px(1))
+    else
+        t:SetHeight(Pixel.px(1))
+    end
+end
+
+local function newLine(parent, vertical, key, alpha)
+    local t = parent:CreateTexture(nil, "BORDER")
+    if t.SetSnapToPixelGrid then
+        t:SetSnapToPixelGrid(true)
+        t:SetTexelSnappingBias(0)
+    end
+    t.zuiVertical, t.zuiKey, t.zuiAlpha = vertical, key, alpha
+    D.register(t, restyleLine)
+    restyleLine(t)
+    return t
+end
+
+local function placeLine(t, position)
+    t:ClearAllPoints()
+    if t.zuiVertical then
+        t:SetPoint("TOPLEFT", stage, "TOPLEFT", position, 0)
+        t:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", position, 0)
+    else
+        t:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", 0, position)
+        t:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", 0, position)
+    end
+    t.zuiPosition = position
+    t:Show()
+end
+
+-- Grid --------------------------------------------------------------------------------------------------------------------
+
+local function gridLine(index, vertical, key, alpha)
+    local t = gridLines[index]
+    if not t then
+        t = newLine(gridFrame, vertical, key, alpha)
+        gridLines[index] = t
+    end
+    if t.zuiVertical ~= vertical or t.zuiKey ~= key or t.zuiAlpha ~= alpha then
+        t.zuiVertical, t.zuiKey, t.zuiAlpha = vertical, key, alpha
+        t:SetWidth(0)
+        t:SetHeight(0)
+        restyleLine(t)
+    end
+    return t
+end
+
+local function drawGrid()
+    local used = 0
+    if View.gridOn then
+        local env = Geo.env()
+        local step = View.spacing * Geo.gridStride(env, View.spacing)
+        local W, H = env.W, env.H
+        for _, vertical in ipairs({ true, false }) do
+            local limit = vertical and W or H
+            local centre = limit / 2
+            local i = 1
+            while i * step < limit do
+                local position = i * step
+                if abs(position - centre) > 0.01 then
+                    used = used + 1
+                    placeLine(gridLine(used, vertical, "lineStrong", 0.45), Pixel.snap(position))
+                end
+                i = i + 1
+            end
+            used = used + 1
+            placeLine(gridLine(used, vertical, "muted", 0.55), Pixel.snap(centre))
+        end
+    end
+    for i = used + 1, gridShown do
+        gridLines[i]:Hide()
+    end
+    gridShown = used
+end
+
+function View.SetGrid(on, spacing)
+    View.gridOn = on == true
+    if spacing then
+        View.spacing = spacing
+    end
+    if stage then
+        drawGrid()
+    end
+end
+
+-- The canvas edges are drawn when the HUD canvas is narrower than the screen.
+local function drawCanvas()
+    local env = Geo.env()
+    local left, width = Geo.frame("hud", env)
+    local wide = env.W - width > 1
+    for i = 1, 2 do
+        local t = canvasLines[i]
+        if wide then
+            placeLine(t, Pixel.snap(i == 1 and left or left + width))
+        else
+            t:Hide()
+        end
+    end
+end
+
+-- Guides ----------------------------------------------------------------------------------------------------------------------
+
+local function showGuides(pool, list, shown, vertical)
+    local count = 0
+    if list then
+        for i = 1, #list do
+            count = count + 1
+            local t = pool[count]
+            if not t then
+                t = newLine(guideFrame, vertical, "accent", 0.9)
+                pool[count] = t
+            end
+            placeLine(t, Pixel.snap(list[i]))
+        end
+    end
+    for i = count + 1, shown do
+        pool[i]:Hide()
+    end
+    return count
+end
+
+-- Accent hairlines across the screen for the active snap lines (lists of root-unit positions or nil).
+function View.ShowGuides(gx, gy)
+    if not stage then
+        return
+    end
+    guideShownX = showGuides(guideX, gx, guideShownX, true)
+    guideShownY = showGuides(guideY, gy, guideShownY, false)
+end
+
+function View.HideGuides()
+    View.ShowGuides(nil, nil)
+end
+
+-- Overlays ---------------------------------------------------------------------------------------------------------------------
+
+local function styleOverlay(o)
+    local selected = View.selected == o.zuiId
+    local panel = o.zuiPanel
+    local r, g, b = D.color(selected and "accent" or "lineStrong")
+    panel:SetBorderColor(r, g, b, selected and 1 or 0.9)
+    panel:SetBackgroundAlpha(o.zuiHidden and 0.14 or (selected and 0.5 or 0.3))
+    o:SetAlpha(o.zuiHidden and 0.6 or 1)
+    o:SetFrameLevel(stage:GetFrameLevel() + (selected and LEVEL.selected or LEVEL.overlay))
+    o.zuiTitle:SetTextColor(D.color(selected and "accent" or "text"))
+    o.zuiEye:SetShown(o.zuiHidden == true)
+end
+
+local function createOverlay(item)
+    local id = item.id
+    local o = CreateFrame("Frame", "ZenialUIEditorOverlay_" .. id, stage)
+    o.zuiId = id
+    o:EnableMouse(true)
+    o:EnableMouseWheel(true)
+    o:SetFrameLevel(stage:GetFrameLevel() + LEVEL.overlay)
+    o.zuiPanel = D.panel(o, { surface = "raised", shadow = false })
+    o.zuiTitle = D.text(o, "strong", "small")
+    o.zuiTitle:SetJustifyH("LEFT")
+    o.zuiTitle:SetWordWrap(false)
+    o.zuiTitle:SetPoint("TOPLEFT", o, "TOPLEFT", 5, -4)
+    o.zuiTitle:SetPoint("TOPRIGHT", o, "TOPRIGHT", -5, -4)
+    o.zuiTitle:SetText(item.spec.title or id)
+    o.zuiSize = D.text(o, "number", "tiny")
+    o.zuiSize:SetJustifyH("LEFT")
+    o.zuiSize:SetTextColor(D.color("muted"))
+    o.zuiSize:SetPoint("TOPLEFT", o.zuiTitle, "BOTTOMLEFT", 0, -1)
+    o.zuiEye = CreateFrame("Button", nil, o)
+    o.zuiEye:SetSize(22, 22)
+    o.zuiEye:SetPoint("CENTER", o, "CENTER", 0, 0)
+    o.zuiEye:SetFrameLevel(o:GetFrameLevel() + 2)
+    local icon = o.zuiEye:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints(o.zuiEye)
+    D.setIcon(icon, "eyeoff")
+    icon:SetVertexColor(D.color("muted"))
+    o.zuiEye:SetScript("OnClick", function()
+        Editor.OnEye(id)
+    end)
+    o:SetScript("OnMouseDown", function(_, button)
+        if button == "LeftButton" then
+            Editor.OnOverlayDown(id)
+        end
+    end)
+    o:SetScript("OnMouseUp", function()
+        Editor.OnMouseUp()
+    end)
+    o:SetScript("OnMouseWheel", function(_, delta)
+        Editor.OnWheel(id, delta)
+    end)
+    D.register(o, styleOverlay)
+    overlays[id] = o
+    return o
+end
+
+-- Puts the overlay of `item` where Layout.Apply puts the holder for the state `st` (point, anchor, x, y, w, h,
+-- scale, hidden). The geometry comes from the layout data, never from the holder.
+function View.Place(item, st)
+    local o = overlays[item.id] or createOverlay(item)
+    local l, b, ew, eh, _, _, w, h = Geo.resolve(item, st, Geo.env())
+    o:ClearAllPoints()
+    o:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", l, b)
+    o:SetSize(ew, eh)
+    local rect = o.zuiRect
+    if not rect then
+        rect = {}
+        o.zuiRect = rect
+    end
+    rect.l, rect.b, rect.r, rect.t = l, b, l + ew, b + eh
+    o.zuiSize:SetText(format("%d × %d", floor(w + 0.5), floor(h + 0.5)))
+    o.zuiHidden = st.hidden == true
+    o:Show()
+    styleOverlay(o)
+    return o
+end
+
+-- Rectangles { l, b, r, t } of the visible items except `exceptId`, for snapping.
+function View.Rects(exceptId)
+    local out = {}
+    local items = Layout.Items()
+    for i = 1, #items do
+        local o = overlays[items[i].id]
+        if o and o.zuiId ~= exceptId and not o.zuiHidden and o.zuiRect then
+            out[#out + 1] = o.zuiRect
+        end
+    end
+    return out
+end
+
+-- Handles --------------------------------------------------------------------------------------------------------------------
+
+local function createHandles()
+    local specs = {
+        { kind = "right", w = 6, h = 28, point = "RIGHT" },
+        { kind = "bottom", w = 28, h = 6, point = "BOTTOM" },
+        { kind = "corner", w = 12, h = 12, point = "BOTTOMRIGHT" },
+    }
+    for i = 1, #specs do
+        local spec = specs[i]
+        local f = CreateFrame("Frame", nil, stage)
+        f:SetSize(spec.w, spec.h)
+        f:EnableMouse(true)
+        f:SetFrameLevel(stage:GetFrameLevel() + LEVEL.handle)
+        f.zuiFill = f:CreateTexture(nil, "OVERLAY")
+        f.zuiFill:SetAllPoints(f)
+        f.zuiFill:SetColorTexture(D.color("accent"))
+        D.register(f, function(self)
+            self.zuiFill:SetColorTexture(D.color("accent"))
+        end)
+        f.zuiKind, f.zuiPoint = spec.kind, spec.point
+        f:SetScript("OnMouseDown", function(_, button)
+            if button == "LeftButton" then
+                Editor.OnHandleDown(spec.kind)
+            end
+        end)
+        f:SetScript("OnMouseUp", function()
+            Editor.OnMouseUp()
+        end)
+        f:Hide()
+        handles[#handles + 1] = f
+    end
+end
+
+local function placeHandles()
+    local o = View.selected and overlays[View.selected]
+    local item = View.selected and Layout.Item(View.selected)
+    local show = o ~= nil and item.spec.resizable == true
+    for i = 1, #handles do
+        local f = handles[i]
+        f:ClearAllPoints()
+        if show then
+            f:SetPoint("CENTER", o, f.zuiPoint, 0, 0)
+        end
+        f:SetShown(show)
+    end
+end
+
+function View.SetSelected(id)
+    local previous = View.selected
+    View.selected = id
+    local old, new = previous and overlays[previous], id and overlays[id]
+    if old then
+        styleOverlay(old)
+    end
+    if new then
+        styleOverlay(new)
+    end
+    placeHandles()
+end
+
+-- Stage ------------------------------------------------------------------------------------------------------------------------
+
+function View.Build()
+    if stage then
+        return stage
+    end
+    stage = CreateFrame("Frame", "ZenialUIEditor", ns.Root)
+    stage:SetAllPoints(ns.Root)
+    stage:SetFrameStrata("FULLSCREEN_DIALOG")
+    stage:SetFrameLevel(1)
+    stage:Hide()
+    dim = stage:CreateTexture(nil, "BACKGROUND")
+    dim:SetAllPoints(stage)
+    dim:SetColorTexture(D.color("black"))
+    dim:SetAlpha(0.28)
+    gridFrame = CreateFrame("Frame", nil, stage)
+    gridFrame:SetAllPoints(stage)
+    gridFrame:SetFrameLevel(2)
+    guideFrame = CreateFrame("Frame", nil, stage)
+    guideFrame:SetAllPoints(stage)
+    guideFrame:SetFrameLevel(LEVEL.guide)
+    for i = 1, 2 do
+        canvasLines[i] = newLine(gridFrame, true, "accent", 0.3)
+    end
+    createHandles()
+    stage:SetScript("OnKeyDown", function(self, key)
+        Editor.OnKey(self, key)
+    end)
+    return stage
+end
+
+-- Creates missing overlays and places every overlay (except the one being dragged) from the layout data.
+function View.Refresh()
+    if not stage then
+        return
+    end
+    local items = Layout.Items()
+    local skip = Editor.DraggedId and Editor.DraggedId()
+    for i = 1, #items do
+        local item = items[i]
+        if item.id ~= skip then
+            local point, anchor, x, y, w, h, scale, hidden = Layout.Get(item.id)
+            View.Place(item, { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale,
+                hidden = hidden })
+        end
+    end
+    drawGrid()
+    drawCanvas()
+    placeHandles()
+end
+
+-- Counts and positions for the tests and the status line: grid lines shown, the guide positions.
+function View.Stats()
+    local gx, gy = {}, {}
+    for i = 1, guideShownX do
+        gx[i] = guideX[i].zuiPosition
+    end
+    for i = 1, guideShownY do
+        gy[i] = guideY[i].zuiPosition
+    end
+    return { gridLines = gridShown, guidesX = gx, guidesY = gy, overlays = (function()
+        local n = 0
+        for _ in pairs(overlays) do
+            n = n + 1
+        end
+        return n
+    end)() }
+end

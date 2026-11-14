@@ -104,6 +104,13 @@ function Pixel.snap(v)
     return n / K
 end
 
+-- Rounds a root-unit offset to whole physical pixels. Unlike snap, a tiny value becomes 0: offsets are
+-- positions, not lengths.
+function Pixel.round(v)
+    local K = state.K
+    return floor(v * K + 0.5) / K
+end
+
 function Pixel.K()
     return state.K
 end

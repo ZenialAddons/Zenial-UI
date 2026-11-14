@@ -205,7 +205,7 @@ local function applyItem(item, W, H, CW, combat)
     if y < loY then
         y = loY
     end
-    x, y = Pixel.snap(x), Pixel.snap(y)
+    x, y = Pixel.round(x), Pixel.round(y)
     -- Snapping may round half a pixel over the edge: move back by one pixel.
     local pixel = Pixel.px(1)
     local eps = pixel * 0.01
