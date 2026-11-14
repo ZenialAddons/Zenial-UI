@@ -17,8 +17,18 @@ Core\DB.lua
 Core\Modules.lua
 Core\Situation.lua
 Core\Serialize.lua
+Core\ProbeChecks.lua
+Core\ProbeContext.lua
+Core\Probe.lua
 
 # Design
+Design\Tokens.lua
+Design\Pixel.lua
+Design\Fonts.lua
+Design\Themes.lua
+Design\Widgets.lua
+Design\WidgetBars.lua
+Design\Anim.lua
 
 # Layout
 

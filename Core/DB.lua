@@ -356,6 +356,9 @@ function DB.Resolve()
         char.profile = DEFAULT_PROFILE
     end
     activate(char.profile)
+    -- activate builds a new DB.profile table, and the design layer (theme, pixel root) was set up from the
+    -- one that Validate built: consumers re-fetch on this message.
+    E.Fire("ZUI_PROFILE_CHANGED", char.profile)
 end
 
 function DB.Char()
