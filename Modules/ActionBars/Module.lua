@@ -1,0 +1,367 @@
+local ADDON, ns = ...
+
+local C, E, AB, L = ns.C, ns.E, ns.AB, ns.L
+
+-- The action bars module: up to eight bars of own secure buttons that take over the slots, key bindings and look
+-- of Blizzard's main and multi bars. Turning the module off needs a reload (no OnDisable).
+local M = ns.Modules.New("actionbars", {
+    title = L("Aktionsleisten", "Action bars"),
+    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Tastenanzeige, Abklingzeiten und Proc-Hervorhebung; ersetzt Blizzards Leisten.",
+        "Up to eight own action bars with paging, key display, cooldowns and proc highlights; replaces Blizzard's bars."),
+    group = "combat",
+    default = true,
+    conflicts = { "Bartender4", "Dominos", "ElvUI" },
+})
+AB.module = M
+
+M.passive = false -- true while the client uses the gamepad interface
+
+-- Events ---------------------------------------------------------------------------------------------------------------------
+-- File-level functions only: the hot handlers allocate nothing.
+
+local function onCooldown()
+    E.NextFrame("zui_ab_cd", AB.CooldownPass)
+end
+
+local function onUsable()
+    E.NextFrame("zui_ab_usable", AB.UsablePass)
+end
+
+local function onState()
+    E.NextFrame("zui_ab_state", AB.StatePass)
+end
+
+local function onFull()
+    E.NextFrame("zui_ab_full", AB.RefreshAll)
+end
+
+local function onSlot(_, slot)
+    AB.SlotChanged(slot)
+end
+
+local function onRange(_, slot, inRange, checksRange)
+    AB.RangeChanged(slot, inRange, checksRange)
+end
+
+local function setProc(spell, on)
+    if type(spell) ~= "number" or C.secret(spell) then
+        return
+    end
+    local buttons = AB.spellMap[spell]
+    if buttons then
+        for i = 1, #buttons do
+            AB.SetProc(buttons[i], on)
+        end
+    end
+end
+
+local function onGlowShow(_, spell)
+    setProc(spell, true)
+end
+
+local function onGlowHide(_, spell)
+    setProc(spell, false)
+end
+
+local function onBindings()
+    AB.UpdateHotkeys()
+    E.AfterCombat("zui_ab_bindings", AB.MirrorBindings)
+end
+
+local function lockCheck()
+    AB.Defer("zui_ab_lock", AB.ApplyLock)
+end
+
+local function onCvar()
+    E.NextFrame("zui_ab_lockcheck", lockCheck)
+end
+
+local function onGridShow()
+    AB.SetGrid(true)
+end
+
+local function onGridHide()
+    AB.SetGrid(false)
+end
+
+-- The editor's previews end synchronously when combat starts; this one is visual only, so it needs no deferral.
+local function onCombatStart()
+    AB.SetPreview(false)
+    AB.ApplyAlphaAll()
+end
+
+local function onCombatEnd()
+    AB.noted = false
+    AB.ApplyAlphaAll()
+end
+
+local function onEditor(_, open)
+    AB.SetPreview(open == true)
+end
+
+local function relayout()
+    for n = 1, AB.NUM_BARS do
+        local bar = AB.bars[n]
+        if bar and bar.active then
+            AB.LayoutBar(bar)
+        end
+    end
+    AB.RestyleAll()
+end
+
+local function onScale()
+    AB.Defer("zui_ab_scale", relayout)
+end
+
+-- Diagnostics of the paging conditions: the client says which bonus bar page is current; the main bar should be on
+-- it. A mismatch is recorded once for the diagnostics page, so a probe result can correct AB.PAGE_CONDITIONS.
+local function checkPaging()
+    local bar = AB.bars[1]
+    if not (bar and bar.active) or type(C_ActionBar.HasBonusActionBar) ~= "function" then
+        return
+    end
+    if C_ActionBar.HasBonusActionBar() ~= true or C_ActionBar.GetActionBarPage() ~= 1 then
+        return
+    end
+    local expected, page = C_ActionBar.GetBonusBarIndex(), bar.header:GetAttribute("zuipage")
+    if expected ~= page then
+        local note = tostring(expected) .. "/" .. tostring(page)
+        if AB.pagingNote ~= note then
+            AB.pagingNote = note
+            C.LogFailure("actionbars.paging.mismatch", "client bonus bar page " .. tostring(expected)
+                .. ", main bar page " .. tostring(page))
+        end
+    end
+end
+
+local function onBonus()
+    onFull()
+    E.NextFrame("zui_ab_paging", checkPaging)
+end
+
+-- The gamepad interface ----------------------------------------------------------------------------------------------------
+
+local function isGamepad()
+    local style = C.guard("actionbars.style", C_InputInterfaceStyle.GetCurrentStyle)
+    local kinds = Enum and Enum.InputDeviceInterfaceType
+    return style ~= nil and kinds ~= nil and style == kinds.Gamepad
+end
+
+local PASSIVE_REASON = L("Die Gamepad-Oberfläche ist aktiv: Die Aktionsleisten bleiben passiv und lassen Blizzards Leisten unberührt.",
+    "The gamepad interface is active: the action bars stay passive and leave Blizzard's bars alone.")
+
+local started = false
+
+local function register(self)
+    self:On("ACTIONBAR_SLOT_CHANGED", onSlot)
+    self:On("ACTIONBAR_UPDATE_COOLDOWN", onCooldown)
+    self:On("ACTIONBAR_UPDATE_USABLE", onUsable)
+    self:On("ACTION_USABLE_CHANGED", onUsable)
+    self:On("SPELL_UPDATE_USABLE", onUsable)
+    self:On("ACTIONBAR_UPDATE_STATE", onState)
+    self:On("START_AUTOREPEAT_SPELL", onState)
+    self:On("STOP_AUTOREPEAT_SPELL", onState)
+    self:On("PLAYER_ENTER_COMBAT", onState)
+    self:On("PLAYER_LEAVE_COMBAT", onState)
+    self:On("PLAYER_EQUIPMENT_CHANGED", onState)
+    self:On("SPELL_UPDATE_CHARGES", onState)
+    self:On("BAG_UPDATE_DELAYED", onState)
+    self:On("ACTION_RANGE_CHECK_UPDATE", onRange)
+    self:On("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", onGlowShow)
+    self:On("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", onGlowHide)
+    self:On("ACTIONBAR_SHOWGRID", onGridShow)
+    self:On("ACTIONBAR_HIDEGRID", onGridHide)
+    self:On("UPDATE_BINDINGS", onBindings)
+    self:On("PLAYER_ENTERING_WORLD", onFull)
+    self:On("UPDATE_SHAPESHIFT_FORM", onFull)
+    self:On("UPDATE_BONUS_ACTIONBAR", onBonus)
+    self:On("CVAR_UPDATE", onCvar)
+    self:On("PLAYER_REGEN_DISABLED", onCombatStart)
+    self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
+    self:On("ZUI_EDITOR", onEditor)
+    self:On("ZUI_SCALE_CHANGED", onScale)
+end
+
+-- Builds the bars, checks them, and only then silences Blizzard's. Returns true, or false and the reason.
+local function build()
+    AB.passive = false
+    AB.ApplyAll()
+    local ok, why, enabled = AB.SelfCheck()
+    if not ok then
+        AB.Teardown()
+        return false, why
+    end
+    if enabled > 0 then
+        E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard)
+    end
+    return true
+end
+
+local function onTransition()
+    if isGamepad() then
+        M.passive, M.reason = true, PASSIVE_REASON
+        AB.SetPassive(true)
+        return
+    end
+    M.passive, M.reason = false, nil
+    if started then
+        AB.SetPassive(false)
+        return
+    end
+    AB.Defer("zui_ab_start", function()
+        local ok, why = build()
+        if ok then
+            started = true
+            register(M)
+            AB.SetPreview(ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true)
+        else
+            C.LogFailure("actionbars.start", why)
+            M.failed, M.reason = true, why
+        end
+    end)
+end
+
+function M:OnEnable()
+    AB.ApplyShared()
+    self:On("INPUT_DEVICE_INTERFACE_TRANSITION", onTransition)
+    if isGamepad() then
+        self.passive, self.reason = true, PASSIVE_REASON
+        AB.passive = true
+        return
+    end
+    local ok, why = build()
+    if not ok then
+        error(string.format(L("Selbstprüfung der Aktionsleisten fehlgeschlagen: %s", "Action bar self-check failed: %s"),
+            tostring(why)), 0)
+    end
+    started = true
+    register(self)
+    AB.SetPreview(ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true)
+end
+
+-- Settings ------------------------------------------------------------------------------------------------------------------
+
+local pending = {} -- bar number -> "all" or a set of work names
+local flush = {}
+
+for n = 1, AB.NUM_BARS do
+    flush[n] = function()
+        local p = pending[n]
+        pending[n] = nil
+        if p == "all" then
+            AB.ApplyBar(n)
+        elseif p then
+            if p.geometry then
+                AB.ApplyBar(n, "geometry")
+            end
+            if p.visibility then
+                AB.ApplyBar(n, "visibility")
+            end
+        end
+    end
+end
+
+local function request(n, what)
+    local p = pending[n]
+    if what == nil or p == "all" then
+        pending[n] = "all"
+    else
+        p = p or {}
+        p[what] = true
+        pending[n] = p
+    end
+    AB.Defer("zui_ab_bar" .. n, flush[n])
+end
+
+local FULL = { enabled = true, buttons = true }
+local GEOMETRY = { perRow = true, buttonSize = true, spacing = true }
+local TEXT = { showHotkeys = true, showMacroNames = true, showCount = true }
+
+local function eachButton(n, fn)
+    local bar = AB.bars[n]
+    if bar then
+        for i = 1, #bar.buttons do
+            if bar.buttons[i].zuiActive then
+                fn(bar.buttons[i])
+            end
+        end
+    end
+end
+
+local function barSetting(n, key)
+    if key == nil or FULL[key] then
+        request(n, nil)
+    elseif GEOMETRY[key] then
+        request(n, "geometry")
+    elseif key == "visibility" then
+        request(n, "visibility")
+    elseif key == "alpha" or key == "fadeOutOfCombat" then
+        if AB.bars[n] and AB.bars[n].active then
+            AB.ApplyAlpha(AB.bars[n])
+        end
+    elseif TEXT[key] then
+        eachButton(n, AB.UpdateTexts)
+    elseif key == "showEmpty" then
+        eachButton(n, AB.UpdateEmpty)
+    end
+end
+
+-- Shared values: read straight from the profile by the code that needs them; the ones with a side effect apply it.
+function AB.ApplyShared()
+    local shared = AB.Shared()
+    if not shared then
+        return
+    end
+    AB.SetShowGcd(shared.showGcd)
+    AB.rangeTint = shared.rangeTint == true
+    local list = AB.list
+    for i = 1, #list do
+        local b = list[i]
+        if shared.rangeTint then
+            AB.AcquireRange(b)
+            if b.zuiHas and b.zuiLinked then
+                b.zuiRangeOut = nil
+                AB.RefreshRange(b)
+            end
+        else
+            AB.ReleaseRange(b)
+            AB.SetRange(b, false)
+        end
+    end
+    E.NextFrame("zui_ab_cd", AB.CooldownPass)
+end
+
+function M:OnSettings(path)
+    if not path then
+        AB.ApplyShared()
+        for n = 1, AB.NUM_BARS do
+            request(n, nil)
+        end
+        return
+    end
+    local rest = string.match(path, "^modules%.actionbars%.(.+)$")
+    if not rest then
+        return
+    end
+    local n, key = string.match(rest, "^bar(%d)%.(.+)$")
+    if not n then
+        n = string.match(rest, "^bar(%d)$")
+    end
+    n = tonumber(n)
+    if n then
+        if n >= 1 and n <= AB.NUM_BARS then
+            barSetting(n, key)
+        end
+        return
+    end
+    AB.ApplyShared()
+end
+
+-- Re-anchoring regions of a protected button's children waits for the end of combat.
+function M:OnTheme()
+    E.AfterCombat("zui_ab_restyle", AB.RestyleAll)
+end
+
+function M:OnPerf()
+    E.AfterCombat("zui_ab_restyle", AB.RestyleAll)
+end

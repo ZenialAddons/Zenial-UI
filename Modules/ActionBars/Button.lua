@@ -1,0 +1,312 @@
+local ADDON, ns = ...
+
+local C, D, Pixel, AB = ns.C, ns.D, ns.Pixel, ns.AB
+
+local px = Pixel.px
+
+-- One button: a secure CheckButton (never ActionBarButtonTemplate, which would join the Blizzard paging code) with
+-- own regions and child frames for everything that is drawn. The secure parts never change in combat; every
+-- visual change goes to non-protected children and regions only.
+
+AB.slotMap = {}   -- slot -> array of linked buttons
+AB.spellMap = {}  -- spell id -> array of linked buttons
+AB.rangeRefs = {} -- slot -> number of linked buttons that asked for the range check
+
+local slotMap, spellMap, rangeRefs = AB.slotMap, AB.spellMap, AB.rangeRefs
+
+local function removeFrom(list, item)
+    for i = 1, #list do
+        if list[i] == item then
+            table.remove(list, i)
+            return
+        end
+    end
+end
+
+local function addTo(map, key, item)
+    local list = map[key]
+    if not list then
+        list = {}
+        map[key] = list
+    end
+    list[#list + 1] = item
+end
+
+local function dropFrom(map, key, item)
+    local list = map[key]
+    if list then
+        removeFrom(list, item)
+        if #list == 0 then
+            map[key] = nil
+        end
+    end
+end
+
+AB.addTo, AB.dropFrom = addTo, dropFrom
+
+-- Slots and links ---------------------------------------------------------------------------------------------------
+
+-- Range events only come for slots that asked for them (C_ActionBar.EnableActionRangeCheck, payload of
+-- ACTION_RANGE_CHECK_UPDATE). Several buttons may share a slot, so the request is reference counted.
+local function wantsRange()
+    local shared = AB.Shared()
+    return shared ~= nil and shared.rangeTint == true
+end
+
+function AB.AcquireRange(b)
+    local slot = b.slot
+    if not slot or b.zuiRangeSlot or not wantsRange() then
+        return
+    end
+    b.zuiRangeSlot = slot
+    local n = (rangeRefs[slot] or 0) + 1
+    rangeRefs[slot] = n
+    if n == 1 then
+        C.guard("actionbars.range.enable", C_ActionBar.EnableActionRangeCheck, slot, true)
+    end
+end
+
+function AB.ReleaseRange(b)
+    local slot = b.zuiRangeSlot
+    if not slot then
+        return
+    end
+    b.zuiRangeSlot = nil
+    local n = (rangeRefs[slot] or 1) - 1
+    if n <= 0 then
+        rangeRefs[slot] = nil
+        C.guard("actionbars.range.enable", C_ActionBar.EnableActionRangeCheck, slot, false)
+    else
+        rangeRefs[slot] = n
+    end
+end
+
+function AB.Unlink(b)
+    if not b.zuiLinked then
+        return
+    end
+    b.zuiLinked = false
+    if b.slot then
+        dropFrom(slotMap, b.slot, b)
+    end
+    if b.zuiSpell then
+        dropFrom(spellMap, b.zuiSpell, b)
+        b.zuiSpell = nil
+    end
+    AB.ReleaseRange(b)
+    AB.UnregisterCooldownUI(b)
+end
+
+function AB.Link(b)
+    if b.zuiLinked or not b.slot or not b.zuiActive then
+        return
+    end
+    b.zuiLinked = true
+    addTo(slotMap, b.slot, b)
+    AB.AcquireRange(b)
+    AB.RegisterCooldownUI(b)
+    AB.RefreshButton(b)
+end
+
+-- The slot follows the page attribute: (page - 1) * 12 + button id, the same arithmetic as
+-- SecureActionButtonMixin:CalculateAction.
+function AB.SetSlot(b, slot)
+    if b.slot == slot then
+        return
+    end
+    AB.Unlink(b)
+    b.slot = slot
+    AB.Link(b)
+end
+
+function AB.SlotOf(b, page)
+    return (page - 1) * AB.PER_BAR + b.zuiIndex
+end
+
+local function onAttribute(self, name, value)
+    if name == "actionpage" and type(value) == "number" then
+        self.zuiPage = value
+        AB.SetSlot(self, AB.SlotOf(self, value))
+    end
+end
+
+-- Active means: the bar is enabled, the index is within the button count, and the module is not passive.
+function AB.SetActive(b, active)
+    active = active == true
+    if b.zuiActive == active then
+        return
+    end
+    if not active then
+        AB.Unlink(b)
+        AB.ListRemove(b)
+    end
+    b.zuiActive = active
+    if active then
+        AB.ListAdd(b)
+        AB.Link(b)
+    end
+end
+
+-- Creation ---------------------------------------------------------------------------------------------------------
+
+local function line(frame)
+    local t = frame:CreateTexture(nil, "OVERLAY")
+    t:Hide()
+    return t
+end
+
+local function onEnter(self)
+    self.zuiOv.hl:Show()
+    AB.OnButtonEnter(self)
+end
+
+local function onLeave(self)
+    self.zuiOv.hl:Hide()
+    self.zuiOv.press:Hide()
+    AB.OnButtonLeave(self)
+end
+
+local function onDown(self)
+    self.zuiOv.press:Show()
+end
+
+local function onUp(self)
+    self.zuiOv.press:Hide()
+end
+
+-- Out of combat only. `bar` is the bar record (header, n).
+function AB.NewButton(bar, index)
+    local name = "ZenialUIBar" .. bar.n .. "Button" .. index
+    local b = CreateFrame("CheckButton", name, bar.header, "SecureActionButtonTemplate")
+    b.zuiBar, b.zuiIndex = bar, index
+    b.zuiPage = AB.BARS[bar.n].page
+    AB.SecureButton(b, index, b.zuiPage)
+    b.slot = AB.SlotOf(b, b.zuiPage)
+
+    local base = b:GetFrameLevel()
+
+    -- background, hairline border and icon: one child frame that can be made invisible for an empty slot
+    local bg = CreateFrame("Frame", nil, b)
+    bg:SetAllPoints(b)
+    bg:SetFrameLevel(base + 1)
+    D.panel(bg, { surface = "bg", shadow = false })
+    local tex = bg:CreateTexture(nil, "ARTWORK")
+    tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.zuiBg, b.zuiTex = bg, tex
+
+    local cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+    cd:SetFrameLevel(base + 2)
+    cd:SetAllPoints(tex)
+    if cd.SetDrawEdge then
+        cd:SetDrawEdge(false)
+    end
+    if cd.SetDrawBling then
+        cd:SetDrawBling(false)
+    end
+    if cd.SetDrawSwipe then
+        cd:SetDrawSwipe(true)
+    end
+    b.zuiCd = cd
+
+    -- text and hover feedback
+    local ov = CreateFrame("Frame", nil, b)
+    ov:SetAllPoints(b)
+    ov:SetFrameLevel(base + 3)
+    ov.hl = ov:CreateTexture(nil, "ARTWORK")
+    ov.hl:SetAllPoints(tex)
+    ov.hl:SetColorTexture(1, 1, 1, 0.16)
+    ov.hl:Hide()
+    ov.press = ov:CreateTexture(nil, "ARTWORK")
+    ov.press:SetAllPoints(tex)
+    ov.press:SetColorTexture(0, 0, 0, 0.3)
+    ov.press:Hide()
+    ov.hot = D.text(ov, "number", "tiny", "theme")
+    ov.hot:SetJustifyH("RIGHT")
+    ov.name = D.text(ov, "body", "tiny", "theme")
+    ov.name:SetJustifyH("CENTER")
+    ov.count = D.text(ov, "number", "small", "theme")
+    ov.count:SetJustifyH("RIGHT")
+    b.zuiOv = ov
+
+    -- the state border (equipped, current action, proc without glow) pulses as a whole
+    local bf = CreateFrame("Frame", nil, b)
+    bf:SetAllPoints(b)
+    bf:SetFrameLevel(base + 4)
+    bf.top, bf.bottom, bf.left, bf.right = line(bf), line(bf), line(bf), line(bf)
+    b.zuiBf = bf
+
+    -- the glow is built lazily (only with the glow knob); its host frame exists from the start, because frames
+    -- anchored to a protected button are not created in combat
+    local gf = CreateFrame("Frame", nil, b)
+    gf:SetAllPoints(b)
+    gf:SetFrameLevel(base + 5)
+    b.zuiGlowHost = gf
+
+    b:HookScript("OnAttributeChanged", onAttribute)
+    b:HookScript("OnEnter", onEnter)
+    b:HookScript("OnLeave", onLeave)
+    b:HookScript("OnMouseDown", onDown)
+    b:HookScript("OnMouseUp", onUp)
+    AB.WrapDrag(bar.header, b)
+    AB.StyleButton(b)
+    return b
+end
+
+-- Geometry and colours: sizes of the child regions follow the button; fonts follow the button size.
+local function layoutBorder(bf, thickness)
+    bf.top:ClearAllPoints()
+    bf.top:SetPoint("TOPLEFT", bf, "TOPLEFT", 0, 0)
+    bf.top:SetPoint("TOPRIGHT", bf, "TOPRIGHT", 0, 0)
+    bf.top:SetHeight(thickness)
+    bf.bottom:ClearAllPoints()
+    bf.bottom:SetPoint("BOTTOMLEFT", bf, "BOTTOMLEFT", 0, 0)
+    bf.bottom:SetPoint("BOTTOMRIGHT", bf, "BOTTOMRIGHT", 0, 0)
+    bf.bottom:SetHeight(thickness)
+    bf.left:ClearAllPoints()
+    bf.left:SetPoint("TOPLEFT", bf, "TOPLEFT", 0, -thickness)
+    bf.left:SetPoint("BOTTOMLEFT", bf, "BOTTOMLEFT", 0, thickness)
+    bf.left:SetWidth(thickness)
+    bf.right:ClearAllPoints()
+    bf.right:SetPoint("TOPRIGHT", bf, "TOPRIGHT", 0, -thickness)
+    bf.right:SetPoint("BOTTOMRIGHT", bf, "BOTTOMRIGHT", 0, thickness)
+    bf.right:SetWidth(thickness)
+end
+
+-- Safe in combat: only regions and non-protected children change.
+function AB.StyleButton(b)
+    local t = px(1)
+    local tex = b.zuiTex
+    tex:ClearAllPoints()
+    tex:SetPoint("TOPLEFT", b.zuiBg, "TOPLEFT", t, -t)
+    tex:SetPoint("BOTTOMRIGHT", b.zuiBg, "BOTTOMRIGHT", -t, t)
+    layoutBorder(b.zuiBf, px(2))
+    local ov = b.zuiOv
+    local size = b.zuiSize or b:GetWidth()
+    local big = type(size) == "number" and size >= 44
+    local key = big and "small" or "tiny"
+    D.font(ov.hot, "number", key, "theme")
+    D.font(ov.name, "body", key, "theme")
+    D.font(ov.count, "number", big and "body" or "small", "theme")
+    local pad = px(3)
+    ov.hot:ClearAllPoints()
+    ov.hot:SetPoint("TOPRIGHT", ov, "TOPRIGHT", -pad, -pad)
+    ov.count:ClearAllPoints()
+    ov.count:SetPoint("BOTTOMRIGHT", ov, "BOTTOMRIGHT", -pad, pad)
+    ov.name:ClearAllPoints()
+    ov.name:SetPoint("BOTTOM", ov, "BOTTOM", 0, pad)
+    if type(size) == "number" and size > 0 then
+        ov.name:SetWidth(size - pad * 2)
+        ov.hot:SetWidth(size - pad * 2)
+    end
+    ov.name:SetWordWrap(false)
+    ov.hot:SetWordWrap(false)
+    local r, g, bl = D.color("text")
+    ov.hot:SetTextColor(r, g, bl, 0.9)
+    ov.name:SetTextColor(r, g, bl, 0.85)
+    ov.count:SetTextColor(r, g, bl, 1)
+    if b.zuiCd.SetHideCountdownNumbers then
+        local show = C.guard("actionbars.cvar", GetCVarBool, "countdownForCooldowns")
+        b.zuiCd:SetHideCountdownNumbers(show ~= true)
+    end
+    AB.PaintState(b)
+end
