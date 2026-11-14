@@ -33,6 +33,12 @@ Design\Anim.lua
 # Layout
 Layout\LayoutData.lua
 Layout\Layout.lua
+Layout\Preview.lua
+Layout\EditorSnap.lua
+Layout\EditorHistory.lua
+Layout\EditorView.lua
+Layout\EditorToolbar.lua
+Layout\Editor.lua
 
 # Config
 Config\Schema.lua
@@ -44,8 +50,32 @@ Config\Window.lua
 Config\WindowPage.lua
 Config\WindowNav.lua
 Config\Pages.lua
+Config\PageKit.lua
+Config\PageDashboard.lua
+Config\PageProfiles.lua
+Config\PageLayouts.lua
+Config\PagePerformance.lua
+Config\PageDiagnostics.lua
 
 # Modules
+Modules\UnitFrames\Library.lua
+Modules\UnitFrames\Format.lua
+Modules\UnitFrames\Chrome.lua
+Modules\UnitFrames\Elements\Health.lua
+Modules\UnitFrames\Elements\Power.lua
+Modules\UnitFrames\Elements\Name.lua
+Modules\UnitFrames\Elements\Status.lua
+Modules\UnitFrames\Elements\Portrait.lua
+Modules\UnitFrames\Elements\Threat.lua
+Modules\UnitFrames\Elements\RaidTarget.lua
+Modules\UnitFrames\Elements\Role.lua
+Modules\UnitFrames\Elements\HealPrediction.lua
+Modules\UnitFrames\Elements\LowHealth.lua
+Modules\UnitFrames\Elements\Highlight.lua
+Modules\UnitFrames\Defaults.lua
+Modules\UnitFrames\Blizzard.lua
+Modules\UnitFrames\PreviewMode.lua
+Modules\UnitFrames\Module.lua
 
 # Boot
 Boot.lua
