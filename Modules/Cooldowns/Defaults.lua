@@ -1,0 +1,172 @@
+local ADDON, ns = ...
+
+local C, DB, L = ns.C, ns.DB, ns.L
+
+local type, floor, pairs, ipairs = type, math.floor, pairs, ipairs
+
+-- Shared base of the cooldown module (modules.cooldowns): defaults, the validators of the stored spell lists and the
+-- accessors every file of the module uses. Sizes are root units (the root is 1080 high). Every key a setting can have
+-- is listed here: the database drops unknown keys and checks the types.
+--
+-- Stored per group and class:   modules.cooldowns.groups.<n>.spells.<CLASS> = { spellId, ... }   (open map)
+-- Stored per class:             modules.cooldowns.init.<CLASS> = true   (the class got its template lists)
+local CD = { GROUPS = 4, MAX_SPELLS = 16, MAX_SPELL_ID = 1000000000 }
+ns.CD = CD
+
+CD.CLASSES = { "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROGUE", "MAGE", "WARLOCK", "HUNTER" }
+local isClass = {}
+for _, class in ipairs(CD.CLASSES) do
+    isClass[class] = true
+end
+CD.isClass = isClass
+
+-- Group keys are strings: the database addresses everything by dot paths.
+CD.KEY = { "1", "2", "3", "4" }
+
+CD.MODES = { "all", "cooling", "ready" }
+CD.GROWTH = { "RIGHT", "LEFT", "DOWN", "UP" }
+
+local function group(enabled)
+    return {
+        enabled = enabled, title = "", mode = "all", size = 36, spacing = 4, perRow = 8, growth = "RIGHT",
+        showSwipe = true, showCountdown = true, desaturate = true, flashOnReady = true, hideOutOfCombat = false,
+    }
+end
+
+CD.defaults = {
+    groups = { ["1"] = group(true), ["2"] = group(true), ["3"] = group(false), ["4"] = group(false) },
+    procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, hideOutOfCombat = false },
+}
+
+DB.RegisterDefaults("modules.cooldowns", CD.defaults)
+
+-- Validators ----------------------------------------------------------------------------------------------------------
+
+local function validId(v)
+    return type(v) == "number" and v == v and v >= 1 and v <= CD.MAX_SPELL_ID and v == floor(v)
+end
+CD.ValidId = validId
+
+-- One list: positive integers only, no duplicates, at most MAX_SPELLS; anything else is dropped.
+local function cleanList(list)
+    local out, seen = {}, {}
+    if type(list) ~= "table" then
+        return out
+    end
+    for i = 1, #list do
+        local id = list[i]
+        if validId(id) and not seen[id] and #out < CD.MAX_SPELLS then
+            seen[id] = true
+            out[#out + 1] = id
+        end
+    end
+    return out
+end
+CD.CleanList = cleanList
+
+-- A map class -> list. Unknown classes and non-table values go away; an empty list is kept (the player made it).
+local function validateSpells(map)
+    local out = {}
+    if type(map) ~= "table" then
+        return out
+    end
+    for class, list in pairs(map) do
+        if isClass[class] and type(list) == "table" then
+            out[class] = cleanList(list)
+        end
+    end
+    return out
+end
+
+local function validateInit(map)
+    local out = {}
+    if type(map) ~= "table" then
+        return out
+    end
+    for class, flag in pairs(map) do
+        if isClass[class] and flag == true then
+            out[class] = true
+        end
+    end
+    return out
+end
+CD.ValidateSpells, CD.ValidateInit = validateSpells, validateInit
+
+for n = 1, CD.GROUPS do
+    DB.RegisterOpen("modules.cooldowns.groups." .. CD.KEY[n] .. ".spells", validateSpells)
+end
+DB.RegisterOpen("modules.cooldowns.init", validateInit)
+
+-- Accessors -----------------------------------------------------------------------------------------------------------
+
+function CD.Root()
+    local modules = DB.profile and DB.profile.modules
+    return modules and modules.cooldowns
+end
+
+-- The settings table of group n (always the current profile's table).
+function CD.Cfg(n)
+    local root = CD.Root()
+    local groups = root and root.groups
+    return groups and groups[CD.KEY[n]]
+end
+
+function CD.Procs()
+    local root = CD.Root()
+    return root and root.procs
+end
+
+-- The class file name of the player; nil while it is unknown.
+function CD.Class()
+    local class = ns.Situation and ns.Situation.class
+    if type(class) == "string" and not C.secret(class) and isClass[class] then
+        return class
+    end
+    local _, token = C.guard("cooldowns.class", UnitClass, "player")
+    token = C.plain(token)
+    if type(token) == "string" and isClass[token] then
+        return token
+    end
+    return nil
+end
+
+-- The stored list of group n for the player's class; nil when none was stored yet.
+function CD.List(n, class)
+    class = class or CD.Class()
+    local cfg = CD.Cfg(n)
+    local spells = cfg and cfg.spells
+    return class and spells and spells[class] or nil
+end
+
+function CD.ListPath(n, class)
+    return "modules.cooldowns.groups." .. CD.KEY[n] .. ".spells." .. class
+end
+
+-- Writes a list for the class (a copy, validated by the database).
+function CD.SetList(n, list, class)
+    class = class or CD.Class()
+    if not class then
+        return false
+    end
+    return DB.Set(CD.ListPath(n, class), cleanList(list))
+end
+
+function CD.Title(n)
+    local cfg = CD.Cfg(n)
+    local title = cfg and cfg.title
+    if type(title) == "string" and title ~= "" then
+        return title
+    end
+    return string.format(L("Cooldown-Gruppe %d", "Cooldown group %d"), n)
+end
+
+-- One shared place for the failure keys, so the diagnostics page lists them under stable names.
+CD.KEY_KNOWN = "cooldowns.known"
+CD.KEY_TEXTURE = "cooldowns.texture"
+CD.KEY_NAME = "cooldowns.name"
+CD.KEY_INFO = "cooldowns.info"
+CD.KEY_DURATION = "cooldowns.duration"
+CD.KEY_CHARGES = "cooldowns.charges"
+CD.KEY_CHARGE_DURATION = "cooldowns.chargeDuration"
+CD.KEY_OVERLAY = "cooldowns.overlay"
+CD.KEY_BOOK = "cooldowns.book"
