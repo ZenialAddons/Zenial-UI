@@ -76,6 +76,7 @@ Modules\UnitFrames\Defaults.lua
 Modules\UnitFrames\Blizzard.lua
 Modules\UnitFrames\PreviewMode.lua
 Modules\UnitFrames\Module.lua
+Modules\UnitFrames\Pages.lua
 Modules\ActionBars\Defaults.lua
 Modules\ActionBars\Secure.lua
 Modules\ActionBars\Cooldown.lua
