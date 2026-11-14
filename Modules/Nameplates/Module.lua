@@ -1,0 +1,441 @@
+local ADDON, ns = ...
+
+local C, E, L, NP = ns.C, ns.E, ns.L, ns.NP
+
+local pairs, type = pairs, type
+local UnitCanAttack, UnitIsPlayer = UnitCanAttack, UnitIsPlayer
+local secret = C.secret
+
+-- The nameplates module: its own look for the client's plates (ARCHITECTURE section 5, API_CAPABILITIES A6).
+-- The plate is only an anchor: a ZenialUI frame is parented to it, anchored to its centre and never measured
+-- against it, and the client's own visual (plate.UnitFrame) is made invisible with SetAlpha(0) while the frame is
+-- attached. Forbidden plates are never touched. No CVar is changed and no hit area is touched: the clickable
+-- area stays the client's.
+local M = ns.Modules.New("nameplates", {
+    title = L("Namensplaketten", "Nameplates"),
+    desc = L("Eigene Darstellung der Namensplaketten mit Lebensbalken, Zielhervorhebung, Bedrohungsfarben, Castbar und Debuffs.",
+        "Own look for the nameplates with health bar, target highlight, threat colours, cast bar and debuffs."),
+    group = "combat",
+    default = true,
+    conflicts = { "Plater", "Kui_Nameplates", "TidyPlates", "NeatPlates", "ElvUI" },
+})
+ns.Nameplates = M
+NP.M = M
+
+local OWNER = NP.OWNER
+local KEY_HIDE, KEY_RESTORE, KEY_BIND = "plates.hide", "plates.restore", "plates.bind"
+local KEY_GET, KEY_FORBIDDEN, KEY_SCAN = "plates.get", "plates.forbidden", "plates.scan"
+local LATE_KEY = "zui_plates_late"
+
+local active = {}  -- unit token -> bound frame
+local byPlate = {} -- plate frame -> bound frame
+local seen = {}    -- unit token -> true for every plate the client currently shows (also unstyled ones)
+local pool, nPool = {}, 0
+local all = {}     -- every frame ever created
+local suspended = false
+M.bound, M.all, M.seen = active, all, seen
+
+local attach, detach, suspend
+
+local REASON_BIND = L("Beim Anbringen der Namensplaketten ist wiederholt ein Fehler aufgetreten; ZENIAL UI zeigt keine eigenen Namensplaketten.",
+    "Attaching nameplates failed repeatedly; ZENIAL UI shows no nameplates of its own.")
+
+-- Client access (guarded: the plate API is only known from Blizzard's source) ------------------------------------------
+
+local function getPlate(unit)
+    return C_NamePlate.GetNamePlateForUnit(unit)
+end
+
+local function isForbidden(plate)
+    if type(plate.IsForbidden) ~= "function" then
+        return false
+    end
+    return plate:IsForbidden()
+end
+
+-- The plate of a unit, or nil: not there, forbidden, or not decidable. A secret answer counts as forbidden.
+local function plateFor(unit)
+    local plate = C.guard(KEY_GET, getPlate, unit)
+    if plate == nil then
+        return nil
+    end
+    local forbidden = C.guard(KEY_FORBIDDEN, isForbidden, plate)
+    if secret(forbidden) or forbidden ~= false then
+        return nil
+    end
+    return plate
+end
+
+local function plateUnit(plate)
+    return plate:GetUnit()
+end
+
+local function setAlpha(frame, alpha)
+    frame:SetAlpha(alpha)
+    return true
+end
+
+local function isHostile(unit)
+    local value = UnitCanAttack("player", unit)
+    return not secret(value) and value == true
+end
+
+-- The shape of a plate: hostile units get the bar; friendly ones follow friendly.style (nil = leave the client's).
+local function modeFor(hostile)
+    if hostile then
+        return "bar"
+    end
+    local style = M.db.friendly.style
+    if style == "bar" then
+        return "bar"
+    elseif style == "off" then
+        return nil
+    end
+    return "name"
+end
+
+-- Pool ------------------------------------------------------------------------------------------------------------------
+
+local function acquire()
+    if nPool > 0 then
+        local P = pool[nPool]
+        pool[nPool], nPool = nil, nPool - 1
+        return P
+    end
+    local P = NP.NewPlate()
+    all[#all + 1] = P
+    return P
+end
+
+-- The client's visual ------------------------------------------------------------------------------------------------
+
+local function restoreBlizzard(P)
+    local uf = P.hidden
+    if uf then
+        P.hidden = nil
+        C.guard(KEY_RESTORE, setAlpha, uf, 1)
+    end
+end
+
+-- Binding and unbinding ----------------------------------------------------------------------------------------------------
+
+function detach(P)
+    if not P.bound then
+        return
+    end
+    P.bound = false
+    P.gen = P.gen + 1
+    E.ReleaseUnitFrame(P)
+    P.registered = nil
+    restoreBlizzard(P)
+    if active[P.unit] == P then
+        active[P.unit] = nil
+    end
+    if byPlate[P.plate] == P then
+        byPlate[P.plate] = nil
+    end
+    NP.UnbindExtras(P)
+    P:Hide()
+    P:ClearAllPoints()
+    P:SetParent(ns.Root)
+    P.unit, P.plate = nil, nil
+    nPool = nPool + 1
+    pool[nPool] = P
+end
+
+-- A frame that failed halfway goes back to the pool in a clean state.
+local function release(P)
+    if P.bound then
+        detach(P)
+    else
+        nPool = nPool + 1
+        pool[nPool] = P
+    end
+end
+
+-- Stops attaching: both visuals on top of each other would be worse than the client's alone. The frames that exist
+-- are detached and the reason shows on the dashboard. Only a reload (or a fixed client) starts again.
+function suspend(reason)
+    if suspended then
+        return
+    end
+    suspended = true
+    M.reason = reason or L("Die Plakette des Clients lässt sich nicht ausblenden; ZENIAL UI zeigt keine eigenen Namensplaketten.",
+        "The client's nameplate cannot be hidden; ZENIAL UI shows no nameplates of its own.")
+    for _, P in pairs(active) do
+        detach(P)
+    end
+end
+
+local lateN, lateFrames, lateGens = 0, {}, {}
+local runLate
+
+local function queueLate(P)
+    lateN = lateN + 1
+    lateFrames[lateN], lateGens[lateN] = P, P.gen
+    E.NextFrame(LATE_KEY, runLate)
+end
+
+-- Hides the client's visual (a frame that is not there yet gets one more frame), then shows ours.
+local function reveal(P, final)
+    local uf = P.plate.UnitFrame
+    if uf == nil then
+        if not final then
+            queueLate(P)
+            return
+        end
+    elseif P.hidden ~= uf then
+        restoreBlizzard(P)
+        if C.guard(KEY_HIDE, setAlpha, uf, 0) ~= true then
+            detach(P)
+            if C.broken[KEY_HIDE] then
+                suspend()
+            end
+            return
+        end
+        P.hidden = uf
+    end
+    P:Show()
+end
+
+function runLate()
+    local n = lateN
+    lateN = 0
+    for i = 1, n do
+        local P, gen = lateFrames[i], lateGens[i]
+        lateFrames[i] = nil
+        if P.bound and P.gen == gen then
+            reveal(P, true)
+        end
+    end
+end
+
+local onPlateEvent
+
+local function bind(P, unit, plate, hostile, mode)
+    P.unit, P.plate, P.hostile, P.mode = unit, plate, hostile, mode
+    local isPlayer = UnitIsPlayer(unit)
+    P.isPlayer = not secret(isPlayer) and isPlayer == true
+    P.gen = P.gen + 1
+    P.bound = true
+    active[unit], byPlate[plate] = P, P
+    P:SetParent(plate)
+    P:ClearAllPoints()
+    P:SetPoint("CENTER", plate, "CENTER", 0, 0)
+    if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile then
+        NP.Style(P)
+    else
+        NP.ApplyScale(P)
+    end
+    E.UnitEvents(P, OWNER, unit, P.eventNames, onPlateEvent)
+    P.registered = P.eventNames
+    NP.BindExtras(P)
+    NP.UpdateAll(P)
+    reveal(P, false)
+    return true
+end
+
+-- Takes a frame for the unit's plate. Called again for a unit that is already bound (the client re-added it for
+-- another unit, or a setting changed): the old binding goes first.
+function attach(unit)
+    if suspended then
+        return
+    end
+    if C.broken[KEY_HIDE] then
+        suspend()
+        return
+    elseif C.broken[KEY_BIND] then
+        suspend(REASON_BIND)
+        return
+    end
+    local plate = plateFor(unit)
+    local stale = active[unit]
+    if stale then
+        detach(stale)
+    end
+    if not plate then
+        return
+    end
+    stale = byPlate[plate]
+    if stale then
+        detach(stale)
+    end
+    local hostile = isHostile(unit)
+    local mode = modeFor(hostile)
+    if not mode then
+        return
+    end
+    local P = acquire()
+    if C.guard(KEY_BIND, bind, P, unit, plate, hostile, mode) ~= true then
+        release(P)
+        if C.broken[KEY_BIND] then
+            suspend(REASON_BIND)
+        end
+    end
+end
+
+-- Events -----------------------------------------------------------------------------------------------------------------------
+
+local HANDLER = NP.HANDLER
+
+-- A faction change can turn a plate hostile or friendly: the shape changes, otherwise only the colour.
+HANDLER.UNIT_FACTION = function(P)
+    local hostile = isHostile(P.unit)
+    if hostile ~= P.hostile or modeFor(hostile) ~= P.mode then
+        attach(P.unit)
+    else
+        NP.UpdateColor(P)
+    end
+end
+
+function onPlateEvent(P, event)
+    local fn = HANDLER[event]
+    if fn then
+        fn(P)
+    end
+end
+
+-- Only the tokens of the client's plates; the personal resource display (unit "player") is not styled.
+local function isPlateUnit(unit)
+    return type(unit) == "string" and unit:find("^nameplate%d") ~= nil
+end
+
+local function onAdded(_, unit)
+    if isPlateUnit(unit) then
+        seen[unit] = true
+        attach(unit)
+    end
+end
+
+local function onRemoved(_, unit)
+    if type(unit) ~= "string" then
+        return
+    end
+    seen[unit] = nil
+    local P = active[unit]
+    if P then
+        detach(P)
+    end
+end
+
+local function onTarget()
+    for _, P in pairs(active) do
+        NP.UpdateTarget(P)
+    end
+end
+
+local function onRaidTarget()
+    for _, P in pairs(active) do
+        NP.UpdateRaid(P)
+    end
+end
+
+local function onScale()
+    NP.version = NP.version + 1
+    for _, P in pairs(active) do
+        NP.Style(P)
+    end
+end
+
+local function onRole()
+    for _, P in pairs(active) do
+        if P.threatOn then
+            NP.UpdateColor(P)
+        end
+    end
+end
+
+-- Restyles a bound frame in place and brings events, cast bar, auras and content up to date.
+local function refresh(P)
+    NP.Style(P)
+    if P.eventNames ~= P.registered then
+        E.UnitEvents(P, OWNER, P.unit, P.eventNames, onPlateEvent)
+        P.registered = P.eventNames
+    end
+    NP.BindExtras(P)
+    NP.UpdateAll(P)
+end
+
+-- After a setting or the performance detail changed: every plate the client shows is restyled, attached or
+-- detached as the settings say. Pooled frames restyle when they are next used.
+local function reconcile()
+    for unit in pairs(seen) do
+        local P = active[unit]
+        local hostile = isHostile(unit)
+        local mode = (not suspended) and modeFor(hostile) or nil
+        if P and mode and P.mode == mode and P.hostile == hostile then
+            refresh(P)
+        else
+            if P then
+                detach(P)
+            end
+            if mode then
+                attach(unit)
+            end
+        end
+    end
+end
+
+-- Plates that exist when the module starts (a reload, or /zui start in the world).
+local function getPlates()
+    return C_NamePlate.GetNamePlates()
+end
+
+local function scan()
+    local plates = C.guard(KEY_SCAN, getPlates)
+    if type(plates) ~= "table" then
+        return
+    end
+    for i = 1, #plates do
+        local unit = C.guard(KEY_SCAN, plateUnit, plates[i])
+        if isPlateUnit(unit) then
+            seen[unit] = true
+            attach(unit)
+        end
+    end
+end
+
+-- Module ---------------------------------------------------------------------------------------------------------------------
+
+function M:OnEnable()
+    if type(C_NamePlate) ~= "table" or type(C_NamePlate.GetNamePlateForUnit) ~= "function" then
+        error("C_NamePlate.GetNamePlateForUnit is not available")
+    end
+    if not (self:On("NAME_PLATE_UNIT_ADDED", onAdded) and self:On("NAME_PLATE_UNIT_REMOVED", onRemoved)) then
+        error("the client has no NAME_PLATE_UNIT_ADDED / NAME_PLATE_UNIT_REMOVED events")
+    end
+    self:On("PLAYER_TARGET_CHANGED", onTarget)
+    self:On("RAID_TARGET_UPDATE", onRaidTarget)
+    self:On("ZUI_SCALE_CHANGED", onScale)
+    self:On("ZUI_ROLE_CHANGED", onRole)
+    scan()
+end
+
+function M:OnSettings()
+    NP.version = NP.version + 1
+    reconcile()
+end
+
+function M:OnTheme()
+    for i = 1, #all do
+        NP.ResetColors(all[i])
+    end
+    NP.version = NP.version + 1
+    for _, P in pairs(active) do
+        refresh(P)
+    end
+end
+
+function M:OnPerf()
+    NP.version = NP.version + 1
+    reconcile()
+end
+
+-- For tests and the diagnostics page.
+function M.IsSuspended()
+    return suspended
+end
+
+function M.PoolSize()
+    return nPool
+end
