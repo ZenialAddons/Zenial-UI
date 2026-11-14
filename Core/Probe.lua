@@ -1,0 +1,301 @@
+local ADDON, ns = ...
+
+-- /zui probe: runs the diagnostics checks (ProbeChecks.lua, ProbeContext.lua) and keeps the results in
+-- ZenialUIDB.probe for the developer to read from disk. No personal data is stored.
+
+local C, E, L, Print = ns.C, ns.E, ns.L, ns.Print
+local Checks = ns.ProbeChecks
+local counters = Checks.counters
+
+local Probe = {}
+ns.Probe = Probe
+
+local VERSION = 1
+local MAX_CONTEXTS = 16
+local COMBAT_DELAY = 2
+local REST_DELAY = 1
+local OWNER = "probe"
+
+local type, pairs, pcall = type, pairs, pcall
+local lower, match, format = string.lower, string.match, string.format
+
+local doneKeys = {} -- contexts already probed automatically in this session
+local pendingCombat, pendingRest = false, false
+local frame
+
+local function now()
+    if GetServerTime then
+        return GetServerTime()
+    end
+    return GetTime()
+end
+
+local function autoOn()
+    local db = ZenialUIDB
+    return type(db) == "table" and type(db.global) == "table" and db.global.probeAuto == true
+end
+
+local function textOf(v)
+    if type(v) == "string" then
+        return string.sub(v, 1, 20)
+    end
+    if type(v) == "number" then
+        return v
+    end
+    return nil
+end
+
+-- The stored table, created or reset when missing or of another version.
+local function store()
+    local db = ZenialUIDB
+    if type(db) ~= "table" then
+        return nil
+    end
+    local p = db.probe
+    if type(p) ~= "table" then
+        p = {}
+        db.probe = p
+    end
+    if p.v ~= VERSION or type(p.contexts) ~= "table" then
+        for key in pairs(p) do
+            p[key] = nil
+        end
+        p.v, p.contexts = VERSION, {}
+    end
+    local version, build, _, interface = GetBuildInfo()
+    p.build = { version = textOf(version), build = textOf(build), interface = textOf(interface) }
+    local okClass, _, class = pcall(UnitClass, "player")
+    class = okClass and C.plain(class) or nil
+    p.class = type(class) == "string" and match(class, "^%u+$") and class or nil
+    return p
+end
+
+local function contextKey()
+    local situation = ns.Situation and ns.Situation.current or "solo"
+    local _, kind = C.guard("probe.instance", IsInInstance)
+    if type(kind) ~= "string" or not match(kind, "^%a+$") then
+        kind = "none"
+    end
+    return situation .. "/" .. kind .. "/" .. (C.inCombat() and "combat" or "rest")
+end
+
+-- Returns the number of checks run and failed.
+function Probe.RunStatic()
+    local p = store()
+    if not p then
+        return 0, 0
+    end
+    local run = Checks.NewRun()
+    Checks.Static(run)
+    p.static = { time = now(), results = run.results }
+    return run.n, run.failed
+end
+
+local function trim(contexts)
+    local count = 0
+    for _ in pairs(contexts) do
+        count = count + 1
+    end
+    while count > MAX_CONTEXTS do
+        local oldest, oldestSeq
+        for key, entry in pairs(contexts) do
+            if oldestSeq == nil or entry.seq < oldestSeq then
+                oldest, oldestSeq = key, entry.seq
+            end
+        end
+        contexts[oldest] = nil
+        count = count - 1
+    end
+end
+
+function Probe.RunContext(key)
+    local p = store()
+    if not p then
+        return 0, 0
+    end
+    key = key or contextKey()
+    local run = Checks.NewRun()
+    Checks.Context(run)
+    local seq = 0
+    for _, entry in pairs(p.contexts) do
+        if type(entry.seq) == "number" and entry.seq > seq then
+            seq = entry.seq
+        end
+    end
+    p.contexts[key] = { time = now(), seq = seq + 1, results = run.results }
+    trim(p.contexts)
+    return run.n, run.failed
+end
+
+function Probe.Clear()
+    local p = store()
+    if p then
+        p.static = nil
+        p.contexts = {}
+    end
+    for key in pairs(doneKeys) do
+        doneKeys[key] = nil
+    end
+end
+
+-- Automatic probing: events exist only while it is on --------------------------------------------------------
+
+local function autoContext(wantCombat)
+    if not autoOn() or C.inCombat() ~= wantCombat then
+        return
+    end
+    local key = contextKey()
+    if doneKeys[key] then
+        return
+    end
+    doneKeys[key] = true
+    Probe.RunContext(key)
+end
+
+local function afterCombatStart()
+    pendingCombat = false
+    autoContext(true)
+end
+
+local function afterRest()
+    pendingRest = false
+    autoContext(false)
+end
+
+local function delay(seconds, fn)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(seconds, fn)
+    end
+end
+
+local function onCombatStart()
+    if not pendingCombat then
+        pendingCombat = true
+        delay(COMBAT_DELAY, afterCombatStart)
+    end
+end
+
+local function onWorldOrGroup()
+    if not pendingRest then
+        pendingRest = true
+        delay(REST_DELAY, afterRest)
+    end
+end
+
+local function rememberPlate(unit, kind)
+    unit = C.plain(unit)
+    if type(unit) == "string" and match(unit, "^nameplate%d+$") then
+        counters.lastPlate, counters.lastPlateKind = unit, kind
+    end
+end
+
+local function onPlateAdded(_, unit)
+    counters.plateAdded = counters.plateAdded + 1
+    rememberPlate(unit, "normal")
+end
+
+local function onForbiddenPlate(_, unit)
+    counters.forbiddenAdded = counters.forbiddenAdded + 1
+    rememberPlate(unit, "forbidden")
+end
+
+local function addedClass(info)
+    local ok, added = pcall(Checks.kit.index, info, "addedAuras")
+    if not ok then
+        return "error"
+    end
+    if Checks.kit.tableSecret(added) then
+        return "secret"
+    end
+    return Checks.kit.sec(added)
+end
+
+local function onUnitAura(_, _, _, info)
+    counters.unitAura = counters.unitAura + 1
+    if info == nil then
+        counters.lastAdded = "none"
+        return
+    end
+    local ok, class = pcall(addedClass, info)
+    counters.lastAdded = ok and class or "error"
+end
+
+local function start()
+    E.On("PLAYER_REGEN_DISABLED", onCombatStart, OWNER)
+    E.On("PLAYER_ENTERING_WORLD", onWorldOrGroup, OWNER)
+    E.On("GROUP_ROSTER_UPDATE", onWorldOrGroup, OWNER)
+    E.On("NAME_PLATE_UNIT_ADDED", onPlateAdded, OWNER)
+    E.On("FORBIDDEN_NAME_PLATE_UNIT_ADDED", onForbiddenPlate, OWNER)
+    if not frame then
+        frame = CreateFrame("Frame", "ZenialUIProbeEvents")
+        frame:SetScript("OnEvent", onUnitAura)
+    end
+    C.unitEvent(frame, "UNIT_AURA", "player")
+end
+
+local function stop()
+    E.OffAll(OWNER)
+    if frame then
+        frame:UnregisterAllEvents()
+    end
+    pendingCombat, pendingRest = false, false
+end
+
+function Probe.SetAuto(on)
+    local db = ZenialUIDB
+    if type(db) ~= "table" then
+        return
+    end
+    if type(db.global) ~= "table" then
+        db.global = {}
+    end
+    db.global.probeAuto = on and true or false
+    if on then
+        start()
+    else
+        stop()
+    end
+end
+
+E.On("PLAYER_LOGIN", function()
+    if autoOn() then
+        start()
+    end
+end, "probeBoot")
+
+-- Slash command -----------------------------------------------------------------------------------------------
+
+local function run()
+    local n, failed = Probe.RunStatic()
+    local n2, failed2 = Probe.RunContext()
+    n, failed = n + n2, failed + failed2
+    Print(format(L("Probe: %d Prüfungen ausgeführt, %d fehlgeschlagen. Die Ergebnisse werden beim Abmelden oder mit /reload gespeichert.",
+        "Probe: %d checks run, %d failed. The results are saved on logout or /reload."), n, failed))
+    if not C.inCombat() then
+        Print(L("Für Kampfwerte: /zui probe on einschalten oder /zui probe im Kampf eingeben.",
+            "For combat values: switch on /zui probe on or type /zui probe during combat."))
+    end
+end
+
+local function handle(arg)
+    arg = lower(arg or "")
+    if arg == "" then
+        run()
+    elseif arg == "on" then
+        Probe.SetAuto(true)
+        Probe.RunStatic()
+        Print(L("Automatische Probe eingeschaltet: Kontextprüfungen laufen einmal je Situation und Sitzung.",
+            "Automatic probing is on: context checks run once per situation and session."))
+    elseif arg == "off" then
+        Probe.SetAuto(false)
+        Print(L("Automatische Probe ausgeschaltet.", "Automatic probing is off."))
+    elseif arg == "clear" then
+        Probe.Clear()
+        Print(L("Die gespeicherten Probe-Ergebnisse wurden gelöscht.", "The stored probe results were cleared."))
+    else
+        Print(L("Verwendung: /zui probe [on|off|clear]", "Usage: /zui probe [on|off|clear]"))
+    end
+end
+
+ns.Slash.Register("probe", handle, "Diagnoseprobe im Spiel: probe [on|off|clear]",
+    "In-game diagnostics probe: probe [on|off|clear]")
