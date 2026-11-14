@@ -1,0 +1,348 @@
+local ADDON, ns = ...
+
+local C, D, Auras, Pixel = ns.C, ns.D, ns.Auras, ns.Pixel
+
+local px = Pixel.px
+local pairs, type = pairs, type
+
+-- Path A: the client's CustomAuraContainerTemplate (Blizzard_AuraContainer/Blizzard_CustomAuraContainer.lua).
+-- The client filters, sorts and lays out the auras itself and updates its own frames, also in combat, so
+-- nothing about an aura passes through addon code. What the addon controls is configuration: the filter
+-- strings, sort rules, maxima and layout options of its groups, and the look of every aura button, which it
+-- builds in an initializeFrame callback (icon texture, border, cooldown, count and time text, dispel border).
+-- All of this is verified against Blizzard's source but has never run in the client (probe P-04), so every call
+-- is guarded and a failure sends the display to the icon path.
+
+local A = {}
+Auras.Container = A
+
+local KEY, STYLE, UPDATE = "auras.container", "auras.container.style", "auras.container.update"
+
+local function flowDirection(name, fallback)
+    local util = _G.AnchorUtil
+    local enum = type(util) == "table" and util.FlowDirection
+    if type(enum) == "table" and enum[name] ~= nil then
+        return enum[name]
+    end
+    return fallback
+end
+
+local function enchantSlots()
+    local enum = _G.AuraContainerItemEnchantmentSlot
+    if type(enum) ~= "table" then
+        return {}
+    end
+    return { enum.MainHand, enum.OffHand, enum.Ranged }
+end
+
+local function groupSize(d, key)
+    local spec = d.spec
+    for g = 1, spec.ng do
+        if spec.groups[g].key == key then
+            return spec.groups[g].size
+        end
+    end
+    return spec.size
+end
+
+-- Button ---------------------------------------------------------------------------------------------------------------
+
+local LINES = { "top", "bottom", "left", "right" }
+
+local function dispelOptions()
+    local styles = type(Enum) == "table" and Enum.CustomAuraButtonDispelTypeTextureStyle
+    local asset = { asset = D.tex.Flat }
+    local assets = { None = asset, Magic = asset, Curse = asset, Disease = asset, Poison = asset, Bleed = asset }
+    return {
+        showAlways = false, showWhenHarmful = true, showWhenHelpful = false, showWithoutDispelType = false,
+        style = styles and styles.CustomAsset or 4,
+        customDispelAssetMap = assets,
+        customDispelColorMap = Auras.DispelColorMap(),
+    }
+end
+
+local function layoutButton(parts, size)
+    local t = px(1)
+    local btn = parts.btn
+    btn:SetSize(size, size)
+    parts.tex:ClearAllPoints()
+    parts.tex:SetPoint("TOPLEFT", btn, "TOPLEFT", t, -t)
+    parts.tex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -t, t)
+    local lines = parts.lines
+    lines.top:ClearAllPoints()
+    lines.top:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    lines.top:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    lines.top:SetHeight(t)
+    lines.bottom:ClearAllPoints()
+    lines.bottom:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    lines.bottom:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    lines.bottom:SetHeight(t)
+    lines.left:ClearAllPoints()
+    lines.left:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+    lines.left:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
+    lines.left:SetWidth(t)
+    lines.right:ClearAllPoints()
+    lines.right:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+    lines.right:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
+    lines.right:SetWidth(t)
+    parts.ring:ClearAllPoints()
+    parts.ring:SetPoint("TOPLEFT", btn, "TOPLEFT", -t, t)
+    parts.ring:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", t, -t)
+    parts.cd:ClearAllPoints()
+    parts.cd:SetAllPoints(parts.tex)
+    parts.count:ClearAllPoints()
+    parts.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -px(2), px(2))
+    parts.time:ClearAllPoints()
+    parts.time:SetPoint("CENTER", btn, "CENTER", 0, 0)
+end
+
+-- Applies the settings and the theme to one button. Idempotent: it runs for every new button and again for
+-- every existing one when a setting or the theme changes.
+local function styleButton(d, parts)
+    local spec, btn = d.spec, parts.btn
+    layoutButton(parts, groupSize(d, parts.key))
+    local r, g, b = D.color("line")
+    local a = D.surfaceAlpha(ns.Theme.borderAlpha)
+    for i = 1, #LINES do
+        parts.lines[LINES[i]]:SetColorTexture(r, g, b, a)
+    end
+    if spec.showDuration then
+        parts.cd:Show()
+        btn:SetDurationCooldown(parts.cd)
+    else
+        btn:ClearDurationCooldown()
+        parts.cd:Hide()
+    end
+    if spec.showStacks then
+        btn:SetApplicationCount(parts.count, {})
+    else
+        btn:ClearApplicationCount()
+        parts.count:SetText("")
+    end
+    if spec.showTime then
+        btn:SetDurationText(parts.time, {})
+    else
+        btn:ClearDurationText()
+        parts.time:SetText("")
+    end
+    btn:ClearDispelTypeTextures()
+    if spec.dispelBorder then
+        parts.ring:SetAlpha(1)
+        btn:AddDispelTypeTexture(parts.ring, dispelOptions())
+    else
+        parts.ring:SetAlpha(0)
+    end
+    btn:SetCancelAuraButtons(spec.cancelable and "RightButtonUp" or nil)
+    btn:SetTooltipAnchorPoint("ANCHOR_BOTTOMLEFT")
+    -- The template shows the tooltip itself and cannot be told otherwise; without tooltips and without
+    -- cancelling the button simply takes no mouse input.
+    btn:EnableMouse(spec.tooltips or spec.cancelable)
+    return true
+end
+
+local function buildButton(d, key, btn)
+    local parts = { btn = btn, key = key, lines = {} }
+    parts.tex = btn:CreateTexture(nil, "ARTWORK")
+    parts.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    for i = 1, #LINES do
+        parts.lines[LINES[i]] = btn:CreateTexture(nil, "BORDER")
+    end
+    parts.ring = btn:CreateTexture(nil, "BORDER", nil, 1)
+    parts.ring:SetColorTexture(1, 1, 1, 1)
+    parts.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+    if parts.cd.SetDrawEdge then
+        parts.cd:SetDrawEdge(false)
+    end
+    if parts.cd.SetHideCountdownNumbers then
+        parts.cd:SetHideCountdownNumbers(true)
+    end
+    parts.count = D.text(btn, "number", "small", "theme")
+    parts.count:SetJustifyH("RIGHT")
+    parts.time = D.text(btn, "number", "small", "theme")
+    parts.time:SetJustifyH("CENTER")
+    btn:SetIcon(parts.tex)
+    styleButton(d, parts)
+    d.buttons[btn] = parts
+    d.styled = d.styled + 1
+    return true
+end
+
+-- initializeFrame callback of the container: runs inside securecallfunction for every button the client
+-- creates, so an error must not leave it.
+local function initButton(d, key, btn)
+    C.guard(STYLE, buildButton, d, key, btn)
+end
+
+-- Container ---------------------------------------------------------------------------------------------------------------
+
+local function groupOptions(d, group)
+    local key = group.key
+    return {
+        maxFrameCount = group.max,
+        sortMethod = Auras.ContainerSortMethod(group.sort),
+        sortDirection = Auras.ContainerSortDirection(group.sortDirection),
+        layout = {
+            elementSpacing = d.spec.spacing, lineSpacing = d.spec.spacing, groupSpacing = 0,
+            forceNewLine = group.forceNew, elementWidth = group.size, elementHeight = group.size,
+            layoutIndex = group.order,
+        },
+        initializeFrame = function(btn)
+            initButton(d, key, btn)
+        end,
+    }
+end
+
+local function setupGroup(d, group)
+    local frame, key = d.container, group.key
+    local known = d.cgroups[key]
+    if not known then
+        frame:AddAuraGroup(key, group.filter, groupOptions(d, group))
+        d.cgroups[key] = true
+        return
+    end
+    frame:SetAuraGroupEnabled(key, true)
+    frame:SetAuraGroupFilterString(key, group.filter)
+    frame:SetAuraGroupMaxFrameCount(key, group.max)
+    frame:SetAuraGroupSortMethod(key, Auras.ContainerSortMethod(group.sort), Auras.ContainerSortDirection(group.sortDirection))
+    frame:SetAuraGroupLayout(key, groupOptions(d, group).layout)
+end
+
+local function setupEnchants(d)
+    local frame, spec = d.container, d.spec
+    local slots = enchantSlots()
+    local placement = _G.CustomAuraContainerItemEnchantmentPlacement
+    for i = 1, #slots do
+        local slot = slots[i]
+        if not d.cenchants[slot] then
+            frame:AddItemEnchantment(slot, { hidePermanent = false, initializeFrame = function(btn)
+                initButton(d, "enchant", btn)
+            end })
+            d.cenchants[slot] = true
+        end
+        frame:SetItemEnchantmentEnabled(slot, spec.enchants)
+    end
+    frame:SetItemEnchantmentLayout({
+        placement = type(placement) == "table" and placement.BeforeAuraGroups or 0,
+        elementSpacing = spec.spacing, lineSpacing = spec.spacing, groupSpacing = 0, forceNewLine = false,
+        elementWidth = spec.size, elementHeight = spec.size,
+    })
+end
+
+-- (Re)applies the whole configuration of d.spec to the container. Out of combat only.
+local function configure(d)
+    local frame, spec = d.container, d.spec
+    local info = Auras.GROWTH[spec.growth]
+    local corner = info[1]
+    frame:SetFlowLayoutAnchorPoint(corner)
+    frame:SetFlowLayoutGrowthDirection(flowDirection(info[2] > 0 and "Right" or "Left", info[2]),
+        flowDirection(info[3] > 0 and "Up" or "Down", info[3]))
+    frame:SetFlowLayoutMaximumLineSize(spec.maxLine)
+    local used = d.used
+    for key in pairs(used) do
+        used[key] = nil
+    end
+    for g = 1, spec.ng do
+        used[spec.groups[g].key] = true
+        setupGroup(d, spec.groups[g])
+    end
+    for key in pairs(d.cgroups) do
+        if not used[key] then
+            frame:SetAuraGroupEnabled(key, false)
+        end
+    end
+    if spec.enchants or next(d.cenchants) then
+        setupEnchants(d)
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint(corner, d.frame, corner, 0, 0)
+    for _, parts in pairs(d.buttons) do
+        C.guard(STYLE, styleButton, d, parts)
+    end
+    return true
+end
+
+local function create(parent)
+    return CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+end
+
+local function usable(frame)
+    return type(frame) == "table" and type(frame.AddAuraGroup) == "function" and type(frame.SetUnit) == "function"
+        and type(frame.SetEnabled) == "function" and type(frame.SetFlowLayoutAnchorPoint) == "function"
+        and type(frame.UpdateAllAuras) == "function"
+end
+
+local function setup(d)
+    local frame = d.container
+    frame:SetUnit(d.unit)
+    frame:SetEnabled(true)
+    if frame.SetEditModePreviewEnabled then
+        C.guard(KEY .. ".preview", frame.SetEditModePreviewEnabled, frame, false)
+    end
+    return configure(d)
+end
+
+-- Builds the container for display d. Returns true when the display now runs on the client's container. The
+-- first attempt of the session is recorded in C.has.auraContainer; once it failed, nothing is tried again.
+function A.Create(d)
+    if C.has.auraContainer == false then
+        return false
+    end
+    local frame = C.guard(KEY, create, d.frame)
+    if not usable(frame) then
+        if C.has.auraContainer == nil then
+            C.has.auraContainer = false
+        end
+        return false
+    end
+    d.container, d.buttons, d.cgroups, d.cenchants, d.used, d.styled = frame, setmetatable({}, { __mode = "k" }),
+        {}, {}, {}, 0
+    if C.guard(KEY .. ".setup", setup, d) ~= true or d.styled == 0 then
+        -- unusable: park it out of sight and use the icons
+        C.guard(KEY .. ".park", frame.SetEnabled, frame, false)
+        frame:Hide()
+        d.container, d.buttons, d.cgroups, d.cenchants, d.used, d.styled = nil, nil, nil, nil, nil, nil
+        if C.has.auraContainer == nil then
+            C.has.auraContainer = false
+        end
+        return false
+    end
+    C.has.auraContainer = true
+    return true
+end
+
+-- spec changed: out of combat the container is reconfigured at once, in combat as soon as it ends.
+function A.Restyle(d)
+    local key = "zui_aura_cfg_" .. d.id
+    ns.E.AfterCombat(key, function()
+        if d.container then
+            C.guard(KEY .. ".configure", configure, d)
+        end
+    end)
+end
+
+function A.SetUnit(d, unit)
+    C.guard(UPDATE, d.container.SetUnit, d.container, unit)
+    A.Refresh(d)
+end
+
+-- the client updates on UNIT_AURA itself; this is for a changed target or focus
+function A.Refresh(d)
+    C.guard(UPDATE, d.container.UpdateAllAuras, d.container)
+end
+
+function A.SetShown(d, shown)
+    if shown then
+        d.container:Show()
+        A.Refresh(d)
+    else
+        d.container:Hide()
+    end
+end
+
+function A.Release(d)
+    local frame = d.container
+    if frame then
+        C.guard(KEY .. ".release", frame.SetEnabled, frame, false)
+        frame:Hide()
+    end
+end

@@ -1,0 +1,280 @@
+local ADDON, ns = ...
+
+local C, D, Auras, Pixel = ns.C, ns.D, ns.Auras, ns.Pixel
+
+local px = Pixel.px
+local type, tostring = type, tostring
+local GetTime = GetTime
+
+-- One aura icon of the own-icons path (path B), plus the helpers around it: the dispel colour curve, tooltips,
+-- cancelling and the plain preview fill. Everything the client hands over about an aura is treated as secret:
+-- it only goes to sinks (SetTexture, SetText, SetCooldownFromDurationObject, SetVertexColor) and is never read.
+
+local READ, COLOR, TIP, CANCEL, BINDING = "auras.read", "auras.dispelColor", "auras.tooltip", "auras.cancel",
+    "auras.binding"
+
+-- Dispel colour curve ----------------------------------------------------------------------------------------
+
+-- Dispel type ids as the client numbers them. Enum.SpellDispelType is used when the client has it; the numbers
+-- are the Retail ones and unverified for Forever (probe P-03).
+local DISPEL_IDS = { None = 0, Magic = 1, Curse = 2, Disease = 3, Poison = 4, Bleed = 11 }
+local DISPEL_KEYS = { Magic = "magic", Curse = "curse", Disease = "disease", Poison = "poison", Bleed = "bleed" }
+
+local curve
+
+local function buildCurve()
+    local made = C_CurveUtil.CreateColorCurve()
+    made:SetType(Enum.LuaCurveType.Step)
+    local ids = type(Enum) == "table" and type(Enum.SpellDispelType) == "table" and Enum.SpellDispelType or DISPEL_IDS
+    made:AddPoint(ids.None or DISPEL_IDS.None, CreateColor(0, 0, 0, 0))
+    for name, key in pairs(DISPEL_KEYS) do
+        local r, g, b = D.color(key)
+        made:AddPoint(ids[name] or DISPEL_IDS[name], CreateColor(r, g, b, 1))
+    end
+    return made
+end
+
+-- The curve, built on first use; nil when the client cannot build one (the border then stays neutral).
+function Auras.DispelCurve()
+    if not curve then
+        curve = C.guard("auras.curve", buildCurve)
+    end
+    return curve
+end
+
+-- The theme colours changed.
+function Auras.InvalidateCurve()
+    curve = nil
+end
+
+-- The colours per dispel name for the container path (plain RGB, "None" included).
+function Auras.DispelColorMap()
+    local map = {}
+    for name, key in pairs(DISPEL_KEYS) do
+        local r, g, b = D.color(key)
+        map[name] = { r = r, g = g, b = b }
+    end
+    local r, g, b = D.color("line")
+    map.None = { r = r, g = g, b = b }
+    return map
+end
+
+-- Icon -------------------------------------------------------------------------------------------------------------
+
+local function restyleAux(aux)
+    local icon = aux.icon
+    local t = px(1)
+    local ring = icon.dispel
+    ring:ClearAllPoints()
+    ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -t, t)
+    ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", t, -t)
+    icon.time:ClearAllPoints()
+    icon.time:SetPoint("CENTER", icon, "CENTER", 0, 0)
+end
+
+local function setAuraTip(icon)
+    GameTooltip:SetUnitAuraByAuraInstanceID(icon.zuiUnit, icon.zuiId)
+    return true
+end
+
+local function onEnter(self)
+    local id = self.zuiId
+    -- Verified (TooltipDataHandler.lua, TooltipInfoDocumentation.lua): the aura tooltip accessor takes secret
+    -- arguments from untainted code only, so with a secret id there is no tooltip.
+    if id == nil or C.secret(id) or not self.zuiUnit then
+        return
+    end
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+    if C.guard(TIP, setAuraTip, self) == nil then
+        GameTooltip:Hide()
+        return
+    end
+    GameTooltip:Show()
+end
+
+local function onLeave()
+    GameTooltip:Hide()
+end
+
+local function cancelAura(icon)
+    C_UnitAuras.CancelAuraByInstanceID(icon.zuiUnit, icon.zuiId)
+    return true
+end
+
+local function onMouseUp(self, button)
+    if button ~= "RightButton" or not self.zuiCancel then
+        return
+    end
+    local id = self.zuiId
+    -- Cancelling is not marked as a protected function (UnitAuraDocumentation.lua) but carries restrictions;
+    -- so: out of combat, with a readable id, and guarded.
+    if id == nil or C.secret(id) or C.inCombat() or not self.zuiUnit then
+        return
+    end
+    C.guard(CANCEL, cancelAura, self)
+end
+
+local function initBinding(icon)
+    local make = type(C_DurationUtil) == "table" and C_DurationUtil.CreateDurationTextBinding
+    if type(make) ~= "function" then
+        return
+    end
+    local binding = C.guard(BINDING, make)
+    if not binding then
+        return
+    end
+    C.guard(BINDING, binding.SetFontString, binding, icon.time)
+    local inbound = _G.AuraContainerInbound
+    if type(inbound) == "table" and type(inbound.GetDefaultAuraDurationFormatter) == "function" then
+        local formatter = C.guard(BINDING, inbound.GetDefaultAuraDurationFormatter)
+        if formatter then
+            C.guard(BINDING, binding.SetFormatter, binding, formatter)
+        end
+    end
+    C.guard(BINDING, binding.SetEnabled, binding, false)
+    icon.binding = binding
+end
+
+function Auras.NewIcon(parent, size)
+    local icon = D.icon(parent, size)
+    if icon.cd.SetHideCountdownNumbers then
+        -- the remaining time is written by the duration text binding, not by the cooldown's own numbers
+        icon.cd:SetHideCountdownNumbers(true)
+    end
+    local ring = icon:CreateTexture(nil, "BORDER", nil, 1)
+    ring:SetColorTexture(1, 1, 1, 1)
+    ring:SetAlpha(0)
+    icon.dispel = ring
+    icon.time = D.text(icon, "number", "small", "theme")
+    icon.time:SetJustifyH("CENTER")
+    icon.time:Hide()
+    initBinding(icon)
+    local aux = { icon = icon }
+    icon.zuiAux = aux
+    D.register(aux, restyleAux)
+    restyleAux(aux)
+    icon:SetScript("OnEnter", onEnter)
+    icon:SetScript("OnLeave", onLeave)
+    icon:SetScript("OnMouseUp", onMouseUp)
+    icon:Hide()
+    return icon
+end
+
+-- Applies the display settings to one icon. `size` is the size of its group.
+function Auras.StyleIcon(icon, spec, size)
+    icon:SetSize2(size)
+    if spec.showDuration then
+        icon.cd:Show()
+    else
+        icon.cd:Hide()
+    end
+    if not spec.showStacks then
+        icon.count:SetText("")
+    end
+    local timed = spec.showTime and icon.binding ~= nil
+    icon.time:SetShown(timed)
+    if icon.binding then
+        C.guard(BINDING, icon.binding.SetEnabled, icon.binding, timed)
+    end
+    if not spec.dispelBorder then
+        icon.dispel:SetAlpha(0)
+    end
+    icon.zuiCancel = spec.cancelable
+    icon:EnableMouse(spec.tooltips or spec.cancelable)
+end
+
+-- Aura fill (secret-safe) ----------------------------------------------------------------------------------------------
+
+local function applyDispel(icon, unit, id)
+    local dispelCurve = Auras.DispelCurve()
+    if not dispelCurve then
+        return nil
+    end
+    local color = C_UnitAuras.GetAuraDispelTypeColor(unit, id, dispelCurve)
+    if C.secret(color) then
+        -- the whole colour is one opaque value: nothing to unpack, the border stays neutral
+        return nil
+    end
+    icon.dispel:SetVertexColor(color:GetRGBA())
+    icon.dispel:SetAlpha(1)
+    return true
+end
+
+-- Fills one icon from one aura record. Runs inside the "auras.read" guard of the display: any error here (a
+-- record or id the client refuses to hand over) trips the whole display.
+function Auras.FillIcon(icon, unit, aura, spec)
+    local id = aura.auraInstanceID
+    icon.tex:SetTexture(aura.icon)
+    local binding = spec.showTime and icon.binding
+    if spec.showDuration or binding then
+        local duration = C_UnitAuras.GetAuraDuration(unit, id)
+        if spec.showDuration then
+            icon.cd:SetCooldownFromDurationObject(duration, true)
+        end
+        if binding then
+            binding:SetDuration(duration)
+        end
+    end
+    if spec.showStacks then
+        icon.count:SetText(C_UnitAuras.GetAuraApplicationDisplayCount(unit, id, 2))
+    end
+    if spec.dispelBorder and C.guard(COLOR, applyDispel, icon, unit, id) == nil then
+        icon.dispel:SetAlpha(0)
+    end
+    icon.zuiId, icon.zuiUnit = id, unit
+    return true
+end
+
+-- Empties an icon that is about to be hidden: no stale id stays behind.
+function Auras.ClearIcon(icon)
+    icon.zuiId = nil
+    icon:Hide()
+end
+
+-- Preview (plain data) ----------------------------------------------------------------------------------------------------
+
+-- item = { icon, duration, count, dispel, harmful, own }, every value plain. Its own code path: no client
+-- aura API is involved.
+function Auras.FillPreview(icon, item, spec)
+    icon.tex:SetTexture(item.icon)
+    local duration = type(item.duration) == "number" and item.duration or 0
+    if spec.showDuration and duration > 0 then
+        icon.cd:SetCooldown(GetTime(), duration)
+    elseif icon.cd.Clear then
+        icon.cd:Clear()
+    end
+    local count = type(item.count) == "number" and item.count or 1
+    icon.count:SetText((spec.showStacks and count > 1) and tostring(count) or "")
+    -- the duration text binding is for client duration objects; the preview writes its own text
+    if icon.binding then
+        C.guard(BINDING, icon.binding.SetEnabled, icon.binding, false)
+    end
+    if spec.showTime and duration > 0 then
+        icon.time:SetText(tostring(duration >= 60 and (math.floor(duration / 60) .. "m") or (math.floor(duration) .. "s")))
+        icon.time:Show()
+    else
+        icon.time:SetText("")
+        icon.time:SetShown(false)
+    end
+    local key = DISPEL_KEYS[item.dispel]
+    if spec.dispelBorder and key then
+        local r, g, b = D.color(key)
+        icon.dispel:SetVertexColor(r, g, b, 1)
+        icon.dispel:SetAlpha(1)
+    else
+        icon.dispel:SetAlpha(0)
+    end
+    icon.zuiId = nil
+    icon:Show()
+end
+
+-- Back from the preview: the next real fill sets the time binding again.
+function Auras.EndPreview(icon, spec)
+    icon.time:SetText("")
+    icon.time:SetShown(spec.showTime and icon.binding ~= nil)
+    if icon.binding then
+        C.guard(BINDING, icon.binding.SetEnabled, icon.binding, spec.showTime)
+    end
+end
+
+Auras.KEYS = { READ = READ, COLOR = COLOR }

@@ -1,0 +1,475 @@
+local ADDON, ns = ...
+
+local C, E, DB, Auras, L = ns.C, ns.E, ns.DB, ns.Auras, ns.L
+
+-- The auras module: the player's buffs and debuffs (own layout items) and the auras on the target, focus and
+-- boss frames (attached to the ZenialUI unit frames). All of it is built on ns.Auras (Display.lua).
+local M = ns.Modules.New("auras", {
+    title = L("Auren", "Auras"),
+    desc = L("Eigene Buff- und Debuff-Anzeigen für Spieler, Ziel, Fokus und Bosse; ersetzt die Blizzard-Anzeigen.",
+        "Own buff and debuff displays for player, target, focus and bosses; replaces Blizzard's displays."),
+    group = "combat",
+    default = true,
+    conflicts = { "ElvUI" },
+})
+ns.AurasModule = M
+
+M.displays = {} -- id -> display; ids: buffs, debuffs, target, targetBuffs, focus, boss1..boss5
+M.cfgOf = {}    -- id -> settings key
+M.attachedFrame = {} -- id -> the unit frame an attached display hangs on
+M.editorOpen = false
+
+local HOLDERS = { "buffs", "debuffs" }
+local TITLE = { buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs") }
+local PLACE = {
+    buffs = { point = "TOPRIGHT", anchor = "screen", x = -16, y = -236 },
+    debuffs = { point = "TOPRIGHT", anchor = "screen", x = -16, y = -316 },
+}
+local GAP = 4
+
+local function report(err)
+    local handler = geterrorhandler and geterrorhandler()
+    if handler then
+        handler(err)
+    end
+end
+
+-- Specs ----------------------------------------------------------------------------------------------------------------------
+
+local function common(cfg)
+    return { size = cfg.size, spacing = cfg.spacing, perRow = cfg.perRow, max = cfg.max, growth = cfg.growth,
+        showDuration = cfg.showDuration, showTime = cfg.showTime, showStacks = cfg.showStacks,
+        dispelBorder = cfg.dispelBorder, tooltips = cfg.tooltips, kind = "unit" }
+end
+
+local function pvp()
+    return M.db ~= nil and M.db.pvpEmphasis == true
+end
+
+-- Crowd control and important auras as an additional larger group in front (client filters, no Lua matching).
+local function emphasis(groups, cfg)
+    local big = type(cfg.ownSize) == "number" and cfg.ownSize or math.floor((cfg.size or 22) * 1.3)
+    groups[#groups + 1] = { key = "pvpcc", filter = "HARMFUL|CROWD_CONTROL", size = big, max = 4, order = 1,
+        emphasis = true }
+    groups[#groups + 1] = { key = "pvpimp", filter = "HELPFUL|IMPORTANT", size = big, max = 4, order = 2,
+        emphasis = true }
+end
+
+local SPECS = {
+    buffs = function(cfg)
+        local spec = common(cfg)
+        spec.filter, spec.sort, spec.cancelable, spec.enchants = "HELPFUL", "Default", true, true
+        return spec
+    end,
+    debuffs = function(cfg)
+        local spec = common(cfg)
+        spec.filter, spec.sort = "HARMFUL", "Default"
+        return spec
+    end,
+    -- Own debuffs first without duplicating anything in Lua: "!PLAYER" is the client's negation of "PLAYER".
+    target = function(cfg)
+        local spec, groups = common(cfg), {}
+        local extra = pvp() and "|!CROWD_CONTROL" or ""
+        if pvp() then
+            emphasis(groups, cfg)
+        end
+        if cfg.ownFirst then
+            groups[#groups + 1] = { key = "own", filter = "HARMFUL|PLAYER" .. extra, size = cfg.ownSize, order = 3,
+                own = true }
+            groups[#groups + 1] = { key = "other", filter = "HARMFUL|!PLAYER" .. extra, order = 4 }
+        else
+            groups[#groups + 1] = { key = "all", filter = "HARMFUL" .. extra, order = 3 }
+        end
+        spec.groups = groups
+        return spec
+    end,
+    targetBuffs = function(cfg)
+        local spec = common(cfg)
+        spec.filter, spec.sort = pvp() and "HELPFUL|!IMPORTANT" or "HELPFUL", "Default"
+        return spec
+    end,
+    boss = function(cfg)
+        local spec = common(cfg)
+        spec.filter, spec.sort = "HARMFUL|PLAYER", "Default"
+        return spec
+    end,
+}
+SPECS.focus = function(cfg)
+    local spec, groups = common(cfg), {}
+    if pvp() then
+        emphasis(groups, cfg)
+    end
+    groups[#groups + 1] = { key = "all", filter = pvp() and "HARMFUL|!CROWD_CONTROL" or "HARMFUL", order = 3 }
+    spec.groups = groups
+    return spec
+end
+
+local function specFor(name)
+    return SPECS[name](M.db[name])
+end
+
+-- Anchoring ------------------------------------------------------------------------------------------------------------------
+
+-- Where the display sits on its unit frame: above (target debuffs), below (buffs, focus) or beside (bosses).
+local function anchorFor(mode, growth)
+    local corner = Auras.Corner(growth)
+    local left = string.find(corner, "LEFT", 1, true) ~= nil
+    local top = string.find(corner, "TOP", 1, true) ~= nil
+    if mode == "above" then
+        return left and "TOPLEFT" or "TOPRIGHT", 0, GAP
+    elseif mode == "below" then
+        return left and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -GAP
+    end
+    return (top and "TOP" or "BOTTOM") .. (left and "RIGHT" or "LEFT"), left and GAP or -GAP, 0
+end
+
+local ATTACH = {
+    { id = "target", cfg = "target", unit = "target", mode = "above" },
+    { id = "targetBuffs", cfg = "targetBuffs", unit = "target", mode = "below" },
+    { id = "focus", cfg = "focus", unit = "focus", mode = "below" },
+    { id = "boss", cfg = "boss", unit = "boss", mode = "side", multi = true },
+}
+
+-- Holder displays (the player's own) ---------------------------------------------------------------------------------------
+
+local function holderSpec(name, spec, protected)
+    local w, h = Auras.Flow(Auras.Normalize(spec), false, nil, "max")
+    return {
+        title = TITLE[name], group = "auras", size = { w, h },
+        default = PLACE[name], resizable = false, protected = protected,
+    }
+end
+
+local function registerHolder(name, protected)
+    return ns.Layout.Register(name, holderSpec(name, specFor(name), protected))
+end
+
+local function placeHolderDisplay(name)
+    local d = M.displays[name]
+    local holder = ns.Layout.Item(name).holder
+    d:SetAnchor(holder, Auras.Corner(M.db[name].growth), 0, 0)
+end
+
+local function createHolderDisplay(name)
+    if M.displays[name] or not M.db[name].enabled then
+        return
+    end
+    local holder = registerHolder(name, false)
+    local ok, d = pcall(Auras.Attach, holder, "player", specFor(name))
+    if not ok then
+        C.LogFailure("auras." .. name, d)
+        report(d)
+        return
+    end
+    M.displays[name], M.cfgOf[name] = d, name
+    -- path A containers are protected-adjacent: the holder is then applied out of combat only
+    registerHolder(name, d.engine == "container")
+    placeHolderDisplay(name)
+    if d.engine ~= "none" then
+        Auras.DisableBlizzard(name)
+    end
+end
+
+-- Attached displays (on the ZenialUI unit frames) ----------------------------------------------------------------------
+
+local function placeAttached(id, def, frame)
+    local d = M.displays[id]
+    local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth)
+    d:SetAnchor(frame, rel, x, y)
+end
+
+local function createAttached(id, def, frame)
+    if M.displays[id] or type(frame.unit) ~= "string" or not M.db[def.cfg].enabled then
+        return
+    end
+    local ok, d = pcall(Auras.Attach, frame, frame.unit, specFor(def.cfg))
+    if not ok then
+        C.LogFailure("auras." .. id, d)
+        report(d)
+        return
+    end
+    M.displays[id], M.cfgOf[id] = d, def.cfg
+    M.attachedFrame[id] = frame
+    placeAttached(id, def, frame)
+end
+
+-- Creates the attached displays whose unit frame exists. A display without its unit frame is not created.
+local function syncAttached()
+    local UF = ns.UnitFrames
+    local frames = UF and UF.frames
+    if type(frames) ~= "table" then
+        return
+    end
+    for _, def in ipairs(ATTACH) do
+        local list = frames[def.unit]
+        if list then
+            for i = 1, def.multi and #list or 1 do
+                if list[i] then
+                    createAttached(def.multi and (def.id .. i) or def.id, def, list[i])
+                end
+            end
+        end
+    end
+end
+
+local function defFor(cfgName)
+    for _, def in ipairs(ATTACH) do
+        if def.cfg == cfgName then
+            return def
+        end
+    end
+end
+
+-- Calls fn(id, display) for every display of one settings key.
+local function eachOf(cfgName, fn)
+    for id, d in pairs(M.displays) do
+        if M.cfgOf[id] == cfgName then
+            fn(id, d)
+        end
+    end
+end
+
+local function restyleOne(id, d)
+    local cfgName = M.cfgOf[id]
+    d:Restyle(specFor(cfgName))
+    if M.attachedFrame[id] then
+        placeAttached(id, defFor(cfgName), M.attachedFrame[id])
+    else
+        registerHolder(id, d.engine == "container")
+        placeHolderDisplay(id)
+    end
+end
+
+local function restyle(cfgName)
+    eachOf(cfgName, restyleOne)
+end
+
+local function restyleAll()
+    Auras.InvalidateCurve()
+    for id, d in pairs(M.displays) do
+        restyleOne(id, d)
+    end
+end
+
+local function releaseAll()
+    for id, d in pairs(M.displays) do
+        d:Release()
+        M.displays[id], M.cfgOf[id], M.attachedFrame[id] = nil, nil, nil
+    end
+end
+
+local function createAll()
+    for i = 1, #HOLDERS do
+        local name = HOLDERS[i]
+        if M.db[name].enabled then
+            createHolderDisplay(name)
+        else
+            registerHolder(name, false)
+        end
+    end
+    syncAttached()
+end
+
+-- Switches one settings key on or off; out of combat.
+local function applyEnabled(cfgName)
+    E.AfterCombat("zui_auras_toggle_" .. cfgName, function()
+        if M.db[cfgName].enabled then
+            if cfgName == "buffs" or cfgName == "debuffs" then
+                createHolderDisplay(cfgName)
+            else
+                syncAttached()
+            end
+        else
+            eachOf(cfgName, function(id, d)
+                d:Release()
+                M.displays[id], M.cfgOf[id], M.attachedFrame[id] = nil, nil, nil
+            end)
+        end
+    end)
+end
+
+-- Preview and editor ---------------------------------------------------------------------------------------------------
+
+local function icon(name)
+    return "Interface\\Icons\\" .. name
+end
+
+local SAMPLE_BUFFS = {
+    { icon = icon("Spell_Holy_WordFortitude"), duration = 1800, count = 1, harmful = false, own = false },
+    { icon = icon("Spell_Nature_Rejuvenation"), duration = 12, count = 1, harmful = false, own = true },
+    { icon = icon("Spell_Holy_PowerWordShield"), duration = 20, count = 3, harmful = false, own = false },
+    { icon = icon("Spell_Holy_Renew"), duration = 15, count = 1, harmful = false, own = true },
+    { icon = icon("Spell_Magic_MageArmor"), duration = 0, count = 2, harmful = false, own = false },
+    { icon = icon("Ability_Druid_Enrage"), duration = 40, count = 1, harmful = false, own = false },
+}
+local SAMPLE_DEBUFFS = {
+    { icon = icon("Spell_Shadow_ShadowWordPain"), duration = 18, count = 1, dispel = "Magic", harmful = true, own = true },
+    { icon = icon("Spell_Shadow_CurseOfTounges"), duration = 30, count = 1, dispel = "Curse", harmful = true, own = false },
+    { icon = icon("Spell_Shadow_CallofBone"), duration = 12, count = 2, dispel = "Disease", harmful = true, own = true },
+    { icon = icon("Spell_Nature_CorrosiveBreath"), duration = 8, count = 1, dispel = "Poison", harmful = true, own = false },
+    { icon = icon("Ability_Rogue_Rupture"), duration = 9, count = 3, harmful = true, own = true },
+    { icon = icon("Spell_Shadow_CurseOfSargeras"), duration = 15, count = 1, harmful = true, own = false },
+}
+
+local function pick(list, harmful, ownOnly)
+    local out = {}
+    for i = 1, #list do
+        if list[i].harmful == harmful and (not ownOnly or list[i].own) then
+            out[#out + 1] = list[i]
+        end
+    end
+    return out
+end
+
+-- The plain fake auras one display shows, or nil when it shows none right now.
+local function previewFor(id)
+    local active = ns.Preview and ns.Preview.active
+    local cfgName = M.cfgOf[id]
+    if M.attachedFrame[id] then
+        if not (active and active.auras == true) then
+            return nil
+        end
+        if cfgName == "boss" then
+            return pick(SAMPLE_DEBUFFS, true, true)
+        end
+        local fake = ns.Preview.Unit(M.displays[id].unit)
+        if not fake or not fake.auras or #fake.auras == 0 then
+            return cfgName == "targetBuffs" and SAMPLE_BUFFS or SAMPLE_DEBUFFS
+        end
+        local list = pick(fake.auras, cfgName == "targetBuffs" and false or true)
+        if #list < 3 then
+            list = cfgName == "targetBuffs" and SAMPLE_BUFFS or SAMPLE_DEBUFFS
+        end
+        return list
+    end
+    if M.editorOpen or (active and active.auras == true) then
+        return id == "buffs" and SAMPLE_BUFFS or pick(SAMPLE_DEBUFFS, true)
+    end
+    return nil
+end
+
+local function syncPreview()
+    local combat = C.inCombat()
+    for id, d in pairs(M.displays) do
+        d:SetPreview((not combat) and previewFor(id) or nil)
+    end
+end
+
+local function onPreview()
+    syncPreview()
+end
+
+local function onEditor(_, open)
+    M.editorOpen = open == true
+    syncPreview()
+end
+
+-- Combat starts: real auras come back at once, inside the handler.
+local function onCombatStart()
+    for _, d in pairs(M.displays) do
+        d:SetPreview(nil)
+    end
+end
+
+-- Events ---------------------------------------------------------------------------------------------------------------------
+
+local function refreshUnit(unit)
+    for _, d in pairs(M.displays) do
+        if d.unit == unit then
+            d:Refresh()
+        end
+    end
+end
+
+local function refreshAll()
+    for _, d in pairs(M.displays) do
+        d:Refresh()
+    end
+end
+
+local function onTarget()
+    refreshUnit("target")
+end
+
+local function onFocus()
+    refreshUnit("focus")
+end
+
+local function onEngage()
+    for id, d in pairs(M.displays) do
+        if M.cfgOf[id] == "boss" then
+            d:Refresh()
+        end
+    end
+end
+
+local function onSettingElsewhere(_, path)
+    if type(path) == "string" and string.find(path, "^modules%.unitframes%.[^%.]+%.enabled$") then
+        E.AfterCombat("zui_auras_sync_attached", syncAttached)
+    end
+end
+
+function M:OnEnable()
+    createAll()
+    local any = false
+    for _, d in pairs(self.displays) do
+        any = any or d.engine ~= "none"
+    end
+    if next(self.displays) and not any then
+        error(L("Dem Client fehlt eine Möglichkeit, Auren anzuzeigen.", "The client has no way to show auras."))
+    end
+    self:On("ZUI_PREVIEW", onPreview)
+    self:On("ZUI_EDITOR", onEditor)
+    self:On("PLAYER_REGEN_DISABLED", onCombatStart)
+    self:On("PLAYER_REGEN_ENABLED", refreshAll)
+    self:On("PLAYER_ENTERING_WORLD", refreshAll)
+    self:On("ADDON_RESTRICTION_STATE_CHANGED", refreshAll)
+    self:On("PLAYER_TARGET_CHANGED", onTarget)
+    self:On("PLAYER_FOCUS_CHANGED", onFocus)
+    self:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", onEngage)
+    self:On("ZUI_SETTING_CHANGED", onSettingElsewhere)
+    -- the editor or a preview may already be up when the module starts
+    self.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
+    syncPreview()
+    refreshAll()
+end
+
+function M:OnSettings(path)
+    if not path then
+        restyleAll()
+        for _, cfgName in ipairs(Auras.displays) do
+            applyEnabled(cfgName)
+        end
+        return
+    end
+    local key, rest = string.match(path, "^modules%.auras%.([^%.]+)%.?(.*)$")
+    if not key then
+        return
+    end
+    if key == "engine" then
+        E.AfterCombat("zui_auras_rebuild", function()
+            releaseAll()
+            createAll()
+            syncPreview()
+        end)
+    elseif key == "pvpEmphasis" then
+        restyle("target")
+        restyle("focus")
+        restyle("targetBuffs")
+    elseif M.db[key] ~= nil and type(M.db[key]) == "table" then
+        if rest == "" or rest == "enabled" then
+            applyEnabled(key)
+        end
+        if rest ~= "enabled" then
+            restyle(key)
+        end
+    end
+end
+
+function M:OnTheme()
+    restyleAll()
+end
+
+function M:OnPerf()
+    restyleAll()
+end
