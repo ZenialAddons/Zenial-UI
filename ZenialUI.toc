@@ -31,6 +31,8 @@ Design\WidgetBars.lua
 Design\Anim.lua
 
 # Layout
+Layout\LayoutData.lua
+Layout\Layout.lua
 
 # Config
 

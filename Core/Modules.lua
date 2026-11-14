@@ -128,6 +128,7 @@ local function enable(m)
 end
 
 function Modules.EnableAll()
+    Modules.started = true
     for i = 1, #list do
         enable(list[i])
     end
@@ -179,12 +180,24 @@ E.On("ZUI_SETTING_CHANGED", function(_, path)
     end
 end, "modules")
 
+-- A profile change also brings the modules in line with the new enabled flags, but only once the
+-- character finished setup and EnableAll ran (the login sequence enables modules itself, in order).
 E.On("ZUI_PROFILE_CHANGED", function()
+    local sync = Modules.started == true and DB.Char().setupDone == true
     for i = 1, #list do
         local m = list[i]
         refresh(m)
-        if m.active then
+        if m.active and (m.enabled or not sync) then
             hook(m, "OnSettings", nil)
+        end
+        if sync then
+            if m.enabled then
+                enable(m)
+            elseif m.active then
+                E.AfterCombat("zui_module_" .. m.id, function()
+                    disableNow(m)
+                end)
+            end
         end
     end
 end, "modules")
