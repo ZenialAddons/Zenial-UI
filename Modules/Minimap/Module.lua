@@ -1,0 +1,127 @@
+local ADDON, ns = ...
+
+local C, E, L = ns.C, ns.E, ns.L
+local MM = ns.MM
+
+-- The minimap module: restyles Blizzard's minimap (mask, frame, zone text, buttons). It never moves, scales or
+-- re-parents MinimapCluster or Minimap: their position and size stay what Edit Mode says. There is no OnDisable: switching
+-- the module off takes a reload, because the client's frames were restyled.
+local M = ns.Modules.New("minimap", {
+    title = L("Minimap", "Minimap"),
+    desc = L("Gestaltet Blizzards Minimap: quadratische oder runde Karte, schlanker Rahmen, Zonentext und aufgeräumte Schaltflächen.",
+        "Restyles Blizzard's minimap: square or round map, slim frame, zone text and tidied buttons."),
+    group = "interface",
+    default = true,
+    conflicts = { "SexyMap", "ElvUI" },
+})
+ns.MinimapMod = M
+
+local ZONE_EVENTS = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }
+
+local function report(key, err)
+    C.LogFailure(key, err)
+    local handler = geterrorhandler and geterrorhandler()
+    if handler then
+        handler(err)
+    end
+end
+
+-- Libraries that place buttons around the minimap ask for its shape. The global is defined only when no other addon
+-- has done it already, and only while this module runs.
+local function defineShape()
+    if _G.GetMinimapShape == nil then
+        _G.GetMinimapShape = function()
+            local cfg = MM.Cfg()
+            return cfg and cfg.shape == "round" and "ROUND" or "SQUARE"
+        end
+        MM.ownsShape = true
+    end
+end
+
+-- Hooks are installed once; each checks that the module runs before it does anything. The client's skin sets its own mask
+-- through Minimap:SetMaskTexture whenever the rotateMinimap CVar changes (Camelot/Skin.lua), so the hook puts ours back
+-- once the client is done.
+local function install()
+    if MM.state.hooked then
+        return
+    end
+    MM.state.hooked = true
+    local map, cluster = _G.Minimap, _G.MinimapCluster
+    if type(_G.hooksecurefunc) ~= "function" then
+        return
+    end
+    C.guard("minimap.hook.mask", function()
+        _G.hooksecurefunc(map, "SetMaskTexture", function(_, asset)
+            if M.active and not MM.state.applying and asset ~= MM.Mask() then
+                E.AfterCombat("zui_minimap_mask", function()
+                    MM.state.maskOk = MM.ApplyMask()
+                end)
+            end
+        end)
+        return true
+    end)
+    if type(cluster) == "table" and type(cluster.SetEditModeScale) == "function" then
+        C.guard("minimap.hook.scale", function()
+            _G.hooksecurefunc(cluster, "SetEditModeScale", function()
+                if M.active then
+                    MM.Rescale()
+                end
+            end)
+            return true
+        end)
+    end
+    if type(map.HookScript) == "function" then
+        C.guard("minimap.hook.hover", function()
+            map:HookScript("OnEnter", function()
+                if M.active then
+                    MM.OnMapEnter()
+                end
+            end)
+            map:HookScript("OnLeave", function()
+                if M.active then
+                    MM.OnMapLeave()
+                end
+            end)
+            return true
+        end)
+    end
+end
+
+function M:OnEnable()
+    if type(_G.Minimap) ~= "table" or type(_G.MinimapCluster) ~= "table" then
+        error(L("Die Minimap des Clients fehlt.", "The client's minimap is missing."))
+    end
+    defineShape()
+    install()
+    MM.Apply()
+    for _, event in ipairs(ZONE_EVENTS) do
+        self:On(event, function()
+            MM.UpdateZone()
+        end)
+    end
+    self:On("PLAYER_ENTERING_WORLD", function()
+        MM.Rescale()
+        MM.Apply()
+    end)
+    self:On("ZUI_SCALE_CHANGED", MM.Rescale)
+    self:On("UI_SCALE_CHANGED", MM.Rescale)
+end
+
+-- The zone text mode only moves the zone bar; every other setting goes through the Blizzard part, which touches only the
+-- frames whose state changes.
+function M:OnSettings(path)
+    local ok, err
+    if path == "modules.minimap.zoneText" then
+        ok, err = pcall(MM.LayoutZone)
+    else
+        ok, err = pcall(MM.Apply)
+    end
+    if not ok then
+        report("minimap.apply", err)
+    end
+end
+
+function M:OnTheme()
+    MM.UpdateZone()
+end
+M.OnPerf = M.OnTheme

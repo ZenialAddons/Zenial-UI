@@ -1,0 +1,159 @@
+local ADDON, ns = ...
+
+local C, D, Pixel = ns.C, ns.D, ns.Pixel
+local MM = ns.MM
+
+local max, type = math.max, type
+
+-- The own part of the minimap module: a ZenialUI panel behind the map (hairline border, theme shadow, accent edge on
+-- top) and the zone text bar. Both are children of Minimap, anchored to its edges: the map itself is never moved,
+-- scaled or re-parented. The panel sits below the map's frame level (its border lies outside the map, so only the
+-- fill is covered); the zone bar sits above it.
+local ZONE_H = 16
+local GAP = 2
+
+local frames = {}
+MM.frames = frames
+
+-- Own frames take the pixel size of the root, whatever scale the map has (Edit Mode scales the map container).
+function MM.Rescale()
+    local back, zone, map = frames.back, frames.zone, _G.Minimap
+    if not back or not map then
+        return
+    end
+    local root, own = ns.Root:GetEffectiveScale(), map:GetEffectiveScale()
+    if type(root) ~= "number" or type(own) ~= "number" or own <= 0 or root <= 0 then
+        return
+    end
+    local scale = root / own
+    back:SetScale(scale)
+    zone:SetScale(scale)
+end
+
+-- Builds the frames once. Returns false when there is no minimap to put them around.
+function MM.Build()
+    if frames.back then
+        return true
+    end
+    local map = _G.Minimap
+    if type(map) ~= "table" then
+        return false
+    end
+    local pad = MM.PAD
+    local back = CreateFrame("Frame", "ZenialUIMinimapFrame", map)
+    back:SetPoint("TOPLEFT", map, "TOPLEFT", -pad, pad)
+    back:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", pad, -pad)
+    back:SetFrameLevel(max(map:GetFrameLevel() - 1, 0))
+    back:EnableMouse(false)
+    D.panel(back, { surface = "bg", edge = "TOP" })
+    back:Hide()
+
+    local zone = CreateFrame("Frame", "ZenialUIMinimapZone", map)
+    zone:SetHeight(ZONE_H)
+    zone:SetFrameLevel(map:GetFrameLevel() + 3)
+    D.panel(zone, { surface = "panel", edge = "LEFT" })
+    zone.text = D.text(zone, "strong", "small", "theme")
+    zone.text:SetPoint("LEFT", zone, "LEFT", 6, 0)
+    zone.text:SetPoint("RIGHT", zone, "RIGHT", -6, 0)
+    zone.text:SetJustifyH("LEFT")
+    zone:SetScript("OnMouseUp", function()
+        if type(_G.ToggleWorldMap) == "function" then
+            C.guard("minimap.worldmap", _G.ToggleWorldMap)
+        end
+    end)
+    zone:Hide()
+    frames.back, frames.zone = back, zone
+    MM.Rescale()
+    return true
+end
+
+-- Zone text --------------------------------------------------------------------------------------------------------
+
+-- Colour by zone type, the same split as the client's own text (Mainline/Minimap.lua, Minimap_Update).
+local function zoneColor(pvpType)
+    if pvpType == "sanctuary" then
+        return D.color("info")
+    elseif pvpType == "arena" or pvpType == "hostile" or pvpType == "combat" then
+        return D.color("danger")
+    elseif pvpType == "friendly" then
+        return D.color("success")
+    elseif pvpType == "contested" then
+        return D.color("warning")
+    end
+    return D.color("text")
+end
+
+-- GetMinimapZoneText (ZoneScriptDocumentation) and C_PvP.GetZonePVPInfo (PvpInfoDocumentation) -> pvpType, isSubZonePvP,
+-- factionName. Without the colour source the text stays plain.
+function MM.UpdateZone()
+    local zone = frames.zone
+    if not zone then
+        return
+    end
+    local text = C.guard("minimap.zonetext", _G.GetMinimapZoneText)
+    if type(text) ~= "string" then
+        return
+    end
+    local pvpType
+    if type(_G.C_PvP) == "table" and type(_G.C_PvP.GetZonePVPInfo) == "function" then
+        pvpType = C.guard("minimap.zonepvp", _G.C_PvP.GetZonePVPInfo)
+    end
+    zone.text:SetText(text)
+    zone.text:SetTextColor(zoneColor(type(pvpType) == "string" and pvpType or nil))
+end
+
+-- "top" and "bottom" put the bar outside the panel, "hover" lays it over the top of the map while the mouse is over
+-- it (the bar then takes no mouse), "off" removes it.
+function MM.LayoutZone()
+    local zone, back, map = frames.zone, frames.back, _G.Minimap
+    if not zone then
+        return
+    end
+    local mode = MM.Cfg().zoneText
+    zone:ClearAllPoints()
+    if mode == "top" then
+        zone:SetPoint("BOTTOMLEFT", back, "TOPLEFT", 0, GAP)
+        zone:SetPoint("BOTTOMRIGHT", back, "TOPRIGHT", 0, GAP)
+    elseif mode == "bottom" then
+        zone:SetPoint("TOPLEFT", back, "BOTTOMLEFT", 0, -GAP)
+        zone:SetPoint("TOPRIGHT", back, "BOTTOMRIGHT", 0, -GAP)
+    elseif mode == "hover" then
+        zone:SetPoint("TOPLEFT", map, "TOPLEFT", 0, 0)
+        zone:SetPoint("TOPRIGHT", map, "TOPRIGHT", 0, 0)
+    end
+    zone:EnableMouse(mode == "top" or mode == "bottom")
+    MM.ShowZone(mode == "top" or mode == "bottom")
+end
+
+function MM.ShowZone(shown)
+    local zone = frames.zone
+    if zone then
+        zone:SetShown(shown == true and MM.state.maskOk == true)
+    end
+end
+
+-- The own frames follow the state of the Blizzard part: they are shown only while the mask works.
+function MM.SetOwnShown(shown)
+    local back = frames.back
+    if not back then
+        return
+    end
+    back:SetShown(shown == true)
+    local mode = MM.Cfg().zoneText
+    MM.ShowZone(shown == true and (mode == "top" or mode == "bottom"))
+end
+
+-- Mouse-over of the map (hover mode)
+function MM.OnMapEnter()
+    local cfg = MM.Cfg()
+    if cfg and cfg.zoneText == "hover" then
+        MM.ShowZone(true)
+    end
+end
+
+function MM.OnMapLeave()
+    local cfg = MM.Cfg()
+    if cfg and cfg.zoneText == "hover" then
+        MM.ShowZone(false)
+    end
+end
