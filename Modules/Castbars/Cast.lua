@@ -1,0 +1,612 @@
+local ADDON, ns = ...
+
+local C, E, D, Pixel, Anim = ns.C, ns.E, ns.D, ns.Pixel, ns.Anim
+local L = ns.L
+
+local px = Pixel.px
+local GetTime = GetTime
+local issecret = C.secret
+
+-- The shared cast display (castbars module now; nameplates and group frames later). A bar is a plain, non-secure
+-- frame. Cast data of units other than the player and the pet is secret, so nothing here computes with it:
+--   * progress: StatusBar:SetTimerDuration with the duration object of UnitCastingDuration / UnitChannelDuration
+--     (the client moves the bar; no OnUpdate, no time arithmetic)
+--   * name and icon: the secret return values go straight into SetText / SetTexture
+--   * "cannot be interrupted": SetAlphaFromBoolean and SetVertexColorFromBoolean take the secret boolean
+--   * remaining time: a duration text binding that the client keeps up to date
+-- Every client path that has not been seen in game runs through ns.C.guard; when the timer path is missing or
+-- trips, the bar of the player and the pet shows name and icon without progress and other units stay hidden.
+local Cast = {}
+ns.Cast = Cast
+
+local function api(name)
+    local fn = _G[name]
+    if type(fn) == "function" then
+        return fn
+    end
+end
+local UnitCastingInfo, UnitChannelInfo = api("UnitCastingInfo"), api("UnitChannelInfo")
+local UnitCastingDuration, UnitChannelDuration = api("UnitCastingDuration"), api("UnitChannelDuration")
+
+-- Enum.StatusBarTimerDirection: ElapsedTime fills the bar, RemainingTime drains it (SimpleStatusBarConstants).
+local DIRECTION = type(Enum) == "table" and Enum.StatusBarTimerDirection
+local DIR_FILL, DIR_DRAIN = DIRECTION and DIRECTION.ElapsedTime, DIRECTION and DIRECTION.RemainingTime
+local INTERPOLATION = type(Enum) == "table" and Enum.StatusBarInterpolation
+local IMMEDIATE = INTERPOLATION and INTERPOLATION.Immediate or 0
+
+-- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): the values are passed explicitly. Assumption:
+-- 0 to 1 like SetAlpha. Both numbers live here so a probe result changes one line.
+local ALPHA_ON, ALPHA_OFF = 1, 0
+
+local HOLD, FADE = 0.6, 0.25
+local OWN = { player = true, pet = true } -- units whose cast data is never secret
+local WORD_INTERRUPT = L("Unterbrochen", "Interrupted")
+local WORD_FAILED = L("Fehlgeschlagen", "Failed")
+
+local EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE",
+    "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }
+Cast.EVENTS = EVENTS
+
+-- True while the native timer path can be used.
+function Cast.TimerAvailable()
+    return C.has.timerDuration == true and DIR_FILL ~= nil and DIR_DRAIN ~= nil and UnitCastingDuration ~= nil
+        and UnitChannelDuration ~= nil and not C.broken["cast.timer"]
+end
+
+-- Guarded client calls: plain functions, so a call allocates no closure ---------------------------------------------
+
+local function readCasting(unit)
+    return UnitCastingDuration(unit)
+end
+
+local function readChannel(unit)
+    return UnitChannelDuration(unit)
+end
+
+local function setTimer(bar, duration, kind)
+    bar.zuiBar:SetTimerDuration(duration, IMMEDIATE, kind == "channel" and DIR_DRAIN or DIR_FILL)
+    return true
+end
+
+-- The own units' plain fallback: which kind of cast runs. The first return is a name; a name is not a boolean, so
+-- a truth test is safe even when it is secret.
+local function ownKind(unit)
+    if UnitCastingInfo and UnitCastingInfo(unit) then
+        return "cast"
+    end
+    if UnitChannelInfo and UnitChannelInfo(unit) then
+        return "channel"
+    end
+end
+
+local formatter
+local function getFormatter()
+    if not formatter then
+        local f = C_StringUtil.CreateSecondsFormatter()
+        f:SetDefaultAbbreviation(Enum.SecondsFormatterAbbreviation.OneLetter)
+        f:SetMinInterval(Enum.SecondsFormatterInterval.Seconds)
+        f:SetDesiredUnitCount(1)
+        f:SetMillisecondsThreshold(10) -- below ten seconds: "3.4"
+        formatter = f
+    end
+    return formatter
+end
+
+local function bindTime(bar, duration)
+    local binding = bar.zuiBinding
+    if not binding then
+        binding = C_DurationUtil.CreateDurationTextBinding()
+        binding:SetFontString(bar.zuiTime)
+        binding:SetFormatter(getFormatter())
+        binding:SetUpdateInterval(0.1)
+        bar.zuiBinding = binding
+    end
+    binding:SetDuration(duration)
+    binding:SetEnabled(true)
+    return true
+end
+
+local function unbindTime(bar)
+    bar.zuiBinding:SetEnabled(false)
+    return true
+end
+
+local function stopTime(bar)
+    if bar.zuiBinding then
+        C.guard("cast.timetext", unbindTime, bar)
+    end
+    bar.zuiTime:Hide()
+end
+
+-- Interruptible state ----------------------------------------------------------------------------------------------------
+
+-- Plain path: a known boolean, a plain colour.
+local function plainShield(bar, notInterruptible, kind)
+    local c, sb = bar.zuiColors, bar.zuiBar
+    local rgb = c.ca
+    if notInterruptible then
+        rgb = c.sh
+    elseif kind == "channel" then
+        rgb = c.ch
+    end
+    D.barColor(sb, rgb[1], rgb[2], rgb[3])
+    bar.zuiShield:SetAlpha(notInterruptible and bar.zuiCfg.showShield and ALPHA_ON or ALPHA_OFF)
+end
+
+-- Secret path: the boolean only goes to the boolean-driven setters.
+local function secretShield(bar, flag, kind)
+    local c, sb = bar.zuiColors, bar.zuiBar
+    local rgb, object = c.ca, c.caObj
+    if kind == "channel" then
+        rgb, object = c.ch, c.chObj
+    end
+    D.barColor(sb, rgb[1], rgb[2], rgb[3]) -- plain colour for the background; resets the secret-colour mark
+    if bar.zuiCfg.showShield then
+        bar.zuiShield:SetAlphaFromBoolean(flag, ALPHA_ON, ALPHA_OFF)
+    end
+    sb.zuiSecretColor = true -- the fill colour now comes from the boolean; D.bar leaves it alone
+    sb:GetStatusBarTexture():SetVertexColorFromBoolean(flag, c.shObj, object)
+    return true
+end
+
+-- `flag` is true / false / nil for the player and the pet, a secret boolean for everybody else.
+local function applyInterruptible(bar, flag, kind)
+    if issecret(flag) then
+        if not C.guard("cast.shield", secretShield, bar, flag, kind) then
+            plainShield(bar, false, kind)
+        end
+    else
+        plainShield(bar, flag == true, kind)
+    end
+end
+
+-- Presenting a cast ---------------------------------------------------------------------------------------------------
+
+local function fillInfo(bar, unit, kind)
+    local _, name, icon, castID, flag
+    if kind == "channel" then
+        name, _, icon, _, _, _, flag = UnitChannelInfo(unit)
+    else
+        name, _, icon, _, _, _, castID, flag = UnitCastingInfo(unit)
+    end
+    if name then
+        bar.zuiName:SetText(name)
+    else
+        bar.zuiName:SetText("")
+    end
+    bar.zuiIcon.tex:SetTexture(icon)
+    if issecret(castID) then
+        bar.castID = nil
+    else
+        bar.castID = castID
+    end
+    applyInterruptible(bar, flag, kind)
+    return true
+end
+
+-- Back to a clean, hidden bar. `silent` skips the idle hook (the caller continues with something else).
+local function hardHide(bar, silent)
+    local previous = bar.zuiState
+    stopTime(bar)
+    bar.zuiState, bar.castID = nil, nil
+    if bar.zuiDim then
+        bar.zuiDim = false
+        Anim.fade(bar, 1, 0) -- stops a running fade and puts the alpha back for the next cast
+    end
+    bar:Hide()
+    if previous and previous ~= "preview" and not silent and bar.zuiOnIdle then
+        bar.zuiOnIdle(bar)
+    end
+end
+
+local function present(bar, kind, duration)
+    local sb, unit = bar.zuiBar, bar.unit
+    if bar.zuiDim then
+        bar.zuiDim = false
+        Anim.fade(bar, 1, 0)
+    end
+    bar.zuiState = kind
+    if duration then
+        if not C.guard("cast.timer", setTimer, bar, duration, kind) then
+            if not OWN[unit] then
+                hardHide(bar, true)
+                return
+            end
+            duration = nil -- own units keep a bar without progress
+        end
+    end
+    if not duration then
+        sb:SetMinMaxValues(0, 1)
+        sb:SetValue(1)
+    end
+    if not C.guard("cast.info", fillInfo, bar, unit, kind) then
+        bar.zuiName:SetText("")
+        plainShield(bar, false, kind)
+    end
+    if duration and bar.zuiCfg.showTime and C.guard("cast.timetext", bindTime, bar, duration) then
+        bar.zuiTime:Show()
+    else
+        stopTime(bar)
+    end
+    bar:Show()
+end
+
+-- Reads the unit's current cast again and shows it. Nothing running: the bar hides (an ending animation is only
+-- cut when `force` is set, as on a unit change).
+function Cast.Refresh(bar, force)
+    local unit = bar.unit
+    if not unit then
+        return
+    end
+    local kind, duration
+    if Cast.TimerAvailable() then
+        duration = C.guard("cast.timer", readCasting, unit)
+        if duration then
+            kind = "cast"
+        else
+            duration = C.guard("cast.timer", readChannel, unit)
+            if duration then
+                kind = "channel"
+            end
+        end
+    end
+    if not kind and OWN[unit] and not Cast.TimerAvailable() then
+        kind = C.guard("cast.info", ownKind, unit)
+    end
+    if kind then
+        present(bar, kind, duration)
+        return
+    end
+    local state = bar.zuiState
+    if state == nil or state == "preview" or (state == "end" and not force) then
+        return
+    end
+    hardHide(bar)
+end
+
+-- End of a cast ------------------------------------------------------------------------------------------------------
+
+local function startFade(bar)
+    bar.zuiEnding, bar.zuiDim = "fade", true
+    Anim.fade(bar, 0, FADE)
+    bar.zuiDue = GetTime() + FADE
+    C_Timer.After(FADE + 0.05, bar.zuiTick)
+end
+
+-- hold > 0: stay for that long first. One reusable callback per bar; a stale timer is recognised by the due time.
+local function beginEnd(bar, hold)
+    if Anim.level < 1 or not C_Timer then
+        hardHide(bar)
+        return
+    end
+    bar.zuiState = "end"
+    if hold > 0 then
+        bar.zuiEnding = "hold"
+        bar.zuiDue = GetTime() + hold
+        C_Timer.After(hold, bar.zuiTick)
+    else
+        startFade(bar)
+    end
+end
+
+local function onTick(bar)
+    if bar.zuiState ~= "end" or GetTime() + 0.001 < bar.zuiDue then
+        return
+    end
+    if bar.zuiEnding == "hold" then
+        startFade(bar)
+    else
+        hardHide(bar)
+    end
+end
+
+-- how: "success" (colour flash), "interrupt" / "failed" (danger colour and word), "fade" (just fade out)
+local function finish(bar, how)
+    local sb = bar.zuiBar
+    stopTime(bar)
+    if how == "fade" then
+        beginEnd(bar, 0)
+        return
+    end
+    if how == "success" then
+        sb:SetMinMaxValues(0, 1)
+        sb:SetValue(1)
+        bar.zuiShield:SetAlpha(ALPHA_OFF)
+        D.barColor(sb, D.color("success"))
+        beginEnd(bar, 0)
+    elseif bar.zuiCfg.flashOnInterrupt then
+        sb:SetMinMaxValues(0, 1)
+        sb:SetValue(1)
+        bar.zuiShield:SetAlpha(ALPHA_OFF)
+        D.barColor(sb, D.color("danger"))
+        bar.zuiName:SetText(how == "failed" and WORD_FAILED or WORD_INTERRUPT)
+        beginEnd(bar, HOLD)
+    else
+        beginEnd(bar, 0)
+    end
+end
+
+-- Events ---------------------------------------------------------------------------------------------------------------
+
+-- An event about another cast of the player (a late STOP of the one before): the ids are plain only for own units.
+local function foreign(bar, castGUID)
+    local mine = bar.castID
+    if mine == nil or issecret(castGUID) then
+        return false
+    end
+    return castGUID ~= nil and castGUID ~= mine
+end
+
+local HANDLERS = {}
+
+local function refresh(bar)
+    Cast.Refresh(bar, false)
+end
+HANDLERS.UNIT_SPELLCAST_START = refresh
+HANDLERS.UNIT_SPELLCAST_DELAYED = refresh
+HANDLERS.UNIT_SPELLCAST_CHANNEL_START = refresh
+HANDLERS.UNIT_SPELLCAST_CHANNEL_UPDATE = refresh
+
+local function onSuccess(bar, castGUID)
+    if bar.zuiState == "cast" and not foreign(bar, castGUID) then
+        finish(bar, "success")
+    end
+end
+HANDLERS.UNIT_SPELLCAST_STOP = onSuccess
+HANDLERS.UNIT_SPELLCAST_SUCCEEDED = onSuccess
+
+HANDLERS.UNIT_SPELLCAST_FAILED = function(bar, castGUID)
+    if bar.zuiState == "cast" and not foreign(bar, castGUID) then
+        finish(bar, "failed")
+    end
+end
+
+HANDLERS.UNIT_SPELLCAST_INTERRUPTED = function(bar, castGUID)
+    local state = bar.zuiState
+    if (state == "cast" or state == "channel") and not foreign(bar, castGUID) then
+        finish(bar, "interrupt")
+    end
+end
+
+-- The payload of other units is secret; the word "interrupted" is only known for the own units here.
+HANDLERS.UNIT_SPELLCAST_CHANNEL_STOP = function(bar, _, _, interruptedBy)
+    if bar.zuiState == "channel" then
+        finish(bar, (not issecret(interruptedBy) and interruptedBy ~= nil) and "interrupt" or "fade")
+    end
+end
+
+HANDLERS.UNIT_SPELLCAST_INTERRUPTIBLE = function(bar)
+    local state = bar.zuiState
+    if state == "cast" or state == "channel" then
+        applyInterruptible(bar, false, state)
+    end
+end
+
+HANDLERS.UNIT_SPELLCAST_NOT_INTERRUPTIBLE = function(bar)
+    local state = bar.zuiState
+    if state == "cast" or state == "channel" then
+        applyInterruptible(bar, true, state)
+    end
+end
+
+local function onEvent(bar, event, _, a2, a3, a4)
+    local fn = HANDLERS[event]
+    if fn then
+        fn(bar, a2, a3, a4)
+    end
+end
+
+-- Binds the bar to a unit (nil releases it) and shows whatever that unit is casting now.
+function Cast.SetUnit(bar, unit)
+    bar.unit = unit
+    if not unit then
+        E.ReleaseUnitFrame(bar)
+        hardHide(bar, true)
+        return
+    end
+    E.UnitEvents(bar, bar.zuiOwner, unit, EVENTS, onEvent)
+    Cast.Refresh(bar, true)
+end
+
+function Cast.IsActive(bar)
+    return bar.zuiState == "cast" or bar.zuiState == "channel"
+end
+
+-- Preview (plain fake data) -----------------------------------------------------------------------------------------------
+
+-- fake = { name, icon, duration, progress, interruptible } or nil to take the preview away. A running real cast wins.
+function Cast.SetPreview(bar, fake)
+    local state = bar.zuiState
+    if not fake then
+        if state == "preview" then
+            hardHide(bar, true)
+        end
+        return false
+    end
+    if state ~= nil and state ~= "preview" then
+        return false
+    end
+    stopTime(bar)
+    local sb, cfg = bar.zuiBar, bar.zuiCfg
+    bar.zuiState = "preview"
+    sb:SetMinMaxValues(0, 1)
+    sb:SetValue(fake.progress or 0.5)
+    bar.zuiName:SetText(fake.name or "")
+    bar.zuiIcon.tex:SetTexture(fake.icon)
+    plainShield(bar, fake.interruptible == false, "cast")
+    if cfg.showTime then
+        local left = (fake.duration or 2.5) * (1 - (fake.progress or 0.5))
+        bar.zuiTime:SetText(string.format("%.1f", left))
+        bar.zuiTime:Show()
+    end
+    bar:Show()
+    return true
+end
+
+-- Look ----------------------------------------------------------------------------------------------------------------------
+
+local function textSize(bar)
+    if bar.zuiEmph then
+        return "label"
+    end
+    return (bar.zuiH or 20) < 14 and "tiny" or "small"
+end
+
+local function styleText(bar)
+    D.font(bar.zuiName, "strong", textSize(bar), "theme")
+    D.font(bar.zuiTime, "number", (bar.zuiH or 20) < 14 and "tiny" or "small", "theme")
+end
+
+local function paintBorder(bar)
+    if bar.zuiEmph then
+        bar.zuiPanel:SetBorderColor(D.color("lineStrong"))
+    else
+        bar.zuiPanel:SetBorderColor(nil)
+    end
+end
+
+local TIME_WIDTH = 38
+
+local function layout(bar)
+    local cfg, h = bar.zuiCfg, bar.zuiH or 20
+    local icon, body, sb, over = bar.zuiIcon, bar.zuiBody, bar.zuiBar, bar.zuiOver
+    local side = cfg.icon
+    body:ClearAllPoints()
+    icon:ClearAllPoints()
+    if side == "left" or side == "right" then
+        icon:SetSize2(h)
+        icon:Show()
+        if side == "left" then
+            icon:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+            body:SetPoint("TOPLEFT", icon, "TOPRIGHT", 0, 0)
+            body:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+        else
+            icon:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+            body:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+            body:SetPoint("BOTTOMRIGHT", icon, "BOTTOMLEFT", 0, 0)
+        end
+    else
+        icon:Hide()
+        body:SetAllPoints(bar)
+    end
+    local lead = px(1)
+    if ns.Theme.edge == true then
+        local width = ns.Theme.edgeWidth
+        lead = lead + px(type(width) == "number" and width or 2)
+    end
+    sb:ClearAllPoints()
+    sb:SetPoint("TOPLEFT", body, "TOPLEFT", lead, -px(1))
+    sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1), px(1))
+    over:SetAllPoints(sb)
+
+    -- right side: shield first, the time left of it; the name takes what remains
+    local reserve = px(3)
+    local shield = bar.zuiShield
+    shield:ClearAllPoints()
+    if cfg.showShield then
+        local size = math.max(h - 6, 8)
+        shield:SetSize(size, size)
+        shield:SetPoint("RIGHT", over, "RIGHT", -px(3), 0)
+        shield:Show()
+        reserve = reserve + size + px(2)
+    else
+        shield:Hide()
+    end
+    local time = bar.zuiTime
+    time:ClearAllPoints()
+    time:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
+    time:SetWidth(TIME_WIDTH)
+    time:SetJustifyH("RIGHT")
+    if cfg.showTime then
+        reserve = reserve + TIME_WIDTH + px(2)
+    end
+    local name = bar.zuiName
+    name:ClearAllPoints()
+    name:SetPoint("LEFT", over, "LEFT", px(4), 0)
+    name:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
+    name:SetJustifyH("LEFT")
+    name:SetShown(cfg.showName)
+end
+
+local function refreshColors(bar)
+    local cfg, c = bar.zuiCfg, bar.zuiColors
+    local list = { { "ca", cfg.colorCast, "caObj" }, { "ch", cfg.colorChannel, "chObj" }, { "sh", cfg.colorShielded, "shObj" } }
+    for i = 1, #list do
+        local key, value, objectKey = list[i][1], list[i][2], list[i][3]
+        local rgb = c[key]
+        rgb[1], rgb[2], rgb[3] = value[1], value[2], value[3]
+        c[objectKey] = _G.CreateColor and _G.CreateColor(rgb[1], rgb[2], rgb[3], 1) or nil
+    end
+end
+
+-- Applies the settings table `cfg` (and the current theme). Cheap enough for a settings change; never a hot path.
+function Cast.Style(bar, cfg)
+    bar.zuiCfg = cfg or bar.zuiCfg
+    refreshColors(bar)
+    layout(bar)
+    styleText(bar)
+    paintBorder(bar)
+    local state = bar.zuiState
+    if state == "preview" then
+        return
+    end
+    if state == "cast" or state == "channel" then
+        Cast.Refresh(bar, false)
+    end
+end
+
+-- Size in root units; w may be nil when the bar is anchored on two sides.
+function Cast.SetSize(bar, w, h)
+    bar.zuiH = h or bar.zuiH
+    if w then
+        bar:SetSize(w, bar.zuiH)
+    else
+        bar:SetHeight(bar.zuiH)
+    end
+    layout(bar)
+    styleText(bar)
+end
+
+-- Stronger border and a larger name (PvP: enemy castbars).
+function Cast.SetEmphasis(bar, on)
+    on = on == true
+    if bar.zuiEmph == on then
+        return
+    end
+    bar.zuiEmph = on
+    styleText(bar)
+    paintBorder(bar)
+end
+
+-- cfg: width, height, icon ("left" | "right" | "none"), showName, showTime, showShield, colorCast, colorChannel,
+-- colorShielded, flashOnInterrupt (the settings table of one bar). extra: { owner = module id for the events,
+-- onIdle = function(bar) called when a real cast display ends }.
+function Cast.Create(parent, cfg, extra)
+    extra = extra or {}
+    local bar = CreateFrame("Frame", nil, parent)
+    bar.zuiCfg, bar.zuiOwner, bar.zuiOnIdle = cfg, extra.owner or "castbars", extra.onIdle
+    bar.zuiH = cfg.height or 20
+    bar.zuiColors = { ca = { 1, 1, 1 }, ch = { 1, 1, 1 }, sh = { 1, 1, 1 } }
+    bar.zuiTick = function()
+        onTick(bar)
+    end
+
+    bar.zuiIcon = D.icon(bar, bar.zuiH)
+    bar.zuiBody = CreateFrame("Frame", nil, bar)
+    bar.zuiPanel = D.panel(bar.zuiBody, { edge = "LEFT" })
+    bar.zuiBar = D.bar(bar.zuiBody, {})
+    bar.zuiOver = CreateFrame("Frame", nil, bar.zuiBody)
+    bar.zuiOver:SetFrameLevel(bar.zuiBar:GetFrameLevel() + 5)
+    bar.zuiName = D.text(bar.zuiOver, "strong", "small", "theme")
+    bar.zuiName:SetWordWrap(false)
+    bar.zuiTime = D.text(bar.zuiOver, "number", "small", "theme")
+    bar.zuiTime:SetWordWrap(false)
+    bar.zuiShield = bar.zuiOver:CreateTexture(nil, "OVERLAY")
+    D.setIcon(bar.zuiShield, "shielded")
+    bar.zuiShield:SetAlpha(ALPHA_OFF)
+
+    Cast.Style(bar, cfg)
+    bar:Hide()
+    return bar
+end
