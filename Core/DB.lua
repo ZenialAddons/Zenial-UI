@@ -1,0 +1,665 @@
+local ADDON, ns = ...
+
+local E = ns.E
+local DB = { defaults = {}, open = {}, profileName = "Default" }
+ns.DB = DB
+
+local DEFAULT_PROFILE = "Default"
+local MAX_NAME = 32
+local MAX_RUNS = 6
+local ROLES = { TANK = true, HEALER = true, DAMAGER = true }
+local RUN_FIELDS = { label = "string", time = "number", seconds = "number", fpsAvg = "number", fpsMin = "number",
+    cpuMsPerSec = "number", memStart = "number", memEnd = "number", clientMs = "number" }
+
+-- Table helpers ---------------------------------------------------------------------
+
+local function deepCopy(v)
+    if type(v) ~= "table" then
+        return v
+    end
+    local out = {}
+    for key, value in pairs(v) do
+        out[key] = deepCopy(value)
+    end
+    return out
+end
+
+local function deepEqual(a, b)
+    if type(a) ~= type(b) then
+        return false
+    end
+    if type(a) ~= "table" then
+        return a == b
+    end
+    for key, value in pairs(a) do
+        if not deepEqual(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+
+local function isArray(t)
+    local count = 0
+    for _ in pairs(t) do
+        count = count + 1
+    end
+    return count == #t
+end
+
+-- Arrays (colours, lists) are leaf values: replaced as a whole, never merged.
+local function isLeaf(default)
+    return type(default) == "table" and next(default) ~= nil and isArray(default)
+end
+
+local function isColor(default)
+    local n = #default
+    if n < 3 or n > 4 then
+        return false
+    end
+    for i = 1, n do
+        if type(default[i]) ~= "number" then
+            return false
+        end
+    end
+    return true
+end
+
+local function split(path)
+    local keys = {}
+    if path and path ~= "" then
+        for part in string.gmatch(path, "[^%.]+") do
+            keys[#keys + 1] = part
+        end
+    end
+    return keys
+end
+
+local function join(base, key)
+    if base == "" then
+        return key
+    end
+    return base .. "." .. key
+end
+
+local function mergeInto(dst, src)
+    for key, value in pairs(src) do
+        if type(value) == "table" and type(dst[key]) == "table" and not isLeaf(value) then
+            mergeInto(dst[key], value)
+        else
+            dst[key] = deepCopy(value)
+        end
+    end
+end
+
+function DB.RegisterDefaults(path, tbl)
+    local keys = split(path)
+    if #keys == 0 then
+        mergeInto(DB.defaults, tbl)
+        return
+    end
+    local node = DB.defaults
+    for i = 1, #keys - 1 do
+        if type(node[keys[i]]) ~= "table" then
+            node[keys[i]] = {}
+        end
+        node = node[keys[i]]
+    end
+    local last = keys[#keys]
+    if type(tbl) == "table" and type(node[last]) == "table" and not isLeaf(tbl) then
+        mergeInto(node[last], tbl)
+    else
+        node[last] = deepCopy(tbl)
+    end
+end
+
+-- A free-form map below `path` (for example the layouts): not merged with defaults,
+-- passed through `validator(value) -> sanitized` on load and on every write.
+function DB.RegisterOpen(path, validator)
+    DB.open[path] = { validator = validator }
+    DB.RegisterDefaults(path, {})
+end
+
+DB.RegisterDefaults("general", { perfProfile = "balanced", animLevel = 2, reduceMotion = false, sizeStep = 2,
+    hudAspect = "16:9", contrast = "standard", colorVision = "none" })
+DB.RegisterDefaults("activeLayout", "Default")
+DB.RegisterDefaults("auto", { enabled = false, solo = "", party = "", raid = "", pvp = "" })
+
+-- Sanitizing ---------------------------------------------------------------------------
+
+local function bounds(path)
+    local schema = ns.Schema
+    if schema and schema.Bounds then
+        return schema.Bounds(path)
+    end
+end
+
+local function clamp(path, value)
+    local lo, hi = bounds(path)
+    if type(lo) == "number" and value < lo then
+        return lo
+    end
+    if type(hi) == "number" and value > hi then
+        return hi
+    end
+    return value
+end
+
+local function validArray(value, default, path)
+    if not isArray(value) then
+        return false
+    end
+    if isColor(default) then
+        if #value < 3 or #value > 4 then
+            return false
+        end
+        for i = 1, #value do
+            local v = value[i]
+            if type(v) ~= "number" or v ~= v or v < 0 or v > 1 then
+                return false
+            end
+        end
+        return true
+    end
+    local kind = type(default[1])
+    for i = 1, #value do
+        if type(value[i]) ~= kind then
+            return false
+        end
+    end
+    return #value <= 256
+end
+
+-- Returns the sparse override (nil when it equals the default or is invalid) and
+-- whether the value was acceptable.
+local function cleanSparse(value, default, path)
+    local open = DB.open[path]
+    if open then
+        if type(value) ~= "table" then
+            return nil, false
+        end
+        local out = deepCopy(value)
+        if open.validator then
+            out = open.validator(out)
+        end
+        if type(out) ~= "table" or next(out) == nil then
+            return nil, type(out) == "table"
+        end
+        return out, true
+    end
+    if type(default) == "table" then
+        if type(value) ~= "table" then
+            return nil, false
+        end
+        if isLeaf(default) then
+            if not validArray(value, default, path) then
+                return nil, false
+            end
+            if deepEqual(value, default) then
+                return nil, true
+            end
+            return deepCopy(value), true
+        end
+        local out
+        for key, v in pairs(value) do
+            local d
+            if type(key) == "string" then
+                d = default[key] -- may legitimately be false
+            end
+            if d ~= nil then
+                local sub = cleanSparse(v, d, join(path, key))
+                if sub ~= nil then
+                    out = out or {}
+                    out[key] = sub
+                end
+            end
+        end
+        return out, true
+    end
+    if type(value) ~= type(default) then
+        return nil, false
+    end
+    if type(value) == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then
+            return nil, false
+        end
+        value = clamp(path, value)
+    end
+    if value == default then
+        return nil, true
+    end
+    return value, true
+end
+
+local function overlay(dst, src, def)
+    for key, value in pairs(src) do
+        local d = def and def[key]
+        if type(value) == "table" and type(dst[key]) == "table" and not isLeaf(d) then
+            overlay(dst[key], value, d)
+        else
+            dst[key] = deepCopy(value)
+        end
+    end
+end
+
+local function build(saved)
+    local profile = deepCopy(DB.defaults)
+    if saved then
+        overlay(profile, saved, DB.defaults)
+    end
+    return profile
+end
+
+local function cleanRuns(list)
+    local out = {}
+    if type(list) ~= "table" then
+        return out
+    end
+    for i = 1, #list do
+        if type(list[i]) == "table" and #out < MAX_RUNS then
+            local run = {}
+            for field, kind in pairs(RUN_FIELDS) do
+                if type(list[i][field]) == kind then
+                    run[field] = list[i][field]
+                end
+            end
+            out[#out + 1] = run
+        end
+    end
+    return out
+end
+
+local function validName(name)
+    if type(name) ~= "string" then
+        return nil, ns.L("Der Profilname fehlt.", "The profile name is missing.")
+    end
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or #name > MAX_NAME or name:find("%c") then
+        return nil, ns.L("Ungültiger Profilname.", "Invalid profile name.")
+    end
+    return name
+end
+
+-- Load-time validation --------------------------------------------------------------------
+
+function DB.Validate()
+    local db = ZenialUIDB
+    if type(db) ~= "table" then
+        db = {}
+        ZenialUIDB = db
+    end
+    if type(db.schema) ~= "number" then
+        db.schema = 1
+    end
+    if type(db.global) ~= "table" then
+        db.global = {}
+    end
+    db.global.perfRuns = cleanRuns(db.global.perfRuns)
+    if type(db.probe) ~= "table" then
+        db.probe = {}
+    end
+    if type(db.profiles) ~= "table" then
+        db.profiles = {}
+    end
+    local profiles = {}
+    for name, saved in pairs(db.profiles) do
+        if type(name) == "string" and validName(name) == name then
+            profiles[name] = cleanSparse(saved, DB.defaults, "") or {}
+        end
+    end
+    profiles[DEFAULT_PROFILE] = profiles[DEFAULT_PROFILE] or {}
+    db.profiles = profiles
+    if type(db.chars) ~= "table" then
+        db.chars = {}
+    end
+    local chars = {}
+    for key, char in pairs(db.chars) do
+        if type(key) == "string" and type(char) == "table" then
+            chars[key] = {
+                profile = profiles[char.profile] and char.profile or DEFAULT_PROFILE,
+                setupDone = char.setupDone == true,
+                role = ROLES[char.role] and char.role or nil,
+            }
+        end
+    end
+    db.chars = chars
+    DB.global = db.global
+    DB.profileName = DEFAULT_PROFILE
+    DB.profile = build(profiles[DEFAULT_PROFILE])
+end
+
+local function charKey()
+    local name = UnitName("player") or "Unknown"
+    local realm = GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName() or "Unknown"
+    return name .. "-" .. realm
+end
+
+local function activate(name)
+    DB.profileName = name
+    DB.profile = build(ZenialUIDB.profiles[name])
+end
+
+function DB.Resolve()
+    local db = ZenialUIDB
+    DB.charKey = charKey()
+    local char = db.chars[DB.charKey]
+    if not char then
+        char = { profile = DEFAULT_PROFILE, setupDone = false }
+        db.chars[DB.charKey] = char
+    end
+    if not db.profiles[char.profile] then
+        char.profile = DEFAULT_PROFILE
+    end
+    activate(char.profile)
+end
+
+function DB.Char()
+    if DB.charKey and ZenialUIDB.chars[DB.charKey] then
+        return ZenialUIDB.chars[DB.charKey]
+    end
+    DB.fallbackChar = DB.fallbackChar or { profile = DEFAULT_PROFILE, setupDone = false }
+    return DB.fallbackChar
+end
+
+-- Paths -------------------------------------------------------------------------------------
+
+local function defaultAt(keys)
+    local node = DB.defaults
+    for i = 1, #keys do
+        if type(node) ~= "table" then
+            return nil
+        end
+        node = node[keys[i]]
+    end
+    return node
+end
+
+-- Index of the key that ends an open map along this path, if any.
+local function openIndex(keys)
+    local path = ""
+    for i = 1, #keys do
+        path = join(path, keys[i])
+        if DB.open[path] then
+            return i, path
+        end
+    end
+end
+
+local function savedRoot()
+    return ZenialUIDB.profiles[DB.profileName]
+end
+
+local function getIn(root, keys)
+    local node = root
+    for i = 1, #keys do
+        if type(node) ~= "table" then
+            return nil
+        end
+        node = node[keys[i]]
+    end
+    return node
+end
+
+local function setIn(root, keys, value)
+    local node = root
+    for i = 1, #keys - 1 do
+        if type(node[keys[i]]) ~= "table" then
+            node[keys[i]] = {}
+        end
+        node = node[keys[i]]
+    end
+    node[keys[#keys]] = value
+end
+
+-- Writes (or removes) a sparse override and prunes sub-tables left empty.
+local function setSaved(keys, value)
+    local root = savedRoot()
+    if value ~= nil then
+        setIn(root, keys, value)
+        return
+    end
+    local chain, node = { root }, root
+    for i = 1, #keys - 1 do
+        node = type(node) == "table" and node[keys[i]] or nil
+        chain[#chain + 1] = node
+        if node == nil then
+            return
+        end
+    end
+    if type(node) ~= "table" then
+        return
+    end
+    node[keys[#keys]] = nil
+    for i = #chain, 2, -1 do
+        if next(chain[i]) ~= nil then
+            break
+        end
+        chain[i - 1][keys[i - 1]] = nil
+    end
+end
+
+function DB.Get(path)
+    return getIn(DB.profile, split(path))
+end
+
+function DB.IsDefault(path)
+    return getIn(savedRoot(), split(path)) == nil
+end
+
+local function fireSetting(path)
+    E.Fire("ZUI_SETTING_CHANGED", path)
+end
+
+local function setOpen(keys, rootIndex, value)
+    local rootKeys = {}
+    for i = 1, rootIndex do
+        rootKeys[i] = keys[i]
+    end
+    local rootPath = table.concat(rootKeys, ".")
+    local root = deepCopy(getIn(savedRoot(), rootKeys) or {})
+    if rootIndex == #keys then
+        root = value
+    else
+        local rest = {}
+        for i = rootIndex + 1, #keys do
+            rest[#rest + 1] = keys[i]
+        end
+        if value == nil then
+            local parent = getIn(root, { unpack(rest, 1, #rest - 1) })
+            if type(parent) == "table" then
+                parent[rest[#rest]] = nil
+            end
+        else
+            setIn(root, rest, deepCopy(value))
+        end
+    end
+    local clean = type(root) == "table" and cleanSparse(root, nil, rootPath) or nil
+    setSaved(rootKeys, clean)
+    setIn(DB.profile, rootKeys, deepCopy(clean or {}))
+end
+
+function DB.Set(path, value)
+    if not DB.profile then
+        return false
+    end
+    local keys = split(path)
+    if #keys == 0 then
+        return false
+    end
+    local rootIndex = openIndex(keys)
+    if rootIndex then
+        if rootIndex == #keys and type(value) ~= "table" then
+            return false, "type"
+        end
+        setOpen(keys, rootIndex, value)
+        fireSetting(path)
+        return true
+    end
+    local default = defaultAt(keys)
+    if default == nil then
+        return false, "unknown"
+    end
+    local sparse, valid = cleanSparse(value, default, path)
+    if not valid then
+        return false, "type"
+    end
+    local complete
+    if type(default) == "table" then
+        complete = deepCopy(default)
+        if sparse ~= nil then
+            overlay(complete, sparse, default)
+        end
+    else
+        complete = type(value) == "number" and clamp(path, value) or value
+    end
+    setIn(DB.profile, keys, complete)
+    setSaved(keys, sparse)
+    fireSetting(path)
+    return true
+end
+
+function DB.Reset(path)
+    local keys = split(path)
+    if #keys == 0 or not DB.profile then
+        return false
+    end
+    local rootIndex = openIndex(keys)
+    if rootIndex then
+        setOpen(keys, rootIndex, rootIndex == #keys and {} or nil)
+        fireSetting(path)
+        return true
+    end
+    local default = defaultAt(keys)
+    if default == nil then
+        return false, "unknown"
+    end
+    setIn(DB.profile, keys, deepCopy(default))
+    setSaved(keys, nil)
+    fireSetting(path)
+    return true
+end
+
+-- Profiles ------------------------------------------------------------------------------------
+
+function DB.Profiles()
+    local names = {}
+    for name in pairs(ZenialUIDB.profiles) do
+        names[#names + 1] = name
+    end
+    table.sort(names)
+    return names
+end
+
+function DB.SetProfile(name)
+    if not ZenialUIDB.profiles[name] then
+        return false, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    DB.Char().profile = name
+    activate(name)
+    E.Fire("ZUI_PROFILE_CHANGED", name)
+    return true
+end
+
+function DB.NewProfile(name, copyFrom)
+    local clean, err = validName(name)
+    if not clean then
+        return false, err
+    end
+    if ZenialUIDB.profiles[clean] then
+        return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
+    end
+    if copyFrom ~= nil and not ZenialUIDB.profiles[copyFrom] then
+        return false, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    ZenialUIDB.profiles[clean] = copyFrom and deepCopy(ZenialUIDB.profiles[copyFrom]) or {}
+    return true
+end
+
+function DB.DeleteProfile(name)
+    if name == DEFAULT_PROFILE then
+        return false, ns.L("Das Standardprofil kann nicht gelöscht werden.", "The default profile cannot be deleted.")
+    end
+    if not ZenialUIDB.profiles[name] then
+        return false, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    for _, char in pairs(ZenialUIDB.chars) do
+        if char.profile == name then
+            char.profile = DEFAULT_PROFILE
+        end
+    end
+    local wasActive = DB.profileName == name
+    ZenialUIDB.profiles[name] = nil
+    if wasActive then
+        activate(DEFAULT_PROFILE)
+        E.Fire("ZUI_PROFILE_CHANGED", DEFAULT_PROFILE)
+    end
+    return true
+end
+
+function DB.RenameProfile(old, new)
+    if old == DEFAULT_PROFILE then
+        return false, ns.L("Das Standardprofil kann nicht umbenannt werden.", "The default profile cannot be renamed.")
+    end
+    if not ZenialUIDB.profiles[old] then
+        return false, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    local clean, err = validName(new)
+    if not clean then
+        return false, err
+    end
+    if ZenialUIDB.profiles[clean] then
+        return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
+    end
+    ZenialUIDB.profiles[clean] = ZenialUIDB.profiles[old]
+    ZenialUIDB.profiles[old] = nil
+    for _, char in pairs(ZenialUIDB.chars) do
+        if char.profile == old then
+            char.profile = clean
+        end
+    end
+    if DB.profileName == old then
+        DB.profileName = clean
+        E.Fire("ZUI_PROFILE_CHANGED", clean)
+    end
+    return true
+end
+
+local EXPORT_TAG = 1
+
+function DB.Export(name)
+    name = name or DB.profileName
+    local saved = ZenialUIDB.profiles[name]
+    if not saved then
+        return nil, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    return ns.Serialize.Encode({ zui = EXPORT_TAG, name = name, profile = deepCopy(saved) })
+end
+
+-- Never replaces an existing profile unless `overwrite` is true.
+function DB.Import(text, name, overwrite)
+    local data, err = ns.Serialize.Decode(text)
+    if not data then
+        return false, err
+    end
+    if data.zui ~= EXPORT_TAG or type(data.profile) ~= "table" then
+        return false, ns.L("Das ist kein ZENIAL-UI-Profil.", "This is not a ZENIAL UI profile.")
+    end
+    local clean, nameErr = validName(name or data.name)
+    if not clean then
+        return false, nameErr
+    end
+    if ZenialUIDB.profiles[clean] and not overwrite then
+        return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
+    end
+    ZenialUIDB.profiles[clean] = cleanSparse(data.profile, DB.defaults, "") or {}
+    if clean == DB.profileName then
+        activate(clean)
+        E.Fire("ZUI_PROFILE_CHANGED", clean)
+    end
+    return true, clean
+end

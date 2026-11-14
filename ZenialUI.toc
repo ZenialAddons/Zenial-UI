@@ -1,0 +1,30 @@
+## Interface: 16001
+## Title: ZENIAL UI
+## Notes: Complete, role-aware interface for WoW Forever
+## Notes-deDE: Vollständiges, rollenbewusstes Interface für WoW Forever
+## Author: ZENIAL
+## Version: 1.0.0-alpha.1
+## SavedVariables: ZenialUIDB
+## IconTexture: Interface\AddOns\ZenialUI\Media\Icon.tga
+## X-License: MIT
+
+# Core
+Core\Init.lua
+Core\Compat.lua
+Core\Events.lua
+Core\Perf.lua
+Core\DB.lua
+Core\Modules.lua
+Core\Situation.lua
+Core\Serialize.lua
+
+# Design
+
+# Layout
+
+# Config
+
+# Modules
+
+# Boot
+Boot.lua

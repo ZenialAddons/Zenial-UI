@@ -1,0 +1,85 @@
+local ADDON, ns = ...
+
+local E, DB, Modules, Perf, Situation, Slash = ns.E, ns.DB, ns.Modules, ns.Perf, ns.Situation, ns.Slash
+local L, Print = ns.L, ns.Print
+
+E.On("ADDON_LOADED", function(_, name)
+    if name == ADDON then
+        DB.Validate()
+    end
+end, "boot")
+
+E.On("PLAYER_LOGIN", function()
+    DB.Resolve()
+    Perf.Init()
+    Situation.Start()
+    if DB.Char().setupDone then
+        Modules.EnableAll()
+    elseif ns.Setup and ns.Setup.Begin then
+        ns.Setup.Begin()
+    else
+        Print(L("ZENIAL UI ist noch nicht aktiv. Mit /zui start wird die Oberfläche aktiviert.",
+            "ZENIAL UI is not active yet. Type /zui start to activate the interface."))
+    end
+end, "boot")
+
+local function start()
+    DB.Char().setupDone = true
+    Modules.EnableAll()
+    Print(L("Die Oberfläche ist aktiviert.", "The interface is now active."))
+end
+
+local function safe()
+    DB.Char().setupDone = false
+    Print(L("Sicherer Start: Beim nächsten Laden bleibt die Blizzard-Oberfläche unverändert. Bitte /reload eingeben.",
+        "Safe start: the Blizzard interface is left alone on the next load. Please type /reload."))
+end
+
+local function profile()
+    Print(string.format(L("Aktives Profil: %s", "Active profile: %s"), DB.profileName))
+end
+
+local function perf()
+    if not Perf.IsProfiling() then
+        Perf.SetProfiling(true)
+        Print(L("Profiler eingeschaltet. Mit /zui perf erneut aufrufen für die Auswertung.",
+            "Profiler on. Run /zui perf again to see the results."))
+        return
+    end
+    local rows = Perf.Stats()
+    Print(string.format(L("Profiler: %d Besitzer, %.0f FPS", "Profiler: %d owners, %.0f FPS"), #rows, Perf.Fps() or 0))
+    for i = 1, math.min(#rows, 8) do
+        local row = rows[i]
+        Print(string.format(L("%s: %d Aufrufe, %.3f ms/s, Spitze %.3f ms", "%s: %d calls, %.3f ms/s, peak %.3f ms"),
+            row.owner, row.calls, row.msps, row.peak))
+    end
+    Perf.SetProfiling(false)
+end
+
+local function help()
+    Print(L("Befehle: /zui (Einstellungen), start, safe, profile, perf, help",
+        "Commands: /zui (settings), start, safe, profile, perf, help"))
+    Slash.EachHelp(function(name, text)
+        Print("/zui " .. name .. "  " .. text)
+    end)
+end
+
+local BUILTIN = { start = start, safe = safe, profile = profile, perf = perf, help = help }
+
+local function handle(message)
+    local command, rest = string.match(message or "", "^%s*(%S*)%s*(.-)%s*$")
+    command = string.lower(command)
+    if command == "" then
+        return ZenialUI.Toggle()
+    end
+    if BUILTIN[command] then
+        return BUILTIN[command](rest)
+    end
+    if not Slash.Run(command, rest) then
+        help()
+    end
+end
+
+SLASH_ZENIALUI1 = "/zui"
+SLASH_ZENIALUI2 = "/zenialui"
+SlashCmdList["ZENIALUI"] = handle

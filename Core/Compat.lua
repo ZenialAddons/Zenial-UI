@@ -1,0 +1,123 @@
+local ADDON, ns = ...
+
+local C = { has = {}, broken = {}, failures = {}, counts = {} }
+ns.C = C
+
+local MAX_FAILURES = 50
+local BREAKER_LIMIT = 3
+
+local issecretvalue = issecretvalue
+local InCombatLockdown = InCombatLockdown
+local pcall = pcall
+local tostring = tostring
+
+function C.secret(v)
+    if not issecretvalue then
+        return false
+    end
+    return issecretvalue(v) == true
+end
+
+function C.plain(v)
+    if C.secret(v) then
+        return nil
+    end
+    return v
+end
+
+function C.call(fn, ...)
+    local ok, a, b, c, d, e, f = pcall(fn, ...)
+    if ok then
+        return a, b, c, d, e, f
+    end
+    return nil
+end
+
+local failures = C.failures
+
+-- Bounded log for the diagnostics page.
+function C.LogFailure(key, err)
+    if #failures >= MAX_FAILURES then
+        table.remove(failures, 1)
+    end
+    failures[#failures + 1] = { key = key, err = tostring(err), time = GetTime and GetTime() or 0 }
+end
+
+function C.guard(key, fn, ...)
+    if C.broken[key] then
+        return nil
+    end
+    local ok, a, b, c, d, e, f = pcall(fn, ...)
+    if ok then
+        return a, b, c, d, e, f
+    end
+    local count = (C.counts[key] or 0) + 1
+    C.counts[key] = count
+    C.LogFailure(key, a)
+    if count >= BREAKER_LIMIT then
+        C.broken[key] = true
+    end
+    return nil
+end
+
+function C.ResetGuard(key)
+    C.broken[key] = nil
+    C.counts[key] = nil
+end
+
+function C.inCombat()
+    return InCombatLockdown() == true
+end
+
+-- Unknown events throw in this client, so every registration is protected.
+function C.event(frame, event)
+    return (pcall(frame.RegisterEvent, frame, event))
+end
+
+function C.unitEvent(frame, event, unit1, unit2)
+    if unit1 == nil then
+        return C.event(frame, event)
+    end
+    return (pcall(frame.RegisterUnitEvent, frame, event, unit1, unit2))
+end
+
+-- Feature tests only; never version numbers.
+local has = C.has
+has.secrets = type(issecretvalue) == "function"
+has.interpolation = type(Enum) == "table" and type(Enum.StatusBarInterpolation) == "table"
+has.curves = type(C_CurveUtil) == "table" and type(C_CurveUtil.CreateCurve) == "function"
+    and type(CurveConstants) == "table"
+has.healthPercent = type(UnitHealthPercent) == "function"
+has.durationObjects = type(C_DurationUtil) == "table" and type(C_DurationUtil.CreateDuration) == "function"
+has.editMode = type(C_EditMode) == "table"
+has.clickBindings = type(C_ClickBindings) == "table"
+has.profiler = type(C_AddOnProfiler) == "table" and type(C_AddOnProfiler.GetAddOnMetric) == "function"
+    and type(Enum) == "table" and type(Enum.AddOnProfilerMetric) == "table"
+has.auraContainer = nil -- stays unknown until a module has tested the container in game
+
+local probeOk, bar = pcall(CreateFrame, "StatusBar")
+if probeOk and bar then
+    has.timerDuration = type(bar.SetTimerDuration) == "function"
+    local texOk, tex = pcall(bar.CreateTexture, bar)
+    has.alphaFromBoolean = texOk and tex ~= nil and type(tex.SetAlphaFromBoolean) == "function"
+else
+    has.timerDuration = false
+    has.alphaFromBoolean = false
+end
+
+-- Function names verified against Blizzard_APIDocumentationGenerated/EncodingUtilDocumentation.lua.
+C.enc = {}
+if type(C_EncodingUtil) == "table" and type(C_EncodingUtil.CompressString) == "function"
+    and type(C_EncodingUtil.DecompressString) == "function" then
+    local ok, packed = pcall(C_EncodingUtil.CompressString, "zenial-ui-probe")
+    local ok2, plain = false, nil
+    if ok and type(packed) == "string" then
+        ok2, plain = pcall(C_EncodingUtil.DecompressString, packed)
+    end
+    if ok2 and plain == "zenial-ui-probe" then
+        has.encoding = true
+        C.enc.compress = C_EncodingUtil.CompressString
+        C.enc.decompress = C_EncodingUtil.DecompressString
+    end
+end
+has.encoding = has.encoding == true
