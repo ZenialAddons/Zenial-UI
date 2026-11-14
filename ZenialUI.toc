@@ -76,6 +76,37 @@ Modules\UnitFrames\Defaults.lua
 Modules\UnitFrames\Blizzard.lua
 Modules\UnitFrames\PreviewMode.lua
 Modules\UnitFrames\Module.lua
+Modules\ActionBars\Defaults.lua
+Modules\ActionBars\Secure.lua
+Modules\ActionBars\Cooldown.lua
+Modules\ActionBars\Button.lua
+Modules\ActionBars\Display.lua
+Modules\ActionBars\Bindings.lua
+Modules\ActionBars\Bars.lua
+Modules\ActionBars\Blizzard.lua
+Modules\ActionBars\Pages.lua
+Modules\ActionBars\Module.lua
+Modules\Castbars\Defaults.lua
+Modules\Castbars\Cast.lua
+Modules\Castbars\Blizzard.lua
+Modules\Castbars\Pages.lua
+Modules\Castbars\Module.lua
+Modules\Auras\Defaults.lua
+Modules\Auras\Flow.lua
+Modules\Auras\Icons.lua
+Modules\Auras\Container.lua
+Modules\Auras\Display.lua
+Modules\Auras\Blizzard.lua
+Modules\Auras\Module.lua
+Modules\Auras\Pages.lua
+Modules\ClassBar\Defaults.lua
+Modules\ClassBar\Combo.lua
+Modules\ClassBar\Totems.lua
+Modules\ClassBar\Mana.lua
+Modules\ClassBar\Pet.lua
+Modules\ClassBar\Shards.lua
+Modules\ClassBar\Pages.lua
+Modules\ClassBar\Module.lua
 
 # Boot
 Boot.lua
