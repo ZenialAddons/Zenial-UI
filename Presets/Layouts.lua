@@ -8,7 +8,6 @@ local Presets, Layout = ns.Presets, ns.Layout
 
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 
-local HUD_HALF = 664   -- half the HUD canvas at the narrowest supported screen (16:10, size step 4)
 local TOP_LIMIT = 270  -- the central column ends below the reserved area at the smallest root (831 high)
 
 local function snap(v)
@@ -147,7 +146,7 @@ end
 -- for every root shape; also the narrowest root (an item must stay on the screen in all of them). Items placed later
 -- are added with corner.add.
 local function newCorner(spaces, o)
-    local rects, seen, narrowest = {}, {}, math.huge
+    local rects, seen, narrowest, lowest = {}, {}, math.huge, math.huge
     local reserve, minimap = Presets.RESERVE, Presets.MINIMAP
     -- rounded outwards to whole units; equal rectangles of different shapes count once
     local function add(from, to, bottom, top)
@@ -160,6 +159,7 @@ local function newCorner(spaces, o)
     end
     for _, sp in ipairs(spaces) do
         narrowest = min(narrowest, sp.W)
+        lowest = min(lowest, sp.H)
         for _, a in ipairs(sp.list) do
             add(sp.W - a[3], sp.W - a[1], a[2], a[4])
         end
@@ -171,7 +171,7 @@ local function newCorner(spaces, o)
             add(-1e9, 1e9, sp.H / 3, 2 * sp.H / 3)
         end
     end
-    return { rects = rects, narrowest = narrowest, add = add }
+    return { rects = rects, narrowest = narrowest, add = add, lowest = lowest }
 end
 
 -- The smallest distance from the right edge, from `xmin` on and not beyond `xmax`, at which an item of width `w` and
@@ -214,7 +214,7 @@ local function findCorner(corner, id, y0, rise, xmax, hi, lo)
         for step = hi, lo, -1 do
             local scale = step / 10
             local w, h = w0 * scale, h0 * scale
-            local x = nearestFree(rects, y, w, h, 8, min(xmax, narrowest - w))
+            local x = y + h <= corner.lowest and nearestFree(rects, y, w, h, 8, min(xmax, narrowest - w))
             if x then
                 corner.add(x - GAP, x + w + GAP, y - GAP, y + h + GAP)
                 return { point = "BOTTOMRIGHT", anchor = "screen", x = -x, y = y, scale = scale }
@@ -224,6 +224,16 @@ local function findCorner(corner, id, y0, rise, xmax, hi, lo)
 end
 
 -- Builds the item table of one option set.
+--
+-- The core (every style, role and situation): player left and target right of the centre line, their inner edges
+-- CORE_HALF from it, their vertical centre CORE_DROP below the middle of the screen (anchored to the middle, so it is
+-- the same share of the height at every size step); target of target outside the target; the player's cast bar in the
+-- column between the frames and the class bar and the procs above it, below the reserved area; focus and pet beside
+-- the player on the outside; target and focus cast bars under their frames; action bars at the bottom centre.
+-- Only the situation and the role move something: the party frames (left centre, healers: a row above the bars) and
+-- the raid frames (top left, healers: above the bars, where the frames and the column items give way upwards).
+local HALF_MIN = 1080 / 1.3 / 2 -- half the height of the smallest root (size step 4)
+
 local function place(o)
     local L = {}
     local function put(id, point, anchor, x, y, extra)
@@ -240,8 +250,18 @@ local function place(o)
         return put(id, "BOTTOM", "hud", x, y, extra)
     end
     local healerRaid = o.situation == "raid" and o.role == "HEALER"
-    local tactical = o.castMode == "tactical"
+    local low = o.noMiddle -- minimal: frames stand on the bottom rows (the middle third stays free)
     local noPet = flag(not o.petShow)
+
+    -- Item with its bottom edge at `yb`: relative to the middle of the screen, or from the bottom in the low mode.
+    local function at(id, cx, yb, extra)
+        local item = Presets.ITEMS[id]
+        local h = (extra and extra.h or item[3]) * (extra and extra.scale or 1)
+        if low then
+            return put(id, "BOTTOM", "hud", cx, yb, extra)
+        end
+        return put(id, "CENTER", "hud", cx, yb + h / 2, extra)
+    end
 
     -- data bars and action bars
     bottom("xpbar", 0, 0, { w = o.dbW })
@@ -260,25 +280,42 @@ local function place(o)
     put("actionbar4", "RIGHT", "screen", -12, -90, side)
     put("actionbar5", "RIGHT", "screen", -52, -90, side)
 
-    -- rows of the central block: bars, castbars, frames
+    -- the party frames of a healer stand in a row directly above the bars and push the column up by their height
+    local partyW, partyH = Presets.Size("party", o.role)
+    partyW, partyH = partyW * o.partyScale, partyH * o.partyScale
+    local row = o.partyMode == "row"
     local barTop = healerRaid and 64 or 28 + (o.bars - 1) * 38 + 36
-    local castH = max(22, o.tch)
     local castY = barTop + 4
-    local fy = castY + castH + 2
-    local px, tx
-    local partyW = Presets.Size("party", o.role) * o.partyScale
+    if row and not o.partyHide then
+        castY = castY + partyH + 4
+    end
+    local castH = max(22, o.tch)
+
+    -- the raid holder of the healers: above the bars, centred; the widest brackets set the height the frames clear
+    local raidHalf, raidTop = 0, 0
     if healerRaid then
-        local half = Presets.Size("raid", o.role, 3) * o.raidScale / 2
-        fy = 70 + max(22, o.tch) + 2 -- the castbars sit between the action bars and the frames: nothing may hang below a frame's auras
-        px, tx = -(half + 8 + o.pw / 2), half + 8 + o.tw / 2
-    elseif o.partyMode == "centre" then
-        px, tx = -(160 + partyW + 10 + o.pw / 2), 160 + o.tw / 2
-    else
-        px, tx = -(o.half + o.pw / 2), o.half + o.tw / 2
+        for bracket = 1, Presets.BRACKETS do
+            local w, h = Presets.Size("raid", o.role, bracket)
+            raidTop = max(raidTop, bracket > 1 and 70 + h * o.raidScale or 0)
+            raidHalf = max(raidHalf, w * o.raidScale / 2)
+        end
     end
 
-    local fl = px - o.pw / 2 -- left edge of the player frame: the pet and focus stack starts here
+    -- the frames' bottom edge `fb` (relative to the middle, in the low mode from the bottom) and the inner edge
+    local half, fb = o.half, -(Presets.CORE_DROP + 26)
+    if low then
+        fb = castY + castH + 2
+        if healerRaid then
+            fb = 70 + 22 + 2
+            half = raidHalf + 8 -- beside the raid frames
+        end
+    elseif healerRaid then
+        fb = max(fb, raidTop + 4 + castH + 2 - HALF_MIN) -- room for the cast bar under the frames: they move up
+    end
+    local px, tx = -(half + o.pw / 2), half + o.tw / 2
+    local fl = px - o.pw / 2 -- left edge of the player frame
     local topY = 0
+
     if o.classic then
         -- player, target and target of target at the top left, the party below
         put("player", "TOPLEFT", "hud", 16, -16, { w = o.pw, h = o.ph })
@@ -289,77 +326,69 @@ local function place(o)
         put("pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4), { hidden = noPet })
         put("castbar_pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4 + 30), { hidden = noPet })
         topY = 16 + o.ph + 4 + 28 + 14
+        bottom("castbar_player", 0, castY, { w = 260 })
     else
-        put("player", "BOTTOM", "hud", px, fy, { w = o.pw, h = o.ph })
-        put("target", "BOTTOM", "hud", tx, fy, { w = o.tw, h = o.th })
-        put("targettarget", "BOTTOM", "hud", tx + o.tw / 2 + 8 + o.totW / 2, fy, { w = o.totW, h = o.totH,
-            hidden = flag(not o.totShow) })
+        at("player", px, fb, { w = o.pw, h = o.ph })
+        at("target", tx, fb, { w = o.tw, h = o.th })
+        at("targettarget", tx + o.tw / 2 + 8 + o.totW / 2, fb, { w = o.totW, h = o.totH, hidden = flag(not o.totShow) })
+        at("castbar_target", tx, fb - 2 - o.tch, { w = o.tw, h = o.tch })
         if healerRaid then
-            bottom("castbar_player", px, 66, { w = o.pw })
-            bottom("castbar_target", tx, 66, { w = o.tw, h = o.tch })
-        elseif tactical then
-            local half = o.partyMode == "centre" and 150 or o.half
-            bottom("castbar_target", 0, castY, { w = min(o.tcw, 2 * half), h = o.tch })
-            bottom("castbar_player", px, castY, { w = min(o.pw, 260) })
+            at("castbar_player", px, fb - 2 - 22, { w = o.pw })
         else
             bottom("castbar_player", 0, castY, { w = o.castW })
-            bottom("castbar_target", tx, castY, { w = o.tw, h = o.tch })
         end
     end
 
     -- class bar, procs and cooldown groups
-    local colX, colY = 0, fy
+    local colX, colY = 0, castY + 24
+    local ly = fb + o.ph + 4 -- the next free row above the player frame (the left stack: class bar, focus)
     if healerRaid then
-        colX, colY = px, 142
-    elseif o.classic then
-        bottom("castbar_player", 0, castY, { w = 260 })
-        colY = castY + 24
+        -- no room in the column: the class bar and the procs stand above the player frame
+        colX = px
     end
-    bottom("classbar", colX, colY)
-    local procY = colY + 62
-    local procScale = 0.85
-    if not healerRaid then
-        procScale = min(1, snap((TOP_LIMIT - procY) / 44))
+    local procY, procScale = colY + 62, 0.85
+    if healerRaid then
+        at("classbar", colX, ly)
+        ly = ly + 62
+        at("procs", colX, ly, { scale = scaled(procScale) })
+        ly = ly + 44 * procScale + 4
+    else
+        bottom("classbar", colX, colY)
+        procScale = max(0.5, min(1, snap((TOP_LIMIT - procY) / 44)))
+        bottom("procs", colX, procY, { scale = scaled(procScale) })
     end
-    bottom("procs", colX, procY, { scale = scaled(procScale) })
     local cs = o.cdScale
-    local cdTop = procY + 44 * procScale + 4
     local cd1x, cd1y, cd2x, cd2y = -(246 + 158 * cs), 28, 246 + 158 * cs, 28
     local cdHidden = flag(not o.cdShow)
     if healerRaid then
         cs = min(cs, 0.75)
-        local raidHalf = Presets.Size("raid", o.role, 3) * o.raidScale / 2
-        cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), cdTop, raidHalf + 10 + 158 * cs,
-            fy + o.th + Presets.AuraReserve("target") + 2 -- above the aura rows of the target
+        -- beside the raid frames, right above the two bars
+        cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), 70, raidHalf + 10 + 158 * cs, 70
         cdHidden = flag(o.noMiddle)
-    elseif o.cdMode == "player" and not o.classic then
-        cs = max(0.5, min(cs, snap((HUD_HALF - (-fl) - 8) / 316)))
-        cd1x, cd1y = fl - 8 - 158 * cs, fy
     end
     bottom("cooldowns1", cd1x, cd1y, { scale = scaled(cs), hidden = cdHidden })
     bottom("cooldowns2", cd2x, cd2y, { scale = scaled(cs), hidden = cdHidden })
 
-    -- pet and focus above the player frame (left of the reserved column) or at the top; the focus target stands
-    -- beside the focus frame, narrower where the party frames stand in the centre
-    local totW = o.partyMode == "centre" and 96 or Presets.Size("focustarget")
+    -- pet below the player frame (a cast bar of the player under it pushes it down), the focus above it on the
+    -- outside: the focus target beside the focus frame, further out
+    local ftW = 96
     if o.classic then
         local reserve = max(select(2, Presets.Size("party", o.role)) * o.partyScale,
             select(2, Presets.Size("raid", o.role, 1)) * o.raidScale)
         local y = topY + reserve + 12 + Presets.AuraReserve("focus") -- the aura rows of the focus take the room above
         put("focus", "TOPLEFT", "hud", 16, -y, { w = o.focusW, h = o.focusH })
-        put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + 2), { w = o.focusW })
-        put("focustarget", "TOPLEFT", "hud", 16 + o.focusW + 8, -y, { w = totW, hidden = flag(not o.focusTargetShow) })
+        put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + 2), { w = o.focusW, h = o.fch })
+        put("focustarget", "TOPLEFT", "hud", 16 + o.focusW + 8, -y, { w = ftW, hidden = flag(not o.focusTargetShow) })
     else
-        local y = fy + o.ph + 4
-        if healerRaid and not cdHidden then
-            y = cdTop + 76 * cs + 4
-        elseif healerRaid then
-            y = cdTop
+        if low then
+            -- the pet bar and its cast bar above the frame (the middle of the screen stays free)
+            at("castbar_pet", fl + 60, fb + o.ph + 4, { hidden = noPet })
+            at("pet", fl + 60, fb + o.ph + 4 + 12, { hidden = noPet })
+        else
+            local top = fb - 4 - (healerRaid and 24 or 0)
+            at("pet", fl + 60, top - 28, { hidden = noPet })
+            at("castbar_pet", fl + 60, top - 28 - 2 - 10, { hidden = noPet })
         end
-        -- the cast bar of a frame hangs directly below it: pet bar (10 high) and 2 apart, then the pet
-        bottom("castbar_pet", fl + 60, y, { hidden = noPet })
-        bottom("pet", fl + 60, y + 12, { hidden = noPet })
-        y = y + 12 + 28 + 4
         if o.focusTop then
             local fyTop = Presets.AuraReserve("focus") + 8 -- room for the aura rows above the frame
             local fxTop = 190
@@ -368,40 +397,27 @@ local function place(o)
                 fxTop = max(fxTop, 16 + Presets.Size("raid", o.role, 3) * o.raidScale + 8)
             end
             put("focus", "TOPLEFT", "hud", fxTop, -fyTop, { w = o.focusW, h = o.focusH })
-            put("castbar_focus", "TOPLEFT", "hud", fxTop, -(fyTop + o.focusH + 2), { w = o.focusW })
-            put("focustarget", "TOPLEFT", "hud", fxTop + o.focusW + 8, -fyTop, { w = totW, hidden = flag(not o.focusTargetShow) })
-        else
-            -- left of the reserved column, and left of the party frames when they stand beside it
-            -- the focus target beside the frame (when shown) belongs to the cluster: it stays clear of the reserved
-            -- column (150) or of the party frames as well
-            local limit = o.partyMode == "centre" and -(160 + partyW + 10) or -156
-            local besides = o.focusTargetShow and 8 + totW or 0
-            -- the whole cluster stays inside the narrowest HUD: the frame gives way when it would not
-            local fw = min(o.focusW, limit + EDGE - besides)
-            local fx = min(fl + fw / 2, limit - fw / 2 - besides)
-            -- the focus cast bar directly below the frame, the focus target beside it (right, or left when the
-            -- focus stands at the right); the aura rows of the focus take the room above the frame
-            bottom("castbar_focus", fx, y, { w = fw })
-            y = y + 16 + 2
-            bottom("focus", fx, y, { w = fw, h = o.focusH })
-            local side = fx > 0 and -1 or 1
-            bottom("focustarget", fx + side * (fw / 2 + 8 + totW / 2), y, { w = totW,
+            put("castbar_focus", "TOPLEFT", "hud", fxTop, -(fyTop + o.focusH + 2), { w = o.focusW, h = o.fch })
+            put("focustarget", "TOPLEFT", "hud", fxTop + o.focusW + 8, -fyTop, { w = ftW,
                 hidden = flag(not o.focusTargetShow) })
+        else
+            local fx = -(half + o.focusW / 2) -- right edge on the inner edge of the player frame
+            -- the focus stands the same in every situation: the room of the highest cast bar (pvp) is always kept
+            ly = ly + 28 + 2
+            at("castbar_focus", fx, ly - 2 - o.fch, { w = o.focusW, h = o.fch })
+            at("focus", fx, ly, { w = o.focusW, h = o.focusH })
+            at("focustarget", -(half + o.focusW + 8 + ftW / 2), ly, { w = ftW, hidden = flag(not o.focusTargetShow) })
         end
     end
 
-    -- group frames: the party at the left of the HUD (below the raid when both show), healers near the centre
-    local top = 16
-    if o.classic then
-        top = topY
-    elseif not o.raidHide and not o.partyHide then
-        top = 24 + select(2, Presets.Size("raid", o.role, 1)) * o.raidScale
-    end
-    if o.partyMode == "centre" then
-        bottom("party", -(160 + partyW / 2), castY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+    -- group frames: the party at the left of the HUD, vertically centred (healers: a row above the bars); the raid
+    -- at the top left (healers: centred above the bars)
+    if row then
+        bottom("party", 0, barTop + 4, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+    elseif o.classic then
+        put("party", "TOPLEFT", "hud", 16, -topY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
     else
-        put("party", "TOPLEFT", "hud", o.classic and 16 or o.partyX, -top, { scale = scaled(o.partyScale),
-            hidden = flag(o.partyHide) })
+        put("party", "LEFT", "hud", o.partyX, 0, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
     end
     if o.raidMode == "centre" then
         put("raid", "BOTTOM", "hud", 0, 70, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
@@ -409,18 +425,34 @@ local function place(o)
         put("raid", "TOPLEFT", "screen", 16, -16, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
     end
 
-    -- boss frames and the player's aura displays
-    -- above the aura rows of the target, which reach beside the boss frames at the narrowest HUD
-    local bossY = 240
-    if not o.classic then
-        bossY = max(bossY, fy + o.th + Presets.AuraReserve("target") + 4)
+    -- boss frames at the right edge: above the aura rows of the target (they reach beside the boss frames at the
+    -- narrowest HUD), small enough to stay under the minimap rectangle at the smallest root
+    -- the right-hand bars (81 units from the edge) make room: the tracker column and the boss frames stand left of them
+    local sideW = o.sideBars and 81 + 8 or 0
+    -- the boss frames stay below the minimap, or (left of the minimap's column) below the buff and debuff rows
+    local bossTop = sideW > 0 and (76 - o.debuffsY + 4) or Presets.MINIMAP_H
+    -- left of the quest tracker column (260 wide, at the screen edge), so the boss frames stay readable. Like the
+    -- player frames they are anchored to the middle of the screen (the bottom of the frames moves with it).
+    -- and clear of the reserved area beside the character at the narrowest HUD (half 664, the area 150 and 4 more)
+    local wide = max(0.5, min(1, snap((664 - (sideW + 268) - Presets.RESERVE.w / 2 - 4) / 200)))
+    if o.classic then
+        put("boss", "BOTTOMRIGHT", "hud", -(sideW + 268), 240, { scale = scaled(wide) })
+    elseif low then
+        local bossY = max(240, fb + o.th + Presets.AuraReserve("target") + 4)
+        local bossScale = max(0.5, min(1, snap((HALF_MIN * 2 - bossTop - bossY) / 216), wide))
+        put("boss", "BOTTOMRIGHT", "hud", -(sideW + 268), bossY, { scale = scaled(bossScale) })
+    else
+        local rel = fb + o.th + Presets.AuraReserve("target") + 4
+        local bossScale = max(0.5, min(1, snap((HALF_MIN - bossTop - rel) / 216), wide))
+        put("boss", "RIGHT", "hud", -(sideW + 268), rel + 216 * bossScale / 2, { scale = scaled(bossScale) })
     end
-    if healerRaid and not cdHidden then
-        bossY = max(bossY, cd2y + 76 * cs + 4) -- the second cooldown group stands in the same corner
-    end
-    put("boss", "BOTTOMRIGHT", "hud", -100, bossY, { scale = scaled(o.bossScale) })
     put("buffs", "TOPRIGHT", "screen", o.buffsX, o.buffsY)
     put("debuffs", "TOPRIGHT", "screen", o.buffsX, o.debuffsY)
+    -- The right edge, from the top: minimap, the quest tracker below it (the boss frames stand left of its column),
+    -- the micro menu and the bag bar at the bottom right, the fixed tooltip place and the damage meter above them.
+    put("minimap", "TOPRIGHT", "screen", 0, 0)
+    -- the tracker column stands left of the right-hand bars (two bars, 81 units from the edge), below the minimap
+    put("tracker", "TOPRIGHT", "screen", -sideW, -(Presets.MINIMAP_H + 4))
 
     -- stance bar and pet bar left of the main bars (the bars of the healer raid stand side by side: 478 to the left)
     local spaces = obstacles(L, o)
@@ -457,6 +489,25 @@ local function place(o)
     L.bagbar = findCorner(corner, "bagbar", menuY, 400, 480, 10, 8) or findCorner(corner, "bagbar", menuY, 400, 480, 7, 5)
         or findCorner(corner, "bagbar", menuY, 400, 4 * EDGE, 10, 5)
         or findCorner(corner, "bagbar", 0, 1000, 4 * EDGE, 10, 5)
+    -- the damage meter above them, at the bottom right: the first free spot (the largest scale from 1 down to 0.5 that
+    -- fits). The tooltip place (Modules/Tooltip/Anchor.lua, the fixed position of the tooltip, 240 x 100 at 16 / 120)
+    -- stays free where there is room for that; the tooltip only shows while it is pointed at, so at the tightest
+    -- screens the meter may lie under it.
+    local function top(e, id)
+        local _, h = Presets.Size(id)
+        return e and (e.y + h * (e.scale or 1) + GAP) or 0
+    end
+    local meterY = max(top(L.micromenu, "micromenu"), top(L.bagbar, "bagbar"))
+    local function meter(withTooltip)
+        local c = newCorner(obstacles(L, o, CORNER_SPACES), o)
+        if withTooltip then
+            local t = Presets.ITEMS.tooltip
+            c.add(16 - GAP, 16 + t[2] + GAP, 120 - GAP, 120 + t[3] + GAP)
+        end
+        return findCorner(c, "damagemeter", meterY, 1000, 4 * EDGE, 10, 5)
+            or findCorner(c, "damagemeter", 0, 1000, 4 * EDGE, 10, 5)
+    end
+    L.damagemeter = meter(true) or meter(false)
     return L
 end
 
@@ -577,6 +628,27 @@ setmetatable(Layout.presets, { __index = function(_, key)
         return Presets.Ensure(key)
     end
 end })
+
+-- The base "default" (the fallback layout that always exists) is the solo arrangement of the active style for the
+-- damage dealer, so "Default" and "Solo" look the same. The group frames come from the party and raid arrangement
+-- instead (the solo one hides them, and the fallback must show them in a group); every item without an entry (items
+-- that are not in the catalogue) keeps its own default. Read on demand: the style can change at any time.
+local GROUP_ITEMS = { party = "party", raid = "raid" }
+
+local function defaultKey(situation)
+    local theme = ns.Theme
+    local style = theme and theme.preset
+    return (Presets.isStyle[style] and style or "modern") .. ":" .. situation .. ":DAMAGER"
+end
+
+rawset(Layout.presets, "default", setmetatable({}, { __index = function(_, id)
+    -- before the setup is done the Blizzard interface is active and the items keep their registration defaults
+    if not (ns.DB.Char and ns.DB.Char().setupDone == true) then
+        return nil
+    end
+    local preset = Layout.presets[defaultKey(GROUP_ITEMS[id] or "solo")]
+    return preset and preset[id]
+end }))
 
 ns.E.On("ZUI_PROFILE_CHANGED", function()
     Presets.EnsureProfile()

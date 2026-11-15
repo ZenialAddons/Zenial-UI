@@ -56,6 +56,13 @@ local ITEMS = {
     cooldowns1 = { "cooldowns", 316, 76 }, cooldowns2 = { "cooldowns", 316, 76 }, procs = { "cooldowns", 194, 44 },
     xpbar = { "databars", 960, 8, true }, repbar = { "databars", 960, 8, true },
     petxpbar = { "databars", 320, 6, true },
+    -- The right edge (Blizzard's systems and the tooltip place). The sizes are the room the preset keeps free: the
+    -- minimap with its cluster, the quest tracker (its real height is Blizzard's and grows with the quests: only this
+    -- much is guaranteed to be free, which is what fits above the target of target at the smallest screen) and the
+    -- damage meter (scaled down where it does not fit). The tooltip item only gives the size of the fixed tooltip place
+    -- (Modules/Tooltip/Anchor.lua); it is not placed by the presets.
+    minimap = { "minimap", 280, 300 }, tracker = { "skins", 260, 140 }, damagemeter = { "skins", 300, 150 },
+    tooltip = { "tooltip", 240, 100 },
 }
 Presets.ITEMS = ITEMS
 
@@ -68,7 +75,7 @@ Presets.ORDER = { "xpbar", "repbar", "petxpbar", "actionbar1", "actionbar2", "ac
     "petbar", "stancebar", "micromenu", "bagbar", "totembar",
     "castbar_player", "castbar_target", "castbar_focus", "castbar_pet", "player", "target", "targettarget", "pet",
     "focus", "focustarget", "boss", "party", "raid", "classbar", "procs", "cooldowns1", "cooldowns2", "buffs",
-    "debuffs" }
+    "debuffs", "minimap", "tracker", "damagemeter" }
 
 -- Fallback group frame sizes of the role styles (the source is GroupFrames/Roles.lua): party { w, h }, raid by bracket small, medium, large.
 local GROUP = {
@@ -91,6 +98,9 @@ end
 function Presets.Size(id, role, bracket)
     if id == "party" then
         local p = Presets.GroupSizes(role).party
+        if role == "HEALER" then -- healers get the party frames in a row (Apply sets the orientation)
+            return 5 * p[1] + 4 * SPACING, p[2]
+        end
         return p[1], 5 * p[2] + 4 * SPACING
     elseif id == "raid" then
         local r = Presets.GroupSizes(role).raid[bracket or 3]

@@ -1,8 +1,10 @@
 local ADDON, ns = ...
 
--- Layout presets, part 2: the rules. A preset is generated from a base arrangement per style (the option table
--- below), a delta per role and a delta per situation. The deltas change numbers (sizes, gaps, which element sits
--- where), not colours; Layouts.lua turns the final options into positions.
+-- Layout presets, part 2: the rules. Every preset is generated from ONE shared core arrangement (player and target
+-- beside the character, cast bar and class bar below it, action bars at the bottom, ...). A style changes sizes and
+-- which optional items show, a role changes only what the role needs (frame sizes, the group frame place of the
+-- healer) and a situation only what the situation needs (which group frames show). Layouts.lua turns the final
+-- options into positions.
 
 local Presets = ns.Presets
 
@@ -14,64 +16,65 @@ local function copy(t)
     return out
 end
 
+-- The core: the inner edge of player and target is this far from the centre line, the frames stand this far below
+-- the middle of the screen (their vertical centre, root units) and the player's reserved area (Catalog.lua RESERVE)
+-- is exactly 150 units to each side.
+Presets.CORE_HALF = 150
+Presets.CORE_DROP = 160
+
 -- Options of the neutral arrangement (ZENIAL Modern, damage dealer, solo).
 local BASE = {
     bars = 3,            -- stacked action bars at the bottom centre (the rest is hidden)
     barScale = 1,        -- scale of the pet bar and the stance bar (they stand left of the main bars)
-    sideBars = true,     -- bars 4 and 5 at the right screen edge
-    half = 110,          -- half the width of the central column between player and target
+    sideBars = true,     -- bars 4 and 5 at the right screen edge (the tracker column and the damage meter stand left of them)
+    half = Presets.CORE_HALF, -- inner edge of player and target from the centre line (the same in every style)
     pw = 240, ph = 52, tw = 240, th = 52,
     totW = 120, totH = 28, totShow = true,
     focusW = 180, focusH = 40, focusTargetShow = true, focusTop = false,
-    castW = 180,         -- player castbar width in the column
-    tcw = 240, tch = 16, -- target castbar
-    castMode = "column", -- "column": player castbar in the column; "tactical": target castbar large and central
+    castW = 240,         -- player castbar width in the column between the frames
+    tch = 16, fch = 16,  -- target and focus castbar height (they hang under their frames)
     petShow = true, petXp = true,
     dbW = 960,           -- experience and reputation bars
-    cdScale = 1, cdMode = "bars", cdShow = true,
+    cdScale = 1, cdShow = true,
     procMax = 1,
     partyScale = 1, raidScale = 1,
-    partyMode = "left",  -- where the party frames sit: left | centre (healers, near the character)
-    raidMode = "left",   -- where the raid frames sit: left | centre
+    partyMode = "column", -- party frames: column (left of the HUD, vertically centred) | row (centred above the bars, healers)
+    raidMode = "left",   -- raid frames: left (top left) | centre (above the bars, healers)
     partyHide = false, raidHide = true,
-    partyX = 16,         -- distance of the left party column from the HUD edge
-    classic = false,     -- player and target at the top left
+    partyX = 16,         -- distance of the party column from the HUD edge
+    classic = false,     -- player and target at the top left (like the original interface)
     buffsX = -Presets.MINIMAP_W, buffsY = -24, debuffsY = -92, -- left of the minimap, buffs on top (60 high), debuffs below
-    bossScale = 1,
     noMiddle = false,    -- nothing between a third and two thirds of the height (minimal)
 }
 
 local STYLE = {
     modern = {},
-    minimal = { bars = 2, sideBars = false, half = 100, pw = 200, ph = 44, tw = 200, th = 44, totShow = false,
-        focusTargetShow = false, focusTop = true, focusW = 160, focusH = 36, castW = 160, tcw = 200, petXp = false,
+    minimal = { bars = 2, sideBars = false, pw = 200, ph = 44, tw = 200, th = 44, totShow = false,
+        focusTargetShow = false, focusTop = true, focusW = 160, focusH = 36, castW = 160, petXp = false,
         dbW = 600, cdScale = 0.8, barScale = 0.85, partyScale = 0.85, raidScale = 0.75,
         noMiddle = true },
-    tactical = { half = 150, tw = 270, th = 60, focusW = 240, focusH = 52, castW = 240, tcw = 300, tch = 26,
-        castMode = "tactical", partyX = 150, partyScale = 0.95 },
-    raid = { bars = 2, half = 100, pw = 200, ph = 44, tw = 200, th = 44, totW = 100, totH = 24, castW = 160,
-        tcw = 200, dbW = 800, cdScale = 0.75, partyScale = 0.85, raidScale = 1, focusW = 160, focusH = 36 },
-    classic = { classic = true, half = 110, pw = 232, tw = 232, totW = 110 },
+    tactical = { tw = 270, th = 60, focusW = 240, focusH = 52, castW = 240, tch = 26, fch = 22, partyScale = 0.95 },
+    raid = { bars = 2, pw = 200, ph = 44, tw = 200, th = 44, totW = 100, totH = 24, castW = 160,
+        dbW = 800, cdScale = 0.75, partyScale = 0.85, raidScale = 1, focusW = 160, focusH = 36 },
+    classic = { classic = true, pw = 232, tw = 232, totW = 110 },
 }
 
 -- Role deltas. The group frames get the sizes of the role style (Catalog.lua).
 local ROLE = {
     TANK = function(o)
         o.pw, o.ph = 280, 60
-        if o.style ~= "tactical" then
-            o.half = 100 -- the procs (97 wide to each side) stay clear of the aura rows above the target frame
-        end
         if o.noMiddle or o.style == "raid" then
             o.pw, o.ph = 240, 56
         end
         o.totShow, o.totW, o.totH = true, 130, 32
-        o.cdMode = "player"
-        o.cdScale = math.min(o.cdScale, 0.75)
         o.partyScale = math.min(o.partyScale, 0.95)
     end,
     HEALER = function(o)
-        o.partyMode = "centre"
-        o.partyScale = o.noMiddle and 0.85 or 1.1
+        -- the party frames stand in a row above the action bars: two bars, so the cast bar and the class bar still
+        -- fit between the row and the reserved area at the smallest screen
+        o.partyMode = "row"
+        o.partyScale = 1
+        o.bars = math.min(o.bars, 2)
         local compact = o.pw <= 200 -- minimal and raid already use small frames
         o.pw, o.ph, o.tw, o.th = 200, 44, 200, 44
         if compact then
@@ -81,13 +84,8 @@ local ROLE = {
             o.tw, o.th = 220, 50
         end
         o.castW = 200
-        o.half = 150
-        o.tcw = o.tw
     end,
     DAMAGER = function(o)
-        o.half = math.max(o.half, 125)
-        o.castW = math.min(2 * o.half - 10, o.castMode == "column" and 240 or o.castW)
-        o.procMax = 1
     end,
 }
 
@@ -110,19 +108,16 @@ local SITUATION = {
         if o.role == "HEALER" then
             o.raidScale = math.min(o.raidScale, 0.8)
         end
-        if o.role ~= "HEALER" then
-            o.pw, o.ph, o.tw, o.th = o.pw * 0.9, o.ph * 0.9, o.tw * 0.9, o.th * 0.9
-            o.bars = math.min(o.bars, 2)
-        end
     end,
     pvp = function(o)
         o.raidHide, o.partyHide = false, false
         o.classic = false
-        o.partyScale = o.partyScale * 0.85
+        if o.role ~= "HEALER" then
+            o.partyScale = o.partyScale * 0.85
+        end
         o.raidScale = math.min(o.raidScale, 0.8)
-        o.tw, o.th = o.tw + 16, o.th + 6
-        o.tcw, o.tch = math.max(o.tcw, 280), o.tch + 2
-        o.focusW, o.focusH = o.focusW + 20, o.focusH + 6
+        -- the enemy castbars get more weight, the frames and their places stay
+        o.tch, o.fch = o.tch + 6, o.fch + 6
     end,
 }
 

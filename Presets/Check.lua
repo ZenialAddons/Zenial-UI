@@ -6,7 +6,8 @@ local ADDON, ns = ...
 local Presets = ns.Presets
 
 local EPS = 0.01
-local EXEMPT_MIDDLE = { party = true, raid = true, boss = true } -- group and boss frames may use the middle (minimal)
+-- group and boss frames and Blizzard's own systems may use the middle (minimal)
+local EXEMPT_MIDDLE = { party = true, raid = true, boss = true, minimap = true, tracker = true, damagemeter = true, tooltip = true }
 
 local function inside(l, b, r, t, W, H, left, right)
     return l >= left - EPS and r <= right + EPS and b >= -EPS and t <= H + EPS
@@ -97,7 +98,7 @@ local function checkOne(style, list, W, H, CW, problems, tag)
         if overlap(a, reserve) then
             problems[#problems + 1] = "reserve:" .. a.id .. tag
         end
-        if overlap(a, minimap) then
+        if a.id ~= "minimap" and overlap(a, minimap) then
             problems[#problems + 1] = "minimap:" .. a.id .. tag
         end
         if style == "minimal" and not EXEMPT_MIDDLE[a.id] and a[2] < 2 * H / 3 - EPS and a[4] > H / 3 + EPS then

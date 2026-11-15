@@ -21,6 +21,7 @@ Presets.ROLE_SETTINGS = {
         { "modules.nameplates.threat.enabled", true },
         { "modules.nameplates.threat.role", "TANK" },                   -- enemy plates coloured by aggro
         { "modules.cooldowns.groups.1.enabled", true },                 -- the defensive group
+        { "modules.groupframes.party.orientation", "vertical" },        -- the party frames as a column at the left
     },
     HEALER = {
         { "modules.unitframes.target.health.text", "deficit" },        -- missing health instead of the percentage
@@ -28,6 +29,7 @@ Presets.ROLE_SETTINGS = {
         { "modules.unitframes.player.power.text", "current-percent" },
         { "modules.nameplates.threat.role", "auto" },
         { "modules.auras.debuffs.dispelBorder", true },
+        { "modules.groupframes.party.orientation", "horizontal" },     -- the party frames as a row above the bars
     },
     DAMAGER = {
         { "modules.unitframes.target.health.text", "current-percent" },
@@ -35,6 +37,7 @@ Presets.ROLE_SETTINGS = {
         { "modules.classbar.hideOutOfCombat", false },                  -- the class resource stays central
         { "modules.cooldowns.procs.enabled", true },
         { "modules.nameplates.threat.role", "auto" },
+        { "modules.groupframes.party.orientation", "vertical" },        -- the party frames as a column at the left
     },
 }
 
