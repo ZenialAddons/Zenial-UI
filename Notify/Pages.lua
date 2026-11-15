@@ -1,3 +1,451 @@
 local ADDON, ns = ...
 
--- Notifications: the settings page (N-04).
+-- Notifications: the settings pages (N-04). A root page with the switch, the intensity cards and the preview stage, and
+-- one child page per area (cooldowns and resets, procs and stacks, buffs and debuffs). Each area shows the kind of
+-- notification, a test button and, where there is one, the list of detected abilities; everything else is behind the
+-- collapsed section "Advanced". Every setting has exactly one control. The pages are built on their first display, listen
+-- only while they are visible and stop the preview when they are left.
+local D, DB, L, Config, Schema, Controls, Notify = ns.D, ns.DB, ns.L, ns.Config, ns.Schema, ns.Controls, ns.Notify
+local Kit = Config.Kit
+local Stage = Notify.Stage
+
+local ROW_H = 40
+local CARD_H = 64
+
+Schema.Page({ id = "notify", order = 55, icon = "cooldowns",
+    title = L("Benachrichtigungen", "Notifications"),
+    desc = L("Hinweise bei zurückgesetzten Abklingzeiten, Procs und ablaufenden Stärkungen.",
+        "Alerts for reset cooldowns, procs and expiring buffs.") })
+Schema.Page({ id = "notify.cooldowns", parent = "notify", order = 10, icon = "cooldowns",
+    title = L("Abklingzeiten & Resets", "Cooldowns & resets"),
+    desc = L("Hinweise, wenn eine Abklingzeit zurückgesetzt wird.", "Alerts when a cooldown is reset.") })
+Schema.Page({ id = "notify.procs", parent = "notify", order = 20, icon = "cooldowns",
+    title = L("Procs & Stapel", "Procs & stacks"),
+    desc = L("Hinweise, wenn ein Proc auslöst.", "Alerts when a proc triggers.") })
+Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras",
+    title = L("Stärkungen & Schwächungen", "Buffs & debuffs"),
+    desc = L("Hinweise, wenn eine Stärkung oder Schwächung bald abläuft.",
+        "Alerts when a buff or debuff is about to expire.") })
+
+-- Blocks that other packages add to a page (the list of tracked buffs on the buffs page): fn(page) lays itself out with
+-- page.flow and page.scroll.child, after the kind of notification and before "Advanced".
+local blocks = {}
+
+function Notify.AddBlock(pageId, fn)
+    blocks[pageId] = blocks[pageId] or {}
+    table.insert(blocks[pageId], fn)
+end
+
+-- Pieces ------------------------------------------------------------------------------------------------------------------------
+
+local function off()
+    return DB.Get("notify.enabled") ~= true
+end
+
+local function modeValues()
+    return {
+        { "both", L("Visuell und Ton", "Visual and sound") },
+        { "visual", L("Nur visuell", "Visual only") },
+        { "off", L("Aus", "Off") },
+    }
+end
+
+local function soundValues()
+    local list = ns.Sound and ns.Sound.LIST or {}
+    local out = {}
+    for i = 1, #list do
+        out[i] = { list[i].key, list[i].label }
+    end
+    return out
+end
+
+-- Creates the settings row of a path once (a pooled control of the schema pages) and remembers it on the page. The row
+-- is greyed out while notifications are off, except the switch that turns them on again.
+local function control(page, kind, def)
+    def.disabled = def.path ~= "notify.enabled" and off or nil
+    local c = Controls.Acquire(kind, page.scroll.child)
+    c.frame:Hide()
+    local item = { c = c, def = def }
+    page.items[#page.items + 1] = item
+    page.ui.paths[def.path] = c
+    return item
+end
+
+local function place(page, item)
+    local c = item.c
+    c:Bind(item.def)
+    c.frame:Show()
+    c.frame.zuiFlat = c.height
+    page.flow:Row(c.frame, c.height)
+end
+
+local function header(page, text)
+    local h = page.headers:Next()
+    h:Set(text)
+    page.flow:Row(h.frame, 38)
+end
+
+local function selectItem(page, path, label, values, set)
+    return control(page, "select", { path = path, label = label, values = values, set = set })
+end
+
+local function soundItem(page, path, label)
+    return selectItem(page, path, label, soundValues, function(value)
+        DB.Set(path, value)
+        if ns.Sound and ns.Sound.Test then
+            ns.Sound.Test(value)
+        end
+    end)
+end
+
+local function toggleItem(page, path, label, desc)
+    return control(page, "toggle", { path = path, label = label, desc = desc })
+end
+
+-- The select of the kind of notification with the test button and a small icon the test plays on, left of the box.
+local function modeItem(page, path, kind, slot)
+    local item = selectItem(page, path, L("Benachrichtigung", "Notification"), modeValues)
+    local c = item.c
+    local icon = Stage.Icon(c.frame, 28)
+    local button = Kit.Button(c.frame)
+    button.frame:SetPoint("RIGHT", c.input, "LEFT", -34, 0)
+    icon.frame:SetPoint("RIGHT", button.frame, "LEFT", -10, 0)
+    page.test = { icon = icon, button = button, kind = kind, slot = slot }
+    page.ui.test = page.test
+    return item
+end
+
+local function paintTest(page)
+    local t = page.test
+    if not t then
+        return
+    end
+    t.icon.tex:SetTexture((Stage.Sample(t.slot)))
+    t.button:Configure({ label = L("Testen", "Test"), enabled = not off(), run = function()
+        Stage.Play(t.kind, t.icon)
+    end })
+end
+
+-- The ability row ---------------------------------------------------------------------------------------------------------------
+
+local Row = {}
+Row.__index = Row
+
+-- Switch state from the stored deviation of the spell; `enabled` false greys the row.
+function Row:Paint(enabled)
+    local entry = self.entry
+    if not entry then
+        return
+    end
+    local spell = Notify.Spell(entry.spellID)
+    self.switch:Configure({ on = not (spell and spell.off == true), enabled = enabled, onChange = function(value)
+        Notify.SetSpellOff(entry.spellID, not value)
+        self:Paint(enabled)
+    end })
+    self.icon:SetAlpha(enabled and 1 or 0.5)
+    self.name:SetAlpha(enabled and 1 or 0.5)
+end
+
+function Row:Set(entry, enabled)
+    self.entry = entry
+    self.icon:SetTexture(entry.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    self.name:SetText(entry.name or (L("Zauber", "Spell") .. " " .. tostring(entry.spellID)))
+    self:Paint(enabled)
+end
+
+local function newRow(parent)
+    local r = setmetatable({}, Row)
+    local f = CreateFrame("Frame", nil, parent)
+    D.panel(f, { surface = "panel", shadow = false })
+    r.frame = f
+    r.icon = f:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(26, 26)
+    r.icon:SetPoint("LEFT", f, "LEFT", 8, 0)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.switch = Kit.Switch(f)
+    r.switch.frame:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+    r.name = Kit.Text(f, "strong", "label", "text")
+    r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+    r.name:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
+    r.name:SetWordWrap(false)
+    return r
+end
+
+-- The list of detected abilities: one row per ability in as many columns as fit, or one sentence while there is none.
+local function newList(page, source, emptyText)
+    local list = { rows = Kit.Pool(function()
+        return newRow(page.scroll.child)
+    end), note = Kit.Note(page.scroll.child) }
+    list.note.frame:Hide()
+    function list:Layout()
+        local flow = page.flow
+        self.rows:Reset()
+        local entries = source()
+        if #entries == 0 then
+            self.note.frame:Show()
+            flow:Row(self.note.frame, self.note:Set(emptyText, "muted", flow.inner) + 4)
+            return
+        end
+        self.note.frame:Hide()
+        local enabled = not off()
+        local frames = {}
+        for i = 1, #entries do
+            local row = self.rows:Next()
+            row:Set(entries[i], enabled)
+            frames[i] = row.frame
+        end
+        flow:Cols(frames, ROW_H, 300, 10)
+    end
+    function list:Paint()
+        local enabled = not off()
+        for i = 1, self.rows.used do
+            self.rows.items[i]:Paint(enabled)
+        end
+    end
+    return list
+end
+
+local function detected(method)
+    return function()
+        local watch = ns.CD and ns.CD.Watch
+        local fn = type(watch) == "table" and watch[method]
+        if type(fn) ~= "function" then
+            return {}
+        end
+        local ok, list = pcall(fn)
+        return ok and type(list) == "table" and list or {}
+    end
+end
+
+-- Page frame -----------------------------------------------------------------------------------------------------------------------
+
+-- Light update while the page is shown: the state of the controls, the cards and the rows follows a changed setting
+-- without laying the page out again.
+local function update(page)
+    for i = 1, #page.items do
+        local c = page.items[i].c
+        if c.def and c.frame:IsShown() then
+            c:Refresh()
+        end
+    end
+    paintTest(page)
+    if page.list then
+        page.list:Paint()
+    end
+    if page.paintCards then
+        page.paintCards()
+    end
+end
+
+local function newPage(id, content, layout)
+    local page
+    page = Kit.Page(id, content, function(p)
+        for i = 1, #p.items do
+            p.items[i].c.frame:Hide()
+        end
+        p.headers:Reset()
+        layout(p)
+    end)
+    page.items = {}
+    page.ui = { paths = {} }
+    page.headers = Kit.Pool(function()
+        return Kit.Header(page.scroll.child)
+    end)
+    page.ui.headers = page.headers
+    page.onShow = function(p)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if path == nil or string.sub(path, 1, 6) == "notify" then
+                update(p)
+            end
+        end)
+        p:Listen({ "ZUI_WATCH_CHANGED" }, function()
+            p:Refresh()
+        end)
+    end
+    page.onHide = function()
+        Stage.StopAll()
+    end
+    return page
+end
+
+-- Root page ----------------------------------------------------------------------------------------------------------------------
+
+local LEVELS = { { 1, L("Dezent", "Subtle") }, { 2, L("Standard", "Standard") }, { 3, L("Intensiv", "Intense") } }
+
+local function newCard(parent, level, title, onPick)
+    local card = { level = level, enabled = true, selected = false }
+    local f = CreateFrame("Button", nil, parent)
+    D.panel(f, { surface = "raised", shadow = false })
+    card.frame = f
+    card.title = Kit.Text(f, "strong", "label", "text", "CENTER")
+    card.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -14)
+    card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -14)
+    card.title:SetWordWrap(false)
+    card.title:SetText(title)
+    card.pips = {}
+    for i = 1, 3 do
+        local pip = f:CreateTexture(nil, "OVERLAY")
+        pip:SetSize(14, 6)
+        pip:SetPoint("BOTTOM", f, "BOTTOM", (i - 2) * 20, 14)
+        card.pips[i] = pip
+    end
+    function card:Paint()
+        local panel = f.zuiPanel
+        if self.selected then
+            panel:SetBorderColor(D.color("accent"))
+        elseif self.hot and self.enabled then
+            panel:SetBorderColor(D.color("lineStrong"))
+        else
+            panel:SetBorderColor(nil)
+        end
+        for i = 1, 3 do
+            self.pips[i]:SetColorTexture(D.color(i <= level and (self.selected and "accent" or "text") or "lineStrong"))
+        end
+        f:SetAlpha(self.enabled and 1 or 0.5)
+    end
+    f:SetScript("OnEnter", function()
+        card.hot = true
+        card:Paint()
+    end)
+    f:SetScript("OnLeave", function()
+        card.hot = false
+        card:Paint()
+    end)
+    f:SetScript("OnClick", function()
+        if card.enabled then
+            onPick(level)
+        end
+    end)
+    D.register(card, function()
+        card:Paint()
+    end)
+    return card
+end
+
+local function buildRoot(content)
+    local page
+    local function layout(p)
+        place(p, p.switch)
+        header(p, L("Stärke", "Intensity"))
+        local frames = {}
+        for i = 1, #p.cards do
+            frames[i] = p.cards[i].frame
+        end
+        p.flow:Cols(frames, CARD_H, 140, 12)
+        p.paintCards()
+        p.flow:Gap(6)
+        header(p, L("Vorschau", "Preview"))
+        p.stage:Refresh()
+        p.flow:Row(p.stage.frame, Stage.HEIGHT)
+    end
+    page = newPage("notify", content, layout)
+    local child = page.scroll.child
+    page.switch = toggleItem(page, "notify.enabled", L("Benachrichtigungen", "Notifications"))
+    page.stage = Stage.New(child)
+    page.cards = {}
+    for i = 1, #LEVELS do
+        page.cards[i] = newCard(child, LEVELS[i][1], LEVELS[i][2], function(level)
+            DB.Set("notify.intensity", level)
+            page.stage:PlayReset()
+        end)
+    end
+    page.paintCards = function()
+        local on = not off()
+        local current = DB.Get("notify.intensity")
+        for i = 1, #page.cards do
+            local card = page.cards[i]
+            card.enabled = on
+            card.selected = card.level == current
+            card.frame:SetEnabled(on)
+            card:Paint()
+        end
+    end
+    page.ui.paths["notify.intensity"] = page.cards
+    page.ui.cards, page.ui.stage = page.cards, page.stage
+    local hide = page.onHide
+    page.onHide = function(p)
+        page.stage:Stop()
+        hide(p)
+    end
+    return page
+end
+
+-- Child pages ------------------------------------------------------------------------------------------------------------------
+
+-- def: id, mode (path), kind (the preview), slot (stand-in icon), list (source and empty sentence), advanced(page) -> items.
+local function buildChild(def, content)
+    local page
+    local function layout(p)
+        place(p, p.mode)
+        paintTest(p)
+        if p.list then
+            header(p, def.list.title)
+            p.list:Layout()
+            p.flow:Gap(8)
+        end
+        local extra = blocks[def.id]
+        for i = 1, extra and #extra or 0 do
+            extra[i](p)
+        end
+        p.flow:Row(p.section.frame, 36)
+        if p.section.open then
+            for i = 1, #p.advanced do
+                place(p, p.advanced[i])
+            end
+        end
+    end
+    page = newPage(def.id, content, layout)
+    page.mode = modeItem(page, def.mode, def.kind, def.slot)
+    if def.list then
+        page.list = newList(page, def.list.source, def.list.empty)
+        page.ui.list = page.list
+    end
+    page.advanced = def.advanced(page)
+    page.section = Kit.Section(page.scroll.child, L("Erweitert", "Advanced"), function()
+        page:Refresh()
+    end)
+    page.ui.section, page.ui.advanced = page.section, page.advanced
+    return page
+end
+
+local CHILDREN = {
+    { id = "notify.cooldowns", mode = "notify.cooldowns.mode", kind = "reset", slot = 1,
+        list = { title = L("Erkannte Fähigkeiten", "Detected abilities"), source = detected("List"),
+            empty = L("Hier erscheinen Fähigkeiten, sobald sie erkannt wurden.",
+                "Abilities appear here once they have been detected.") },
+        advanced = function(page)
+            return {
+                soundItem(page, "notify.kinds.reset.sound", L("Ton bei Reset", "Reset sound")),
+                soundItem(page, "notify.kinds.charge.sound", L("Ton bei Aufladung", "Charge sound")),
+                toggleItem(page, "notify.kinds.ready.on", L("Aufblitzen bei Bereitschaft", "Flash when ready")),
+                toggleItem(page, "notify.iconStates",
+                    L("Reichweite und Ressource auf Abklingzeit-Symbolen", "Range and resource on cooldown icons"),
+                    L("Rot außerhalb der Reichweite, blau ohne Ressource.", "Red out of range, blue without resource.")),
+            }
+        end },
+    { id = "notify.procs", mode = "notify.procs.mode", kind = "proc", slot = 2,
+        list = { title = L("Erkannte Procs", "Detected procs"), source = detected("Procs"),
+            empty = L("Hier erscheinen Procs, nachdem sie einmal ausgelöst haben.",
+                "Procs appear here after they have triggered once.") },
+        advanced = function(page)
+            return { soundItem(page, "notify.kinds.proc.sound", L("Ton bei Proc", "Proc sound")) }
+        end },
+    { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3,
+        advanced = function(page)
+            return {
+                control(page, "slider", { path = "notify.expireAt", min = 2, max = 15, step = 1, unit = "s",
+                    label = L("Warnen ab", "Warn at"),
+                    desc = L("Restzeit, ab der eine Stärkung oder Schwächung warnt.",
+                        "Remaining time at which a buff or debuff warns.") }),
+                soundItem(page, "notify.kinds.expire.sound", L("Ton bei Ablaufwarnung", "Expiry warning sound")),
+            }
+        end },
+}
+
+Config.RegisterCustomPage("notify", buildRoot)
+for i = 1, #CHILDREN do
+    local def = CHILDREN[i]
+    Config.RegisterCustomPage(def.id, function(content)
+        return buildChild(def, content)
+    end)
+end

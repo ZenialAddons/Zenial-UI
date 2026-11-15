@@ -319,3 +319,68 @@ function Kit.Table(parent, columns)
     D.panel(t.frame, { surface = "panel", shadow = false })
     return t
 end
+-- Section ----------------------------------------------------------------------------------------------------------------------
+
+local Section = {}
+Section.__index = Section
+
+local function paintSection(s)
+    s.icon:SetVertexColor(D.color(s.hot and "accent" or "muted"))
+    Kit.SetColor(s.text, s.hot and "text" or "muted")
+    local r, g, b = D.color("raised")
+    s.hl:SetColorTexture(r, g, b, 0.55)
+end
+
+-- Opens or closes the section and tells the page (onToggle(open)); the page lays the content out again.
+function Section:SetOpen(open)
+    open = open == true
+    if open == self.open then
+        return
+    end
+    self.open = open
+    D.setIcon(self.icon, open and "down" or "right")
+    if self.onToggle then
+        self.onToggle(open)
+    end
+end
+
+-- A collapsible section: a full-width header button with a chevron and the title, closed at first. The page shows or
+-- hides the content that belongs to it according to `section.open`.
+function Kit.Section(parent, title, onToggle)
+    local s = setmetatable({ open = false, onToggle = onToggle }, Section)
+    local f = CreateFrame("Button", nil, parent)
+    f.zuiFlat = 36
+    s.frame = f
+    s.hl = f:CreateTexture(nil, "BACKGROUND")
+    s.hl:SetAllPoints(f)
+    s.hl:Hide()
+    s.icon = f:CreateTexture(nil, "OVERLAY")
+    D.setIcon(s.icon, "right")
+    s.icon:SetSize(14, 14)
+    s.icon:SetPoint("LEFT", f, "LEFT", Kit.PAD, 0)
+    s.text = Kit.Text(f, "strong", "body", "muted")
+    s.text:SetPoint("LEFT", f, "LEFT", Kit.PAD + 22, 0)
+    s.text:SetPoint("RIGHT", f, "RIGHT", -Kit.PAD, 0)
+    s.text:SetWordWrap(false)
+    s.text:SetText(title or "")
+    s.line = D.line(f)
+    s.line:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Kit.PAD, 0)
+    s.line:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -Kit.PAD, 0)
+    f:RegisterForClicks("LeftButtonUp")
+    f:SetScript("OnEnter", function()
+        s.hot = true
+        s.hl:Show()
+        paintSection(s)
+    end)
+    f:SetScript("OnLeave", function()
+        s.hot = false
+        s.hl:Hide()
+        paintSection(s)
+    end)
+    f:SetScript("OnClick", function()
+        s:SetOpen(not s.open)
+    end)
+    D.register(s, paintSection)
+    paintSection(s)
+    return s
+end
