@@ -205,23 +205,35 @@ function CD.NotifyOn(kind, id)
     return CD.Safe(CD.KEY_NOTIFY, N.On, kind, id) == true
 end
 
--- True only when the service exists and says, without failing, that this notification does not apply.
+-- True only when this spell is switched off for the area of the kind while notifications and the area are on (the
+-- per-spell switch). Notifications or the area off as a whole are not a denial: what existed before the notification
+-- system stays. Without ns.Notify.SpellOff (an older service) every "does not apply" counts.
 function CD.NotifyDenies(kind, id)
     local N = ns.Notify
     if type(N) ~= "table" or type(N.On) ~= "function" then
         return false
     end
+    if type(N.SpellOff) == "function" then
+        local area = kind == "proc" and "procs" or "cooldowns"
+        local profile = DB.profile
+        local notify = profile and profile.notify
+        local group = type(notify) == "table" and notify[area]
+        if type(notify) ~= "table" or notify.enabled ~= true or type(group) ~= "table" or group.mode == "off" then
+            return false
+        end
+        local ok, off = pcall(N.SpellOff, id, area)
+        return ok and off == true
+    end
     local ok, result = pcall(N.On, kind, id)
     return ok and result == false
 end
 
--- Hands one event to the service (target may be nil: sound only). Returns true when the service took it (even if it
--- chose to stay silent).
+-- Hands one event to the service (target may be nil: sound only). Returns what Notify.Fire returned: true when
+-- something was played, false when the service declined (off, quiet time, flood protection) or is missing.
 function CD.NotifyFire(kind, target, id, silent)
     local N = ns.Notify
     if type(N) ~= "table" or type(N.Fire) ~= "function" then
         return false
     end
-    CD.Safe(CD.KEY_NOTIFY, N.Fire, kind, target, { spellID = id, silent = silent == true })
-    return true
+    return CD.Safe(CD.KEY_NOTIFY, N.Fire, kind, target, { spellID = id, silent = silent == true }) == true
 end

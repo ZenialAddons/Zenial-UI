@@ -18,22 +18,31 @@ local COL_W, COL_GAP, STAGE_H = 160, 16, 140
 
 local icons = setmetatable({}, { __mode = "k" }) -- every stand-in icon that was made (weak: pages keep their own)
 
--- The watched abilities of the player's class (the service of the cooldown module), empty when it is not there.
-local function watched()
-    local watch = ns.CD and ns.CD.Watch
-    if type(watch) == "table" and type(watch.List) == "function" then
-        local ok, list = pcall(watch.List)
-        if ok and type(list) == "table" then
-            return list
+-- What the three stand-in icons show, when the addon has it: the first watched ability, a proc it has seen, a learned
+-- long-term buff. { owner (a function returning the table), method }.
+local SOURCES = {
+    { function() return ns.CD and ns.CD.Watch end, "List" },
+    { function() return ns.CD and ns.CD.Watch end, "Procs" },
+    { function() return ns.Auras and ns.Auras.Warn end, "Buffs" },
+}
+
+local function first(n)
+    local source = SOURCES[n]
+    local owner = source and source[1]()
+    local fn = type(owner) == "table" and owner[source[2]]
+    if type(fn) == "function" then
+        local ok, list = pcall(fn)
+        local entry = ok and type(list) == "table" and list[1]
+        if type(entry) == "table" and entry.icon then
+            return entry
         end
     end
-    return {}
 end
 
--- Texture and name of the n-th watched ability; the question mark and nil while there is none.
+-- Texture and name of the n-th stand-in; the question mark and nil while there is none.
 function Stage.Sample(n)
-    local entry = watched()[n]
-    if type(entry) == "table" and entry.icon then
+    local entry = first(n)
+    if entry then
         return entry.icon, entry.name
     end
     return FALLBACK

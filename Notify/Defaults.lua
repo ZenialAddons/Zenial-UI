@@ -6,17 +6,18 @@ local C, DB = ns.C, ns.DB
 local Notify = {}
 ns.Notify = Notify
 
-Notify.KINDS = { "reset", "ready", "charge", "proc", "stack", "expire", "missing" }
+Notify.KINDS = { "reset", "ready", "proc", "expire", "missing" }
 Notify.CATEGORIES = { "cooldowns", "procs", "auras" }
 Notify.CATEGORY = {
-    reset = "cooldowns", ready = "cooldowns", charge = "cooldowns",
-    proc = "procs", stack = "procs",
+    reset = "cooldowns", ready = "cooldowns",
+    proc = "procs",
     expire = "auras", missing = "auras",
 }
 
-local MAX_STACKS = 99
+local IS_CATEGORY = { cooldowns = true, procs = true, auras = true }
 
--- Reset and proc are the events worth hearing; a charge is a quiet one; the rest stays silent by default.
+-- Reset and proc are the events worth hearing; the rest stays silent by default. An expiring aura has no sound at all.
+-- Only the alert row of a reset reads `text`.
 DB.RegisterDefaults("notify", {
     enabled = true,
     intensity = 2,
@@ -25,19 +26,35 @@ DB.RegisterDefaults("notify", {
     auras = { mode = "visual" },
     kinds = {
         reset = { on = true, sound = "chime", text = false },
-        ready = { on = true, sound = "none", text = false },
-        charge = { on = true, sound = "drop", text = false },
-        proc = { on = true, sound = "bell", text = false },
-        stack = { on = true, sound = "none", text = false },
-        expire = { on = true, sound = "none", text = false },
-        missing = { on = true, sound = "none", text = false },
+        ready = { on = true, sound = "none" },
+        proc = { on = true, sound = "bell" },
+        expire = { on = true },
+        missing = { on = true, sound = "none" },
     },
     expireAt = 5,
     iconStates = true,
 })
 
--- notify.spells.<CLASS>.<spellID> = { off = true, stacks = n }: only deviations from the default are stored.
--- Spell ids are string keys (the settings paths are strings).
+-- notify.spells.<CLASS>.<spellID> = { off = { cooldowns = true, procs = true, auras = true } }: only the areas that
+-- are off are stored, an empty entry disappears. Spell ids are string keys (the settings paths are strings).
+-- An entry of the old shape (off = true) means "off for all three areas".
+local function cleanOff(off)
+    if off == true then
+        return { cooldowns = true, procs = true, auras = true }
+    end
+    if type(off) ~= "table" then
+        return nil
+    end
+    local out
+    for category in pairs(IS_CATEGORY) do
+        if off[category] == true then
+            out = out or {}
+            out[category] = true
+        end
+    end
+    return out
+end
+
 local function validateSpells(map)
     local out = {}
     for class, spells in pairs(map) do
@@ -46,19 +63,10 @@ local function validateSpells(map)
             for id, entry in pairs(spells) do
                 local key = type(id) == "number" and id > 0 and id == math.floor(id) and tostring(id)
                     or (type(id) == "string" and id:match("^%d+$") and id) or nil
-                if key and type(entry) == "table" then
-                    local clean
-                    if entry.off == true then
-                        clean = { off = true }
-                    end
-                    if type(entry.stacks) == "number" and entry.stacks >= 1 and entry.stacks == entry.stacks then
-                        clean = clean or {}
-                        clean.stacks = math.min(MAX_STACKS, math.floor(entry.stacks))
-                    end
-                    if clean then
-                        list = list or {}
-                        list[key] = clean
-                    end
+                local off = key and type(entry) == "table" and cleanOff(entry.off) or nil
+                if off then
+                    list = list or {}
+                    list[key] = { off = off }
                 end
             end
             if list then
@@ -82,41 +90,51 @@ local function classToken()
     end
 end
 
--- The stored deviations of a spell for the class of the player (or `class`); nil when there are none.
-function Notify.Spell(spellID, class)
+local function plainId(spellID)
+    spellID = C.plain(spellID)
+    if type(spellID) == "number" and spellID > 0 and spellID == math.floor(spellID) then
+        return spellID
+    end
+end
+
+-- The areas of a spell that are off ({ cooldowns =, procs =, auras = } of true), for the class of the player (or
+-- `class`); nil when none is. A fresh table.
+local function offAreas(spellID, class)
     local db = settings()
     class = class or classToken()
-    spellID = C.plain(spellID)
-    if not db or not class or type(spellID) ~= "number" then
+    spellID = plainId(spellID)
+    if not db or not class or not spellID then
         return nil
     end
     local spells = db.spells and db.spells[class]
-    return spells and spells[tostring(spellID)] or nil
+    local entry = spells and spells[tostring(spellID)]
+    return entry and cleanOff(entry.off) or nil
 end
 
--- Switches one spell of the player's class off or on again. Fires the usual setting-changed message.
-function Notify.SetSpellOff(spellID, off, class)
+-- Is this spell switched off for one area ("cooldowns", "procs", "auras")?
+function Notify.SpellOff(spellID, category, class)
+    local off = IS_CATEGORY[category] and offAreas(spellID, class)
+    return off ~= nil and off ~= false and off[category] == true
+end
+
+-- Switches one area of a spell of the player's class (or `class`) off or on again. Fires the usual setting-changed
+-- message. An old-shape entry is rewritten in the new shape.
+function Notify.SetSpellOff(spellID, category, off, class)
     class = class or classToken()
-    spellID = C.plain(spellID)
-    if not class or type(spellID) ~= "number" or spellID <= 0 or spellID ~= math.floor(spellID) then
+    spellID = plainId(spellID)
+    if not class or not spellID or not IS_CATEGORY[category] then
         return false
     end
-    local entry = {}
-    local current = Notify.Spell(spellID, class)
-    if current then
-        for key, value in pairs(current) do
-            entry[key] = value
-        end
-    end
-    entry.off = off and true or nil
+    local areas = offAreas(spellID, class) or {}
+    areas[category] = off and true or nil
     local path = "notify.spells." .. class .. "." .. spellID
-    if next(entry) == nil then
+    if next(areas) == nil then
         return DB.Set(path, nil)
     end
-    return DB.Set(path, entry)
+    return DB.Set(path, { off = areas })
 end
 
--- Does a notification of this kind apply: globally, for its category, for the kind and for the spell.
+-- Does a notification of this kind apply: globally, for its category, for the kind and for the spell in that category.
 function Notify.On(kind, spellID)
     local db = settings()
     local category = Notify.CATEGORY[kind]
@@ -131,11 +149,8 @@ function Notify.On(kind, spellID)
     if not entry or entry.on ~= true then
         return false
     end
-    if spellID ~= nil then
-        local spell = Notify.Spell(spellID)
-        if spell and spell.off == true then
-            return false
-        end
+    if spellID ~= nil and Notify.SpellOff(spellID, category) then
+        return false
     end
     return true
 end
@@ -152,7 +167,7 @@ function Notify.SoundFor(kind)
     if not group or group.mode ~= "both" or not entry then
         return nil
     end
-    local key = entry.sound
+    local key = kind ~= "expire" and entry.sound or nil
     if type(key) ~= "string" or key == "" or key == "none" then
         return nil
     end

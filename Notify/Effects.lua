@@ -31,15 +31,11 @@ local FADE = { time = { 0.25, 0.4, 0.6 } }
 local RECIPES = {
     reset = { { "pop", "ring" }, { "pop", "ring" }, { "pop", "ring", "burst" } },
     ready = { { "flash" }, { "flash" }, { "flash" } },
-    charge = { { "pop" }, { "pop" }, { "pop" } },
     proc = { { "pop", "glow" }, { "pop", "glow" }, { "pop", "glow" } },
-    stack = { { "pulse" }, { "pulse" }, { "pulse" } },
     expire = { { "pulse" }, { "pulse" }, { "pulse" } },
     missing = { { "fade" }, { "fade" }, { "fade" } },
 }
 local EMPTY = {}
-local SMALL = { charge = 1 } -- the intensity cap of a kind ("small pop")
-local ONCE = { stack = true } -- kinds whose pulse plays once instead of repeating
 
 FX.EFFECTS = { "pop", "glow", "pulse", "flash", "ring", "burst", "fade" }
 
@@ -92,9 +88,14 @@ local function buildOverlay(target)
     return frame
 end
 
+-- Only a table we built counts as the overlay: another file may have stored something else under the name.
+local function isOverlay(value)
+    return type(value) == "table" and type(value.fx) == "table" and overlays[value] == true
+end
+
 local function overlayOf(target)
     local frame = target.zuiFX
-    if frame then
+    if isOverlay(frame) then
         return frame
     end
     local ok, built = pcall(buildOverlay, target)
@@ -137,10 +138,11 @@ local function sizeOf(target)
     return s
 end
 
--- The accent mixed `mix` of the way towards white; the vertex alpha carries the intensity (the animations multiply on top).
-local function tint(e, mix, alpha)
+-- The accent mixed `mix` of the way towards white. The texture keeps its own alpha at 1: the intensity lives in the
+-- alpha values of the animations only (a vertex alpha would multiply with them and weaken the effect).
+local function tint(e, mix)
     local r, g, b = D.color("accent")
-    e.tex:SetVertexColor(r + (1 - r) * mix, g + (1 - g) * mix, b + (1 - b) * mix, alpha)
+    e.tex:SetVertexColor(r + (1 - r) * mix, g + (1 - g) * mix, b + (1 - b) * mix, 1)
 end
 
 local function stopEntry(e)
@@ -188,7 +190,7 @@ end
 
 function START.pop(e, frame, s, i)
     place(e, frame, s, POP.size[i])
-    tint(e, 0.35, POP.alpha[i])
+    tint(e, 0.35)
     e.tex:SetAlpha(1)
     e.a1:SetFromAlpha(0)
     e.a1:SetToAlpha(POP.alpha[i])
@@ -213,7 +215,7 @@ end
 
 function START.ring(e, frame, s, i)
     place(e, frame, s, RING.size)
-    tint(e, 0.15, RING.alpha[i])
+    tint(e, 0.15)
     e.tex:SetAlpha(1)
     e.a:SetFromAlpha(RING.alpha[i])
     e.a:SetToAlpha(0)
@@ -236,7 +238,7 @@ end
 
 function START.burst(e, frame, s, i)
     place(e, frame, s, BURST.size)
-    tint(e, 0.5, BURST.alpha[i])
+    tint(e, 0.5)
     e.tex:SetAlpha(1)
     e.a:SetFromAlpha(BURST.alpha[i])
     e.a:SetToAlpha(0)
@@ -259,13 +261,15 @@ end
 -- The glow stays until FX.Stop. Below tier 3 it is shown without the fade-in.
 function START.glow(e, frame, s, i, t)
     place(e, frame, s, GLOW.size[i])
-    tint(e, 0.1, GLOW.alpha[i])
-    e.tex:SetAlpha(1)
+    tint(e, 0.1)
     e.fadeIn = t == 3
     if e.fadeIn then
+        e.tex:SetAlpha(1)
         e.a:SetFromAlpha(0)
-        e.a:SetToAlpha(1)
+        e.a:SetToAlpha(GLOW.alpha[i])
         e.a:SetDuration(GLOW.fadeIn)
+    else
+        e.tex:SetAlpha(GLOW.alpha[i])
     end
 end
 
@@ -286,15 +290,15 @@ end
 
 function START.pulse(e, frame, s, i, _, once)
     place(e, frame, s, PULSE.size[i])
-    tint(e, 0.2, PULSE.alpha[i])
+    tint(e, 0.2)
     e.tex:SetAlpha(1)
-    e.up:SetFromAlpha(PULSE.low)
-    e.up:SetToAlpha(1)
+    e.up:SetFromAlpha(PULSE.alpha[i] * PULSE.low)
+    e.up:SetToAlpha(PULSE.alpha[i])
     e.up:SetDuration(PULSE.half[i])
     setScale(e.grow, 1.0, PULSE.grow)
     e.grow:SetDuration(PULSE.half[i])
-    e.down:SetFromAlpha(1)
-    e.down:SetToAlpha(PULSE.low)
+    e.down:SetFromAlpha(PULSE.alpha[i])
+    e.down:SetToAlpha(PULSE.alpha[i] * PULSE.low)
     e.down:SetDuration(PULSE.half[i])
     setScale(e.shrink, PULSE.grow, 1.0)
     e.shrink:SetDuration(PULSE.half[i])
@@ -313,12 +317,12 @@ function BUILD.flash(frame)
 end
 
 function START.flash(e, _, _, i)
-    e.tex:SetVertexColor(1, 1, 1, FLASH.alpha[i])
+    e.tex:SetVertexColor(1, 1, 1, 1)
     e.tex:SetAlpha(1)
     e.up:SetFromAlpha(0)
-    e.up:SetToAlpha(1)
+    e.up:SetToAlpha(FLASH.alpha[i])
     e.up:SetDuration(FLASH.up)
-    e.down:SetFromAlpha(1)
+    e.down:SetFromAlpha(FLASH.alpha[i])
     e.down:SetToAlpha(0)
     e.down:SetDuration(FLASH.down[i])
 end
@@ -388,7 +392,7 @@ function FX.Stop(target, effect)
         return
     end
     local frame = target.zuiFX
-    if frame then
+    if isOverlay(frame) then
         for name, e in pairs(frame.fx) do
             if effect == nil or effect == name or (name == "flash" and e.from == effect) then
                 stopEntry(e)
@@ -403,7 +407,7 @@ end
 
 function FX.IsPlaying(target, effect)
     local frame = type(target) == "table" and target.zuiFX
-    local e = frame and frame.fx[effect]
+    local e = isOverlay(frame) and frame.fx[effect] or nil
     if e and e.running then
         return true
     end
@@ -423,14 +427,10 @@ end
 -- Plays the recipe of a kind with the intensity of the setting. Returns true when at least one effect started.
 function FX.PlayRecipe(target, kind)
     local i = levelOf(nil)
-    local cap = SMALL[kind]
-    if cap and i > cap then
-        i = cap
-    end
     local list = FX.Recipe(kind, i)
     local played = false
     for n = 1, #list do
-        if FX.Play(target, list[n], i, ONCE[kind]) then
+        if FX.Play(target, list[n], i) then
             played = true
         end
     end

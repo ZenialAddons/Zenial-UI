@@ -76,14 +76,24 @@ local function effects()
     return nil
 end
 
--- Glow with the glow knob, pulsing when the option says so; the host carries the alpha loop. With ns.FX the lasting
--- glow of an active proc is its "glow" effect instead.
-local function paintGlow(icon, cfg)
-    local F = effects()
-    if F then
-        icon.zuiFX = true
-        CD.Safe(CD.KEY_FX, F.Play, icon, "glow")
-        return
+-- The lasting glow of a proc: the shared effect ("glow") while the service applies to the proc, the glow object of this
+-- file otherwise (glow knob and pulse option, as before the notification system). The flag zuiProcGlow is ours; the field
+-- zuiFX belongs to the effects service and is never touched here.
+local function glowMode(id)
+    if effects() and CD.NotifyOn("proc", id > 0 and id or nil) then
+        return "fx"
+    end
+    return "old"
+end
+
+local function paintGlow(icon, cfg, mode)
+    if mode == "fx" then
+        local F = effects()
+        if F then
+            icon.zuiProcGlow = true
+            CD.Safe(CD.KEY_FX, F.Play, icon, "glow")
+            return
+        end
     end
     ensureGlow(icon)
     local glow, host = icon.zuiGlow, icon.zuiHost
@@ -100,8 +110,8 @@ local function paintGlow(icon, cfg)
 end
 
 local function stopGlow(icon)
-    if icon.zuiFX then
-        icon.zuiFX = nil
+    if icon.zuiProcGlow then
+        icon.zuiProcGlow = nil
         local F = ns.FX
         if type(F) == "table" and type(F.Stop) == "function" then
             CD.Safe(CD.KEY_FX, F.Stop, icon, "glow")
@@ -128,13 +138,17 @@ local function lit(id)
     return false
 end
 
-local function syncGlow(icon, cfg, on)
-    if on then
-        paintGlow(icon, cfg)
-    elseif icon.zuiLit then
-        stopGlow(icon)
+local function syncGlow(icon, cfg, on, id)
+    local mode = on and glowMode(id) or nil
+    if icon.zuiGlowMode ~= mode then
+        if icon.zuiGlowMode then
+            stopGlow(icon)
+        end
+        if mode then
+            paintGlow(icon, cfg, mode)
+        end
+        icon.zuiGlowMode = mode
     end
-    icon.zuiLit = on
 end
 
 local function acquire(id, cfg)
@@ -167,7 +181,15 @@ local function release(icon)
     icon.zuiTarget = nil
     icon:Hide()
     stopGlow(icon)
-    icon.zuiLit = false
+    icon.zuiGlowMode = nil
+    if icon.zuiName then
+        icon.zuiName:Hide()
+    end
+    -- whatever the service still plays on this icon (pop, ring, glow) must not hang on a reused icon
+    local F = ns.FX
+    if type(F) == "table" and type(F.Stop) == "function" then
+        CD.Safe(CD.KEY_FX, F.Stop, icon)
+    end
 end
 
 local function hintIndex(id)
@@ -181,6 +203,36 @@ end
 function P.hintFading(id)
     local at = hintIndex(id)
     return at ~= nil and P.hints[at].fading == true
+end
+
+-- With notify.kinds.reset.text a reset hint carries the name of the spell under its icon (one label per icon,
+-- made on first use and reused).
+local function resetTextOn()
+    local profile = ns.DB.profile
+    local notify = profile and profile.notify
+    local kinds = type(notify) == "table" and notify.kinds
+    local reset = type(kinds) == "table" and kinds.reset
+    return type(reset) == "table" and reset.text == true
+end
+
+local function showName(icon, id, isLit)
+    local at = hintIndex(id)
+    local want = at ~= nil and not isLit and P.hints[at].kind == "reset" and not P.hints[at].fading and resetTextOn()
+    if want then
+        local label = icon.zuiName
+        if not label then
+            label = D.text(icon, "body", "tiny", "theme")
+            label:SetPoint("TOP", icon, "BOTTOM", 0, -2)
+            icon.zuiName = label
+        end
+        if icon.zuiNameId ~= id then
+            icon.zuiNameId = id
+            label:SetText(CD.Name(id))
+        end
+        label:Show()
+    elseif icon.zuiName and icon.zuiName:IsShown() then
+        icon.zuiName:Hide()
+    end
 end
 
 local function holdIndex(id, kind)
@@ -275,7 +327,7 @@ function CD.ProcsReconcile()
         local id = want[i]
         local icon = P.byId[id] or acquire(id, cfg)
         local isLit = lit(id)
-        syncGlow(icon, cfg, isLit)
+        syncGlow(icon, cfg, isLit, id)
         -- full for a proc and a hint (a fading hint goes to nothing), pale for a spell that is only held
         local target = HELD_ALPHA
         if isLit or (hintIndex(id) and not P.hintFading(id)) then
@@ -289,6 +341,7 @@ function CD.ProcsReconcile()
         end
         icon:ClearAllPoints()
         icon:SetPoint("CENTER", P.content, "CENTER", (i - (n + 1) / 2) * step, 0)
+        showName(icon, id, isLit)
         -- a held icon plays the recipe of its kind once, the first time it shows
         if target == HELD_ALPHA then
             local hold = P.holds[holdIndex(id)]
@@ -310,7 +363,8 @@ function CD.ProcsAlpha()
         return
     end
     local alpha = 1
-    if cfg.hideOutOfCombat == true and not P.preview and not C.fighting() then
+    -- held hints are only asked for out of combat: the row stays visible while it has some
+    if cfg.hideOutOfCombat == true and not P.preview and not C.fighting() and #P.holds == 0 then
         alpha = 0
     end
     if P.alpha ~= alpha then
@@ -334,8 +388,8 @@ function CD.ProcsStyle()
     for i = 1, #P.pool do
         local icon = P.pool[i]
         icon:SetSize2(cfg.size)
-        if icon.zuiId and icon.zuiLit then
-            paintGlow(icon, cfg)
+        if icon.zuiId and icon.zuiGlowMode then
+            paintGlow(icon, cfg, icon.zuiGlowMode)
         end
     end
     CD.ProcsReconcile()
@@ -504,10 +558,15 @@ function CD.Hint(spellID, kind)
     return icon
 end
 
--- Shows the icon of a spell in the row until CD.HintRelease (paler than a proc, no glow, after procs and hints).
--- Returns true when it is held; nil when the row is off or the input is odd.
+-- Shows the icon of a spell in the row until CD.HintRelease (paler than a proc, no glow, after procs and hints). The
+-- request is remembered while the row is switched off or hidden and shows when it is visible again. Returns true when it
+-- is registered; nil when the module is off or the input is odd.
 function CD.HintHold(spellID, kind)
-    if not P.on or not CD.Procs() or C.secret(spellID) or not CD.ValidId(spellID) or type(kind) ~= "string" then
+    local m = ns.Cooldowns
+    if not (type(m) == "table" and type(m.State) == "function" and m.State().active) then
+        return nil
+    end
+    if C.secret(spellID) or not CD.ValidId(spellID) or type(kind) ~= "string" then
         return nil
     end
     if holdIndex(spellID, kind) then
@@ -517,7 +576,9 @@ function CD.HintHold(spellID, kind)
         return nil
     end
     P.holds[#P.holds + 1] = { id = spellID, kind = kind }
-    CD.ProcsReconcile()
+    if P.on then
+        CD.ProcsReconcile()
+    end
     return true
 end
 
@@ -552,7 +613,6 @@ function CD.ProcsStop()
     P.on = false
     wipe(P.ids)
     wipe(P.hints)
-    wipe(P.holds)
     if P.content then
         P.content:Hide()
     end
@@ -569,4 +629,10 @@ function CD.SetProcPreview(on)
         P.preview = on
         CD.ProcsReconcile()
     end
+end
+
+-- The module is switched off: the requests of the holders go with it.
+function CD.HintsClear()
+    wipe(P.holds)
+    wipe(P.hints)
 end

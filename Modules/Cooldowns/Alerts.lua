@@ -2,9 +2,9 @@ local ADDON, ns = ...
 
 local C, E, CD = ns.C, ns.E, ns.CD
 
-local type, pairs = type, pairs
+local type, pairs, abs, max = type, pairs, math.abs, math.max
 
--- Cooldowns: early reset, ready and charge notifications (N-02), hung into the module's one pass over a cooldown event.
+-- Cooldowns: early reset and ready notifications (N-02), hung into the module's one pass over a cooldown event.
 --
 -- What it may read: SpellCooldownInfo.isActive / isOnGCD and SpellChargeInfo.maxCharges / isActive are documented
 -- NeverSecret; startTime, duration and currentCharges are secret in combat and never compared or calculated with. The
@@ -13,47 +13,43 @@ local type, pairs = type, pairs
 --   state per tracked spell     { active, t0 = own clock at the cast that started the cooldown, ... }
 --   arming                      an own cast, then the next pass sees the cooldown active and not on the global cooldown:
 --                               t0 is the cast time. A cooldown nobody here started (login, reload, effects of other
---                               spells) is seen but never armed.
---   duration                    plain reading (not secret): the exact value. Otherwise the own-clock time between the cast
---                               and the end of an armed cooldown is an observation; the learned duration is the largest one.
---                               Below MIN_LEARN seconds nothing is learned (global cooldown, spam abilities).
---   reset                       an armed cooldown ends before 85 % of the learned duration minus one second: early reset.
---                               Without a learned duration there is no reset notification. An end within two seconds of
---                               the cast is the global cooldown: no reset, no lesson. A second early end at the same
---                               time as the previous one (within 0.7 s) is the real duration: adopted, not reported.
---   charges                     a spell with maxCharges > 1 that stops recharging is "ready"; one gained charge is only
---                               reported when it can be attributed without numbers.
+--                               spells) is seen but never armed. A cast while the cooldown still shows active and its
+--                               start is more than two seconds old means the old one ended unseen: it is closed as
+--                               unknown (no observation, no report) and a new period starts at the cast.
+--   observation                 own-clock time from the arming cast to the end of the cooldown (at least 8 s), or a plain
+--                               (not secret) duration reading of at least 8 s. A record keeps the last three. The
+--                               duration is CONFIRMED when three exist and lie within max(5 %, 0.75 s) of their median.
+--   reset                       only with a confirmed duration d: an end e with 2 s <= e < 0.85 d - 1 is short. The first
+--                               short end is a reset. A short end right after another short end (without a normal end in
+--                               between) is no reset: the duration changed (haste, a new talent, cooldown reduction); the
+--                               confirmation goes, the two ends that agree start the next record, one change is counted.
+--                               Two changes make the spell variable: no reset reports for it any more.
+--   ready                       a spell with charges that stops recharging is ready like any cooldown that ends.
 --
--- Nothing here raises into the pass and nothing switches the module off.
+-- The records live per character and talent tree (Watch.lua). Nothing here raises into the pass and nothing switches the
+-- module off.
 
 local A = {}
 CD.Alerts = A
 
 local MIN_LEARN = CD.Watch.MIN_LEARN
 local ARM_WINDOW = 1.5          -- an own cast arms a cooldown that shows up within this time
-local LATE_ARM = 0.5            -- a cast that arrives this late after the cooldown was first seen still arms it
 local MAX_CANDIDATES = 8        -- unwatched spells followed at a time to find out whether they have a real cooldown
-local RESET_FACTOR, RESET_MARGIN = 0.85, 1.0
+local SHORT_FACTOR, SHORT_MARGIN = 0.85, 1.0
 local MIN_ELAPSED = 2.0         -- an end sooner after the cast cannot be told from the global cooldown
-local SAME_END = 0.7            -- two early ends this close are the real duration
 local SILENT_SECONDS = 1.5      -- the ready effect after a reported reset stays quiet this long
-local CHARGE_CAST_GAP = 0.5     -- no own cast this long before a gained charge
-local CHARGE_REPEAT = 2         -- one gained charge per spell in this time
 local TICK = 0.5                -- ends of armed cooldowns are looked at this often (the client may not announce them)
 local KEY_TICK = "zui_cooldowns_alerts"
 
 local states = {}               -- spell id -> state of a tracked spell
 local casts = {}                -- spell id -> own clock of the last own cast
 local rejected = {}             -- spell id -> cast time that is neither watched nor a candidate
-local early = {}                -- spell id -> elapsed seconds of the last early end
 local resetAt = {}              -- spell id -> own clock of the last reported reset
-local chargeAt = {}             -- spell id -> own clock of the last reported charge
 local candidates = 0
-local lastCast = -1000
-local chargeEvent = false
 local dirty = true
 local on = false
 local ticking = false
+local armed = 0
 
 -- readers, one function each so nothing is allocated per call ---------------------------------------------------------------
 
@@ -70,6 +66,10 @@ local function plainBool(v)
         return nil
     end
     return v
+end
+
+local function tolerance(x)
+    return max(x * 0.05, 0.75)
 end
 
 -- Notifications ----------------------------------------------------------------------------------------------------------
@@ -90,56 +90,83 @@ local function reportReset(id)
     CD.NotifyFire("reset", icon, id, false)
 end
 
--- One gained charge: on the icon in a group, otherwise in the alert row.
-local function reportCharge(id)
-    if not CD.NotifyOn("charge", id) then
-        return
+-- Records ----------------------------------------------------------------------------------------------------------------------
+
+-- A new observation. isEnd: it comes from the end of a cooldown (that also clears the remembered short end).
+local function observe(id, rec, seconds, isEnd)
+    local obs = rec.obs
+    obs[#obs + 1] = seconds
+    while #obs > 3 do
+        table.remove(obs, 1)
     end
-    local icon = CD.ShownIcon(id) or (CD.Hint and CD.Hint(id, "charge"))
-    if icon then
-        chargeAt[id] = GetTime()
-        CD.NotifyFire("charge", icon, id, false)
+    if rec.conf and abs(seconds - rec.conf) > tolerance(rec.conf) then
+        rec.conf = nil
     end
+    if not rec.conf and #obs == 3 then
+        local a, b, c = obs[1], obs[2], obs[3]
+        local sorted = { a, b, c }
+        table.sort(sorted)
+        local median = sorted[2]
+        local tol = tolerance(median)
+        if sorted[1] >= median - tol and sorted[3] <= median + tol then
+            rec.conf = median
+        end
+    end
+    if isEnd then
+        rec.short = nil
+    end
+    CD.Watch.Mark(id)
 end
 
--- Learning -------------------------------------------------------------------------------------------------------------------
-
--- A plain (not secret) reading holds the exact duration of the running cooldown.
+-- A plain reading of the running cooldown.
 local function learnPlain(id, info)
     local d = info.duration
-    if C.secret(d) or type(d) ~= "number" then
-        return
+    if C.secret(d) or type(d) ~= "number" or d < MIN_LEARN then
+        return false
     end
-    if d >= MIN_LEARN then
-        CD.Watch.SetLearned(id, d, true)
+    local rec = CD.Watch.Record(id, true)
+    if not rec then
+        return false
     end
+    observe(id, rec, d, false)
+    return true
 end
 
--- An armed cooldown ended: an early reset or an observation of the real duration.
+-- An armed cooldown ended after e seconds.
 local function ended(id, st, now)
     local t0 = st.t0
     if not t0 then
         return
     end
-    local elapsed = now - t0
-    if elapsed < MIN_ELAPSED then
+    local e = now - t0
+    if e < MIN_ELAPSED then
         return
     end
-    local learned = CD.Watch.Learned(id)
-    if learned and elapsed < learned * RESET_FACTOR - RESET_MARGIN then
-        local prev = early[id]
-        if prev and elapsed - prev <= SAME_END and prev - elapsed <= SAME_END then
-            -- the learned duration was too long (a talent shortened the cooldown): this is the real one
-            early[id] = nil
-            CD.Watch.SetLearned(id, elapsed, true)
+    local rec = CD.Watch.Record(id, e >= MIN_LEARN)
+    if not rec or rec.variable then
+        return
+    end
+    local d = rec.conf
+    if d and e < d * SHORT_FACTOR - SHORT_MARGIN then
+        local prev = rec.short
+        if prev then
+            -- two short ends in a row are no resets: the duration itself changed
+            rec.changes = rec.changes + 1
+            rec.conf, rec.short, rec.obs = nil, nil, {}
+            if abs(e - prev) <= tolerance(e) and prev >= MIN_LEARN and e >= MIN_LEARN then
+                rec.obs = { prev, e }
+            end
+            if rec.changes >= 2 then
+                rec.variable = true
+            end
         else
-            early[id] = elapsed
+            rec.short = e
             reportReset(id)
         end
     else
-        early[id] = nil
-        if elapsed >= MIN_LEARN then
-            CD.Watch.SetLearned(id, elapsed, false)
+        rec.short = nil
+        if e >= MIN_LEARN and not st.plainObs then
+            observe(id, rec, e, true)
         end
     end
 end
@@ -153,7 +180,11 @@ local function drop(id, st)
     states[id] = nil
 end
 
-local armed = 0
+-- A new period starts at the cast `at`.
+local function arm(st, at, now)
+    st.t0, st.seenAt, st.plain, st.plainObs = at, now, false, false
+    casts[st.id] = nil
+end
 
 local function poll(id, st, now)
     local active
@@ -172,18 +203,26 @@ local function poll(id, st, now)
     if active then
         local at = casts[id]
         if not st.active then
-            st.active, st.seenAt, st.t0, st.plain = true, now, nil, false
+            st.active, st.seenAt, st.t0, st.plain, st.plainObs = true, now, nil, false, false
             if at and now - at <= ARM_WINDOW then
-                st.t0 = at
-                casts[id] = nil
+                arm(st, at, now)
             end
-        elseif not st.t0 and at and at >= st.seenAt - 0.05 and at - st.seenAt <= LATE_ARM then
-            st.t0 = at
-            casts[id] = nil
+        elseif at then
+            if st.t0 then
+                if at - st.t0 > MIN_ELAPSED then
+                    -- the old cooldown ended unseen and this is the next one: nothing is reported or learned from it
+                    arm(st, at, now)
+                end
+            elseif at >= st.seenAt - 0.05 then
+                -- a cast right after the cooldown was first seen started it; a later one means it ended unseen
+                arm(st, at, now)
+            end
         end
         if not st.plain and (st.t0 or not st.cand) then
             st.plain = true
-            learnPlain(id, info)
+            if learnPlain(id, info) then
+                st.plainObs = true
+            end
         end
         if st.t0 then
             armed = armed + 1
@@ -196,37 +235,33 @@ local function poll(id, st, now)
     end
 end
 
-local recharging, rechargingId, rechargingWas = 0, nil, nil
-
 local function pollCharges(id, st)
     local ch = CD.Safe(CD.KEY_ALERTS, getCharges, id)
     if type(ch) ~= "table" then
         return
     end
-    local max = ch.maxCharges
-    if C.secret(max) or type(max) ~= "number" or max <= 1 then
+    local maxCharges = ch.maxCharges
+    if C.secret(maxCharges) or type(maxCharges) ~= "number" or maxCharges <= 1 then
         st.charges = nil
         return
     end
-    local now = plainBool(ch.isActive)
-    if now == nil then
+    local recharging = plainBool(ch.isActive)
+    if recharging == nil then
         return
     end
     local was = st.recharging
-    st.recharging = now
-    if was == true and not now then
+    st.recharging = recharging
+    if was == true and not recharging then
         CD.ReadyForSpell(id)
     end
-    if now then
-        recharging, rechargingId, rechargingWas = recharging + 1, id, was
-    end
 end
 
-local function newState(cand)
-    return { active = false, cand = cand }
+local function newState(id, cand)
+    return { id = id, active = false, cand = cand }
 end
 
--- The watched spells that have charges: found once per change of the watch list.
+-- The watched spells that have charges: found once per change of the watch list. A candidate that joined the list this
+-- way no longer counts against the candidate limit.
 local function scanCharges()
     dirty = false
     for _, st in pairs(states) do
@@ -237,12 +272,16 @@ local function scanCharges()
         local id = ids[i]
         local ch = CD.Safe(CD.KEY_ALERTS, getCharges, id)
         if type(ch) == "table" then
-            local max = ch.maxCharges
-            if not C.secret(max) and type(max) == "number" and max > 1 then
+            local maxCharges = ch.maxCharges
+            if not C.secret(maxCharges) and type(maxCharges) == "number" and maxCharges > 1 then
                 local st = states[id]
                 if not st then
-                    st = newState(false)
+                    st = newState(id, false)
                     states[id] = st
+                end
+                if st.cand then
+                    st.cand = false
+                    candidates = candidates - 1
                 end
                 st.charges = true
                 st.recharging = plainBool(ch.isActive)
@@ -257,9 +296,9 @@ local function adopt(now)
             casts[id], rejected[id] = nil, nil
         elseif not states[id] and rejected[id] ~= at then
             if CD.Watch.Has(id) then
-                states[id] = newState(false)
+                states[id] = newState(id, false)
             elseif candidates < MAX_CANDIDATES and CD.Known(id) then
-                states[id] = newState(true)
+                states[id] = newState(id, true)
                 candidates = candidates + 1
             else
                 rejected[id] = at
@@ -284,25 +323,17 @@ end
 
 local function run()
     local now = GetTime()
-    local event = chargeEvent
-    chargeEvent = false
     if dirty then
         scanCharges()
     end
     adopt(now)
-    armed, recharging, rechargingId, rechargingWas = 0, 0, nil, nil
+    armed = 0
     for id, st in pairs(states) do
         if st.charges then
             pollCharges(id, st)
         else
             poll(id, st, now)
         end
-    end
-    -- a charge came back while the spell goes on recharging: the only spell that does, no own cast just before, and the
-    -- event of the client that says charges changed
-    if event and recharging == 1 and rechargingWas == true and now - lastCast > CHARGE_CAST_GAP
-        and now - (chargeAt[rechargingId] or -1000) > CHARGE_REPEAT then
-        reportCharge(rechargingId)
     end
     ticker()
 end
@@ -322,14 +353,7 @@ function CD.AlertsCast(_, _, unit, _, spellID)
     if not on or C.secret(unit) or unit ~= "player" or C.secret(spellID) or not CD.ValidId(spellID) then
         return
     end
-    local now = GetTime()
-    casts[spellID] = now
-    lastCast = now
-end
-
--- SPELL_UPDATE_CHARGES arrived.
-function CD.AlertsChargeEvent()
-    chargeEvent = true
+    casts[spellID] = GetTime()
 end
 
 -- The watch list or the spells changed: the charge spells are looked up again in the next pass.
@@ -348,8 +372,7 @@ function CD.AlertsReset()
     wipe(states)
     wipe(casts)
     wipe(rejected)
-    wipe(early)
-    candidates, chargeEvent, dirty, armed = 0, false, true, 0
+    candidates, dirty, armed = 0, true, 0
     ticker()
 end
 
@@ -362,5 +385,4 @@ function CD.AlertsStop()
     on = false
     CD.AlertsReset()
     wipe(resetAt)
-    wipe(chargeAt)
 end

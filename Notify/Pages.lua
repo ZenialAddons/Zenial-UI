@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 
 -- Notifications: the settings pages (N-04). A root page with the switch, the intensity cards and the preview stage, and
--- one child page per area (cooldowns and resets, procs and stacks, buffs and debuffs). Each area shows the kind of
+-- one child page per area (cooldowns and resets, procs, buffs and debuffs). Each area shows the kind of
 -- notification, a test button and, where there is one, the list of detected abilities; everything else is behind the
 -- collapsed section "Advanced". Every setting has exactly one control. The pages are built on their first display, listen
 -- only while they are visible and stop the preview when they are left.
@@ -20,7 +20,7 @@ Schema.Page({ id = "notify.cooldowns", parent = "notify", order = 10, icon = "co
     title = L("Abklingzeiten & Resets", "Cooldowns & resets"),
     desc = L("Ein Reset erscheint als Symbol in der Hinweisreihe.", "A reset shows as an icon in the alert row.") })
 Schema.Page({ id = "notify.procs", parent = "notify", order = 20, icon = "cooldowns",
-    title = L("Procs & Stapel", "Procs & stacks"),
+    title = L("Procs", "Procs"),
     desc = L("Hinweise, wenn ein Proc auslöst.", "Alerts when a proc triggers.") })
 Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras",
     title = L("Stärkungen & Schwächungen", "Buffs & debuffs"),
@@ -59,10 +59,40 @@ local function soundValues()
     return out
 end
 
+-- A page depends on a module: while it is switched off (registered, not active) its controls are greyed out and a line at
+-- the top says so.
+local function moduleOff(id)
+    local m = ns.Modules and ns.Modules.Get(id)
+    return m ~= nil and m.active ~= true
+end
+
+local function newBanner(parent)
+    local b = {}
+    local f = CreateFrame("Frame", nil, parent)
+    b.frame = f
+    b.button = Kit.Button(f)
+    b.button.frame:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+    b.button:Configure({ label = L("Zum Dashboard", "Open dashboard"), run = function()
+        Config.Open("dashboard")
+    end })
+    b.text = Kit.Text(f, "body", "small", "muted")
+    b.text:SetPoint("LEFT", f, "LEFT", 0, 0)
+    b.text:SetPoint("RIGHT", b.button.frame, "LEFT", -10, 0)
+    b.text:SetWordWrap(false)
+    function b:Set(id)
+        local m = ns.Modules and ns.Modules.Get(id)
+        self.text:SetText(string.format(L("Das Modul „%s“ ist ausgeschaltet.", "The module \"%s\" is switched off."),
+            m and m.title or id))
+    end
+    return b
+end
+
 -- Creates the settings row of a path once (a pooled control of the schema pages) and remembers it on the page. The row
 -- is greyed out while notifications are off, except the switch that turns them on again.
 local function control(page, kind, def)
-    def.disabled = def.path ~= "notify.enabled" and off or nil
+    def.disabled = def.path ~= "notify.enabled" and function()
+        return off() or page.blocked == true
+    end or nil
     local c = Controls.Acquire(kind, page.scroll.child)
     c.frame:Hide()
     local item = { c = c, def = def }
@@ -121,7 +151,7 @@ local function paintTest(page)
         return
     end
     t.icon.tex:SetTexture((Stage.Sample(t.slot)))
-    t.button:Configure({ label = L("Testen", "Test"), enabled = not off(), run = function()
+    t.button:Configure({ label = L("Testen", "Test"), enabled = not off() and not page.blocked, run = function()
         Stage.Play(t.kind, t.icon)
     end })
 end
@@ -137,9 +167,8 @@ function Row:Paint(enabled)
     if not entry then
         return
     end
-    local spell = Notify.Spell(entry.spellID)
-    self.switch:Configure({ on = not (spell and spell.off == true), enabled = enabled, onChange = function(value)
-        Notify.SetSpellOff(entry.spellID, not value)
+    self.switch:Configure({ on = not Notify.SpellOff(entry.spellID, self.category), enabled = enabled, onChange = function(value)
+        Notify.SetSpellOff(entry.spellID, self.category, not value)
         self:Paint(enabled)
     end })
     self.icon:SetAlpha(enabled and 1 or 0.5)
@@ -153,8 +182,8 @@ function Row:Set(entry, enabled)
     self:Paint(enabled)
 end
 
-local function newRow(parent)
-    local r = setmetatable({}, Row)
+local function newRow(parent, category)
+    local r = setmetatable({ category = category }, Row)
     local f = CreateFrame("Frame", nil, parent)
     D.panel(f, { surface = "panel", shadow = false })
     r.frame = f
@@ -172,21 +201,30 @@ local function newRow(parent)
 end
 
 -- The list of detected abilities: one row per ability in as many columns as fit, or one sentence while there is none.
-local function newList(page, source, emptyText)
+local function newList(page, def)
+    local source, emptyText = def.source, def.empty
     local list = { rows = Kit.Pool(function()
-        return newRow(page.scroll.child)
-    end), note = Kit.Note(page.scroll.child) }
+        return newRow(page.scroll.child, def.category)
+    end), note = Kit.Note(page.scroll.child), banner = newBanner(page.scroll.child), needs = def.needs }
     list.note.frame:Hide()
+    list.banner.frame:Hide()
     function list:Layout()
         local flow = page.flow
         self.rows:Reset()
+        self.note.frame:Hide()
+        self.banner.frame:Hide()
+        if self.needs and moduleOff(self.needs) then
+            self.banner:Set(self.needs)
+            self.banner.frame:Show()
+            flow:Row(self.banner.frame, 34)
+            return
+        end
         local entries = source()
         if #entries == 0 then
             self.note.frame:Show()
             flow:Row(self.note.frame, self.note:Set(emptyText, "muted", flow.inner) + 4)
             return
         end
-        self.note.frame:Hide()
         local enabled = not off()
         local frames = {}
         for i = 1, #entries do
@@ -227,6 +265,7 @@ end
 -- Light update while the page is shown: the state of the controls, the cards and the rows follows a changed setting
 -- without laying the page out again.
 local function update(page, path)
+    page.blocked = page.needs ~= nil and moduleOff(page.needs)
     for i = 1, #page.items do
         local c = page.items[i].c
         if c.def and c.frame:IsShown() then
@@ -253,6 +292,7 @@ local function newPage(id, content, layout)
             p.items[i].c.frame:Hide()
         end
         p.headers:Reset()
+        p.blocked = p.needs ~= nil and moduleOff(p.needs)
         layout(p)
     end)
     page.items = {}
@@ -263,7 +303,9 @@ local function newPage(id, content, layout)
     page.ui.headers = page.headers
     page.onShow = function(p)
         p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
-            if path == nil or string.sub(path, 1, 6) == "notify" then
+            if path ~= nil and string.sub(path, 1, 8) == "modules." then
+                p:Refresh()
+            elseif path == nil or string.sub(path, 1, 6) == "notify" then
                 update(p, path)
             end
         end)
@@ -389,12 +431,23 @@ end
 local function buildChild(def, content)
     local page
     local function layout(p)
+        p.banner.frame:SetShown(p.blocked)
+        if p.blocked then
+            p.banner:Set(p.needs)
+            p.flow:Row(p.banner.frame, 34)
+        end
         place(p, p.mode)
         paintTest(p)
         if p.list then
-            header(p, def.list.title)
-            p.list:Layout()
-            p.flow:Gap(8)
+            if p.blocked then
+                p.list.rows:Reset()
+                p.list.note.frame:Hide()
+                p.list.banner.frame:Hide()
+            else
+                header(p, def.list.title)
+                p.list:Layout()
+                p.flow:Gap(8)
+            end
         end
         local extra = blocks[def.id]
         for i = 1, extra and #extra or 0 do
@@ -408,9 +461,13 @@ local function buildChild(def, content)
         end
     end
     page = newPage(def.id, content, layout)
+    page.needs = def.needs
+    page.banner = newBanner(page.scroll.child)
+    page.banner.frame:Hide()
+    page.ui.banner = page.banner
     page.mode = modeItem(page, def.mode, def.kind, def.slot)
     if def.list then
-        page.list = newList(page, def.list.source, def.list.empty)
+        page.list = newList(page, def.list)
         page.ui.list = page.list
     end
     page.advanced = def.advanced(page)
@@ -422,29 +479,29 @@ local function buildChild(def, content)
 end
 
 local CHILDREN = {
-    { id = "notify.cooldowns", mode = "notify.cooldowns.mode", kind = "reset", slot = 1,
-        list = { title = L("Erkannte Fähigkeiten", "Detected abilities"), source = detected("List"),
+    { id = "notify.cooldowns", mode = "notify.cooldowns.mode", kind = "reset", slot = 1, needs = "cooldowns",
+        list = { category = "cooldowns", title = L("Erkannte Fähigkeiten", "Detected abilities"), source = detected("List"),
             empty = L("Hier erscheinen Fähigkeiten, sobald sie erkannt wurden.",
                 "Abilities appear here once they have been detected.") },
         advanced = function(page)
             return {
                 soundItem(page, "notify.kinds.reset.sound", L("Ton bei Reset", "Reset sound")),
-                soundItem(page, "notify.kinds.charge.sound", L("Ton bei Aufladung", "Charge sound")),
-                toggleItem(page, "notify.kinds.ready.on", L("Aufblitzen bei Bereitschaft", "Flash when ready")),
+                toggleItem(page, "notify.kinds.reset.text", L("Name anzeigen", "Show name"),
+                    L("Der Name steht unter dem Symbol in der Hinweisreihe.", "The name shows under the icon in the alert row.")),
                 toggleItem(page, "notify.iconStates",
                     L("Reichweite und Ressource auf Abklingzeit-Symbolen", "Range and resource on cooldown icons"),
                     L("Rot außerhalb der Reichweite, blau ohne Ressource.", "Red out of range, blue without resource.")),
             }
         end },
-    { id = "notify.procs", mode = "notify.procs.mode", kind = "proc", slot = 2,
-        list = { title = L("Erkannte Procs", "Detected procs"), source = detected("Procs"),
+    { id = "notify.procs", mode = "notify.procs.mode", kind = "proc", slot = 2, needs = "cooldowns",
+        list = { category = "procs", title = L("Erkannte Procs", "Detected procs"), source = detected("Procs"),
             empty = L("Hier erscheinen Procs, nachdem sie einmal ausgelöst haben.",
                 "Procs appear here after they have triggered once.") },
         advanced = function(page)
             return { soundItem(page, "notify.kinds.proc.sound", L("Ton bei Proc", "Proc sound")) }
         end },
-    { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3,
-        list = { title = L("Dauer-Stärkungen", "Long-term buffs"), source = detected("Buffs", "Auras"),
+    { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3, needs = "auras",
+        list = { category = "auras", needs = "cooldowns", title = L("Dauer-Stärkungen", "Long-term buffs"), source = detected("Buffs", "Auras"),
             empty = L("Eine Dauer-Stärkung erscheint hier, sobald du sie einmal außerhalb des Kampfes gewirkt hast.",
                 "A long-term buff appears here once you have cast it outside combat.") },
         advanced = function(page)
@@ -453,6 +510,7 @@ local CHILDREN = {
                     label = L("Warnen ab", "Warn at"),
                     desc = L("Restzeit, ab der die Zeit einer Stärkung oder Schwächung die Farbe wechselt.",
                         "Remaining time at which the time of a buff or debuff changes colour.") }),
+                soundItem(page, "notify.kinds.missing.sound", L("Ton bei fehlender Stärkung", "Missing buff sound")),
             }
         end },
 }

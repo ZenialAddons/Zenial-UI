@@ -86,6 +86,13 @@ end
 
 -- The shown spell: nil shows a sample (question mark, no state).
 function CD.BindIcon(icon, id)
+    if icon.zuiSpell ~= id then
+        -- effects of the shared service must not hang on an icon that now shows another spell
+        local F = ns.FX
+        if type(F) == "table" and type(F.Stop) == "function" then
+            CD.Safe(CD.KEY_FX, F.Stop, icon)
+        end
+    end
     icon.zuiSpell = id
     icon.zuiState = nil
     icon.zuiOn, icon.zuiSwipe, icon.zuiCode, icon.zuiCharge = nil, SWIPE_NONE, nil, false
@@ -177,6 +184,7 @@ local function ready(icon, cfg)
     end
     icon.zuiReadyAt = now
     local id = icon.zuiSpell
+    -- the service plays it, or declines (off, quiet time, flood protection): then the group's own flash stays
     if CD.NotifyFire("ready", icon, id, CD.ResetRecent ~= nil and CD.ResetRecent(id) or false) then
         return
     end
@@ -284,6 +292,9 @@ function CD.UpdateIcon(icon, cfg)
     paint(icon, active == true and cfg.desaturate == true)
     if was == true and active == false then
         ready(icon, cfg)
+        if CD.StatesDirty then
+            CD.StatesDirty()    -- a ready icon takes its tint
+        end
     end
     return active
 end

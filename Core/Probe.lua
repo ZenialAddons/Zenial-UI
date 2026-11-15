@@ -21,7 +21,7 @@ local lower, match, format, sub = string.lower, string.match, string.format, str
 
 local doneKeys = {} -- contexts already probed automatically in this session
 local pendingCombat, pendingRest = false, false
-local frame, notifyFrame
+local frame, notifyFrame, castFrame
 local keyDirty, cachedKey = true, nil
 
 local function now()
@@ -265,16 +265,21 @@ local function markKey()
     keyDirty = true
 end
 
-local function onNotifyEvent(_, event, spell)
+local function onNotifyEvent(_, event, a, b, c)
     local key = currentKey()
-    Checks.notify.NoteEvent(key, event, spell)
+    Checks.notify.NoteEvent(key, event, a, b, c)
     if event == "SPELL_UPDATE_COOLDOWN" then
         Checks.notify.TryArm(key)
+        Checks.notify.ObserveEvent(key)
     end
 end
 
+local function onCastEvent(_, _, _, _, spell)
+    Checks.notify.NoteCast(currentKey(), spell)
+end
+
 local NOTIFY_EVENTS = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW",
-    "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" }
+    "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", "SPELL_RANGE_CHECK_UPDATE", "SPELL_UPDATE_USABLE", "ACTION_RANGE_CHECK_UPDATE" }
 
 local function addedClass(info)
     local ok, added = pcall(Checks.kit.index, info, "addedAuras")
@@ -317,6 +322,12 @@ local function start()
     for i = 1, #NOTIFY_EVENTS do
         C.event(notifyFrame, NOTIFY_EVENTS[i])
     end
+    if not castFrame then
+        castFrame = CreateFrame("Frame", "ZenialUIProbeCasts")
+        castFrame:SetScript("OnEvent", onCastEvent)
+    end
+    C.unitEvent(castFrame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+    Checks.notify.Start()
     if not frame then
         frame = CreateFrame("Frame", "ZenialUIProbeEvents")
         frame:SetScript("OnEvent", onUnitAura)
@@ -331,6 +342,9 @@ local function stop()
     end
     if notifyFrame then
         notifyFrame:UnregisterAllEvents()
+    end
+    if castFrame then
+        castFrame:UnregisterAllEvents()
     end
     Checks.notify.Stop()
     pendingCombat, pendingRest = false, false

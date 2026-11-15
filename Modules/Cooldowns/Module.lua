@@ -36,10 +36,7 @@ local function pass()
 end
 
 -- The one handler of both cooldown events.
-local function onCooldown(event)
-    if event == "SPELL_UPDATE_CHARGES" then
-        CD.AlertsChargeEvent()
-    end
+local function onCooldown()
     E.NextFrame(KEY_PASS, pass)
 end
 
@@ -257,6 +254,7 @@ function M:OnDisable()
     CD.StopGroups()
     CD.StatesStop()
     CD.ProcsStop()
+    CD.HintsClear()
     CD.AlertsStop()
     CD.Watch.Clear()
 end

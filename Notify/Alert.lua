@@ -3,10 +3,10 @@ local ADDON, ns = ...
 -- Notifications: Notify.Fire, flood protection and quiet times (N-01).
 local C, E, Notify, FX, Sound = ns.C, ns.E, ns.Notify, ns.FX, ns.Sound
 
-local pcall = pcall
+local pcall, ipairs = pcall, ipairs
 
 local FLOOD = 1.5 -- the same kind for the same spell at most once per 1.5 s
-local WORLD_QUIET = 2 -- seconds of quiet after PLAYER_ENTERING_WORLD (login, loading screens)
+local QUIET = 2 -- seconds of quiet after those events
 
 local quietUntil = 0
 local lastFire = {} -- kind -> spellID (0 = none) -> time
@@ -76,6 +76,11 @@ function Notify.Preview(kind, target)
     return played
 end
 
-E.On("PLAYER_ENTERING_WORLD", function()
-    Notify.Quiet(WORLD_QUIET)
-end, "notify")
+-- Quiet after entering the world (login, loading screens) and where cooldowns are reset in bulk. Each event is
+-- registered on its own with pcall: a client that does not know one must not break the others.
+local function onQuiet()
+    Notify.Quiet(QUIET)
+end
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ENCOUNTER_END", "DUEL_FINISHED" }) do
+    pcall(E.On, event, onQuiet, "notify")
+end

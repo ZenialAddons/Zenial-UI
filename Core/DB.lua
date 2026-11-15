@@ -292,6 +292,44 @@ end
 
 -- Load-time validation --------------------------------------------------------------------
 
+-- What a character stores for the notifications (Modules/Cooldowns/Watch.lua): the measured cooldown durations per
+-- talent tree, `{ seq = n, dur = { [tree] = { [spellID] = record } } }`. Only numbers, the flag and the short list of
+-- observations survive a load; anything else is dropped.
+local RECORD_NUMBERS = { "conf", "short", "changes", "at" }
+
+local function cleanCharNotify(saved)
+    if type(saved) ~= "table" or type(saved.dur) ~= "table" then
+        return nil
+    end
+    local out = { seq = type(saved.seq) == "number" and saved.seq or 0, dur = {} }
+    for tree, records in pairs(saved.dur) do
+        if (type(tree) == "number" or type(tree) == "string") and type(records) == "table" then
+            local kept = {}
+            for id, rec in pairs(records) do
+                if type(id) == "number" and type(rec) == "table" then
+                    local clean = { obs = {} }
+                    if type(rec.obs) == "table" then
+                        for i = 1, 3 do
+                            if type(rec.obs[i]) == "number" then
+                                clean.obs[#clean.obs + 1] = rec.obs[i]
+                            end
+                        end
+                    end
+                    for _, field in ipairs(RECORD_NUMBERS) do
+                        if type(rec[field]) == "number" then
+                            clean[field] = rec[field]
+                        end
+                    end
+                    clean.variable = rec.variable == true or nil
+                    kept[id] = clean
+                end
+            end
+            out.dur[tree] = kept
+        end
+    end
+    return out
+end
+
 function DB.Validate()
     local db = ZenialUIDB
     if type(db) ~= "table" then
@@ -329,6 +367,7 @@ function DB.Validate()
                 profile = profiles[char.profile] and char.profile or DEFAULT_PROFILE,
                 setupDone = char.setupDone == true,
                 role = ROLES[char.role] and char.role or nil,
+                notify = cleanCharNotify(char.notify),
             }
         end
     end

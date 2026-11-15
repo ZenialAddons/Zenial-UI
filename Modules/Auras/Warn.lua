@@ -231,7 +231,7 @@ end
 
 local KIND = "missing"
 local MAX_LEARNED = 12
-local MIN_DURATION = 300 -- seconds: a long-term buff lasts at least five minutes (or is permanent)
+local MIN_DURATION = 300 -- seconds: a long-term buff has a finite duration of at least five minutes (forms, stances, stealth and mounts last "forever" and are no reminders)
 local LEARN_WINDOW = 1 -- seconds after the cast in which its aura must show up
 local CHECK_GAP = 0.5 -- at most one check per half second
 local TICK = "zui_warn_check"
@@ -309,6 +309,19 @@ local function plainNumber(v)
     return type(v) == "number" and v or nil
 end
 
+local function fieldOf(record, key)
+    return record[key]
+end
+
+-- One field of an aura record as a plain number; nil when the record raises or the value is secret.
+local function numberField(record, key)
+    local ok, value = pcall(fieldOf, record, key)
+    if not ok then
+        return nil
+    end
+    return plainNumber(value)
+end
+
 -- Learning: an own cast whose aura (same spell id, cast by the player) lasts at least five minutes or forever.
 local function learn(class, id)
     local list = learned(class, true)
@@ -346,10 +359,10 @@ local function learnPass()
     end
     for i = 1, #auras do
         local aura = auras[i]
-        local id = plainNumber(aura.spellId)
+        local id = numberField(aura, "spellId")
         if id and pending[id] then
-            local duration = plainNumber(aura.duration)
-            if duration and (duration == 0 or duration >= MIN_DURATION) then
+            local duration = numberField(aura, "duration")
+            if duration and duration >= MIN_DURATION then
                 pending[id] = nil
                 learn(class, id)
             end
@@ -362,8 +375,8 @@ end
 local function spellName(id)
     local CD = ns.CD
     if type(CD) == "table" and type(CD.Name) == "function" then
-        local name = C.guard(KEY_HINT, CD.Name, id)
-        if type(name) == "string" and name ~= "" then
+        local ok, name = pcall(CD.Name, id)
+        if ok and type(name) == "string" and name ~= "" then
             return name
         end
     end
@@ -373,7 +386,10 @@ end
 local function spellIcon(id)
     local CD = ns.CD
     if type(CD) == "table" and type(CD.Texture) == "function" then
-        return C.guard(KEY_HINT, CD.Texture, id)
+        local ok, icon = pcall(CD.Texture, id)
+        if ok then
+            return icon
+        end
     end
 end
 
@@ -404,12 +420,12 @@ local function hint(name, id)
     if type(fn) ~= "function" then
         return false
     end
-    local ok, err = pcall(fn, id, KIND)
+    local ok, result = pcall(fn, id, KIND)
     if not ok then
-        noteFailure(KEY_HINT, err)
+        noteFailure(KEY_HINT, result)
         return false
     end
-    return true
+    return result == true
 end
 
 local function release(id)
@@ -456,6 +472,7 @@ local function sayMissing(id)
     if held[id] then
         return
     end
+    -- only an accepted request counts: otherwise the next check tries again, without a message
     if not hint("HintHold", id) then
         return
     end
@@ -489,9 +506,10 @@ local function check()
         present[id] = nil
     end
     for i = 1, #auras do
-        local id = plainNumber(auras[i].spellId)
+        local record = auras[i]
+        local id = numberField(record, "spellId")
         if id then
-            present[id] = true
+            present[id] = numberField(record, "duration") or true
         else
             uncertain = true
         end
@@ -501,7 +519,13 @@ local function check()
         return
     end
     for id in pairs(list) do
-        if present[id] then
+        if present[id] == 0 then
+            -- a permanent aura (form, stance, stealth, mount) was learned by an older version: forgotten
+            list[id] = nil
+            fired[id] = nil
+            release(id)
+            E.Fire("ZUI_WARN_BUFFS_CHANGED")
+        elseif present[id] then
             fired[id] = nil
             release(id)
         elseif known(id) and Notify.On(KIND, id) then
@@ -617,8 +641,8 @@ local function onSetting(_, path)
     if path == "modules.auras.enabled" then
         Warn.Sync()
     elseif path:find("^notify%.") then
-        if path:find("^notify%.expireAt$") or path:find("^notify%.enabled$") or path:find("^notify%.auras")
-            or path:find("^notify%.kinds") then
+        if path == "notify.expireAt" or path == "notify.enabled" or path == "notify.auras.mode"
+            or path == "notify.kinds.expire.on" then
             Auras.RestyleAll()
         end
         onChange()

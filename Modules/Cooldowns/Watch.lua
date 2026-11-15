@@ -13,18 +13,24 @@ local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
 -- it simply leaves that source empty.
 --
 -- Stored account-wide (DB.global.notify):
---   learned[CLASS][spellID]   = seconds, the longest own measurement (at least MIN_LEARN)
+--   learned[CLASS][spellID]   = true: "an ability with a real cooldown" (older versions stored seconds; any number counts
+--                               as the same mark). Only this list feeds the watch list and the settings page.
 --   learnedAt[CLASS][spellID] = running number of the last write; the lowest goes first when the class holds too many
 --   learnedSeq                = the last number handed out
---   learned[CLASS][spellID] = 0 means "known ability, duration unknown" (after a talent change): still watched, no
---                             reset notification until a duration is learned again
---   procs[CLASS][spellID]   = true for every spell a proc glow was seen for; procsAt / procsSeq order them like above
+--   procs[CLASS][spellID]     = true for every spell a proc glow was seen for; procsAt / procsSeq order them like above
+-- Stored per character and talent tree (the durations; they differ with haste, talents and gear, so never shared):
+--   DB.Char().notify.dur[tree][spellID] = { obs = { last three observations in seconds }, conf = confirmed duration,
+--                                           short = the last end that was too early, changes = n, variable = true,
+--                                           at = running number }          (at most MAX_RECORDS per tree)
+--   DB.Char().notify.seq              = the last number handed out
+-- A confirmed duration needs three observations that agree; without one there is no reset notification (Alerts.lua).
 
 local W = {}
 CD.Watch = W
 
 W.MAX_LEARNED = 40
 W.MIN_LEARN = 8
+W.MAX_RECORDS = 60
 local MAX_SECONDS = 86400
 
 local VIEWER_CATEGORIES = { "Essential", "Utility" }
@@ -81,17 +87,6 @@ local function validSeconds(v)
     return not C.secret(v) and type(v) == "number" and v == v and v >= W.MIN_LEARN and v <= MAX_SECONDS
 end
 
--- The learned cooldown duration of a spell in seconds, nil when none was measured.
-function W.Learned(id, class)
-    class = class or CD.Class()
-    local t = class and classTable("learned", class, false)
-    local v = t and type(id) == "number" and t[id]
-    if validSeconds(v) then
-        return v
-    end
-    return nil
-end
-
 -- Drops the entries with the lowest running number until at most MAX_LEARNED remain; `keep` is never dropped. Entries
 -- that do not pass `valid` go first.
 local function trimTable(key, atKey, class, keep, valid)
@@ -123,7 +118,7 @@ local function trimTable(key, atKey, class, keep, valid)
 end
 
 local function validLearned(id, v)
-    return CD.ValidId(id) and (v == 0 or validSeconds(v))
+    return CD.ValidId(id) and (v == true or v == 0 or validSeconds(v))
 end
 
 local function nextSeq(root, field)
@@ -133,42 +128,193 @@ local function nextSeq(root, field)
     return seq
 end
 
--- Stores a measured duration. replace: the value is exact (a plain reading) and overwrites; otherwise it is an
--- observation and only ever raises the stored one. Returns true when the stored value changed.
-function W.SetLearned(id, seconds, replace)
+-- Marks a spell as an ability with a real cooldown (account-wide, per class). The watch list changes when it is new.
+function W.Mark(id)
     local class = CD.Class()
-    if not class or not CD.ValidId(id) or not validSeconds(seconds) then
+    if not class or C.secret(id) or not CD.ValidId(id) then
         return false
     end
     local learned = classTable("learned", class, true)
     local at = classTable("learnedAt", class, true)
     local seq = nextSeq(notifyRoot(true), "learnedSeq")
-    local old = learned[id]
-    local had = type(old) == "number"
-    local known = validSeconds(old)
-    local changed = not known or (replace == true and seconds ~= old) or (replace ~= true and seconds > old)
-    if changed then
-        learned[id] = seconds
+    local had = validLearned(id, learned[id])
+    if not had then
+        learned[id] = true
     end
     at[id] = seq
     local dropped = not had and trimTable("learned", "learnedAt", class, id, validLearned) or false
     if not had or dropped then
         W.Refresh()
     end
-    return changed
+    return not had
 end
 
--- A talent or specialisation change may have shortened cooldowns: every learned duration goes, the abilities stay in
--- the watch list (stored as 0, "duration unknown").
+-- Durations per character and talent tree -------------------------------------------------------------------------------
+
+local function charRoot(create)
+    local char = DB.Char()
+    if type(char) ~= "table" then
+        return nil
+    end
+    local n = char.notify
+    if type(n) ~= "table" then
+        if not create then
+            return nil
+        end
+        n = {}
+        char.notify = n
+    end
+    if type(n.dur) ~= "table" then
+        if not create then
+            return nil
+        end
+        n.dur = {}
+    end
+    return n
+end
+
+-- The talent tree of the player (1 to 3), 0 while it is unknown.
+local function treeKey()
+    local situation = ns.Situation
+    if type(situation) == "table" and type(situation.MainTree) == "function" then
+        local ok, _, tree = pcall(situation.MainTree)
+        if ok and type(tree) == "number" and not C.secret(tree) then
+            return tree
+        end
+    end
+    return 0
+end
+
+local function num(v)
+    return not C.secret(v) and type(v) == "number" and v == v and v > 0 and v <= MAX_SECONDS
+end
+
+-- Stored data that is wrong is cleaned when a record is fetched.
+local function sane(rec)
+    local obs = {}
+    if type(rec.obs) == "table" then
+        for i = 1, #rec.obs do
+            if num(rec.obs[i]) and #obs < 3 then
+                obs[#obs + 1] = rec.obs[i]
+            end
+        end
+    end
+    rec.obs = obs
+    rec.conf = num(rec.conf) and rec.conf or nil
+    rec.short = num(rec.short) and rec.short or nil
+    rec.changes = type(rec.changes) == "number" and rec.changes or 0
+    rec.variable = rec.variable == true or nil
+    rec.at = type(rec.at) == "number" and rec.at or 0
+end
+
+local function trimRecords(tree, keep)
+    while true do
+        local count, oldest, oldestAt = 0, nil, nil
+        for id, rec in pairs(tree) do
+            count = count + 1
+            if id ~= keep then
+                local at = type(rec) == "table" and type(rec.at) == "number" and rec.at or 0
+                if oldestAt == nil or at < oldestAt then
+                    oldest, oldestAt = id, at
+                end
+            end
+        end
+        if count <= W.MAX_RECORDS or oldest == nil then
+            return
+        end
+        tree[oldest] = nil
+    end
+end
+
+-- The record of a spell for this character and tree; with create it is made when missing. Every fetch with create
+-- counts as a use (the least recently used record goes first).
+function W.Record(id, create)
+    if C.secret(id) or not CD.ValidId(id) then
+        return nil
+    end
+    local n = charRoot(create)
+    if not n then
+        return nil
+    end
+    local key = treeKey()
+    local tree = n.dur[key]
+    if type(tree) ~= "table" then
+        if not create then
+            return nil
+        end
+        tree = {}
+        n.dur[key] = tree
+    end
+    local rec = tree[id]
+    if type(rec) ~= "table" then
+        if not create then
+            return nil
+        end
+        rec = {}
+        tree[id] = rec
+    end
+    sane(rec)
+    if create then
+        rec.at = nextSeq(n, "seq")
+        trimRecords(tree, id)
+    end
+    return rec
+end
+
+-- The confirmed duration of a spell in seconds; nil while there is none or the spell is variable.
+function W.Duration(id)
+    local rec = W.Record(id, false)
+    if rec and rec.conf and not rec.variable then
+        return rec.conf
+    end
+    return nil
+end
+
+-- Sets a confirmed duration directly (tests, and anything that knows the exact value).
+function W.SetConfirmed(id, seconds)
+    if not validSeconds(seconds) then
+        return false
+    end
+    local rec = W.Record(id, true)
+    if not rec then
+        return false
+    end
+    rec.obs = { seconds, seconds, seconds }
+    rec.conf, rec.short, rec.changes, rec.variable = seconds, nil, 0, nil
+    W.Mark(id)
+    return true
+end
+
+-- A talent or specialisation change may have changed cooldowns: the records of this character's current tree go. The
+-- abilities stay in the watch list.
 function W.ForgetDurations()
-    local class = CD.Class()
-    local learned = class and classTable("learned", class, false)
-    if not learned then
-        return
+    local n = charRoot(false)
+    if n then
+        n.dur[treeKey()] = nil
     end
-    for id in pairs(learned) do
-        learned[id] = 0
+end
+
+-- Name and icon for the lists: one pcall per call, never a breaker (a failing spell must not blank every list).
+local function nameOf(id)
+    local ok, name = pcall(C_Spell.GetSpellName, id)
+    if ok and type(name) == "string" and not C.secret(name) and name ~= "" then
+        return name
     end
+    return string.format(ns.L("Zauber %d", "Spell %d"), id)
+end
+
+local function iconOf(id)
+    local ok, texture = pcall(C_Spell.GetSpellTexture, id)
+    if ok and texture ~= nil and not C.secret(texture) then
+        return texture
+    end
+    return CD.UNKNOWN_ICON
+end
+
+-- The lists belong to a running cooldown module: without it the settings page has nothing to switch.
+local function running()
+    local m = ns.Cooldowns
+    return type(m) == "table" and type(m.State) == "function" and m.State().active == true
 end
 
 local function byName(a, b)
@@ -210,10 +356,10 @@ function W.Procs()
     local class = CD.Class()
     local procs = class and classTable("procs", class, false)
     local out = {}
-    if procs then
+    if procs and running() then
         for id, v in pairs(procs) do
             if validProc(id, v) and CD.Known(id) then
-                out[#out + 1] = { spellID = id, name = CD.Name(id), icon = CD.Texture(id) }
+                out[#out + 1] = { spellID = id, name = nameOf(id), icon = iconOf(id) }
             end
         end
     end
@@ -302,7 +448,7 @@ local function collectLearned(newSet, newEntries, class)
         return
     end
     for id, seconds in pairs(learned) do
-        if CD.ValidId(id) and (seconds == 0 or validSeconds(seconds)) and CD.Known(id) then
+        if validLearned(id, seconds) and CD.Known(id) then
             add(newSet, newEntries, id, "learned")
         end
     end
@@ -373,13 +519,16 @@ end
 
 -- { { spellID =, name =, icon =, source = "group" | "client" | "learned" }, ... } sorted by name, for the settings page.
 function W.List()
+    local out = {}
+    if not running() then
+        return out
+    end
     if not built then
         W.Refresh()
     end
-    local out = {}
     for i = 1, #entries do
         local e = entries[i]
-        out[i] = { spellID = e.id, name = CD.Name(e.id), icon = CD.Texture(e.id), source = e.source }
+        out[i] = { spellID = e.id, name = nameOf(e.id), icon = iconOf(e.id), source = e.source }
     end
     table.sort(out, byName)
     return out

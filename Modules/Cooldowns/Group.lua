@@ -275,7 +275,7 @@ end
 -- group shows an icon, and bundle into one pass per frame. Nothing here polls.
 
 local E = ns.E
-local S = { enabled = false, events = false, refs = {}, ranged = {}, want = {} }
+local S = { enabled = false, events = false, refs = {}, ranged = {}, want = {}, out = {}, full = false, readRange = false }
 CD.States = S
 
 local STATE_EVENTS = { "SPELL_RANGE_CHECK_UPDATE", "SPELL_UPDATE_USABLE", "PLAYER_TARGET_CHANGED" }
@@ -306,12 +306,22 @@ local function spellApi(name)
     return type(fn) == "function" and fn or nil
 end
 
--- The state pass: every bound icon of a shown group, read once.
+-- The state pass, at most once per frame. Range comes from the events of the client (the payload of
+-- SPELL_RANGE_CHECK_UPDATE for that one spell; once per target change and once when a range check is switched on, the
+-- spell is asked); usability is asked only for icons that are ready and shown, and only when something that can change it
+-- happened (SPELL_UPDATE_USABLE, a target change, an icon turning ready, a rebuild).
 function CD.StatesPass()
     if not S.events then
         return
     end
+    local full, readRange = S.full, S.readRange
+    S.full, S.readRange = false, false
     local usableFn, rangeFn = spellApi("IsSpellUsable"), spellApi("IsSpellInRange")
+    if readRange and rangeFn then
+        for id in pairs(S.ranged) do
+            S.out[id] = plainBool((CD.Safe(CD.KEY_STATES, rangeFn, id, "target"))) == false or nil
+        end
+    end
     for n = 1, CD.GROUPS do
         local g = groups[n]
         local cfg = g and g.on and CD.Cfg(n)
@@ -320,8 +330,14 @@ function CD.StatesPass()
                 local icon = g.icons[i]
                 local id = icon.zuiSpell
                 if id then
-                    local out, noPower, unusable = false, false, false
-                    if usableFn then
+                    local st = icon.zuiState
+                    if not st then
+                        st = { zuiTex = icon.tex, zuiRangeOut = false, zuiNoPower = false, zuiUnusable = false }
+                        icon.zuiState = st
+                    end
+                    local noPower, unusable = st.zuiNoPower, st.zuiUnusable
+                    if full and usableFn and icon.zuiOn == false and icon.zuiVis ~= false then
+                        noPower, unusable = false, false
                         local usable, lacking = CD.Safe(CD.KEY_STATES, usableFn, id)
                         usable, lacking = plainBool(usable), plainBool(lacking)
                         if usable ~= nil then
@@ -329,14 +345,7 @@ function CD.StatesPass()
                             unusable = usable ~= true and not noPower
                         end
                     end
-                    if rangeFn and S.ranged[id] then
-                        out = plainBool((CD.Safe(CD.KEY_STATES, rangeFn, id, "target"))) == false
-                    end
-                    local st = icon.zuiState
-                    if not st then
-                        st = { zuiTex = icon.tex }
-                        icon.zuiState = st
-                    end
+                    local out = S.out[id] == true
                     if st.zuiRangeOut ~= out or st.zuiNoPower ~= noPower or st.zuiUnusable ~= unusable then
                         st.zuiRangeOut, st.zuiNoPower, st.zuiUnusable = out, noPower, unusable
                         CD.PaintIcon(icon, cfg)
@@ -347,8 +356,37 @@ function CD.StatesPass()
     end
 end
 
-local function onStateEvent()
+local function schedule()
     E.NextFrame(KEY_STATE_PASS, CD.StatesPass)
+end
+
+local function onUsable()
+    S.full = true
+    schedule()
+end
+
+local function onTarget()
+    S.full, S.readRange = true, true
+    schedule()
+end
+
+-- SPELL_RANGE_CHECK_UPDATE(spellID, isInRange, checksRange): the verdict for that spell only.
+local function onRange(_, spellID, inRange, checksRange)
+    if C.secret(spellID) or C.secret(inRange) or C.secret(checksRange) or type(spellID) ~= "number" then
+        return
+    end
+    S.out[spellID] = (checksRange == true and inRange == false) or nil
+    schedule()
+end
+
+local STATE_HANDLERS = { SPELL_RANGE_CHECK_UPDATE = onRange, SPELL_UPDATE_USABLE = onUsable, PLAYER_TARGET_CHANGED = onTarget }
+
+-- An icon turned ready (or was rebuilt): its usability is asked in the next pass.
+function CD.StatesDirty()
+    if S.events then
+        S.full = true
+        schedule()
+    end
 end
 
 local function setRange(id, on)
@@ -398,17 +436,17 @@ function CD.StatesSync()
     if on and not S.events then
         S.events = true
         for _, event in ipairs(STATE_EVENTS) do
-            E.On(event, onStateEvent, STATE_OWNER)
+            E.On(event, STATE_HANDLERS[event], STATE_OWNER)
         end
     elseif not on and S.events then
         S.events = false
         for _, event in ipairs(STATE_EVENTS) do
-            E.Off(event, onStateEvent)
+            E.Off(event, STATE_HANDLERS[event])
         end
         clearStates()
     end
     if S.events then
-        onStateEvent()   -- icons may have been rebuilt: read the states again
+        CD.StatesDirty()   -- icons may have been rebuilt: read the states again
     end
     local hasRange = spellApi("SpellHasRange")
     for id, count in pairs(want) do
@@ -416,6 +454,7 @@ function CD.StatesSync()
         if not S.ranged[id] and hasRange and CD.Safe(CD.KEY_STATES, hasRange, id) == true then
             S.ranged[id] = true
             setRange(id, true)
+            S.readRange = true
         end
     end
     for id in pairs(S.refs) do
@@ -423,6 +462,7 @@ function CD.StatesSync()
             S.refs[id] = nil
             if S.ranged[id] then
                 S.ranged[id] = nil
+                S.out[id] = nil
                 setRange(id, false)
             end
         end

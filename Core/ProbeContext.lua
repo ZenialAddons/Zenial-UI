@@ -491,12 +491,20 @@ local SECRECY_APIS = { "GetSpellCooldownSecrecy", "GetSpellAuraSecrecy", "GetSpe
 local SPELL_APIS = { "GetSpellCooldown", "GetSpellCooldownDuration", "GetSpellCharges", "IsSpellUsable", "IsSpellInRange" }
 
 -- Live state shared with Probe.lua (events) and the checks below; counters per context key, at most MAX_CONTEXTS keys.
-local Notify = { byCtx = {}, contexts = 0, sample = nil, sampleAt = nil, pending = false, armedAt = 0, lastTry = 0 }
+local Notify = { byCtx = {}, contexts = 0, sample = nil, sampleAt = nil, pending = false, armedAt = 0, lastTry = 0,
+    prev = {}, lastObs = -100, probeOn = false, tickerOn = false, castSince = false }
 Checks.notify = Notify
 
 local function bump(c, field)
     if c and c[field] < COUNT_CAP then
         c[field] = c[field] + 1
+    end
+end
+
+local function bumpKey(map, key)
+    local v = map[key] or 0
+    if v < COUNT_CAP then
+        map[key] = v + 1
     end
 end
 
@@ -507,7 +515,7 @@ local function counters(key)
     local c = Notify.byCtx[key]
     if c == nil and Notify.contexts < MAX_CONTEXTS then
         c = { armed = 0, done = 0, skipped = 0, cdAll = 0, cdWithSpell = 0, cdWithoutSpell = 0, charges = 0, glowShow = 0,
-            glowHide = 0, auraEvents = 0, updates = {} }
+            glowHide = 0, auraEvents = 0, updates = {}, n = {} }
         Notify.byCtx[key] = c
         Notify.contexts = Notify.contexts + 1
     end
@@ -981,7 +989,7 @@ local EVENT_FIELDS = { SPELL_UPDATE_CHARGES = "charges", SPELL_ACTIVATION_OVERLA
     SPELL_ACTIVATION_OVERLAY_GLOW_HIDE = "glowHide" }
 
 -- Counts one client event; for SPELL_UPDATE_COOLDOWN `spell` only tells whether a payload came with it.
-function Notify.NoteEvent(key, event, spell)
+function Notify.NoteEvent(key, event, spell, second, third)
     local c = counters(key)
     if not c then
         return
@@ -991,6 +999,13 @@ function Notify.NoteEvent(key, event, spell)
         bump(c, sec(spell) == "nil" and "cdWithoutSpell" or "cdWithSpell")
     elseif EVENT_FIELDS[event] then
         bump(c, EVENT_FIELDS[event])
+    elseif event == "SPELL_RANGE_CHECK_UPDATE" then
+        bumpKey(c.n, "rangeCheck")
+        bumpKey(c.n, (isSecret(spell) or isSecret(second) or isSecret(third)) and "rangeSecret" or "rangePlain")
+    elseif event == "SPELL_UPDATE_USABLE" then
+        bumpKey(c.n, "usable")
+    elseif event == "ACTION_RANGE_CHECK_UPDATE" then
+        bumpKey(c.n, "actionRange")
     end
 end
 
@@ -1027,6 +1042,7 @@ local function sampleNow(now)
     if Notify.sample == nil or Notify.sampleAt == nil or now - Notify.sampleAt >= SAMPLE_AGE then
         Notify.sample = gatherSample()
         Notify.sampleAt = now
+        Notify.prev = {}
     end
     return Notify.sample
 end
@@ -1071,8 +1087,272 @@ function Notify.TryArm(key)
     end
 end
 
+-- Group P-30 / P-31 state: the global cooldown flag in three places, own casts ---------------------------------------------
+-- Everything is counted per context in c.n (fixed names, capped); spell ids stay in memory (sample, pending) only.
+
+local FLAG_CLASSES = { "true", "false", "secret", "missing" }
+local PLACES = { "a", "b", "c" }
+local DELAY_BUCKETS = { "same", "lt025", "lt05", "lt15", "later" }
+local OBSERVE_GAP, ACTIVE_WINDOW, OWN_CAST_GAP, DELAY_MAX, TICK = 0.1, 30, 2.5, 5, 0.5
+local TICK_KEY = "probeGcd"
+
+-- plain true / plain false / secret / missing (nil, other type or an error) without touching the value
+local function flagClass(info, field)
+    local ok, v = pcall(index, info, field)
+    if not ok then
+        return "missing"
+    end
+    if isSecret(v) then
+        return "secret"
+    end
+    if v == true then
+        return "true"
+    end
+    if v == false then
+        return "false"
+    end
+    return "missing"
+end
+
+local function delayBucket(delay, same)
+    if same then
+        return "same"
+    end
+    return delay < 0.25 and "lt025" or delay < 0.5 and "lt05" or delay < 1.5 and "lt15" or "later"
+end
+
+local function expirePending(now)
+    local p = Notify.pendingCast
+    if p and now - p.t > DELAY_MAX then
+        bumpKey((counters(p.key) or { n = {} }).n, "delay.later")
+        Notify.pendingCast = nil
+    end
+end
+
+local startTicker
+
+-- One look at the sampled spells (or only `only`) from place a (SPELL_UPDATE_COOLDOWN), b (ticker) or c (own cast).
+local function observe(place, key, now, only, same)
+    local c = counters(key)
+    local get = resolve("C_Spell.GetSpellCooldown")
+    if not c or type(get) ~= "function" then
+        return
+    end
+    local list = sampleNow(now)
+    local gcdFlagged = false
+    for i = 1, #list do
+        local spell = list[i]
+        if only == nil or only == spell then
+            local act, gcd = "missing", "missing"
+            local ok, info = pcall(get, spell)
+            if ok and type(info) == "table" and not tableSecret(info) then
+                act, gcd = flagClass(info, "isActive"), flagClass(info, "isOnGCD")
+            end
+            bumpKey(c.n, place .. ".isActive." .. act)
+            bumpKey(c.n, place .. ".isOnGCD." .. gcd)
+            if act == "true" then
+                Notify.activeAt = now
+                startTicker()
+            end
+            if place == "b" then
+                if gcd == "true" and not gcdFlagged and (Notify.lastCast == nil or now - Notify.lastCast > OWN_CAST_GAP) then
+                    gcdFlagged = true
+                    bumpKey(c.n, "gcdWithoutCast")
+                end
+                if Notify.prev[i] == "false" and act == "true" and not Notify.castSince then
+                    bumpKey(c.n, "flicker")
+                end
+                Notify.prev[i] = act
+            end
+            local p = Notify.pendingCast
+            if p and p.spell == spell and act == "true" and gcd == "false" then
+                bumpKey((counters(p.key) or c).n, "delay." .. delayBucket(now - p.t, same))
+                Notify.pendingCast = nil
+            end
+        end
+    end
+end
+
+-- The 0.5 s check: only while the probe is on and a sampled spell was seen active within ACTIVE_WINDOW seconds.
+local function stopTicker()
+    Notify.tickerOn = false
+    if ns.E then
+        ns.E.Cancel(TICK_KEY)
+    end
+end
+
+local function tick()
+    local now = GetTime()
+    if Notify.activeAt == nil or now - Notify.activeAt > ACTIVE_WINDOW or not Notify.probeOn then
+        return stopTicker()
+    end
+    expirePending(now)
+    observe("b", Notify.keyOf and Notify.keyOf() or nil, now)
+    Notify.castSince = false
+end
+
+function startTicker()
+    if Notify.tickerOn or not Notify.probeOn or not ns.E then
+        return
+    end
+    Notify.tickerOn = true
+    Notify.castSince = false
+    ns.E.Every(TICK_KEY, TICK, tick)
+end
+
+-- Place a: called from the SPELL_UPDATE_COOLDOWN handler, at most every OBSERVE_GAP seconds.
+function Notify.ObserveEvent(key)
+    local now = GetTime()
+    if now - Notify.lastObs < OBSERVE_GAP then
+        return
+    end
+    Notify.lastObs = now
+    expirePending(now)
+    observe("a", key, now)
+end
+
+-- Place c and P-31: an own cast (UNIT_SPELLCAST_SUCCEEDED of the player).
+function Notify.NoteCast(key, spell)
+    local c = counters(key)
+    if not c then
+        return
+    end
+    local now = GetTime()
+    local kind = isSecret(spell) and "secret" or type(spell) == "number" and "plain" or "missing"
+    bumpKey(c.n, "cast." .. kind)
+    expirePending(now)
+    if Notify.pendingCast then
+        bumpKey((counters(Notify.pendingCast.key) or c).n, "delay.later")
+        Notify.pendingCast = nil
+    end
+    Notify.lastCast, Notify.castSince = now, true
+    if kind ~= "plain" then
+        return
+    end
+    local list = sampleNow(now)
+    for i = 1, #list do
+        if list[i] == spell then
+            Notify.pendingCast = { spell = spell, t = now, key = key }
+            return observe("c", key, now, spell, true)
+        end
+    end
+end
+
+local function ctxGcdFlag(r)
+    local c = Notify.byCtx[r.key]
+    local n = c and c.n or {}
+    for i = 1, #PLACES do
+        for _, field in ipairs({ "isActive", "isOnGCD" }) do
+            for j = 1, #FLAG_CLASSES do
+                local k = PLACES[i] .. "." .. field .. "." .. FLAG_CLASSES[j]
+                r:put("P-30." .. k, n[k] or 0)
+            end
+        end
+    end
+    r:put("P-30.gcdWithoutCast", n.gcdWithoutCast or 0)
+    r:put("P-30.flicker", n.flicker or 0)
+end
+
+local function ctxOwnCast(r)
+    local c = Notify.byCtx[r.key]
+    local n = c and c.n or {}
+    r:put("P-31.cast.plain", n["cast.plain"] or 0)
+    r:put("P-31.cast.secret", n["cast.secret"] or 0)
+    r:put("P-31.cast.missing", n["cast.missing"] or 0)
+    for i = 1, #DELAY_BUCKETS do
+        r:put("P-31.delay." .. DELAY_BUCKETS[i], n["delay." .. DELAY_BUCKETS[i]] or 0)
+    end
+end
+
+-- Group P-32: group roles ---------------------------------------------------------------------------------------------
+local ROLE_TOKENS = { TANK = true, HEALER = true, DAMAGER = true, NONE = true }
+local ROLE_ORDER = { "TANK", "HEALER", "DAMAGER", "NONE", "secret", "error", "other", "nounit" }
+
+local function roleToken(unit)
+    if not exists(unit) then
+        return "nounit"
+    end
+    local ok, role = pcall(UnitGroupRolesAssigned, unit)
+    if not ok then
+        return "error"
+    end
+    if isSecret(role) then
+        return "secret"
+    end
+    return ROLE_TOKENS[role] and role or "other"
+end
+
+local function roleHistogram(r, id, units)
+    local h = {}
+    for i = 1, #units do
+        local token = roleToken(units[i])
+        h[token] = (h[token] or 0) + 1
+    end
+    for i = 1, #ROLE_ORDER do
+        r:put(id .. "." .. ROLE_ORDER[i], h[ROLE_ORDER[i]] or 0)
+    end
+end
+
+local function ctxRoles(r)
+    if type(UnitGroupRolesAssigned) ~= "function" then
+        return r:put("P-32.api", "missing")
+    end
+    r:put("P-32.player", roleToken("player"))
+    roleHistogram(r, "P-32.party", { "party1", "party2", "party3", "party4" })
+    local okRaid, raid = pcall(IsInRaid or function() return false end)
+    local inRaid = okRaid and raid == true
+    r:put("P-32.inRaid", inRaid)
+    if inRaid then
+        local units = {}
+        for i = 1, 10 do
+            units[i] = "raid" .. i
+        end
+        roleHistogram(r, "P-32.raid", units)
+    end
+end
+
+-- P-21: aura instance ids of the player in the current context ---------------------------------------------------
+local function ctxAuraIds(r)
+    local fn = resolve("C_UnitAuras.GetUnitAuraInstanceIDs")
+    if type(fn) ~= "function" then
+        return r:put("P-21.kind", "missing")
+    end
+    local ok, ids = pcall(fn, "player", "HELPFUL")
+    if not ok then
+        return r:put("P-21.kind", "error")
+    end
+    if ids == nil then
+        return r:put("P-21.kind", "nil")
+    end
+    if tableSecret(ids) then
+        return r:put("P-21.kind", "secret")
+    end
+    if type(ids) ~= "table" then
+        return r:put("P-21.kind", kindOf(ids))
+    end
+    r:put("P-21.kind", "table")
+    r:put("P-21.count", math.min(#ids, MAX_IDS))
+    r:put("P-21.first", #ids > 0 and sec(ids[1]) or "nil")
+end
+
+-- Group P-33: range and usable events ------------------------------------------------------------------------------------
+local function ctxRangeEvents(r)
+    local c = Notify.byCtx[r.key]
+    local n = c and c.n or {}
+    r:put("P-33.event.rangeCheck", n.rangeCheck or 0)
+    r:put("P-33.event.rangeCheckPlain", n.rangePlain or 0)
+    r:put("P-33.event.rangeCheckSecret", n.rangeSecret or 0)
+    r:put("P-33.event.usable", n.usable or 0)
+    r:put("P-33.event.actionRange", n.actionRange or 0)
+end
+
+function Notify.Start()
+    Notify.probeOn = true
+end
+
 function Notify.Stop()
-    Notify.pending = false
+    Notify.pending, Notify.probeOn, Notify.pendingCast, Notify.prev = false, false, nil, {}
+    stopTicker()
 end
 
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }
@@ -1092,6 +1372,11 @@ function Checks.NotifyContext(r)
     r:group("P-27", ctxCooldownDone)
     r:group("P-28", ctxSounds)
     r:group("P-29", ctxAuraNotify)
+    r:group("P-30", ctxGcdFlag)
+    r:group("P-31", ctxOwnCast)
+    r:group("P-32", ctxRoles)
+    r:group("P-21", ctxAuraIds)
+    r:group("P-33", ctxRangeEvents)
 end
 
 function Checks.Context(r)

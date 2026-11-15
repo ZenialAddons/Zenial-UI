@@ -43,8 +43,9 @@ function CD.Texture(id)
     if type(id) ~= "number" then
         return CD.UNKNOWN_ICON
     end
-    local texture = C.guard(CD.KEY_TEXTURE, textureOf, id)
-    if texture == nil or C.secret(texture) then
+    -- one pcall per call, no breaker: a spell that fails must not blank the icons and lists of the others
+    local ok, texture = pcall(textureOf, id)
+    if not ok or texture == nil or C.secret(texture) then
         return CD.UNKNOWN_ICON
     end
     return texture
@@ -56,8 +57,8 @@ end
 
 -- The name of a spell; a placeholder text when the client does not know the id.
 function CD.Name(id)
-    local name = C.guard(CD.KEY_NAME, nameOf, id)
-    if type(name) == "string" and not C.secret(name) and name ~= "" then
+    local ok, name = pcall(nameOf, id)
+    if ok and type(name) == "string" and not C.secret(name) and name ~= "" then
         return name
     end
     return string.format(L("Zauber %d", "Spell %d"), id)
