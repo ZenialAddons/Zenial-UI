@@ -117,3 +117,21 @@ for i = 1, #PAGES do
         title = def[3], desc = def[4] })
     Schema.Add("auras." .. def[1], controls(def[1], def[5]))
 end
+
+-- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua) for the two displays
+-- that are layout items of their own.
+do
+    local Panel = ns.Editor and ns.Editor.Panel
+    if not (Panel and Panel.RegisterSettings) then
+        return
+    end
+    for _, name in ipairs({ "buffs", "debuffs" }) do
+        local base = "modules.auras." .. name .. "."
+        Panel.RegisterSettings(name, function()
+            return {
+                Panel.PathEntry("size", L("Symbolgröße", "Icon size"), base .. "size", 12, 64),
+                Panel.PathEntry("perRow", L("Symbole pro Zeile", "Icons per row"), base .. "perRow", 1, 20),
+            }
+        end, "auras." .. name)
+    end
+end

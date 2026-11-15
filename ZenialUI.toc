@@ -42,6 +42,7 @@ Layout\EditorHistory.lua
 Layout\EditorView.lua
 Layout\EditorToolbar.lua
 Layout\EditorPanel.lua
+Layout\EditorPanelSettings.lua
 Layout\Editor.lua
 
 # Config

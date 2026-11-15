@@ -200,3 +200,34 @@ for _, page in ipairs(EXTRA_PAGES) do
         title = AB.ExtraTitle(page.key) })
     Schema.Add("actionbars." .. page.key, page.controls())
 end
+
+-- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua); the bar applies them
+-- like the settings page does.
+do
+    local Panel = ns.Editor and ns.Editor.Panel
+    if not (Panel and Panel.RegisterSettings) then
+        return
+    end
+    local entry = Panel.PathEntry
+    for n = 1, AB.NUM_BARS do
+        local base = "modules.actionbars.bar" .. n .. "."
+        Panel.RegisterSettings("actionbar" .. n, function()
+            return {
+                entry("buttons", L("Tasten", "Buttons"), base .. "buttons", 1, 12),
+                entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, 12),
+                entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
+                entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
+            }
+        end, "actionbars.bar" .. n)
+    end
+    for _, key in ipairs(AB.SPECIAL_KEYS) do
+        local base = "modules.actionbars." .. key .. "."
+        Panel.RegisterSettings(key, function()
+            return {
+                entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, AB.SPECIAL[key].max),
+                entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
+                entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
+            }
+        end, "actionbars." .. key)
+    end
+end

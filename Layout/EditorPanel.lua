@@ -120,6 +120,10 @@ local function closeLists()
     end
 end
 
+-- What EditorPanelSettings.lua (the settings section of the modules) builds on.
+Panel.Shared = { WIDTH = WIDTH, PAD = PAD, ROW_H = ROW_H, GAP = GAP, FIELD_W = FIELD_W, parse = parse, round = round,
+    kit = kit, raisePopup = raisePopup, frame = function() return frame end }
+
 -- Build ----------------------------------------------------------------------------------------------------------------
 
 local function newRow(key, text)
@@ -257,6 +261,10 @@ local function arrange(item)
             y = y + ROW_H + GAP
         end
     end
+    -- the module settings of the element (EditorPanelSettings.lua), when it registered any
+    if Panel.Settings then
+        y = Panel.Settings.Arrange(shownId, y)
+    end
     sourceLabel:ClearAllPoints()
     sourceLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 4))
     y = y + 20
@@ -330,6 +338,9 @@ function Panel.Refresh(live)
     rows.hidden.widget:Configure({ on = st.hidden ~= true, onChange = function()
         Editor.ToggleHidden(id)
     end })
+    if Panel.Settings then
+        Panel.Settings.Refresh()
+    end
     buildSources()
     local source = rows.source.widget
     source:Configure({ values = sourceValues(), current = chosen, enabled = #sources > 0, onPick = function(key)
@@ -362,7 +373,8 @@ end
 
 -- The built parts for the tests: { frame, catcher, rows, take, reset, sources }.
 function Panel.Parts()
-    return { frame = frame, catcher = catcher, rows = rows, take = takeButton, reset = resetButton, sources = sources }
+    return { frame = frame, catcher = catcher, rows = rows, take = takeButton, reset = resetButton, sources = sources,
+        settings = Panel.Settings and Panel.Settings.Parts() }
 end
 
 function Panel.IsOpen()
@@ -395,6 +407,9 @@ function Panel.Close()
         end
     end
     closeLists()
+    if Panel.Settings then
+        Panel.Settings.Blur()
+    end
     shownId = nil
     catcher:Hide()
     frame:Hide()

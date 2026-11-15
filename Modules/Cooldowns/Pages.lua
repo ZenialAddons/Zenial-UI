@@ -103,3 +103,20 @@ for n = 1, CD.GROUPS do
     Schema.Page({ id = "cooldowns.list" .. n, parent = "cooldowns", order = 25 + n * 10, icon = "cooldowns",
         module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n) })
 end
+
+-- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua).
+do
+    local Panel = ns.Editor and ns.Editor.Panel
+    if not (Panel and Panel.RegisterSettings) then
+        return
+    end
+    for n = 1, CD.GROUPS do
+        local base = "modules.cooldowns.groups." .. n .. "."
+        Panel.RegisterSettings("cooldowns" .. n, function()
+            return {
+                Panel.PathEntry("size", L("Symbolgröße", "Icon size"), base .. "size", 24, 64),
+                Panel.PathEntry("perRow", L("Symbole pro Reihe", "Icons per row"), base .. "perRow", 1, CD.MAX_SPELLS),
+            }
+        end, "cooldowns.group" .. n)
+    end
+end
