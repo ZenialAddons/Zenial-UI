@@ -5,7 +5,7 @@ local Controls = ns.Controls
 local PAD = Controls.PAD
 local Read = Controls.Read
 
--- Select (with its own-drawn list) and colour.
+-- The list popup of select boxes (the boxes themselves are in ControlsWidgets.lua) and colour.
 
 local floor, max, min = math.floor, math.max, math.min
 
@@ -238,68 +238,6 @@ function Controls.CloseAll()
         Popup.Close()
     end
 end
-
--- Select ---------------------------------------------------------------------------------------------------------------------
-
-local function currentLabel(def, current)
-    local values = Controls.Values(def)
-    for i = 1, #values do
-        if Controls.Same(values[i][1], current) then
-            return values[i][2]
-        end
-    end
-    return tostring(current)
-end
-
-Controls.Class("select", {
-    inputWidth = 180,
-    create = function(c)
-        local btn = CreateFrame("Button", nil, c.frame)
-        btn:SetSize(180, 26)
-        btn:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
-        c.input = btn
-        Controls.Field(btn)
-        c.valueText = Controls.Text(c, btn, "body", "body", "text")
-        c.valueText:SetPoint("LEFT", btn, "LEFT", 10, 0)
-        c.valueText:SetPoint("RIGHT", btn, "RIGHT", -26, 0)
-        c.valueText:SetWordWrap(false)
-        c.chevron = Controls.Icon(btn, "down", 14, "muted")
-        c.chevron:SetPoint("RIGHT", btn, "RIGHT", -8, 0)
-        btn:SetScript("OnEnter", function()
-            Controls.StyleField(btn, "hover")
-        end)
-        btn:SetScript("OnLeave", function()
-            Controls.StyleField(btn, Popup.owner == c and "focus" or nil)
-        end)
-        btn:SetScript("OnClick", function()
-            local def = c.def
-            if not def or c.disabled then
-                return
-            end
-            if Popup.owner == c then
-                Popup.Close()
-                return
-            end
-            Popup.Open(c, btn, Controls.Values(def), Read(def), function(value)
-                c:Commit(value)
-            end, 180)
-            Controls.StyleField(btn, "focus")
-        end)
-    end,
-    refresh = function(c)
-        local current = Read(c.def)
-        c.valueText:SetText(currentLabel(c.def, current))
-    end,
-    restyle = function(c)
-        c.chevron:SetVertexColor(D.color("muted"))
-    end,
-    cancel = function(c)
-        if Popup.owner == c then
-            Popup.Close()
-        end
-        Controls.StyleField(c.input, nil)
-    end,
-})
 
 -- Colour -----------------------------------------------------------------------------------------------------------------------
 

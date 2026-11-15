@@ -96,15 +96,15 @@ local function build(content)
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local cards = Kit.Pool(function() return Kit.Card(child) end)
-    local settings = Kit.Pool(function() return Kit.ListRow(child) end)
+    local settings = Kit.Pool(function() return Kit.Setting(child) end)
     local profilerBar = Kit.Bar(child)
     local ownerTable = Kit.Table(child, { {}, { width = 90 }, { width = 90 }, { width = 90 } })
     local targetTable = Kit.Table(child, { {}, { width = 190, align = "LEFT" }, { width = 110 }, { width = 80 } })
-    local recordRow = Kit.ListRow(child)
+    local recordRow = Kit.Setting(child)
     local recordBar = Kit.Bar(child)
     local runTable = Kit.Table(child, { {}, { width = 78 }, { width = 52 }, { width = 52 }, { width = 62 },
         { width = 62 }, { width = 66 } })
-    local stressRow = Kit.ListRow(child)
+    local stressRow = Kit.Setting(child)
     local stressBar = Kit.Bar(child)
     local stressTable = Kit.Table(child, { {}, { width = 64 }, { width = 70 }, { width = 70 }, { width = 78 },
         { width = 92 } })
@@ -425,7 +425,6 @@ local function build(content)
                 DB.Set("general.perfProfile", value)
             end } })
         flow:Row(row.frame, Kit.ROW_H)
-        flow:Gap(6)
         row = settings:Next()
         row:Set({ title = L("Animationsstufe", "Animation level"),
             sub = L("Bestimmt, wie viel Bewegung Übergänge und Hervorhebungen zeigen.",
@@ -480,7 +479,7 @@ local function build(content)
     page.onHide = function()
         S.baseMem = nil
     end
-    page.ui = { settings = settings, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
+    page.ui = { settings = settings, headers = headers, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
         targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, runTable = runTable,
         stressRow = stressRow, stressBar = stressBar, stressTable = stressTable, state = S }
     return page

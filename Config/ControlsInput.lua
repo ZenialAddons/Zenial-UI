@@ -9,7 +9,8 @@ local Read = Controls.Read
 
 local floor, max, min = math.floor, math.max, math.min
 
--- A field box with an edit box inside; the caller wires the scripts. Hover and focus colour the border.
+-- A field box with an edit box inside; the caller wires the scripts. Hover and focus colour the border. `c` is
+-- the control whose row highlights on hover (nil for a field outside a settings row).
 function Controls.Edit(c, parent, width)
     local eb = CreateFrame("EditBox", nil, parent)
     eb:SetSize(width, 26)
@@ -28,7 +29,9 @@ function Controls.Edit(c, parent, width)
             Controls.StyleField(eb, nil)
         end
     end)
-    Controls.Hover(c, eb)
+    if c then
+        Controls.Hover(c, eb)
+    end
     return eb
 end
 

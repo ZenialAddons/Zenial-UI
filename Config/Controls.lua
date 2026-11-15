@@ -4,15 +4,15 @@ local C, E, D, DB, L, Anim = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Anim
 
 -- Own-drawn settings controls (no Blizzard option templates). A control object wraps one pooled row frame:
 --   c.frame, c.kind, c.def, c:Bind(def), c:Refresh(), c:Release(), c:Flash()
--- Kinds register their behaviour with Controls.Class; ControlsInput.lua and ControlsPickers.lua add slider,
--- input, select and colour.
+-- Kinds register their behaviour with Controls.Class; ControlsWidgets.lua adds toggle, select and action (and the
+-- switch, select box and button the system pages share), ControlsInput.lua slider and input, ControlsPickers.lua
+-- the list popup and colour.
 local Controls = { classes = {}, free = {}, all = {}, serial = 0, restyleCount = 0, suspended = false, stale = false,
     ROW_H = 60, HEADER_H = 40, TEXT_H = 52, PAD = 12 }
 ns.Controls = Controls
 
 local ROW_H, HEADER_H, TEXT_H, PAD = Controls.ROW_H, Controls.HEADER_H, Controls.TEXT_H, Controls.PAD
 local RESET_W = 18
-local CONFIRM_SECONDS = 4
 
 local Control = {}
 Control.__index = Control
@@ -245,6 +245,9 @@ local function build(kind, parent)
         end
         restyle(c)
     end)
+    -- a new control takes the current theme at once: the registry only calls on the next theme change, and the
+    -- accent mark of a header and the hover highlight of a row have no colour before that
+    restyle(c)
     return c
 end
 
@@ -442,154 +445,5 @@ Controls.Class("text", {
     end,
     refresh = function(c)
         c.body:SetText(resolve(c.def.text))
-    end,
-})
-
--- Toggle ---------------------------------------------------------------------------------------------------------------
-
-local SW_W, SW_H, KNOB, KNOB_GAP = 44, 24, 18, 3
-local KNOB_ON = SW_W - KNOB - KNOB_GAP
-
-local function placeKnob(c, on, animate)
-    local x = on and KNOB_ON or KNOB_GAP
-    c.knob:ClearAllPoints()
-    c.knob:SetPoint("LEFT", c.input, "LEFT", x, 0)
-    if animate then
-        local from = on and KNOB_GAP or KNOB_ON
-        Anim.slide(c.knob, from - x, 0, 0.12)
-    end
-end
-
-Controls.Class("toggle", {
-    frameType = "Button",
-    inputWidth = SW_W,
-    create = function(c)
-        local sw = CreateFrame("Frame", nil, c.frame)
-        sw:SetSize(SW_W, SW_H)
-        sw:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
-        c.input = sw
-        c.trackBorder = D.Slice(sw, "ARTWORK", 0)
-        c.trackBorder:Configure(D.tex.RoundBorder6, 12, 32, 0)
-        c.track = D.Slice(sw, "ARTWORK", -1)
-        c.track:Configure(D.tex.Round6, 12, 32, 0)
-        c.knob = CreateFrame("Frame", nil, sw)
-        c.knob:SetSize(KNOB, KNOB)
-        c.knobSlice = D.Slice(c.knob, "OVERLAY", 0)
-        c.knobSlice:Configure(D.tex.Round3, 8, 32, 0)
-        c.frame:RegisterForClicks("LeftButtonUp")
-        c.frame:SetScript("OnClick", function()
-            if c.def and not c.disabled then
-                c.animate = true
-                c:Commit(not (Controls.Read(c.def) == true))
-            end
-        end)
-    end,
-    refresh = function(c)
-        local on = Controls.Read(c.def) == true
-        local animate = c.animate and c.on ~= nil and c.on ~= on
-        c.animate = false
-        c.on = on
-        placeKnob(c, on, animate)
-        c.class.restyle(c)
-    end,
-    restyle = function(c)
-        if c.on == nil then
-            return
-        end
-        if c.on then
-            local r, g, b = D.color("accent")
-            c.track:SetColor(r, g, b, 1)
-            c.trackBorder:SetColor(r, g, b, 1)
-            c.knobSlice:SetColor(D.color("bg"))
-        else
-            c.track:SetColor(D.color("raised"))
-            c.trackBorder:SetColor(D.color("lineStrong"))
-            c.knobSlice:SetColor(D.color("muted"))
-        end
-    end,
-})
-
--- Action ------------------------------------------------------------------------------------------------------------------------
-
-local function actionText(c)
-    local def = c.def
-    if c.confirming then
-        return type(def.confirm) == "string" and def.confirm or L("Bestätigen?", "Confirm?")
-    end
-    return resolve(def.button) ~= "" and resolve(def.button) or L("Ausführen", "Run")
-end
-
-local function paintAction(c)
-    local def = c.def
-    local key = (def and def.danger == true) and "danger" or "text"
-    c.buttonText.zuiColor = c.confirming and "danger" or key
-    Controls.Paint(c.buttonText)
-    c.buttonText:SetText(def and actionText(c) or "")
-    Controls.StyleField(c.input, c.confirming and "focus" or nil)
-    if c.confirming then
-        c.input.zuiPanel:SetBorderColor(D.color("danger"))
-    end
-end
-
-Controls.Class("action", {
-    inputWidth = 150,
-    create = function(c)
-        local btn = CreateFrame("Button", nil, c.frame)
-        btn:SetSize(150, 26)
-        btn:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
-        c.input = btn
-        Controls.Field(btn)
-        c.buttonText = Controls.Text(c, btn, "strong", "body", "text")
-        c.buttonText:SetJustifyH("CENTER")
-        c.buttonText:SetPoint("LEFT", btn, "LEFT", 6, 0)
-        c.buttonText:SetPoint("RIGHT", btn, "RIGHT", -6, 0)
-        btn:SetScript("OnEnter", function()
-            if not c.confirming then
-                Controls.StyleField(btn, "hover")
-            end
-        end)
-        btn:SetScript("OnLeave", function()
-            if not c.confirming then
-                Controls.StyleField(btn, nil)
-            end
-        end)
-        btn:SetScript("OnClick", function()
-            local def = c.def
-            if not def or c.disabled then
-                return
-            end
-            if def.confirm and not c.confirming then
-                c.confirming = true
-                c.confirmToken = (c.confirmToken or 0) + 1
-                local token = c.confirmToken
-                paintAction(c)
-                C_Timer.After(CONFIRM_SECONDS, function()
-                    if c.confirmToken == token and c.confirming then
-                        c.confirming = false
-                        paintAction(c)
-                    end
-                end)
-                return
-            end
-            c.confirmToken = (c.confirmToken or 0) + 1
-            c.confirming = false
-            paintAction(c)
-            def.run()
-        end)
-    end,
-    cancel = function(c)
-        if c.confirming then
-            c.confirmToken = (c.confirmToken or 0) + 1
-            c.confirming = false
-            if c.def then
-                paintAction(c)
-            end
-        end
-    end,
-    refresh = paintAction,
-    restyle = function(c)
-        if c.def then
-            paintAction(c)
-        end
     end,
 })

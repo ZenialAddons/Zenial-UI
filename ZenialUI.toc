@@ -45,6 +45,7 @@ Layout\Editor.lua
 # Config
 Config\Schema.lua
 Config\Controls.lua
+Config\ControlsWidgets.lua
 Config\ControlsInput.lua
 Config\ControlsPickers.lua
 Config\WindowScroll.lua
@@ -53,6 +54,8 @@ Config\WindowPage.lua
 Config\WindowNav.lua
 Config\Pages.lua
 Config\PageKit.lua
+Config\PageKitInputs.lua
+Config\PageKitBlocks.lua
 Config\PageDashboard.lua
 Config\PageProfiles.lua
 Config\PageLayouts.lua

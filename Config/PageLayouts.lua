@@ -74,7 +74,7 @@ local function build(content)
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local rows = Kit.Pool(function() return Kit.ListRow(child) end)
-    local autoRows = Kit.Pool(function() return Kit.ListRow(child) end)
+    local autoRows = Kit.Pool(function() return Kit.Setting(child) end)
     local bar = Kit.Bar(child)
     local form = Kit.Form(child)
 
@@ -260,7 +260,6 @@ local function build(content)
                 DB.Set("auto.enabled", value)
             end } })
         flow:Row(row.frame, Kit.ROW_H)
-        flow:Gap(6)
         for i = 1, #SITUATIONS do
             local key = SITUATIONS[i]
             row = autoRows:Next()
@@ -270,7 +269,6 @@ local function build(content)
                     DB.Set("auto." .. key, value)
                 end } })
             flow:Row(row.frame, Kit.ROW_H)
-            flow:Gap(6)
         end
     end
 

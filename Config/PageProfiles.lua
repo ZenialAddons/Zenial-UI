@@ -46,11 +46,11 @@ local function build(content)
     local rows = Kit.Pool(function() return Kit.ListRow(child) end)
     local bar = Kit.Bar(child)
     local form = Kit.Form(child)
-    local exportRow = Kit.ListRow(child)
+    local exportRow = Kit.Setting(child)
     local exportArea = Kit.TextArea(child, { readOnly = true })
     local importArea = Kit.TextArea(child)
     local nameEdit = Kit.Edit(child, 320, L("Profilname (leer: Name aus dem Text)", "Profile name (empty: name from the text)"))
-    local overwriteRow = Kit.ListRow(child)
+    local overwriteRow = Kit.Setting(child)
     local importBar = Kit.Bar(child)
     S.overwrite = false
 
@@ -235,7 +235,7 @@ local function build(content)
                 refresh()
             end } })
         flow:Row(exportRow.frame, Kit.ROW_H)
-        flow:Gap(6)
+        flow:Gap(8)
         if exportArea.value ~= (text or err or "") then
             exportArea:SetText(text or err or "")
         end
