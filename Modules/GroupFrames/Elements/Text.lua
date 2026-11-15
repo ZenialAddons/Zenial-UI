@@ -4,7 +4,6 @@ local C, D, UF = ns.C, ns.D, ns.UF
 local GF = ns.GroupFrames
 local Text = UF.Text
 
-local UnitName = UnitName
 local secret = C.secret
 local byte, sub, floor = string.byte, string.sub, math.floor
 
@@ -75,7 +74,12 @@ local function renderMain(frame)
         if fake then
             fs:SetText(cut(fake.name or "", frame.zuiNameChars))
         else
-            fs:SetText(cut((UnitName(frame.unit)) or "", frame.zuiNameChars))
+            local plain = C.FullName(frame.unit)
+            if plain then
+                fs:SetText(cut(plain, frame.zuiNameChars))
+            else
+                C.SetUnitName(fs, frame.unit)
+            end
         end
     elseif fake then
         fs:SetText(Text.Plain(kind, fake.health, 50000))

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, D, Perf, NP = ns.C, ns.D, ns.Perf, ns.NP
 
-local UnitHealth, UnitHealthMax, UnitName, UnitClass = UnitHealth, UnitHealthMax, UnitName, UnitClass
+local UnitHealth, UnitHealthMax, UnitClass = UnitHealth, UnitHealthMax, UnitClass
 local UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled = UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled
 local UnitReaction, UnitAffectingCombat, UnitThreatSituation = UnitReaction, UnitAffectingCombat, UnitThreatSituation
 local UnitLevel, UnitClassification, UnitExists, UnitIsUnit = UnitLevel, UnitClassification, UnitExists, UnitIsUnit
@@ -128,7 +128,7 @@ function NP.UpdateName(P)
         return
     end
     local unit, fs = P.unit, P.nameText
-    fs:SetText((UnitName(unit)) or "")
+    C.SetUnitName(fs, unit)
     if not P.barOn and P.classColors and UnitIsPlayer(unit) then
         local _, class = UnitClass(unit)
         if not secret(class) and class then

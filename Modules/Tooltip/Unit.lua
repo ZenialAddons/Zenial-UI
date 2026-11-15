@@ -74,7 +74,7 @@ local function targetLine(tooltip, unit)
     if UnitExists(target) ~= true then
         return
     end
-    local name = UnitName(target)
+    local name = C.FullName(target)
     if type(name) == "string" and readable(name) then
         tooltip:AddLine(format(L("Ziel: %s", "Target: %s"), name), D.color("text"))
     end

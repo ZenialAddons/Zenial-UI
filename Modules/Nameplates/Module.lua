@@ -28,6 +28,7 @@ NP.M = M
 local OWNER = NP.OWNER
 local KEY_HIDE, KEY_RESTORE, KEY_BIND = "plates.hide", "plates.restore", "plates.bind"
 local KEY_GET, KEY_FORBIDDEN, KEY_SCAN = "plates.get", "plates.forbidden", "plates.scan"
+local KEY_KEEP, KEY_HOOK = "plates.keep", "plates.hook"
 local LATE_KEY = "zui_plates_late"
 
 local active = {}  -- unit token -> bound frame
@@ -112,10 +113,38 @@ end
 
 -- The client's visual ------------------------------------------------------------------------------------------------
 
+-- The client sets the alpha of its unit frame again on its own (UNIT_FLAGS on combat entry, UNIT_PHASE, ...). A post
+-- hook, installed once per unit frame, puts it back to 0 while a bound plate of ours owns the frame. The client pools
+-- these frames, so the ownership follows bind and unbind: owned[unit frame] = our frame.
+local owned = setmetatable({}, { __mode = "k" })
+local hooked = setmetatable({}, { __mode = "k" })
+local keeping = false
+
+local function keepHidden(uf)
+    if keeping or not owned[uf] then
+        return
+    end
+    keeping = true
+    C.guard(KEY_KEEP, setAlpha, uf, 0)
+    keeping = false
+end
+
+local function installHook(uf)
+    if hooked[uf] then
+        return
+    end
+    hooked[uf] = true
+    C.guard(KEY_HOOK, hooksecurefunc, uf, "SetAlpha", keepHidden)
+end
+
 local function restoreBlizzard(P)
     local uf = P.hidden
+    P.lateHide = nil
     if uf then
         P.hidden = nil
+        if owned[uf] == P then
+            owned[uf] = nil
+        end
         C.guard(KEY_RESTORE, setAlpha, uf, 1)
     end
 end
@@ -187,8 +216,11 @@ local function reveal(P, final)
             queueLate(P)
             return
         end
+        -- shown without hiding the client's visual; the first unit event after its frame exists takes it
+        P.lateHide = true
     elseif P.hidden ~= uf then
         restoreBlizzard(P)
+        installHook(uf)
         if C.guard(KEY_HIDE, setAlpha, uf, 0) ~= true then
             detach(P)
             if C.broken[KEY_HIDE] then
@@ -197,6 +229,8 @@ local function reveal(P, final)
             return
         end
         P.hidden = uf
+        owned[uf] = P
+        P.lateHide = nil
     end
     P:Show()
 end
@@ -259,6 +293,12 @@ function attach(unit)
     if not plate then
         return
     end
+    -- the client moved a pooled unit frame to this plate while another plate of ours still held it
+    local uf = plate.UnitFrame
+    local holder = uf and owned[uf]
+    if holder and holder.plate ~= plate then
+        restoreBlizzard(holder)
+    end
     stale = byPlate[plate]
     if stale then
         detach(stale)
@@ -292,6 +332,9 @@ HANDLER.UNIT_FACTION = function(P)
 end
 
 function onPlateEvent(P, event)
+    if P.lateHide and P.plate.UnitFrame ~= nil then
+        reveal(P, true)
+    end
     local fn = HANDLER[event]
     if fn then
         fn(P)

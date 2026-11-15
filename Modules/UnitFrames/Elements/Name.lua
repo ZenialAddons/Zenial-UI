@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, D, UF = ns.C, ns.D, ns.UF
 
-local UnitName, UnitClass, UnitIsPlayer, UnitLevel, UnitClassification = UnitName, UnitClass, UnitIsPlayer, UnitLevel, UnitClassification
+local UnitClass, UnitIsPlayer, UnitLevel, UnitClassification = UnitClass, UnitIsPlayer, UnitLevel, UnitClassification
 local secret = C.secret
 
 -- Name and level. The name of a foreign unit may be a secret string: it only goes to SetText. A name that is too
@@ -27,7 +27,7 @@ local function updateName(frame)
         return
     end
     local unit, fs = frame.unit, frame.zuiName
-    fs:SetText((UnitName(unit)) or "")
+    C.SetUnitName(fs, unit)
     if frame.zuiNameClass then
         local _, class = UnitClass(unit)
         if not secret(class) and class and UnitIsPlayer(unit) then

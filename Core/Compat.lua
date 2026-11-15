@@ -25,6 +25,70 @@ function C.plain(v)
     return v
 end
 
+-- Full unit names. On this client UnitName(unit) returns the first name and the surname (players only); the client
+-- joins them with Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR. Either part may be secret.
+local nameSeparator
+
+local function readSeparator()
+    local consts = Constants and Constants.CharacterNameSeparatorConsts
+    local value = type(consts) == "table" and consts.CHARACTERNAME_SURNAME_SEPARATOR or nil
+    if type(value) == "string" and not C.secret(value) and value ~= "" then
+        return value
+    end
+    return " "
+end
+
+-- A secret value is tested for secrecy first: it must not be compared or tested for truth.
+local function surnamePresent(surname)
+    if C.secret(surname) then
+        return true
+    end
+    return surname ~= nil and surname ~= ""
+end
+
+local function setPlain(fs, name)
+    if C.secret(name) then
+        fs:SetText(name)
+    else
+        fs:SetText(name or "")
+    end
+end
+
+local function readName(unit)
+    return C.guard("name.read", UnitName, unit)
+end
+
+-- Writes the full name of the unit into a font string. A secret part is never concatenated or measured: it goes to
+-- SetFormattedText, and SetText(name) is the fallback when that raises.
+function C.SetUnitName(fs, unit)
+    local name, surname = readName(unit)
+    if not surnamePresent(surname) then
+        setPlain(fs, name)
+        return
+    end
+    nameSeparator = nameSeparator or readSeparator()
+    if C.secret(name) or C.secret(surname) then
+        if not pcall(fs.SetFormattedText, fs, "%s%s%s", name, nameSeparator, surname) then
+            setPlain(fs, name)
+        end
+        return
+    end
+    fs:SetText((name or "") .. nameSeparator .. surname)
+end
+
+-- The full name as a plain string ("" without a name), or nil when a part is secret.
+function C.FullName(unit)
+    local name, surname = readName(unit)
+    if C.secret(name) or C.secret(surname) then
+        return nil
+    end
+    if not surnamePresent(surname) then
+        return name or ""
+    end
+    nameSeparator = nameSeparator or readSeparator()
+    return (name or "") .. nameSeparator .. surname
+end
+
 function C.call(fn, ...)
     local ok, a, b, c, d, e, f = pcall(fn, ...)
     if ok then
