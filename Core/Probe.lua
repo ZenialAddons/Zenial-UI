@@ -21,7 +21,8 @@ local lower, match, format, sub = string.lower, string.match, string.format, str
 
 local doneKeys = {} -- contexts already probed automatically in this session
 local pendingCombat, pendingRest = false, false
-local frame
+local frame, notifyFrame
+local keyDirty, cachedKey = true, nil
 
 local function now()
     if GetServerTime then
@@ -118,6 +119,7 @@ function Probe.RunContext(key)
     end
     key = key or contextKey()
     local run = Checks.NewRun()
+    run.key = key
     Checks.Context(run)
     local seq = 0
     for _, entry in pairs(p.contexts) do
@@ -139,6 +141,7 @@ function Probe.Clear()
     for key in pairs(doneKeys) do
         doneKeys[key] = nil
     end
+    Checks.notify.Reset()
 end
 
 -- Failure log -------------------------------------------------------------------------------------------------
@@ -248,6 +251,31 @@ local function onForbiddenPlate(_, unit)
     rememberPlate(unit, "forbidden")
 end
 
+-- The context key for the notification counters: recomputed only after something that can change it happened, so the
+-- cooldown events cost no string work.
+local function currentKey()
+    if keyDirty or cachedKey == nil then
+        cachedKey, keyDirty = contextKey(), false
+    end
+    return cachedKey
+end
+Checks.notify.keyOf = currentKey
+
+local function markKey()
+    keyDirty = true
+end
+
+local function onNotifyEvent(_, event, spell)
+    local key = currentKey()
+    Checks.notify.NoteEvent(key, event, spell)
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        Checks.notify.TryArm(key)
+    end
+end
+
+local NOTIFY_EVENTS = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW",
+    "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" }
+
 local function addedClass(info)
     local ok, added = pcall(Checks.kit.index, info, "addedAuras")
     if not ok then
@@ -261,6 +289,7 @@ end
 
 local function onUnitAura(_, _, _, info)
     counters.unitAura = counters.unitAura + 1
+    Checks.notify.NoteAura(currentKey(), info)
     if info == nil then
         counters.lastAdded = "none"
         return
@@ -275,6 +304,19 @@ local function start()
     E.On("GROUP_ROSTER_UPDATE", onWorldOrGroup, OWNER)
     E.On("NAME_PLATE_UNIT_ADDED", onPlateAdded, OWNER)
     E.On("FORBIDDEN_NAME_PLATE_UNIT_ADDED", onForbiddenPlate, OWNER)
+    E.On("PLAYER_REGEN_DISABLED", markKey, OWNER)
+    E.On("PLAYER_REGEN_ENABLED", markKey, OWNER)
+    E.On("PLAYER_ENTERING_WORLD", markKey, OWNER)
+    E.On("GROUP_ROSTER_UPDATE", markKey, OWNER)
+    E.On("ZUI_SITUATION_CHANGED", markKey, OWNER)
+    keyDirty = true
+    if not notifyFrame then
+        notifyFrame = CreateFrame("Frame", "ZenialUIProbeNotify")
+        notifyFrame:SetScript("OnEvent", onNotifyEvent)
+    end
+    for i = 1, #NOTIFY_EVENTS do
+        C.event(notifyFrame, NOTIFY_EVENTS[i])
+    end
     if not frame then
         frame = CreateFrame("Frame", "ZenialUIProbeEvents")
         frame:SetScript("OnEvent", onUnitAura)
@@ -287,6 +329,10 @@ local function stop()
     if frame then
         frame:UnregisterAllEvents()
     end
+    if notifyFrame then
+        notifyFrame:UnregisterAllEvents()
+    end
+    Checks.notify.Stop()
     pendingCombat, pendingRest = false, false
 end
 

@@ -476,6 +476,624 @@ local function ctxPlates(r)
     end
 end
 
+-- Notification system probes (N-03): what the client's cooldown manager, secrecy tables, duration objects, sounds and aura
+-- events do. Nothing here is stored beyond counts, tokens and numbers; spell ids live in memory only and are never recorded.
+-- Bounded: at most MAX_CATEGORIES categories, MAX_IDS entries per category, MAX_SPELLS spells, counters capped at COUNT_CAP.
+
+local match = string.match
+local MAX_CATEGORIES, MAX_IDS, MAX_SPELLS, BOOK_SPELLS, BOOK_SLOTS, SAMPLE_SIZE = 12, 40, 60, 40, 400, 6
+local COUNT_CAP, MAX_CONTEXTS, MAX_UPDATES, SAMPLE_AGE, TRY_GAP, ARM_TIMEOUT = 9999, 24, 5, 30, 0.25, 120
+local POWER_LAST = 20
+local UPDATE_FIELDS = { "addedAuras", "updatedAuraInstanceIDs", "removedAuraInstanceIDs", "isFullUpdate" }
+local DURATION_METHODS = { "IsZero", "HasExpired", "GetRemainingDuration", "HasSecretValues" }
+local SECRECY_APIS = { "GetSpellCooldownSecrecy", "GetSpellAuraSecrecy", "GetSpellCastSecrecy", "GetPowerTypeSecrecy",
+    "ShouldCooldownsBeSecret", "ShouldAurasBeSecret" }
+local SPELL_APIS = { "GetSpellCooldown", "GetSpellCooldownDuration", "GetSpellCharges", "IsSpellUsable", "IsSpellInRange" }
+
+-- Live state shared with Probe.lua (events) and the checks below; counters per context key, at most MAX_CONTEXTS keys.
+local Notify = { byCtx = {}, contexts = 0, sample = nil, sampleAt = nil, pending = false, armedAt = 0, lastTry = 0 }
+Checks.notify = Notify
+
+local function bump(c, field)
+    if c and c[field] < COUNT_CAP then
+        c[field] = c[field] + 1
+    end
+end
+
+local function counters(key)
+    if type(key) ~= "string" then
+        return nil
+    end
+    local c = Notify.byCtx[key]
+    if c == nil and Notify.contexts < MAX_CONTEXTS then
+        c = { armed = 0, done = 0, skipped = 0, cdAll = 0, cdWithSpell = 0, cdWithoutSpell = 0, charges = 0, glowShow = 0,
+            glowHide = 0, auraEvents = 0, updates = {} }
+        Notify.byCtx[key] = c
+        Notify.contexts = Notify.contexts + 1
+    end
+    return c
+end
+
+function Notify.Reset()
+    Notify.byCtx, Notify.contexts, Notify.sample, Notify.sampleAt, Notify.pending = {}, 0, nil, nil, false
+end
+
+local function safeCount(v)
+    return type(v) == "number" and not isSecret(v) and v >= 0 and v or nil
+end
+
+-- Reads one field of a table-like value; the class of the result without touching it: plain|secret|nil|error.
+local function fieldClass(t, key)
+    local ok, v = pcall(index, t, key)
+    if not ok then
+        return "error"
+    end
+    if tableSecret(v) then
+        return "secret"
+    end
+    return sec(v)
+end
+
+-- Kind of a call result: secret, nil, boolean (plain), type:<lua type>.
+local function kindOf(v)
+    if isSecret(v) then
+        return "secret"
+    end
+    if v == nil then
+        return "nil"
+    end
+    if type(v) == "boolean" then
+        return "boolean"
+    end
+    return "type:" .. type(v)
+end
+
+-- The client's cooldown manager: per category the entry count and how many are known / linked / self aura / charges;
+-- plus the spell ids behind them (memory only) for the secrecy histogram and the cooldown sample.
+local function gatherViewer()
+    local v = { exists = type(resolve("C_CooldownViewer")) == "table", cats = {}, spells = {}, essential = {}, tracked = nil }
+    local setFn = resolve("C_CooldownViewer.GetCooldownViewerCategorySet")
+    local infoFn = resolve("C_CooldownViewer.GetCooldownViewerCooldownInfo")
+    local enum = resolve("Enum.CooldownViewerCategory")
+    v.hasSet, v.hasInfo = type(setFn) == "function", type(infoFn) == "function"
+    if type(enum) ~= "table" then
+        return v
+    end
+    local list = {}
+    for name, value in pairs(enum) do
+        if type(name) == "string" and type(value) == "number" and match(name, "^%a+$") and #name <= 24 then
+            list[#list + 1] = { name = name, value = value }
+        end
+    end
+    sort(list, function(a, b)
+        return a.value < b.value or (a.value == b.value and a.name < b.name)
+    end)
+    local seen, total = {}, 0
+    for i = 1, math.min(#list, MAX_CATEGORIES) do
+        local cat = list[i]
+        local row = { name = cat.name, count = "missing", known = 0, linked = 0, selfAura = 0, charges = 0 }
+        v.cats[#v.cats + 1] = row
+        if v.hasSet then
+            local ok, ids = pcall(setFn, cat.value, false)
+            if not ok then
+                row.count = errValue(ids)
+            elseif tableSecret(ids) then
+                row.count = "secret"
+            elseif type(ids) ~= "table" then
+                row.count = kindOf(ids)
+            else
+                row.count = math.min(#ids, COUNT_CAP)
+                for n = 1, math.min(#ids, MAX_IDS) do
+                    local id = ids[n]
+                    if v.hasInfo and type(id) == "number" and not isSecret(id) then
+                        local okI, info = pcall(infoFn, id)
+                        if okI and type(info) == "table" and not tableSecret(info) then
+                            local okK, known = pcall(index, info, "isKnown")
+                            local okL, linked = pcall(index, info, "linkedSpellIDs")
+                            local okS, selfAura = pcall(index, info, "selfAura")
+                            local okC, charges = pcall(index, info, "charges")
+                            local isKnown = okK and known == true
+                            row.known = row.known + (isKnown and 1 or 0)
+                            row.linked = row.linked + ((okL and type(linked) == "table" and not tableSecret(linked)
+                                and #linked > 0) and 1 or 0)
+                            row.selfAura = row.selfAura + ((okS and selfAura == true) and 1 or 0)
+                            row.charges = row.charges + ((okC and charges == true) and 1 or 0)
+                            local okSp, spell = pcall(index, info, "spellID")
+                            if okSp and type(spell) == "number" and not isSecret(spell) then
+                                if total < MAX_SPELLS and not seen[spell] then
+                                    seen[spell] = true
+                                    total = total + 1
+                                    v.spells[#v.spells + 1] = spell
+                                end
+                                if isKnown and cat.name == "Essential" and #v.essential < SAMPLE_SIZE then
+                                    v.essential[#v.essential + 1] = spell
+                                end
+                                if v.tracked == nil and (cat.name == "TrackedBuff" or cat.name == "TrackedBar") then
+                                    v.tracked = spell
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return v
+end
+
+-- The first active spells of the spell book (memory only).
+local function gatherBook(limit)
+    local out = {}
+    local book = resolve("C_SpellBook")
+    if type(book) ~= "table" or type(book.GetNumSpellBookSkillLines) ~= "function" then
+        return out
+    end
+    local okN, lines = pcall(book.GetNumSpellBookSkillLines)
+    if not okN or type(lines) ~= "number" or isSecret(lines) then
+        return out
+    end
+    local bank = resolve("Enum.SpellBookSpellBank.Player") or 0
+    local spellType = resolve("Enum.SpellBookItemType.Spell")
+    local scanned = 0
+    for i = 1, math.min(lines, 12) do
+        local okL, line = pcall(book.GetSpellBookSkillLineInfo, i)
+        if okL and type(line) == "table" and not tableSecret(line) then
+            local okO, offset = pcall(index, line, "itemIndexOffset")
+            local okC, num = pcall(index, line, "numSpellBookItems")
+            if okO and okC and safeCount(offset) and safeCount(num) then
+                for slot = offset + 1, offset + num do
+                    scanned = scanned + 1
+                    if scanned > BOOK_SLOTS or #out >= limit then
+                        return out
+                    end
+                    local okI, item = pcall(book.GetSpellBookItemInfo, slot, bank)
+                    if okI and type(item) == "table" and not tableSecret(item) then
+                        local okP, passive = pcall(index, item, "isPassive")
+                        local okA, spell = pcall(index, item, "spellID")
+                        if not (okA and type(spell) == "number") then
+                            okA, spell = pcall(index, item, "actionID")
+                        end
+                        local okT, kind = pcall(index, item, "itemType")
+                        if okP and passive ~= true and okA and type(spell) == "number" and not isSecret(spell)
+                            and (spellType == nil or (okT and kind == spellType)) then
+                            out[#out + 1] = spell
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- Up to SAMPLE_SIZE known Essential spells of the cooldown manager, else the first spell book spells.
+local function gatherSample(viewer)
+    viewer = viewer or gatherViewer()
+    if #viewer.essential > 0 then
+        return viewer.essential, "viewer"
+    end
+    local book = gatherBook(SAMPLE_SIZE)
+    return book, #book > 0 and "book" or "none"
+end
+
+-- Group P-24: the cooldown manager of the client ---------------------------------------------------------------------
+local function ctxViewer(r)
+    local v = r.viewer
+    r:put("P-24.exists", v.exists)
+    local available = resolve("C_CooldownViewer.IsCooldownViewerAvailable")
+    r:val("P-24.available", 1, available)
+    r:val("P-24.reason", 2, available)
+    r:put("P-24.categories", #v.cats)
+    for i = 1, #v.cats do
+        local row, id = v.cats[i], "P-24.cat." .. v.cats[i].name
+        r:put(id .. ".count", row.count)
+        if type(row.count) == "number" then
+            r:put(id .. ".known", row.known)
+            r:put(id .. ".linked", row.linked)
+            r:put(id .. ".selfAura", row.selfAura)
+            r:put(id .. ".charges", row.charges)
+        end
+    end
+end
+
+-- Group P-25: secrecy levels ---------------------------------------------------------------------------------------------
+local function digit(ok, v)
+    if not ok then
+        return "e"
+    end
+    if isSecret(v) then
+        return "s"
+    end
+    if v == nil then
+        return "n"
+    end
+    if type(v) == "number" and v >= 0 and v <= 9 and v == math.floor(v) then
+        return tostring(v)
+    end
+    return "x"
+end
+
+local function secrecyBuckets()
+    local never, always, contextual = 0, 1, 2
+    local enum = resolve("Enum.SecrecyLevel")
+    if type(enum) == "table" then
+        never = type(enum.NeverSecret) == "number" and enum.NeverSecret or never
+        always = type(enum.AlwaysSecret) == "number" and enum.AlwaysSecret or always
+        contextual = type(enum.ContextuallySecret) == "number" and enum.ContextuallySecret or contextual
+    end
+    return never, always, contextual
+end
+
+local function histogram(r, id, fn, spells)
+    local never, always, contextual = secrecyBuckets()
+    local h = { never = 0, always = 0, contextual = 0, other = 0, error = 0 }
+    for i = 1, #spells do
+        local ok, level = pcall(fn, spells[i])
+        local bucket = "other"
+        if not ok then
+            bucket = "error"
+        elseif not isSecret(level) and type(level) == "number" then
+            bucket = level == never and "never" or level == always and "always" or level == contextual and "contextual" or "other"
+        end
+        h[bucket] = h[bucket] + 1
+    end
+    for bucket, n in pairs(h) do
+        r:put(id .. "." .. bucket, n)
+    end
+end
+
+local function ctxSecrecy(r)
+    for i = 1, #SECRECY_APIS do
+        r:put("P-25.api." .. SECRECY_APIS[i], type(resolve("C_Secrets." .. SECRECY_APIS[i])) == "function")
+    end
+    local state = resolve("C_RestrictedActions.GetAddOnRestrictionState")
+    r:put("P-25.api.GetAddOnRestrictionState", type(state) == "function")
+    r:val("P-25.state.cooldownsSecret", 1, resolve("C_Secrets.ShouldCooldownsBeSecret"))
+    r:val("P-25.state.aurasSecret", 1, resolve("C_Secrets.ShouldAurasBeSecret"))
+    local kinds = resolve("Enum.AddOnRestrictionType")
+    if type(state) ~= "function" or type(kinds) ~= "table" then
+        r:put("P-25.restrictionState", type(state) ~= "function" and "missing" or "noenum")
+    else
+        local keys = {}
+        for key in pairs(kinds) do
+            if type(key) == "string" and match(key, "^%a+$") and #key <= 24 and type(kinds[key]) == "number" then
+                keys[#keys + 1] = key
+            end
+        end
+        sort(keys)
+        for i = 1, math.min(#keys, 12) do
+            r:val("P-25.restrictionState." .. keys[i], 1, state, kinds[keys[i]])
+        end
+    end
+
+    local spells, source = r.viewer.spells, "viewer"
+    if #spells == 0 then
+        spells, source = gatherBook(BOOK_SPELLS), "book"
+    end
+    if #spells == 0 then
+        source = "none"
+    end
+    r:put("P-25.hist.source", source)
+    r:put("P-25.hist.spells", #spells)
+    local parts = { { "cooldown", "GetSpellCooldownSecrecy" }, { "aura", "GetSpellAuraSecrecy" }, { "cast", "GetSpellCastSecrecy" } }
+    for i = 1, #parts do
+        local fn = resolve("C_Secrets." .. parts[i][2])
+        if type(fn) ~= "function" then
+            r:put("P-25.hist." .. parts[i][1], "missing")
+        else
+            histogram(r, "P-25.hist." .. parts[i][1], fn, spells)
+        end
+    end
+
+    local power = resolve("C_Secrets.GetPowerTypeSecrecy")
+    if type(power) ~= "function" then
+        return r:put("P-25.powerSecrecy", "missing")
+    end
+    local chars = {}
+    for t = 0, POWER_LAST do
+        chars[#chars + 1] = digit(pcall(power, t))
+    end
+    r:put("P-25.powerSecrecy", table.concat(chars))
+end
+
+-- Group P-26: cooldown behaviour on the sampled spells ---------------------------------------------------------------
+local function durationObject(r, id, spell)
+    local fn = resolve("C_Spell.GetSpellCooldownDuration")
+    if type(fn) ~= "function" then
+        return r:put(id .. ".durationObj", "missing")
+    end
+    local ok, obj = pcall(fn, spell)
+    if not ok then
+        return r:put(id .. ".durationObj", errValue(obj))
+    end
+    r:put(id .. ".durationObj", obj == nil and "nil" or typeName(obj))
+    if obj == nil or isSecret(obj) or (type(obj) ~= "table" and type(obj) ~= "userdata") then
+        return
+    end
+    for i = 1, #DURATION_METHODS do
+        local name = DURATION_METHODS[i]
+        local okM, method = pcall(index, obj, name)
+        if not okM or type(method) ~= "function" then
+            r:put(id .. ".obj." .. name, "missing")
+        else
+            local okC, result = pcall(method, obj)
+            r:put(id .. ".obj." .. name, okC and sec(result) or "error")
+        end
+    end
+end
+
+local function infoClass(r, id, ok, info)
+    if not ok then
+        r:put(id, errValue(info))
+    elseif tableSecret(info) then
+        r:put(id, "secret")
+    elseif type(info) ~= "table" then
+        r:put(id, kindOf(info))
+    else
+        r:put(id, "plain")
+        return info
+    end
+end
+
+local function ctxCooldownBehaviour(r)
+    for i = 1, #SPELL_APIS do
+        r:put("P-26.api." .. SPELL_APIS[i], type(resolve("C_Spell." .. SPELL_APIS[i])) == "function")
+    end
+    local sample = r.sample
+    r:put("P-26.sampleSource", r.sampleSource)
+    r:put("P-26.sampleCount", #sample)
+    local get = resolve("C_Spell.GetSpellCooldown")
+    local charges = resolve("C_Spell.GetSpellCharges")
+    local usable = resolve("C_Spell.IsSpellUsable")
+    local range = resolve("C_Spell.IsSpellInRange")
+    for i = 1, #sample do
+        local spell, id = sample[i], "P-26." .. i
+        if type(get) ~= "function" then
+            r:put(id .. ".info", "missing")
+        else
+            local info = infoClass(r, id .. ".info", pcall(get, spell))
+            if info then
+                for _, field in ipairs({ "isActive", "isOnGCD", "startTime", "duration" }) do
+                    r:put(id .. "." .. field, fieldClass(info, field))
+                end
+            end
+        end
+        durationObject(r, id, spell)
+        if type(charges) ~= "function" then
+            r:put(id .. ".charges.info", "missing")
+        else
+            local info = infoClass(r, id .. ".charges.info", pcall(charges, spell))
+            if info then
+                r:put(id .. ".charges.maxCharges", fieldClass(info, "maxCharges"))
+                r:put(id .. ".charges.isActive", fieldClass(info, "isActive"))
+            end
+        end
+        for _, row in ipairs({ { "usable", usable }, { "inRange", range } }) do
+            if type(row[2]) ~= "function" then
+                r:put(id .. "." .. row[1], "missing")
+            else
+                local ok, result = pcall(row[2], spell, row[1] == "inRange" and "target" or nil)
+                r:put(id .. "." .. row[1], ok and kindOf(result) or errValue(result))
+            end
+        end
+    end
+end
+
+-- Group P-27: OnCooldownDone with a duration object, cooldown and glow events ------------------------------------
+local function ctxCooldownDone(r)
+    local c = Notify.byCtx[r.key]
+    local function n(field)
+        return c and c[field] or 0
+    end
+    r:put("P-27.frame", Notify.frameState or "none")
+    r:put("P-27.armed", n("armed"))
+    r:put("P-27.done", n("done"))
+    r:put("P-27.skippedNoPlainGcd", n("skipped"))
+    r:put("P-27.event.cooldown", n("cdAll"))
+    r:put("P-27.event.cooldownWithSpell", n("cdWithSpell"))
+    r:put("P-27.event.cooldownWithoutSpell", n("cdWithoutSpell"))
+    r:put("P-27.event.charges", n("charges"))
+    r:put("P-27.event.glowShow", n("glowShow"))
+    r:put("P-27.event.glowHide", n("glowHide"))
+end
+
+-- Group P-28: sounds (nothing is played, nothing is registered) ----------------------------------------------------
+local function ctxSounds(r)
+    r:put("P-28.api.PlaySound", type(resolve("PlaySound")) == "function")
+    r:put("P-28.api.C_Sound.PlaySound", type(resolve("C_Sound.PlaySound")) == "function")
+    r:put("P-28.api.PlaySoundFile", type(resolve("PlaySoundFile")) == "function")
+    r:put("P-28.api.AddAuraSound", type(resolve("C_UnitAuras.AddAuraSound")) == "function")
+    r:put("P-28.api.RemoveAuraSound", type(resolve("C_UnitAuras.RemoveAuraSound")) == "function")
+    local enum = resolve("Enum.UnitAuraSoundTrigger")
+    if type(enum) ~= "table" then
+        return r:put("P-28.trigger", "missing")
+    end
+    local keys = {}
+    for key, value in pairs(enum) do
+        if type(key) == "string" and match(key, "^%a+$") and #key <= 24 and type(value) == "number" then
+            keys[#keys + 1] = key
+        end
+    end
+    sort(keys)
+    for i = 1, math.min(#keys, 8) do
+        r:put("P-28.trigger." .. keys[i], enum[keys[i]])
+    end
+end
+
+-- Group P-29: auras ---------------------------------------------------------------------------------------------------
+local function ctxAuraNotify(r)
+    local spell = r.viewer.tracked
+    local get = resolve("C_UnitAuras.GetPlayerAuraBySpellID")
+    if type(get) ~= "function" then
+        r:put("P-29.playerAura", "missing")
+    elseif spell == nil then
+        r:put("P-29.playerAura", "nospell")
+    else
+        local ok, result = pcall(get, spell)
+        r:put("P-29.playerAura", ok and kindOf(result) or "error")
+    end
+    local c = Notify.byCtx[r.key]
+    r:put("P-29.update.count", c and c.auraEvents or 0)
+    local rows = c and c.updates or {}
+    for i = 1, #rows do
+        r:put("P-29.update." .. i .. ".info", rows[i].info)
+        for j = 1, #UPDATE_FIELDS do
+            r:put("P-29.update." .. i .. "." .. UPDATE_FIELDS[j], rows[i][UPDATE_FIELDS[j]])
+        end
+    end
+end
+
+-- Events (called by Probe.lua while the probe is on) -----------------------------------------------------------------
+
+-- Class of one UNIT_AURA updateInfo for the player: the first MAX_UPDATES per context are classified.
+function Notify.NoteAura(key, info)
+    local c = counters(key)
+    if not c then
+        return
+    end
+    bump(c, "auraEvents")
+    if #c.updates >= MAX_UPDATES then
+        return
+    end
+    local row, whole, absent = {}, nil, false
+    if info == nil then
+        whole, absent = "nil", true
+    elseif tableSecret(info) then
+        whole = "secret"
+    elseif type(info) ~= "table" then
+        whole, absent = kindOf(info), true
+    end
+    row.info = whole or "plain"
+    for i = 1, #UPDATE_FIELDS do
+        if absent then
+            row[UPDATE_FIELDS[i]] = "absent"
+        elseif whole then
+            row[UPDATE_FIELDS[i]] = whole
+        else
+            local class = fieldClass(info, UPDATE_FIELDS[i])
+            row[UPDATE_FIELDS[i]] = class == "nil" and "absent" or class
+        end
+    end
+    c.updates[#c.updates + 1] = row
+end
+
+local EVENT_FIELDS = { SPELL_UPDATE_CHARGES = "charges", SPELL_ACTIVATION_OVERLAY_GLOW_SHOW = "glowShow",
+    SPELL_ACTIVATION_OVERLAY_GLOW_HIDE = "glowHide" }
+
+-- Counts one client event; for SPELL_UPDATE_COOLDOWN `spell` only tells whether a payload came with it.
+function Notify.NoteEvent(key, event, spell)
+    local c = counters(key)
+    if not c then
+        return
+    end
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        bump(c, "cdAll")
+        bump(c, sec(spell) == "nil" and "cdWithoutSpell" or "cdWithSpell")
+    elseif EVENT_FIELDS[event] then
+        bump(c, EVENT_FIELDS[event])
+    end
+end
+
+local function onDone()
+    Notify.pending = false
+    bump(counters(Notify.keyOf and Notify.keyOf() or nil), "done")
+end
+
+-- The cooldown element that listens for OnCooldownDone; created on the first arming. It stays shown with zero alpha: a
+-- hidden frame may not run its cooldown timer, and the notification system will not use a hidden one either.
+local function ensureFrame()
+    if Notify.cd then
+        return Notify.cd
+    end
+    if Notify.frameState ~= nil then
+        return nil
+    end
+    local ok, f = pcall(CreateFrame, "Cooldown", nil, UIParent)
+    if not ok or f == nil then
+        Notify.frameState = ok and "nil" or errValue(f)
+        return nil
+    end
+    pcall(f.SetSize, f, 1, 1)
+    pcall(f.SetAlpha, f, 0)
+    pcall(f.SetHideCountdownNumbers, f, true)
+    pcall(f.SetDrawEdge, f, false)
+    pcall(f.SetDrawSwipe, f, false)
+    pcall(f.SetScript, f, "OnCooldownDone", onDone)
+    Notify.cd, Notify.frameState = f, "created"
+    return f
+end
+
+local function sampleNow(now)
+    if Notify.sample == nil or Notify.sampleAt == nil or now - Notify.sampleAt >= SAMPLE_AGE then
+        Notify.sample = gatherSample()
+        Notify.sampleAt = now
+    end
+    return Notify.sample
+end
+
+-- Arms the frame from the duration object of a sampled spell that is active and not on the global cooldown. Called from
+-- SPELL_UPDATE_COOLDOWN, at most every TRY_GAP seconds and only while no earlier arming is still running.
+function Notify.TryArm(key)
+    local get = resolve("C_Spell.GetSpellCooldown")
+    local dur = resolve("C_Spell.GetSpellCooldownDuration")
+    if type(get) ~= "function" or type(dur) ~= "function" then
+        return
+    end
+    local now = GetTime()
+    if now - Notify.lastTry < TRY_GAP or (Notify.pending and now - Notify.armedAt < ARM_TIMEOUT) then
+        return
+    end
+    Notify.lastTry = now
+    local c = counters(key)
+    if not c then
+        return
+    end
+    local list = sampleNow(now)
+    for i = 1, #list do
+        local ok, info = pcall(get, list[i])
+        if ok and type(info) == "table" and not tableSecret(info) then
+            local okA, active = pcall(index, info, "isActive")
+            local okG, gcd = pcall(index, info, "isOnGCD")
+            if okA and okG and not isSecret(active) and not isSecret(gcd) then
+                if active == true and gcd ~= true then
+                    local okD, obj = pcall(dur, list[i])
+                    local frame = okD and obj ~= nil and ensureFrame() or nil
+                    if frame and pcall(frame.SetCooldownFromDurationObject, frame, obj) then
+                        Notify.pending, Notify.armedAt = true, now
+                        bump(c, "armed")
+                        return
+                    end
+                end
+            else
+                bump(c, "skipped")
+            end
+        end
+    end
+end
+
+function Notify.Stop()
+    Notify.pending = false
+end
+
+local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }
+
+function Checks.NotifyContext(r)
+    local okV, viewer = pcall(gatherViewer)
+    if not okV then
+        r:put("P-24.group", errValue(viewer))
+        viewer = EMPTY_VIEWER
+    end
+    r.viewer = viewer
+    local okS, sample, source = pcall(gatherSample, viewer)
+    r.sample, r.sampleSource = okS and sample or {}, okS and source or "error"
+    r:group("P-24", ctxViewer)
+    r:group("P-25", ctxSecrecy)
+    r:group("P-26", ctxCooldownBehaviour)
+    r:group("P-27", ctxCooldownDone)
+    r:group("P-28", ctxSounds)
+    r:group("P-29", ctxAuraNotify)
+end
+
 function Checks.Context(r)
     r:group("P-01", ctxResources)
     r:group("P-01.units", ctxVitals)
@@ -485,4 +1103,5 @@ function Checks.Context(r)
     r:group("P-06", ctxCurves)
     r:group("P-12", ctxCooldowns)
     r:group("P-08", ctxPlates)
+    r:group("P-24", Checks.NotifyContext)
 end
