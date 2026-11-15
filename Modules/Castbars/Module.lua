@@ -30,11 +30,11 @@ local TITLE = {
 
 -- Default positions: root units (1080 high) on the HUD canvas. The bars sit between the unit frames (bottom edge
 -- 190) and the action bars (top edge 148); the target bar hangs under the target frame, the pet bar under the pet
--- frame, the focus bar under the focus target frame.
+-- frame, the focus bar under the focus frame (the focus target stands beside the focus frame).
 local PLACE = {
     player = { point = "BOTTOM", x = 0, y = 150 },
     target = { point = "BOTTOM", x = 150, y = 173 },
-    focus = { point = "TOPLEFT", x = 40, y = -376 },
+    focus = { point = "TOPLEFT", x = 40, y = -342 }, -- 2 below the focus frame (300 + 40)
     pet = { point = "BOTTOM", x = -210, y = 148 },
 }
 

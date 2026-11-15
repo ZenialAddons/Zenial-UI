@@ -50,13 +50,45 @@ local function pvp()
     return M.db ~= nil and M.db.pvpEmphasis == true
 end
 
--- Crowd control and important auras as an additional larger group in front (client filters, no Lua matching).
-local function emphasis(groups, cfg)
-    local big = type(cfg.ownSize) == "number" and cfg.ownSize or math.floor((cfg.size or 22) * 1.3)
-    groups[#groups + 1] = { key = "pvpcc", filter = "HARMFUL|CROWD_CONTROL", size = big, max = 4, order = 1,
+local function gap()
+    local g = ns.Theme and ns.Theme.gap
+    return type(g) == "number" and g or GAP
+end
+
+-- Target and focus show ONE row above the frame (the number of icons shown cannot be read in combat, so nothing may
+-- follow it). The row is as wide as the frame at its default width; `max` is clamped to what fits when every icon
+-- has the largest size of the display, so the icons of any mix share one line. Returns the effective maximum.
+local function rowMax(cfgName, cfg, largest)
+    local cap = Auras.RowCap(Auras.ROW_WIDTH[cfgName], cfg.spacing, largest)
+    local m = type(cfg.max) == "number" and cfg.max or cap
+    return math.max(1, math.min(m, cap))
+end
+
+-- Crowd control and important auras as an additional larger group in front (client filters, no Lua matching),
+-- `each` icons per group. Returns the number of icons left for the other groups.
+local function emphasis(groups, cfg, total)
+    local big = Auras.EmphasisSize(cfg)
+    local each = math.min(2, math.floor(total / 3))
+    if each < 1 then
+        return total
+    end
+    groups[#groups + 1] = { key = "pvpcc", filter = "HARMFUL|CROWD_CONTROL", size = big, max = each, order = 1,
         emphasis = true }
-    groups[#groups + 1] = { key = "pvpimp", filter = "HELPFUL|IMPORTANT", size = big, max = 4, order = 2,
+    groups[#groups + 1] = { key = "pvpimp", filter = "HELPFUL|IMPORTANT", size = big, max = each, order = 2,
         emphasis = true }
+    return total - 2 * each
+end
+
+-- The largest icon of a debuff row.
+local function largest(cfg, withEmphasis)
+    local s = cfg.size
+    if cfg.ownFirst and type(cfg.ownSize) == "number" and cfg.ownSize > s then
+        s = cfg.ownSize
+    end
+    if withEmphasis and Auras.EmphasisSize(cfg) > s then
+        s = Auras.EmphasisSize(cfg)
+    end
+    return s
 end
 
 local SPECS = {
@@ -74,15 +106,19 @@ local SPECS = {
     target = function(cfg)
         local spec, groups = common(cfg), {}
         local extra = pvp() and "|!CROWD_CONTROL" or ""
+        local rest = rowMax("target", cfg, largest(cfg, pvp()))
+        spec.max, spec.rowWidth = rest, Auras.ROW_WIDTH.target
         if pvp() then
-            emphasis(groups, cfg)
+            rest = emphasis(groups, cfg, rest)
         end
         if cfg.ownFirst then
+            local own = math.max(1, math.ceil(rest / 2))
             groups[#groups + 1] = { key = "own", filter = "HARMFUL|PLAYER" .. extra, size = cfg.ownSize, order = 3,
-                own = true }
-            groups[#groups + 1] = { key = "other", filter = "HARMFUL|!PLAYER" .. extra, order = 4 }
+                own = true, max = math.min(own, rest) }
+            groups[#groups + 1] = { key = "other", filter = "HARMFUL|!PLAYER" .. extra, order = 4,
+                max = math.max(0, rest - own) }
         else
-            groups[#groups + 1] = { key = "all", filter = "HARMFUL" .. extra, order = 3 }
+            groups[#groups + 1] = { key = "all", filter = "HARMFUL" .. extra, order = 3, max = rest }
         end
         spec.groups = groups
         return spec
@@ -90,6 +126,7 @@ local SPECS = {
     targetBuffs = function(cfg)
         local spec = common(cfg)
         spec.filter, spec.sort = pvp() and "HELPFUL|!IMPORTANT" or "HELPFUL", "Default"
+        spec.max, spec.rowWidth = rowMax("targetBuffs", cfg, cfg.size), Auras.ROW_WIDTH.targetBuffs
         return spec
     end,
     boss = function(cfg)
@@ -100,10 +137,13 @@ local SPECS = {
 }
 SPECS.focus = function(cfg)
     local spec, groups = common(cfg), {}
+    local rest = rowMax("focus", cfg, largest(cfg, pvp()))
+    spec.max, spec.rowWidth = rest, Auras.ROW_WIDTH.focus
     if pvp() then
-        emphasis(groups, cfg)
+        rest = emphasis(groups, cfg, rest)
     end
-    groups[#groups + 1] = { key = "all", filter = pvp() and "HARMFUL|!CROWD_CONTROL" or "HARMFUL", order = 3 }
+    groups[#groups + 1] = { key = "all", filter = pvp() and "HARMFUL|!CROWD_CONTROL" or "HARMFUL", order = 3,
+        max = rest }
     spec.groups = groups
     return spec
 end
@@ -116,12 +156,12 @@ end
 
 -- Where the display sits on its unit frame: above (target and focus: nothing is placed below the frame, that is
 -- where the cast bars hang) or beside (bosses). "below" is still understood for a mode a caller asks for.
-local function anchorFor(mode, growth)
+local function anchorFor(mode, growth, stackGap)
     local corner = Auras.Corner(growth)
     local left = string.find(corner, "LEFT", 1, true) ~= nil
     local top = string.find(corner, "TOP", 1, true) ~= nil
     if mode == "above" then
-        return left and "TOPLEFT" or "TOPRIGHT", 0, GAP
+        return left and "TOPLEFT" or "TOPRIGHT", 0, stackGap or GAP
     elseif mode == "below" then
         return left and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -GAP
     end
@@ -129,7 +169,7 @@ local function anchorFor(mode, growth)
 end
 
 -- `stack` names the display this one sits on top of: the target's buffs stack above its debuffs (own debuffs
--- directly above the frame, the other debuffs above them, then the buffs).
+-- directly above the frame, the other debuffs in the same row, the buffs in a row above it, a theme gap between).
 local ATTACH = {
     { id = "target", cfg = "target", unit = "target", mode = "above" },
     { id = "targetBuffs", cfg = "targetBuffs", unit = "target", mode = "above", stack = "target" },
@@ -181,8 +221,8 @@ end
 
 local function placeAttached(id, def, frame)
     local d = M.displays[id]
-    local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth)
     local below = def.stack and M.displays[def.stack]
+    local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth, below and gap() or nil)
     d:SetAnchor(below and below.frame or frame, rel, x, y)
 end
 

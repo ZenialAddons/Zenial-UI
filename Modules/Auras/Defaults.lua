@@ -31,13 +31,42 @@ Auras.defaults = {
     pvpEmphasis = false,
     buffs = display({ size = 28, perRow = 10, max = 20, growth = "LEFT_DOWN" }),
     debuffs = display({ size = 36, perRow = 8, max = 16, growth = "LEFT_DOWN", dispelBorder = true }),
-    -- target and focus: everything above the frame (own debuffs first, then the other debuffs, then the buffs)
+    -- target and focus: everything above the frame in single rows (own debuffs first, then the other debuffs in the same
+    -- row; the buffs one row above); perRow does not apply to them, max is clamped to what one row holds
     target = display({ size = 22, spacing = 3, perRow = 8, max = 16, growth = "RIGHT_UP", dispelBorder = true,
         ownFirst = true, ownSize = 28 }),
     targetBuffs = display({ size = 18, spacing = 3, perRow = 8, max = 8, growth = "RIGHT_UP", showTime = false }),
     focus = display({ size = 22, spacing = 3, perRow = 6, max = 8, growth = "RIGHT_UP", dispelBorder = true }),
     boss = display({ size = 18, spacing = 2, perRow = 6, max = 6, growth = "LEFT_DOWN", showTime = false }),
 }
+
+-- Attached displays of target and focus are ONE row each (the number of shown icons cannot be read in combat, so
+-- nothing may depend on it): a row as wide as the unit frame. Default width of those frames (modules.unitframes
+-- defaults); the capacity of a row is computed from it.
+Auras.ROW_WIDTH = { target = 240, targetBuffs = 240, focus = 180 }
+
+-- Edge of the emphasised (pvp) group on target and focus: the own size when set, else 1.3 times the icon size.
+function Auras.EmphasisSize(cfg)
+    return type(cfg.ownSize) == "number" and cfg.ownSize or math.floor((cfg.size or 22) * 1.3)
+end
+
+-- How many icons of `size` fit in one row of `width` (at least one).
+function Auras.RowCap(width, spacing, size)
+    return math.max(1, math.floor((width + spacing) / (size + spacing)))
+end
+
+-- Heights (root units) of the two rows above the target or focus frame at the defaults, largest case (pvp
+-- emphasis included): the debuff row and the buff row; the focus has no buff row, its second row is as high as the
+-- first. nil for other units. The preset checker reserves this space.
+function Auras.AttachedRows(unit)
+    local d = Auras.defaults
+    if unit == "target" then
+        return math.max(d.target.size, Auras.EmphasisSize(d.target)), d.targetBuffs.size
+    elseif unit == "focus" then
+        local h = math.max(d.focus.size, Auras.EmphasisSize(d.focus))
+        return h, h
+    end
+end
 
 -- The displays in settings order; `attached` ones hang on a ZenialUI unit frame, the others own a layout item.
 Auras.displays = { "buffs", "debuffs", "target", "targetBuffs", "focus", "boss" }

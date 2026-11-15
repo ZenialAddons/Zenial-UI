@@ -130,7 +130,7 @@ function Auras.Normalize(spec, into)
             g.order = number(def.order, count)
             g.own = def.own == true
             g.emphasis = def.emphasis == true
-            g.forceNew = count > 1
+            g.forceNew = count > 1 and not spec.rowWidth
             g.sortRule = Auras.UnitSortRule(g.sort)
             g.sortDir = Auras.UnitSortDirection(g.sortDirection)
         end
@@ -139,7 +139,8 @@ function Auras.Normalize(spec, into)
         groups[i].max, groups[i].n = 0, 0
     end
     out.ng = count
-    out.maxLine = out.perRow * out.size + (out.perRow - 1) * out.spacing
+    -- a single-row display (rowWidth) never starts a new line: perRow does not apply
+    out.maxLine = spec.rowWidth and number(spec.rowWidth, 240, 1) or out.perRow * out.size + (out.perRow - 1) * out.spacing
     return out
 end
 

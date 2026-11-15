@@ -37,7 +37,7 @@ local PLACE = {
     targettarget = { point = "BOTTOM", x = 334, y = 202 },
     pet = { point = "BOTTOM", x = -210, y = 158 },
     focus = { point = "TOPLEFT", x = 40, y = -300 },
-    focustarget = { point = "TOPLEFT", x = 40, y = -344 },
+    focustarget = { point = "TOPLEFT", x = 228, y = -300 }, -- beside the focus frame (180 wide), 8 apart
     boss = { point = "RIGHT", x = -40, y = 60 },
 }
 

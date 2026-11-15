@@ -39,6 +39,9 @@ local GROWTH = {
     { "LEFT_UP", L("Links, nach oben", "Left, up") },
 }
 
+-- Displays that are one row: the number of icons per row does not apply.
+local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
+
 local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
     local list = {
@@ -52,10 +55,6 @@ local function controls(name, ownOptions)
         { type = "slider", path = p .. "spacing", min = 0, max = 16, step = 1,
             label = L("Abstand", "Spacing"),
             desc = L("Abstand zwischen zwei Symbolen.", "Gap between two icons.") },
-        { type = "slider", path = p .. "perRow", min = 1, max = 20, step = 1,
-            label = L("Symbole pro Zeile", "Icons per row"),
-            desc = L("Anzahl der Symbole, nach der eine neue Zeile beginnt.",
-                "Number of icons after which a new row starts.") },
         { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
             label = L("Höchstzahl", "Maximum"),
             desc = L("Höchstzahl der Symbole; das Leistungsprofil kann sie weiter begrenzen.",
@@ -65,6 +64,12 @@ local function controls(name, ownOptions)
             desc = L("Legt fest, von welcher Ecke aus die Symbole wachsen.",
                 "Sets the corner the icons grow from.") },
     }
+    if not SINGLE_ROW[name] then
+        table.insert(list, 5, { type = "slider", path = p .. "perRow", min = 1, max = 20, step = 1,
+            label = L("Symbole pro Zeile", "Icons per row"),
+            desc = L("Anzahl der Symbole, nach der eine neue Zeile beginnt.",
+                "Number of icons after which a new row starts.") })
+    end
     if ownOptions then
         list[#list + 1] = { type = "header", label = L("Eigene Debuffs", "Own debuffs") }
         list[#list + 1] = { type = "toggle", path = p .. "ownFirst",
@@ -112,9 +117,9 @@ local PAGES = {
     { "debuffs", 20, L("Spieler-Debuffs", "Player debuffs"),
         L("Deine Debuffs mit Rahmen nach Bannart.", "Your debuffs with a border by dispel type.") },
     { "target", 30, L("Ziel: Debuffs", "Target: debuffs"),
-        L("Debuffs über dem Zielframe, deine eigenen zuerst.", "Debuffs above the target frame, yours first."), true },
+        L("Debuffs in einer Reihe über dem Zielframe, deine eigenen zuerst.", "Debuffs in one row above the target frame, yours first."), true },
     { "targetBuffs", 40, L("Ziel: Buffs", "Target: buffs"),
-        L("Buffs in Reihen über den Debuffs des Zielframes.", "Buffs in rows above the debuffs of the target frame.") },
+        L("Buffs in einer Reihe über den Debuffs des Zielframes.", "Buffs in one row above the debuffs of the target frame.") },
     { "focus", 50, L("Fokus", "Focus"),
         L("Debuffs über dem Fokusframe.", "Debuffs above the focus frame.") },
     { "boss", 60, L("Bosse", "Bosses"),

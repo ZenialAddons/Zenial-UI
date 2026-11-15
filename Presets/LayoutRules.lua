@@ -59,7 +59,7 @@ local ROLE = {
     TANK = function(o)
         o.pw, o.ph = 280, 60
         if o.style ~= "tactical" then
-            o.half = 90
+            o.half = 100 -- the procs (97 wide to each side) stay clear of the aura rows above the target frame
         end
         if o.noMiddle or o.style == "raid" then
             o.pw, o.ph = 240, 56

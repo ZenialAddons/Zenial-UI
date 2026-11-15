@@ -45,6 +45,10 @@ local function obstacles(L, o)
                 local w, h = Presets.Size(id, o.role, 3)
                 local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
                 list[#list + 1] = { l - GAP, b - GAP, r + GAP, t + GAP }
+                local reserve = Presets.AuraReserve(id)
+                if reserve then -- the aura rows of target and focus above the frame
+                    list[#list + 1] = { l - GAP, t, r + GAP, t + reserve * (e.scale or 1) + GAP }
+                end
             end
         end
         spaces[i] = { W = W, H = H, hudL = (W - CW) / 2 + 4, hudR = (W + CW) / 2 - 4, list = list }
@@ -204,7 +208,8 @@ local function place(o)
     if healerRaid then
         cs = min(cs, 0.75)
         local raidHalf = Presets.Size("raid", o.role, 3) * o.raidScale / 2
-        cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), cdTop, raidHalf + 10 + 158 * cs, fy + o.th + o.tch + 6
+        cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), cdTop, raidHalf + 10 + 158 * cs,
+            fy + o.th + Presets.AuraReserve("target") + 2 -- above the aura rows of the target
         cdHidden = flag(o.noMiddle)
     elseif o.cdMode == "player" and not o.classic then
         cs = max(0.5, min(cs, snap((HUD_HALF - (-fl) - 8) / 316)))
@@ -213,14 +218,16 @@ local function place(o)
     bottom("cooldowns1", cd1x, cd1y, { scale = scaled(cs), hidden = cdHidden })
     bottom("cooldowns2", cd2x, cd2y, { scale = scaled(cs), hidden = cdHidden })
 
-    -- pet and focus above the player frame (left of the reserved column) or at the top
+    -- pet and focus above the player frame (left of the reserved column) or at the top; the focus target stands
+    -- beside the focus frame, narrower where the party frames stand in the centre
+    local totW = o.partyMode == "centre" and 96 or Presets.Size("focustarget")
     if o.classic then
         local reserve = max(select(2, Presets.Size("party", o.role)) * o.partyScale,
             select(2, Presets.Size("raid", o.role, 1)) * o.raidScale)
-        local y = topY + reserve + 12
+        local y = topY + reserve + 12 + Presets.AuraReserve("focus") -- the aura rows of the focus take the room above
         put("focus", "TOPLEFT", "hud", 16, -y, { w = o.focusW, h = o.focusH })
         put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + 2), { w = o.focusW })
-        put("focustarget", "TOPLEFT", "hud", 16, -(y + o.focusH + 22), { hidden = flag(not o.focusTargetShow) })
+        put("focustarget", "TOPLEFT", "hud", 16 + o.focusW + 8, -y, { w = totW, hidden = flag(not o.focusTargetShow) })
     else
         local y = fy + o.ph + 4
         if healerRaid and not cdHidden then
@@ -228,24 +235,37 @@ local function place(o)
         elseif healerRaid then
             y = cdTop
         end
-        bottom("pet", fl + 60, y, { hidden = noPet })
-        bottom("castbar_pet", fl + 60, y + 30, { hidden = noPet })
-        y = y + 44
+        -- the cast bar of a frame hangs directly below it: pet bar (10 high) and 2 apart, then the pet
+        bottom("castbar_pet", fl + 60, y, { hidden = noPet })
+        bottom("pet", fl + 60, y + 12, { hidden = noPet })
+        y = y + 12 + 28 + 4
         if o.focusTop then
-            local fyTop = 16
+            local fyTop = Presets.AuraReserve("focus") + 8 -- room for the aura rows above the frame
+            local fxTop = 190
             if not o.raidHide and o.raidMode == "left" then
-                fyTop = 24 + select(2, Presets.Size("raid", o.role, 1)) * o.raidScale
+                -- beside the raid frames (the widest bracket), at the top
+                fxTop = max(fxTop, 16 + Presets.Size("raid", o.role, 3) * o.raidScale + 8)
             end
-            put("focus", "TOPLEFT", "hud", 190, -fyTop, { w = o.focusW, h = o.focusH })
-            put("castbar_focus", "TOPLEFT", "hud", 190, -(fyTop + o.focusH + 2), { w = o.focusW })
-            put("focustarget", "TOPLEFT", "hud", 190, -(fyTop + o.focusH + 22), { hidden = flag(not o.focusTargetShow) })
+            put("focus", "TOPLEFT", "hud", fxTop, -fyTop, { w = o.focusW, h = o.focusH })
+            put("castbar_focus", "TOPLEFT", "hud", fxTop, -(fyTop + o.focusH + 2), { w = o.focusW })
+            put("focustarget", "TOPLEFT", "hud", fxTop + o.focusW + 8, -fyTop, { w = totW, hidden = flag(not o.focusTargetShow) })
         else
             -- left of the reserved column, and left of the party frames when they stand beside it
+            -- the focus target beside the frame (when shown) belongs to the cluster: it stays clear of the reserved
+            -- column (150) or of the party frames as well
             local limit = o.partyMode == "centre" and -(160 + partyW + 10) or -156
-            local fx = min(fl + o.focusW / 2, limit - o.focusW / 2)
-            bottom("focus", fx, y, { w = o.focusW, h = o.focusH })
-            bottom("castbar_focus", fx, y + o.focusH + 2, { w = o.focusW })
-            bottom("focustarget", fx - o.focusW / 2 + 60, y + o.focusH + 20, { hidden = flag(not o.focusTargetShow) })
+            local besides = o.focusTargetShow and 8 + totW or 0
+            -- the whole cluster stays inside the narrowest HUD: the frame gives way when it would not
+            local fw = min(o.focusW, limit + EDGE - besides)
+            local fx = min(fl + fw / 2, limit - fw / 2 - besides)
+            -- the focus cast bar directly below the frame, the focus target beside it (right, or left when the
+            -- focus stands at the right); the aura rows of the focus take the room above the frame
+            bottom("castbar_focus", fx, y, { w = fw })
+            y = y + 16 + 2
+            bottom("focus", fx, y, { w = fw, h = o.focusH })
+            local side = fx > 0 and -1 or 1
+            bottom("focustarget", fx + side * (fw / 2 + 8 + totW / 2), y, { w = totW,
+                hidden = flag(not o.focusTargetShow) })
         end
     end
 
@@ -269,7 +289,15 @@ local function place(o)
     end
 
     -- boss frames and the player's aura displays
-    put("boss", "BOTTOMRIGHT", "hud", -100, 240, { scale = scaled(o.bossScale) })
+    -- above the aura rows of the target, which reach beside the boss frames at the narrowest HUD
+    local bossY = 240
+    if not o.classic then
+        bossY = max(bossY, fy + o.th + Presets.AuraReserve("target") + 4)
+    end
+    if healerRaid and not cdHidden then
+        bossY = max(bossY, cd2y + 76 * cs + 4) -- the second cooldown group stands in the same corner
+    end
+    put("boss", "BOTTOMRIGHT", "hud", -100, bossY, { scale = scaled(o.bossScale) })
     put("buffs", "TOPRIGHT", "screen", o.buffsX, o.buffsY)
     put("debuffs", "TOPRIGHT", "screen", o.buffsX, o.debuffsY)
 
