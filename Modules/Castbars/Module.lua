@@ -157,6 +157,16 @@ local function onSwitch(event, a1)
     end
 end
 
+-- The main talent tree changed: a bar that follows class and talents dresses again.
+local function onTree()
+    for i = 1, #M.list do
+        local bar = M.list[i]
+        if bar.zuiCfg and bar.zuiCfg.art == "auto" then
+            Cast.Style(bar, cfgOf(bar))
+        end
+    end
+end
+
 -- Creation --------------------------------------------------------------------------------------------------------------
 
 local function onHolderSize(key, w, h)
@@ -393,6 +403,7 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
     self:On("PLAYER_REGEN_ENABLED", ensureBossLater)
     self:On("ZUI_SETTING_CHANGED", onForeignSetting)
+    self:On("ZUI_TREE_CHANGED", onTree)
     for event in pairs(SWITCH) do
         self:On(event, onSwitch)
     end

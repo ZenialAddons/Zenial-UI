@@ -4,6 +4,7 @@ local C, E, D, Pixel, Anim = ns.C, ns.E, ns.D, ns.Pixel, ns.Anim
 local L = ns.L
 
 local px = Pixel.px
+local Art = ns.CB.Art -- themed look (Art.lua); a bar without a theme is the plain bar
 local GetTime = GetTime
 local issecret = C.secret
 
@@ -442,6 +443,9 @@ function Cast.SetUnit(bar, unit)
         return
     end
     E.UnitEvents(bar, bar.zuiOwner, unit, EVENTS, onEvent)
+    if bar.zuiCfg and bar.zuiCfg.art == "auto" then
+        Cast.Style(bar) -- "auto" depends on whether this is the player's bar
+    end
     Cast.Refresh(bar, true)
 end
 
@@ -490,8 +494,9 @@ local function textSize(bar)
 end
 
 local function styleText(bar)
-    D.font(bar.zuiName, "strong", textSize(bar), "theme")
-    D.font(bar.zuiTime, "number", (bar.zuiH or 20) < 14 and "tiny" or "small", "theme")
+    local outline = Art.Outline(bar)
+    D.font(bar.zuiName, "strong", textSize(bar), outline)
+    D.font(bar.zuiTime, "number", (bar.zuiH or 20) < 14 and "tiny" or "small", outline)
 end
 
 local function paintBorder(bar)
@@ -510,7 +515,21 @@ local function layout(bar)
     local side = cfg.icon
     body:ClearAllPoints()
     icon:ClearAllPoints()
-    if side == "left" or side == "right" then
+    local shift = Art.IconShift(bar)
+    if (side == "left" or side == "right") and shift > 0 then
+        -- themed: the channel stays where it is, the icon steps out of the way of the end piece
+        icon:SetSize2(h)
+        icon:Show()
+        if side == "left" then
+            body:SetPoint("TOPLEFT", bar, "TOPLEFT", h, 0)
+            body:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+            icon:SetPoint("TOPRIGHT", body, "TOPLEFT", -shift, 0)
+        else
+            body:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+            body:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -h, 0)
+            icon:SetPoint("TOPLEFT", body, "TOPRIGHT", shift, 0)
+        end
+    elseif side == "left" or side == "right" then
         icon:SetSize2(h)
         icon:Show()
         if side == "left" then
@@ -531,10 +550,12 @@ local function layout(bar)
         local width = ns.Theme.edgeWidth
         lead = lead + px(type(width) == "number" and width or 2)
     end
+    Art.Unscale(bar) -- the layout below is made at scale 1; Art.Apply scales the bar again
     sb:ClearAllPoints()
     sb:SetPoint("TOPLEFT", body, "TOPLEFT", lead, -px(1))
     sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1), px(1))
     over:SetAllPoints(sb)
+    Art.Apply(bar)
 
     -- right side: shield first, the time left of it; the name takes what remains
     local reserve = px(3)
@@ -567,7 +588,11 @@ end
 
 local function refreshColors(bar)
     local cfg, c = bar.zuiCfg, bar.zuiColors
-    local list = { { "ca", cfg.colorCast, "caObj" }, { "ch", cfg.colorChannel, "chObj" }, { "sh", cfg.colorShielded, "shObj" } }
+    -- a themed fill is not tinted: the colours of cast and channel are white, only "cannot be interrupted" tints it
+    local white = { 1, 1, 1 }
+    local themed = Art.Theme(bar) ~= nil
+    local list = { { "ca", themed and white or cfg.colorCast, "caObj" }, { "ch", themed and white or cfg.colorChannel, "chObj" },
+        { "sh", cfg.colorShielded, "shObj" } }
     for i = 1, #list do
         local key, value, objectKey = list[i][1], list[i][2], list[i][3]
         local rgb = c[key]
@@ -589,6 +614,9 @@ function Cast.Style(bar, cfg)
     end
     if state == "cast" or state == "channel" then
         Cast.Refresh(bar, false)
+    elseif state == nil then
+        local ca = bar.zuiColors.ca
+        D.barColor(bar.zuiBar, ca[1], ca[2], ca[3]) -- the resting colour follows the look (themed: white)
     end
 end
 
@@ -596,11 +624,17 @@ end
 function Cast.SetSize(bar, w, h)
     bar.zuiH = h or bar.zuiH
     if w then
+        bar.zuiW = w
         bar:SetSize(w, bar.zuiH)
     else
         bar:SetHeight(bar.zuiH)
     end
+    local before = bar.zuiArtTheme
     layout(bar)
+    if bar.zuiArtTheme ~= before then
+        Cast.Style(bar) -- the size took the theme on or off: colours and texts follow
+        return
+    end
     styleText(bar)
 end
 
@@ -623,6 +657,7 @@ function Cast.Create(parent, cfg, extra)
     local bar = CreateFrame("Frame", nil, parent)
     bar.zuiCfg, bar.zuiOwner, bar.zuiOnIdle = cfg, extra.owner or "castbars", extra.onIdle
     bar.zuiH = cfg.height or 20
+    bar.zuiW = cfg.width
     bar.zuiColors = { ca = { 1, 1, 1 }, ch = { 1, 1, 1 }, sh = { 1, 1, 1 } }
     bar.zuiTick = function()
         onTick(bar)

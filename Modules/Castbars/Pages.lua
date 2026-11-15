@@ -22,8 +22,31 @@ local TITLE = {
     pet = L("Begleiter", "Pet"), boss = L("Bosse", "Bosses"),
 }
 
+local THEME_NAME = {
+    fire = L("Feuer", "Fire"), frost = L("Frost", "Frost"), arcane = L("Arkan", "Arcane"), holy = L("Heilig", "Holy"),
+    shadow = L("Schatten", "Shadow"), fel = L("Teufelsfeuer", "Fel fire"), lunar = L("Mond", "Lunar"),
+    nature = L("Natur", "Nature"), thunder = L("Gewitter", "Thunder"), earth = L("Erde", "Earth"),
+    water = L("Wasser", "Water"), steel = L("Stahl", "Steel"), blood = L("Blut", "Blood"), poison = L("Gift", "Poison"),
+}
+
+-- Plain, (player bar: by class and talents) and the themes of the art data.
+local function styleValues(key)
+    local values = { { "plain", L("Schlicht", "Plain") } }
+    if key == "player" then
+        values[#values + 1] = { "auto", L("Automatisch", "Automatic"), L("Nach Klasse und Talenten.", "By class and talents.") }
+    end
+    local data = ns.CastArt
+    for _, id in ipairs(data and data.order or {}) do
+        values[#values + 1] = { id, THEME_NAME[id] or id }
+    end
+    return values
+end
+
 local function controls(key)
     local base = "modules.castbars." .. key .. "."
+    local function themed()
+        return CB.Art.Chosen(key == "player", ns.DB.Get(base .. "art")) ~= nil
+    end
     local out = {
         { type = "toggle", path = base .. "enabled",
             label = L("Castbar anzeigen", "Show cast bar") },
@@ -40,6 +63,9 @@ local function controls(key)
         desc = L("Das Symbol ist so groß wie die Höhe.", "The icon is as large as the height.") }
     local more = {
         { type = "header", label = L("Anzeige", "Display") },
+        { type = "select", path = base .. "art",
+            label = L("Stil", "Style"),
+            values = styleValues(key) },
         { type = "select", path = base .. "icon",
             label = L("Zaubersymbol", "Spell icon"),
             values = { { "left", L("Links", "Left") }, { "right", L("Rechts", "Right") },
@@ -56,9 +82,11 @@ local function controls(key)
                 "The bar turns red and briefly shows \"Interrupted\" or \"Failed\".") },
         { type = "header", label = L("Farben", "Colours") },
         { type = "color", path = base .. "colorCast", alpha = false,
-            label = L("Farbe: Zauber", "Colour: cast") },
+            label = L("Farbe: Zauber", "Colour: cast"),
+            desc = L("Nur im Stil Schlicht.", "Only in the plain style."), disabled = themed },
         { type = "color", path = base .. "colorChannel", alpha = false,
-            label = L("Farbe: Kanalisierung", "Colour: channel") },
+            label = L("Farbe: Kanalisierung", "Colour: channel"),
+            desc = L("Nur im Stil Schlicht.", "Only in the plain style."), disabled = themed },
         { type = "color", path = base .. "colorShielded", alpha = false,
             label = L("Farbe: nicht unterbrechbar", "Colour: uninterruptible") },
     }

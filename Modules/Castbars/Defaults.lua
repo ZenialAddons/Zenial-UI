@@ -18,6 +18,7 @@ local function bar(over)
         showName = true, showTime = true, showShield = true,
         colorCast = color("accent"), colorChannel = color("info"), colorShielded = color("muted"),
         flashOnInterrupt = true,
+        art = "plain", -- "plain" | "auto" (player bar: by class and talents) | a theme id of ns.CastArt
     }
     for key, value in pairs(over or {}) do
         t[key] = value
@@ -27,7 +28,7 @@ end
 
 CB.defaults = {
     emphasizeEnemy = false,
-    player = bar(),
+    player = bar({ art = "auto" }),
     target = bar({ width = 240, height = 16 }),
     focus = bar({ width = 180, height = 16 }),
     pet = bar({ enabled = false, width = 120, height = 10, icon = "none", showTime = false }),

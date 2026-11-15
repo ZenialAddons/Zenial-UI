@@ -7,7 +7,7 @@ ns.Situation = Situation
 
 local ROLES = { TANK = true, HEALER = true, DAMAGER = true }
 local started = false
-local announced = { current = nil, role = nil }
+local announced = { current = nil, role = nil, tree = nil, treeClass = nil }
 
 -- Classic tree roles, unverified for Forever. The three trees of a class are identified by the skill line id the
 -- trait API reports per tree group (TraitGroupDisplayInfo.skillLineID), never by the localized name. The ids are the
@@ -28,6 +28,16 @@ local DEFENSIVE_STANCE = 18 -- shapeshift form id of the defensive stance (unver
 local RAGE, ENERGY = 1, 3 -- Enum.PowerType values, also compared by token below
 local ROLE_GAP = 10 -- seconds between two announced role changes
 
+-- Tree order of the classic talent window (name of the tree in TREES). The trait API lists the groups in an order
+-- that is not guaranteed, so a tree with a known skill line id is placed by this table; for the other classes the
+-- API order is used (unverified).
+local TREE_ORDER = {
+    WARRIOR = { "arms", "fury", "protection" }, PALADIN = { "holy", "protection", "retribution" },
+    PRIEST = { "discipline", "holy", "shadow" }, SHAMAN = { "elemental", "enhancement", "restoration" },
+    DRUID = { "balance", "feral", "restoration" },
+}
+
+local mainTree -- index (1..3) of the tree with the most points at the last talent read, nil when unknown
 local talentState = "none" -- last read: "decided", "feral", "tie" or "none" (no points, API absent or unreadable)
 local talentCache, talentDirty = nil, true
 local lastRoleAt, roleTimer, forceRole
@@ -111,6 +121,7 @@ end
 -- Tree with the most spent points -> role. nil: API absent or unreadable, no points, tie, unknown tree, or Feral.
 function Situation.InferFromTalents()
     talentState = "none"
+    mainTree = nil
     local class = playerClass()
     if not class or not (TREES[class] or DAMAGE_ONLY[class]) then
         return nil
@@ -130,6 +141,17 @@ function Situation.InferFromTalents()
     end
     if total <= 0 then
         return nil
+    end
+    if not tie then
+        mainTree = bestIndex
+        local order, known = TREE_ORDER[class], TREES[class] and skills[bestIndex] and TREES[class][skills[bestIndex]]
+        if order and known then
+            for i = 1, #order do
+                if order[i] == known[1] then
+                    mainTree = i
+                end
+            end
+        end
     end
     if DAMAGE_ONLY[class] then
         talentState = "decided"
@@ -212,6 +234,16 @@ local function talentRole()
     return talentCache
 end
 
+-- The player's class and the index (1, 2 or 3, order of the talent window) of the tree with the most points; the
+-- index is nil when unknown (no points, tie, API absent). Uses the cached talent read; ZUI_TREE_CHANGED fires when
+-- the index changes.
+function Situation.MainTree()
+    if talentDirty then
+        talentRole()
+    end
+    return playerClass(), mainTree
+end
+
 -- Order: manual setting, assigned group role, own specialization, talent points, heuristic, default.
 local function detectRole()
     local manual = DB.Char().role
@@ -285,7 +317,12 @@ function Situation.Refresh()
     local _, class = C.guard("situation.class", UnitClass, "player")
     Situation.class = C.plain(class) or Situation.class
     Situation.current = detectSituation()
+    talentRole() -- keeps the main tree current even when an earlier step decides the role
     Situation.role, Situation.source = detectRole()
+    if announced.tree ~= mainTree or announced.treeClass ~= Situation.class then
+        announced.tree, announced.treeClass = mainTree, Situation.class
+        E.Fire("ZUI_TREE_CHANGED", mainTree)
+    end
     if announced.current ~= Situation.current or announced.role ~= Situation.role then
         E.AfterCombat("zui_situation", announce)
     end

@@ -102,6 +102,7 @@ Modules\ActionBars\Pages.lua
 Modules\ActionBars\Module.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
+Modules\Castbars\Art.lua
 Modules\Castbars\Cast.lua
 Modules\Castbars\Blizzard.lua
 Modules\Castbars\Pages.lua
