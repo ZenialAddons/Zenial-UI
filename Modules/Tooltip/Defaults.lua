@@ -26,6 +26,8 @@ TT.defaults = {
     cursorDir = "right",
     cursorX = 16,
     cursorY = 16,
+    -- seconds a tooltip stays after the pointer left its unit (0: it closes at once)
+    closeAfter = 0,
     hideInCombat = false,
     combatModifier = "shift",
     showTarget = true,

@@ -18,11 +18,18 @@ local POINTS = { [true] = { [true] = "TOPLEFT", [false] = "TOPRIGHT" }, [false] 
 
 local driver
 local followTip, followOwner
+-- followWorld: the tooltip belongs to the game world (owner UIParent); followUnit: a unit was under the pointer for it;
+-- leftAt: when the pointer was first seen to have left (the unit is gone, or the client started to fade the tooltip)
+local followWorld, followUnit, leftAt
+-- the highest alpha the tooltip had while followed: a lower one means the client fades it (a tooltip another addon
+-- keeps translucent is not taken for a fading one)
+local fullAlpha
 -- what the tooltip was placed for last: pointer, scale, size and the four settings
 local lx, ly, ls, lw, lh, lside, ldir, lox, loy
 
 local function stopFollow()
     followTip, followOwner, lx = nil, nil, nil
+    followWorld, followUnit, leftAt, fullAlpha = false, false, nil, nil
     if driver then
         driver:Hide()
     end
@@ -63,13 +70,53 @@ local function place(tip, cfg)
     tip:SetPoint(POINTS[below][toRight], ui, "BOTTOMLEFT", toRight and px + ox or px - ox, below and py - oy or py + oy)
 end
 
+-- Seconds a tooltip stays after the pointer left (setting closeAfter; 0 closes it at once).
+local function closeAfter(cfg)
+    local v = cfg.closeAfter
+    if type(v) ~= "number" or v ~= v or v < 0 then
+        return 0
+    end
+    return v
+end
+
+-- One pass while a tooltip placed through the default anchor is shown, in every position mode. The client fades such a
+-- tooltip out some time after the pointer left; here it closes after the time that is set: counted from the moment the
+-- unit under the pointer is gone (a tooltip of the world) or the client has started the fade (any other). At the
+-- cursor the tooltip is placed as well.
 local function step()
     local tip, cfg = followTip, TT.Active()
-    if not tip or not cfg or cfg.anchor ~= "cursor" or not tip:IsShown() or tip:GetOwner() ~= followOwner then
+    if not tip or not cfg or not tip:IsShown() or tip:GetOwner() ~= followOwner then
         stopFollow()
         return
     end
-    place(tip, cfg)
+    local left = false
+    if followWorld then
+        if _G.UnitExists("mouseover") == true then
+            followUnit = true
+        elseif followUnit then
+            left = true
+        end
+    end
+    local alpha = tip:GetAlpha()
+    if not fullAlpha or alpha > fullAlpha then
+        fullAlpha = alpha
+    elseif not left and alpha < fullAlpha - 0.01 then
+        left = true
+    end
+    if left then
+        local now = _G.GetTime()
+        leftAt = leftAt or now
+        if now - leftAt >= closeAfter(cfg) then
+            tip:Hide()
+            stopFollow()
+            return
+        end
+    else
+        leftAt = nil
+    end
+    if cfg.anchor == "cursor" then
+        place(tip, cfg)
+    end
 end
 
 local function onUpdate()
@@ -87,8 +134,12 @@ local function startFollow(tooltip, parent)
         driver:SetScript("OnUpdate", onUpdate)
     end
     followTip, followOwner, lx = tooltip, parent, nil
+    followWorld, followUnit, leftAt, fullAlpha = parent == _G.UIParent, false, nil, nil
     driver:Show()
-    place(tooltip, TT.Cfg())
+    local cfg = TT.Cfg()
+    if cfg and cfg.anchor == "cursor" then
+        place(tooltip, cfg)
+    end
 end
 
 local function atHolder(tooltip, holder)
@@ -118,10 +169,12 @@ function TT.OnDefaultAnchor(tooltip, parent)
     if not cfg or type(tooltip) ~= "table" then
         return
     end
-    if cfg.anchor == "cursor" and parent ~= nil then
-        C.guard("tooltip.anchor", startFollow, tooltip, parent)
-    elseif cfg.anchor == "fixed" and TT.holder then
+    if cfg.anchor == "fixed" and TT.holder then
         C.guard("tooltip.anchor", atHolder, tooltip, TT.holder)
+    end
+    -- every position: the driver closes the tooltip in time, and places it at the cursor
+    if parent ~= nil then
+        C.guard("tooltip.anchor", startFollow, tooltip, parent)
     end
 end
 
