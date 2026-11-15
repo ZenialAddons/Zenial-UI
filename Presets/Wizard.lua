@@ -1,0 +1,310 @@
+local ADDON, ns = ...
+
+local C, E, D, DB, L, Presets = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Presets
+local Kit = ns.Config.Kit
+
+-- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The six steps are
+-- built in WizardSteps.lua. Nothing is created before the first Begin; until "Fertig" no setting or layout is written
+-- and nothing of the Blizzard interface is replaced.
+
+local Setup = { choice = nil, step = 1, steps = {} }
+ns.Setup = Setup
+
+local STEPS = 6
+local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 860, 560, 64, 60, 24
+Setup.WIDTH, Setup.HEIGHT = WIDTH, HEIGHT
+
+local ui -- the frames, nil before the first Begin
+
+function Setup.StepTitles()
+    return { L("Stil", "Style"), L("Rolle", "Role"), L("Spielmodus", "Play mode"), L("Größe", "Size"),
+        L("Bildschirm", "Screen"), L("Zusammenfassung", "Summary") }
+end
+
+local function laterHint()
+    ns.Print(L("Der Einrichtungsassistent bleibt zu. Mit /zui setup oder im Dashboard der Einstellungen startest du ihn jederzeit.",
+        "The setup assistant stays closed. Start it any time with /zui setup or from the dashboard of the settings."))
+end
+
+-- Choice ---------------------------------------------------------------------------------------------------------
+
+-- True when the active profile already holds saved changes (a new profile is then the safer target).
+function Setup.ProfileHasChanges()
+    local saved = ZenialUIDB and ZenialUIDB.profiles and ZenialUIDB.profiles[DB.profileName]
+    return type(saved) == "table" and next(saved) ~= nil
+end
+
+-- Lowers the size step until the four layouts of the choice are valid at the screen.
+function Setup.Fit()
+    local c = Setup.choice
+    while c.sizeStep > 1 and not Presets.CheckChoice(c) do
+        c.sizeStep = c.sizeStep - 1
+    end
+end
+
+-- A step changes only the pending choice, never the database.
+function Setup.Choose(field, value)
+    local c = Setup.choice
+    if not c then
+        return
+    end
+    c[field] = value
+    if field == "style" or field == "role" or field == "hudAspect" then
+        Setup.Fit()
+    end
+    Setup.Refresh()
+end
+
+-- Window ------------------------------------------------------------------------------------------------------------
+
+local function build()
+    local frame = CreateFrame("Frame", "ZenialUISetup", ns.Root)
+    frame:SetSize(WIDTH, HEIGHT)
+    frame:SetPoint("CENTER", ns.Root, "CENTER", 0, 0)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetToplevel(true)
+    frame:SetMovable(true)
+    frame:SetClampedToScreen(true)
+    frame:EnableMouse(true)
+    frame:EnableKeyboard(true)
+    frame:Hide()
+    D.panel(frame, { surface = "bg", alpha = 1 })
+    ui = { frame = frame, containers = {}, objects = {}, pills = {}, buttons = {} }
+
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    header:SetHeight(HEADER_H)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function()
+        frame:StartMoving()
+    end)
+    header:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+    end)
+    local mark = header:CreateTexture(nil, "OVERLAY")
+    D.setIcon(mark, "zenial")
+    mark:SetSize(28, 28)
+    mark:SetPoint("TOPLEFT", header, "TOPLEFT", PAD, -16)
+    local brand = Kit.Text(header, "strong", "title", "text")
+    brand:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 38, -12)
+    brand:SetText("ZENIAL UI")
+    local sub = Kit.Text(header, "body", "small", "muted")
+    sub:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 38, -34)
+    sub:SetText(L("Einrichtung", "Setup"))
+    ui.stepText = Kit.Text(header, "body", "small", "muted", "RIGHT")
+    ui.stepText:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD, -14)
+    for i = 1, STEPS do
+        local pill = header:CreateTexture(nil, "ARTWORK")
+        pill:SetSize(34, 4)
+        pill:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD - (STEPS - i) * 40, -38)
+        ui.pills[i] = pill
+    end
+    local line = D.line(frame)
+    line:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER_H)
+    line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H)
+
+    local footer = CreateFrame("Frame", nil, frame)
+    footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    footer:SetHeight(FOOTER_H)
+    local fline = D.line(frame)
+    fline:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, FOOTER_H)
+    fline:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, FOOTER_H)
+    ui.note = Kit.Text(footer, "body", "small", "warning")
+    ui.note:SetPoint("LEFT", footer, "LEFT", PAD + 200, 0)
+    ui.note:SetPoint("RIGHT", footer, "RIGHT", -PAD - 260, 0)
+    ui.note:SetText("")
+    local b = ui.buttons
+    b.back = Kit.Button(footer)
+    b.skip = Kit.Button(footer)
+    b.later = Kit.Button(footer)
+    b.next = Kit.Button(footer)
+    b.back:Configure({ label = L("Zurück", "Back"), run = function()
+        Setup.Back()
+    end })
+    b.skip:Configure({ label = L("Überspringen", "Skip"), run = function()
+        Setup.Skip()
+    end })
+    b.later:Configure({ label = L("Später", "Later"), run = function()
+        Setup.Later()
+    end })
+    b.back.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
+    b.skip.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
+    b.next.frame:SetPoint("RIGHT", footer, "RIGHT", -PAD, 0)
+    b.later.frame:SetPoint("RIGHT", b.next.frame, "LEFT", -10, 0)
+
+    frame:SetScript("OnKeyDown", function(self, key)
+        local handled = false
+        if key == "ESCAPE" then
+            -- another window that closes on Escape (the settings) goes first; the next Escape reaches the wizard
+            if not Setup.OtherSpecialFrame() then
+                handled = true
+                Setup.Later()
+            end
+        elseif key == "ENTER" or key == "NUMPADENTER" then
+            handled = true
+            Setup.Next()
+        end
+        if self.SetPropagateKeyboardInput then
+            C.call(self.SetPropagateKeyboardInput, self, not handled)
+        end
+    end)
+    frame:SetScript("OnHide", function()
+        E.OffAll("setup")
+    end)
+end
+
+function Setup.OtherSpecialFrame()
+    for i = 1, #UISpecialFrames do
+        local other = _G[UISpecialFrames[i]]
+        if other and other ~= (ui and ui.frame) and other.IsShown and other:IsShown() then
+            return true
+        end
+    end
+    return false
+end
+
+-- Shows the container of the current step, building it on first use, and updates header and footer.
+function Setup.Refresh()
+    if not ui or not Setup.choice then
+        return
+    end
+    local n = Setup.step
+    local titles = Setup.StepTitles()
+    ui.stepText:SetText(string.format(L("Schritt %d von %d: %s", "Step %d of %d: %s"), n, STEPS, titles[n]))
+    for i = 1, STEPS do
+        local r, g, b = D.color(i <= n and "accent" or "lineStrong")
+        ui.pills[i]:SetColorTexture(r, g, b, 1)
+        local container = ui.containers[i]
+        if container then
+            container:SetShown(i == n)
+        end
+    end
+    if not ui.containers[n] then
+        local container = CreateFrame("Frame", nil, ui.frame)
+        container:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", PAD, -(HEADER_H + 12))
+        container:SetPoint("BOTTOMRIGHT", ui.frame, "BOTTOMRIGHT", -PAD, FOOTER_H + 8)
+        ui.containers[n] = container
+        ui.objects[n] = Setup.steps[n](container)
+    end
+    ui.containers[n]:Show()
+    ui.objects[n]:Refresh()
+    local b = ui.buttons
+    b.back.frame:SetShown(n > 1)
+    b.skip.frame:SetShown(n == 1)
+    b.next:Configure({ label = n == STEPS and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
+        Setup.Next()
+    end })
+    Setup.RefreshNote()
+end
+
+-- The combat note of the last step; follows PLAYER_REGEN_DISABLED / PLAYER_REGEN_ENABLED while the window is open.
+function Setup.RefreshNote()
+    if not ui then
+        return
+    end
+    ui.note:SetText(Setup.step == STEPS and C.inCombat() and L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
+        "You are in combat: the interface is activated after combat.") or "")
+end
+
+function Setup.Go(n)
+    Setup.step = math.max(1, math.min(STEPS, n))
+    Setup.Refresh()
+end
+
+function Setup.Back()
+    if Setup.step > 1 then
+        Setup.Go(Setup.step - 1)
+    end
+end
+
+function Setup.Next()
+    if Setup.step < STEPS then
+        Setup.Go(Setup.step + 1)
+    else
+        Setup.Finish()
+    end
+end
+
+-- Public API -----------------------------------------------------------------------------------------------------------
+
+function Setup.IsOpen()
+    return ui ~= nil and ui.frame:IsShown() == true
+end
+
+function Setup.Close()
+    if ui and ui.frame:IsShown() then
+        ui.frame:Hide()
+    end
+end
+
+function Setup.Begin()
+    if not ui then
+        build()
+    end
+    if not Setup.choice then
+        Setup.choice = Presets.Suggest()
+        if Setup.ProfileHasChanges() then
+            Setup.choice.target = "newProfile" -- the safer target, preselected in the summary
+        end
+    end
+    Setup.step = 1
+    ui.frame:Show()
+    E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
+    E.On("PLAYER_REGEN_ENABLED", Setup.RefreshNote, "setup")
+    Setup.Refresh()
+    return true
+end
+
+-- "Später": the Blizzard interface stays, nothing is written.
+function Setup.Later()
+    Setup.choice = nil
+    Setup.Close()
+    laterHint()
+end
+
+-- Applies the choice, marks the setup done and starts the modules (they wait for the end of combat themselves).
+function Setup.Finish()
+    local choice = Setup.choice
+    if not choice then
+        return false
+    end
+    local report = Presets.Apply(choice)
+    if not report.ok then
+        ns.Print(L("Die Einrichtung konnte nicht angewendet werden.", "The setup could not be applied."))
+        return false
+    end
+    local combat = C.inCombat()
+    DB.Char().setupDone = true
+    ns.Modules.EnableAll()
+    Setup.report = report
+    Setup.choice = nil
+    Setup.Close()
+    ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen, den Layout-Editor findest du dort unter „Layouts“.",
+        "Done. Type /zui for the settings; the layout editor is on the “Layouts” page there."))
+    if combat then
+        ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
+            "You are in combat: the interface is activated after combat."))
+    end
+    return true
+end
+
+-- "Überspringen": the detected suggestion as it is.
+function Setup.Skip()
+    Setup.choice = Presets.Suggest()
+    return Setup.Finish()
+end
+
+function Setup.Frame()
+    return ui and ui.frame
+end
+
+function Setup.UI()
+    return ui
+end
+
+ns.Slash.Register("setup", function()
+    Setup.Begin()
+end, "Einrichtungsassistent öffnen", "Open the setup assistant")

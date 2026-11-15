@@ -1,0 +1,131 @@
+local ADDON, ns = ...
+
+-- Layout presets, part 1: names, the item catalogue and the geometry helpers. The presets themselves are generated in
+-- Layouts.lua, checked in Check.lua, applied in Apply.lua. Coordinates are root units (1080 high at size step 2).
+
+local Presets = { built = {}, builtCount = 0 }
+ns.Presets = Presets
+
+Presets.STYLES = { "modern", "minimal", "tactical", "raid", "classic" }
+Presets.SITUATIONS = { "solo", "party", "raid", "pvp" }
+Presets.ROLES = { "TANK", "HEALER", "DAMAGER" }
+
+local function set(list)
+    local out = {}
+    for _, v in ipairs(list) do
+        out[v] = true
+    end
+    return out
+end
+Presets.isStyle, Presets.isSituation, Presets.isRole = set(Presets.STYLES), set(Presets.SITUATIONS), set(Presets.ROLES)
+
+-- Same factors as Design/Pixel.lua (general.sizeStep 1..4); the root is 1080 / factor units high.
+Presets.SIZE_FACTOR = { 0.85, 1.0, 1.15, 1.3 }
+
+-- The area around the character that stays free: 300 x 340 root units, centred 30 units above the screen centre.
+Presets.RESERVE = { w = 300, h = 340, lift = 30 }
+
+-- Which layout item belongs to which module (the preset omits the items of a module that does not exist), the
+-- default size, and whether the layout may change the size (w/h overrides reach the module through onSize).
+-- Sizes are the largest the item takes with the defaults: a cooldown group with 16 spells in two rows, the boss
+-- holder with five bosses, the class bar with all three components, the aura displays full.
+local ITEMS = {
+    player = { "unitframes", 240, 52, true }, target = { "unitframes", 240, 52, true },
+    targettarget = { "unitframes", 120, 28, true }, pet = { "unitframes", 120, 28, true },
+    focus = { "unitframes", 180, 40, true }, focustarget = { "unitframes", 120, 28, true },
+    boss = { "unitframes", 200, 216, false },
+    party = { "groupframes" }, raid = { "groupframes" },
+    actionbar1 = { "actionbars", 476, 36 }, actionbar2 = { "actionbars", 476, 36 },
+    actionbar3 = { "actionbars", 476, 36 }, actionbar4 = { "actionbars", 36, 476 },
+    actionbar5 = { "actionbars", 36, 476 },
+    castbar_player = { "castbars", 260, 22, true }, castbar_target = { "castbars", 240, 16, true },
+    castbar_focus = { "castbars", 180, 16, true }, castbar_pet = { "castbars", 120, 10, true },
+    buffs = { "auras", 316, 60 }, debuffs = { "auras", 316, 76 },
+    classbar = { "classbar", 180, 60 },
+    cooldowns1 = { "cooldowns", 316, 76 }, cooldowns2 = { "cooldowns", 316, 76 }, procs = { "cooldowns", 194, 44 },
+    xpbar = { "databars", 960, 8, true }, repbar = { "databars", 960, 8, true },
+    petxpbar = { "databars", 320, 6, true },
+}
+Presets.ITEMS = ITEMS
+
+-- The layout's own limits for resizable items (the modules' minSize and maxSize).
+local LIMITS = { unitframes = { 80, 20, 480, 120 }, castbars = { 80, 6, 600, 60 }, databars = { 80, 3, 3840, 60 } }
+Presets.LIMITS = LIMITS
+
+-- Drawing order and the "must not overlap" set (everything of the brief; tooltip and bars 6 to 8 are not placed).
+Presets.ORDER = { "xpbar", "repbar", "petxpbar", "actionbar1", "actionbar2", "actionbar3", "actionbar4", "actionbar5",
+    "castbar_player", "castbar_target", "castbar_focus", "castbar_pet", "player", "target", "targettarget", "pet",
+    "focus", "focustarget", "boss", "party", "raid", "classbar", "procs", "cooldowns1", "cooldowns2", "buffs",
+    "debuffs" }
+
+-- Group frame sizes of the role styles (GroupFrames/Roles.lua): party { w, h }, raid by bracket small, medium, large.
+local GROUP = {
+    HEALER = { party = { 170, 52 }, raid = { { 92, 46 }, { 84, 42 }, { 72, 34 } } },
+    TANK = { party = { 150, 42 }, raid = { { 82, 38 }, { 74, 34 }, { 64, 28 } } },
+    DAMAGER = { party = { 140, 38 }, raid = { { 78, 36 }, { 70, 32 }, { 62, 26 } } },
+}
+local COLUMNS = { 2, 5, 8 } -- groups of five in the brackets 10, 25 and 40 players
+local SPACING = 3
+Presets.BRACKETS = 3
+
+function Presets.GroupSizes(role)
+    return GROUP[role] or GROUP.DAMAGER
+end
+
+-- Unscaled holder size of an item: party and raid depend on the role style (and the raid on the bracket 1..3).
+function Presets.Size(id, role, bracket)
+    if id == "party" then
+        local p = Presets.GroupSizes(role).party
+        return p[1], 5 * p[2] + 4 * SPACING
+    elseif id == "raid" then
+        local r = Presets.GroupSizes(role).raid[bracket or 3]
+        local n = COLUMNS[bracket or 3]
+        return n * r[1] + (n - 1) * SPACING, 5 * r[2] + 4 * SPACING
+    end
+    local item = ITEMS[id]
+    return item[2], item[3]
+end
+
+-- True when the module of the item exists. Replaceable for tests.
+function Presets.HasModule(moduleId)
+    return ns.Modules ~= nil and ns.Modules.Get(moduleId) ~= nil
+end
+
+function Presets.ModuleOf(id)
+    return ITEMS[id] and ITEMS[id][1]
+end
+
+function Presets.Resizable(id)
+    return ITEMS[id] ~= nil and ITEMS[id][4] == true
+end
+
+-- Geometry -----------------------------------------------------------------------------------------------------------
+
+-- The root and the HUD canvas for a physical resolution, a HUD aspect and a size step (Design/Pixel.lua).
+function Presets.Space(width, height, hudAspect, sizeStep)
+    local factor = Presets.SIZE_FACTOR[sizeStep or 2] or 1
+    local W = width * 1080 / (height * factor)
+    local H = 1080 / factor
+    local CW = W
+    if hudAspect == "21:9" then
+        CW = math.min(W, H * 21 / 9)
+    elseif hudAspect ~= "full" then
+        CW = math.min(W, H * 16 / 9)
+    end
+    return W, H, CW
+end
+
+-- Left, bottom, right, top of a placed item in root units. `entry` is the preset entry; `w`, `h` the unscaled size.
+function Presets.Rect(entry, w, h, W, H, CW)
+    local FX, FY = ns.Layout.FX, ns.Layout.FY
+    local scale = entry.scale or 1
+    local ew, eh = (entry.w or w) * scale, (entry.h or h) * scale
+    local left, width = 0, W
+    if entry.anchor ~= "screen" then
+        left, width = (W - CW) / 2, CW
+    end
+    local x0 = left + FX[entry.point] * width + entry.x
+    local y0 = FY[entry.point] * H + entry.y
+    local l, b = x0 - FX[entry.point] * ew, y0 - FY[entry.point] * eh
+    return l, b, l + ew, b + eh
+end

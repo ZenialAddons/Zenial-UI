@@ -1,0 +1,324 @@
+local ADDON, ns = ...
+
+-- Layout presets, part 3: positions from the options of LayoutRules.lua, lazy building and registration.
+-- Keys are "<style>:<situation>:<ROLE>". Nothing is built at load: Presets.Ensure builds one key on first need
+-- (Layout.presets answers unknown keys through Ensure, so a layout's base is built when it is first read).
+
+local Presets, Layout = ns.Presets, ns.Layout
+
+local floor, min, max = math.floor, math.min, math.max
+
+local HUD_HALF = 664   -- half the HUD canvas at the narrowest supported screen (16:10, size step 4)
+local TOP_LIMIT = 270  -- the central column ends below the reserved area at the smallest root (831 high)
+
+local function snap(v)
+    return floor(v * 20) / 20
+end
+
+local function flag(v)
+    if v then
+        return true
+    end
+end
+
+local function scaled(v)
+    if v ~= 1 then
+        return v
+    end
+end
+
+-- Builds the item table of one option set.
+local function place(o)
+    local L = {}
+    local function put(id, point, anchor, x, y, extra)
+        local e = { point = point, anchor = anchor, x = floor(x + 0.5), y = floor(y + 0.5) }
+        if extra then
+            for k, v in pairs(extra) do
+                e[k] = v
+            end
+        end
+        L[id] = e
+        return e
+    end
+    local function bottom(id, x, y, extra)
+        return put(id, "BOTTOM", "hud", x, y, extra)
+    end
+    local healerRaid = o.situation == "raid" and o.role == "HEALER"
+    local tactical = o.castMode == "tactical"
+    local noPet = flag(not o.petShow)
+
+    -- data bars and action bars
+    bottom("xpbar", 0, 0, { w = o.dbW })
+    bottom("repbar", 0, 10, { w = o.dbW })
+    bottom("petxpbar", 0, 20, { hidden = flag(not o.petXp) })
+    for i = 1, 3 do
+        local x, y = 0, 28 + (i - 1) * 38
+        if healerRaid and i <= 2 then
+            x, y = i == 1 and -240 or 240, 28
+        end
+        bottom("actionbar" .. i, x, y, { hidden = flag(i > o.bars or (healerRaid and i == 3)) })
+    end
+    put("actionbar4", "RIGHT", "screen", -12, 0, { hidden = flag(not o.sideBars) })
+    put("actionbar5", "RIGHT", "screen", -52, 0, { hidden = flag(not o.sideBars) })
+
+    -- rows of the central block: bars, castbars, frames
+    local barTop = healerRaid and 64 or 28 + (o.bars - 1) * 38 + 36
+    local castH = max(22, o.tch)
+    local castY = barTop + 4
+    local fy = castY + castH + 2
+    local px, tx
+    local partyW = Presets.Size("party", o.role) * o.partyScale
+    if healerRaid then
+        local half = Presets.Size("raid", o.role, 3) * o.raidScale / 2
+        fy = 70
+        px, tx = -(half + 8 + o.pw / 2), half + 8 + o.tw / 2
+    elseif o.partyMode == "centre" then
+        px, tx = -(160 + partyW + 10 + o.pw / 2), 160 + o.tw / 2
+    else
+        px, tx = -(o.half + o.pw / 2), o.half + o.tw / 2
+    end
+
+    local fl = px - o.pw / 2 -- left edge of the player frame: the pet and focus stack starts here
+    local topY = 0
+    if o.classic then
+        -- player, target and target of target at the top left, the party below
+        put("player", "TOPLEFT", "hud", 16, -16, { w = o.pw, h = o.ph })
+        put("target", "TOPLEFT", "hud", 16 + o.pw + 8, -16, { w = o.tw, h = o.th })
+        put("targettarget", "TOPLEFT", "hud", 16 + o.pw + o.tw + 16, -16, { w = o.totW, h = o.totH,
+            hidden = flag(not o.totShow) })
+        put("castbar_target", "TOPLEFT", "hud", 16 + o.pw + 8, -(16 + o.th + 4), { w = o.tw, h = 16 })
+        put("pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4), { hidden = noPet })
+        put("castbar_pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4 + 30), { hidden = noPet })
+        topY = 16 + o.ph + 4 + 28 + 14
+    else
+        put("player", "BOTTOM", "hud", px, fy, { w = o.pw, h = o.ph })
+        put("target", "BOTTOM", "hud", tx, fy, { w = o.tw, h = o.th })
+        put("targettarget", "BOTTOM", "hud", tx + o.tw / 2 + 8 + o.totW / 2, fy, { w = o.totW, h = o.totH,
+            hidden = flag(not o.totShow) })
+        if healerRaid then
+            bottom("castbar_player", px, fy + o.ph + 2, { w = o.pw })
+            bottom("castbar_target", tx, fy + o.th + 2, { w = o.tw, h = o.tch })
+        elseif tactical then
+            local half = o.partyMode == "centre" and 150 or o.half
+            bottom("castbar_target", 0, castY, { w = min(o.tcw, 2 * half), h = o.tch })
+            bottom("castbar_player", px, castY, { w = min(o.pw, 260) })
+        else
+            bottom("castbar_player", 0, castY, { w = o.castW })
+            bottom("castbar_target", tx, castY, { w = o.tw, h = o.tch })
+        end
+    end
+
+    -- class bar, procs and cooldown groups
+    local colX, colY = 0, fy
+    if healerRaid then
+        colX, colY = px, 142
+    elseif o.classic then
+        bottom("castbar_player", 0, castY, { w = 260 })
+        colY = castY + 24
+    end
+    bottom("classbar", colX, colY)
+    local procY = colY + 62
+    local procScale = 0.85
+    if not healerRaid then
+        procScale = min(1, snap((TOP_LIMIT - procY) / 44))
+    end
+    bottom("procs", colX, procY, { scale = scaled(procScale) })
+    local cs = o.cdScale
+    local cdTop = procY + 44 * procScale + 4
+    local cd1x, cd1y, cd2x, cd2y = -(246 + 158 * cs), 28, 246 + 158 * cs, 28
+    local cdHidden = flag(not o.cdShow)
+    if healerRaid then
+        cs = min(cs, 0.75)
+        local raidHalf = Presets.Size("raid", o.role, 3) * o.raidScale / 2
+        cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), cdTop, raidHalf + 10 + 158 * cs, fy + o.th + o.tch + 6
+        cdHidden = flag(o.noMiddle)
+    elseif o.cdMode == "player" and not o.classic then
+        cs = max(0.5, min(cs, snap((HUD_HALF - (-fl) - 8) / 316)))
+        cd1x, cd1y = fl - 8 - 158 * cs, fy
+    end
+    bottom("cooldowns1", cd1x, cd1y, { scale = scaled(cs), hidden = cdHidden })
+    bottom("cooldowns2", cd2x, cd2y, { scale = scaled(cs), hidden = cdHidden })
+
+    -- pet and focus above the player frame (left of the reserved column) or at the top
+    if o.classic then
+        local reserve = max(select(2, Presets.Size("party", o.role)) * o.partyScale,
+            select(2, Presets.Size("raid", o.role, 1)) * o.raidScale)
+        local y = topY + reserve + 12
+        put("focus", "TOPLEFT", "hud", 16, -y, { w = o.focusW, h = o.focusH })
+        put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + 2), { w = o.focusW })
+        put("focustarget", "TOPLEFT", "hud", 16, -(y + o.focusH + 22), { hidden = flag(not o.focusTargetShow) })
+    else
+        local y = fy + o.ph + 4
+        if healerRaid and not cdHidden then
+            y = cdTop + 76 * cs + 4
+        elseif healerRaid then
+            y = cdTop
+        end
+        bottom("pet", fl + 60, y, { hidden = noPet })
+        bottom("castbar_pet", fl + 60, y + 30, { hidden = noPet })
+        y = y + 44
+        if o.focusTop then
+            local fyTop = 16
+            if not o.raidHide and o.raidMode == "left" then
+                fyTop = 24 + select(2, Presets.Size("raid", o.role, 1)) * o.raidScale
+            end
+            put("focus", "TOPLEFT", "hud", 190, -fyTop, { w = o.focusW, h = o.focusH })
+            put("castbar_focus", "TOPLEFT", "hud", 190, -(fyTop + o.focusH + 2), { w = o.focusW })
+            put("focustarget", "TOPLEFT", "hud", 190, -(fyTop + o.focusH + 22), { hidden = flag(not o.focusTargetShow) })
+        else
+            -- left of the reserved column, and left of the party frames when they stand beside it
+            local limit = o.partyMode == "centre" and -(160 + partyW + 10) or -156
+            local fx = min(fl + o.focusW / 2, limit - o.focusW / 2)
+            bottom("focus", fx, y, { w = o.focusW, h = o.focusH })
+            bottom("castbar_focus", fx, y + o.focusH + 2, { w = o.focusW })
+            bottom("focustarget", fx - o.focusW / 2 + 60, y + o.focusH + 20, { hidden = flag(not o.focusTargetShow) })
+        end
+    end
+
+    -- group frames: the party at the left of the HUD (below the raid when both show), healers near the centre
+    local top = 16
+    if o.classic then
+        top = topY
+    elseif not o.raidHide and not o.partyHide then
+        top = 24 + select(2, Presets.Size("raid", o.role, 1)) * o.raidScale
+    end
+    if o.partyMode == "centre" then
+        bottom("party", -(160 + partyW / 2), castY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+    else
+        put("party", "TOPLEFT", "hud", o.classic and 16 or o.partyX, -top, { scale = scaled(o.partyScale),
+            hidden = flag(o.partyHide) })
+    end
+    if o.raidMode == "centre" then
+        put("raid", "BOTTOM", "hud", 0, 70, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
+    else
+        put("raid", "TOPLEFT", "screen", 16, -16, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
+    end
+
+    -- boss frames and the player's aura displays
+    put("boss", "BOTTOMRIGHT", "hud", -100, 240, { scale = scaled(o.bossScale) })
+    put("buffs", "TOPRIGHT", "screen", o.buffsX, o.buffsY)
+    put("debuffs", "TOPRIGHT", "screen", o.buffsX, o.debuffsY)
+    return L
+end
+
+-- Drops what equals the item default, what the item cannot take and the items of modules that do not exist.
+local function finish(L)
+    for id, e in pairs(L) do
+        local item = Presets.ITEMS[id]
+        if not Presets.HasModule(item[1]) then
+            L[id] = nil
+        else
+            if not item[4] then
+                e.w, e.h = nil, nil
+            else
+                local w, h = Presets.Size(id)
+                if e.w == w then
+                    e.w = nil
+                end
+                if e.h == h then
+                    e.h = nil
+                end
+                local lim = Presets.LIMITS[item[1]]
+                if e.w then
+                    e.w = min(lim[3], max(lim[1], e.w))
+                end
+                if e.h then
+                    e.h = min(lim[4], max(lim[2], e.h))
+                end
+            end
+            if e.scale == 1 then
+                e.scale = nil
+            end
+        end
+    end
+    return L
+end
+
+function Presets.Parse(key)
+    if type(key) ~= "string" then
+        return nil
+    end
+    local style, situation, role = string.match(key, "^(%a+):(%a+):(%u+)$")
+    if style and Presets.isStyle[style] and Presets.isSituation[situation] and Presets.isRole[role] then
+        return style, situation, role
+    end
+end
+
+-- The 60 keys: style, situation, role.
+function Presets.Keys()
+    local keys = {}
+    for _, style in ipairs(Presets.STYLES) do
+        for _, situation in ipairs(Presets.SITUATIONS) do
+            for _, role in ipairs(Presets.ROLES) do
+                keys[#keys + 1] = style .. ":" .. situation .. ":" .. role
+            end
+        end
+    end
+    return keys
+end
+
+-- Generates the table of a key without registering it; nil for an invalid key.
+function Presets.Generate(key)
+    local style, situation, role = Presets.Parse(key)
+    if not style then
+        return nil
+    end
+    return finish(place(Presets.Options(style, situation, role)))
+end
+
+-- The table of a key for reading (checks, previews): the registered one, else a generated copy that is not
+-- registered, so looking at a preset does not add it to the layout system.
+function Presets.Get(key)
+    return rawget(Layout.presets, key) or Presets.Generate(key)
+end
+
+-- Builds and registers one key on first need.
+function Presets.Ensure(key)
+    local existing = rawget(Layout.presets, key)
+    if existing then
+        return existing
+    end
+    local tbl = Presets.Generate(key)
+    if not tbl then
+        return nil
+    end
+    Layout.RegisterPreset(key, tbl)
+    Presets.built[key] = true
+    Presets.builtCount = Presets.builtCount + 1
+    return tbl
+end
+
+-- Builds the bases of the layouts of the active profile (only those that are preset keys).
+function Presets.EnsureProfile()
+    local layouts = ns.DB.profile and ns.DB.profile.layouts
+    if not layouts then
+        return 0
+    end
+    local n = 0
+    for _, layout in pairs(layouts) do
+        if Presets.Parse(layout.base) and Presets.Ensure(layout.base) then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- Forgets every built key (tests, or after a module appeared) and removes them from the layout system.
+function Presets.Reset()
+    for key in pairs(Presets.built) do
+        rawset(Layout.presets, key, nil)
+        Presets.built[key] = nil
+    end
+    Presets.builtCount = 0
+end
+
+-- Unknown keys of Layout.presets are answered by Ensure, so the first reader of a base builds it.
+setmetatable(Layout.presets, { __index = function(_, key)
+    if type(key) == "string" then
+        return Presets.Ensure(key)
+    end
+end })
+
+ns.E.On("ZUI_PROFILE_CHANGED", function()
+    Presets.EnsureProfile()
+end, "presets")
