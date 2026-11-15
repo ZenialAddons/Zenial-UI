@@ -2,13 +2,16 @@ local ADDON, ns = ...
 
 local C, D, UF, Pixel = ns.C, ns.D, ns.UF, ns.Pixel
 
-local UnitClass, UnitIsPlayer = UnitClass, UnitIsPlayer
+local UnitClass, UnitIsPlayer, UnitGUID, GetTime = UnitClass, UnitIsPlayer, UnitGUID, GetTime
 local secret = C.secret
 local px = Pixel.px
 
 -- Portrait: nothing, the class icon, or a model of the unit. Models are refreshed on the portrait events;
 -- SetUnit needs a declassified unit identity (unverified in game), so it goes through a guard and the class
--- icon takes over when it fails.
+-- icon takes over when it fails. SetUnit restarts the model's animation, so a full update (frames without unit
+-- events get one four times a second) only sets the unit again when it is another unit.
+
+local UNKNOWN_GAP = 5 -- seconds between two model refreshes while the unit's identity cannot be read
 
 local ATLAS = {}
 for _, class in ipairs({ "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROGUE", "MAGE", "WARLOCK", "HUNTER" }) do
@@ -54,11 +57,21 @@ local function createModel(frame)
     return model
 end
 
+-- The readable identity of the unit, or nil.
+local function identity(unit)
+    local guid = C.guard("uf.portrait.guid", UnitGUID, unit)
+    if guid == nil or secret(guid) then
+        return nil
+    end
+    return guid
+end
+
 local function refreshModel(frame)
     if frame.zuiPortraitStyle ~= "model" or not frame.zuiPortraitModelOn then
         return
     end
     local model = frame.zuiPortraitModel or createModel(frame)
+    frame.zuiPortraitGuid, frame.zuiPortraitAt = identity(frame.unit), GetTime()
     if C.guard("uf.portrait.model", modelUnit, model, frame.unit) == true then
         showModel(frame, true)
     else
@@ -75,6 +88,17 @@ local function full(frame)
     classIcon(frame, frame.unit)
     frame.zuiPortraitModelOn = style == "model"
     if style == "model" then
+        local model = frame.zuiPortraitModel
+        if model and model:IsShown() then
+            local guid = identity(frame.unit)
+            if guid then
+                if guid == frame.zuiPortraitGuid then
+                    return -- the same unit: the running animation is left alone
+                end
+            elseif frame.zuiPortraitAt and GetTime() - frame.zuiPortraitAt < UNKNOWN_GAP then
+                return
+            end
+        end
         refreshModel(frame)
     else
         showModel(frame, false)
@@ -104,6 +128,7 @@ UF.Element("portrait", {
         local style = UF.PortraitStyle(frame)
         frame.zuiPortraitStyle = style
         frame.zuiPortraitKey = nil
+        frame.zuiPortraitGuid, frame.zuiPortraitAt = nil, nil
         frame.zuiPortrait:SetShown(style ~= "none")
         if frame.zuiPortraitModel and style ~= "model" then
             frame.zuiPortraitModel:Hide()
