@@ -2,35 +2,49 @@ local ADDON, ns = ...
 
 local C, E, DB, L, CD = ns.C, ns.E, ns.DB, ns.L, ns.CD
 
--- The cooldown module: up to four cooldown groups and the central proc display. No secure frames, so the module
+-- The cooldown module: up to four cooldown groups and the alert row (procs and short-lived hints). No secure frames, so the module
 -- switches off without a reload: OnDisable hides everything and the module registry removes every event.
 local M = ns.Modules.New("cooldowns", {
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
-    desc = L("Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine zentrale Anzeige für Procs.",
-        "Cooldown groups with spell icons, class templates and a central display for procs."),
+    desc = L("Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe für Procs und Resets.",
+        "Cooldown groups with spell icons, class templates and an alert row for procs and resets."),
     group = "combat",
     default = true,
 })
 ns.Cooldowns = M
 
 local KEY_PASS, KEY_SPELLS, KEY_WORLD = "zui_cooldowns_pass", "zui_cooldowns_spells", "zui_cooldowns_world"
+local KEY_VIEWER = "zui_cooldowns_viewer"
 
 -- Everything the module owns lives here; tests read it through M.State().
-local state = { active = false, dormant = false, editorOpen = false, previewing = false, procEvents = false }
+local state = { active = false, dormant = false, editorOpen = false, previewing = false, procEvents = false,
+    castFrame = nil }
 function M.State()
     return state
 end
 
 -- Updates ------------------------------------------------------------------------------------------------------------------
 
--- One pass over every visible icon, at most once per frame however many events came in.
+-- One pass over every visible icon, at most once per frame however many events came in. The alerts go first: a reset
+-- is known by the time an icon reports ready.
 local function pass()
     if state.active then
+        CD.AlertsPass()
         CD.UpdateGroups()
     end
 end
 
-local function onCooldown()
+-- The one handler of both cooldown events.
+local function onCooldown(event)
+    if event == "SPELL_UPDATE_CHARGES" then
+        CD.AlertsChargeEvent()
+    end
+    E.NextFrame(KEY_PASS, pass)
+end
+
+-- UNIT_SPELLCAST_SUCCEEDED of the player (unit event on a frame of its own, so no other unit reaches it).
+local function onCast(...)
+    CD.AlertsCast(...)
     E.NextFrame(KEY_PASS, pass)
 end
 
@@ -57,6 +71,8 @@ local function refreshSpells()
             CD.RebuildGroup(g)
         end
     end
+    CD.Watch.Refresh()
+    CD.AlertsDirty()
 end
 
 local function onSpells()
@@ -74,7 +90,20 @@ local function refreshWorld()
 end
 
 local function onWorld()
+    -- cooldowns may have been reset by the zone change: nothing running before counts
+    CD.AlertsReset()
     E.NextFrame(KEY_WORLD, refreshWorld)
+end
+
+-- The client's cooldown manager has its data (static, class and specialisation).
+local function refreshViewer()
+    if state.active then
+        CD.Watch.Refresh()
+    end
+end
+
+local function onViewer()
+    E.NextFrame(KEY_VIEWER, refreshViewer)
 end
 
 -- Procs ---------------------------------------------------------------------------------------------------------------------
@@ -163,12 +192,21 @@ function M:OnEnable()
     initClass()
     CD.StartGroups()
     syncProcs()
+    CD.AlertsStart()
+    CD.Watch.Refresh()
     for _, event in ipairs(COOLDOWN_EVENTS) do
         self:On(event, onCooldown)
     end
     for _, event in ipairs(SPELL_EVENTS) do
         self:On(event, onSpells)
     end
+    -- unknown events are refused quietly (pcall inside the registration)
+    self:On("COOLDOWN_VIEWER_DATA_LOADED", onViewer)
+    self:On("ZUI_WATCH_CHANGED", CD.AlertsDirty)
+    if not state.castFrame then
+        state.castFrame = CreateFrame("Frame")
+    end
+    E.UnitEvents(state.castFrame, M.id, "player", { "UNIT_SPELLCAST_SUCCEEDED" }, onCast)
     self:On("PLAYER_ENTERING_WORLD", onWorld)
     self:On("ZUI_EDITOR", onEditor)
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
@@ -186,6 +224,8 @@ function M:OnDisable()
     CD.SetProcPreview(false)
     CD.StopGroups()
     CD.ProcsStop()
+    CD.AlertsStop()
+    CD.Watch.Clear()
 end
 
 -- Settings ---------------------------------------------------------------------------------------------------------------------
@@ -193,6 +233,7 @@ end
 local function fullRefresh()
     initClass()
     CD.StartGroups()
+    CD.Watch.Refresh()
     syncProcs()
     if CD.ProcState.on then
         CD.ProcsStyle()
@@ -211,6 +252,9 @@ function M:OnSettings(path)
     local n, key = string.match(path, "^modules%.cooldowns%.groups%.(%d)%.([^%.]+)")
     if n then
         CD.GroupSetting(tonumber(n), key)
+        if key == "enabled" or key == "spells" then
+            CD.Watch.Refresh()
+        end
         return
     end
     key = string.match(path, "^modules%.cooldowns%.procs%.(.+)$")

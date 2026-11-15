@@ -140,15 +140,59 @@ local function showGlow(icon)
     C_Timer.After(GLOW_SECONDS, icon.zuiEnd)
 end
 
--- Cooldown went from active to ready: one flash and, with the glow knob, a short accent glow. No sound.
+-- Cooldown went from active to ready: with the notification service the effect is its "ready" notification (quiet while
+-- a reset was just reported for the spell); without it one flash and, with the glow knob, a short accent glow. The
+-- per-group switch stays in charge either way. Two reports in the same frame (end of the cooldown and end of the
+-- recharge) count once.
 local function ready(icon, cfg)
     if cfg.flashOnReady ~= true then
+        return
+    end
+    local now = GetTime()
+    if icon.zuiReadyAt == now then
+        return
+    end
+    icon.zuiReadyAt = now
+    local id = icon.zuiSpell
+    if CD.NotifyFire("ready", icon, id, CD.ResetRecent ~= nil and CD.ResetRecent(id) or false) then
         return
     end
     Anim.flash(icon.zuiFlash, FLASH_SECONDS)
     showGlow(icon)
 end
 CD.ReadyFeedback = ready
+
+-- The first icon of the spell that a group shows right now, or nil.
+function CD.ShownIcon(id)
+    for n = 1, CD.GROUPS do
+        local g = CD.groups[n]
+        if g and g.on then
+            for i = 1, g.count do
+                local icon = g.icons[i]
+                if icon.zuiSpell == id and icon.zuiVis ~= false and icon:IsShown() then
+                    return icon
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- A recharge ended (all charges back): ready feedback on every icon of the spell that a group shows.
+function CD.ReadyForSpell(id)
+    for n = 1, CD.GROUPS do
+        local g = CD.groups[n]
+        local cfg = g and g.on and CD.Cfg(n)
+        if cfg then
+            for i = 1, g.count do
+                local icon = g.icons[i]
+                if icon.zuiSpell == id and icon.zuiVis ~= false and icon:IsShown() then
+                    ready(icon, cfg)
+                end
+            end
+        end
+    end
+end
 
 -- Update --------------------------------------------------------------------------------------------------------------------
 

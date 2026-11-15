@@ -2,30 +2,30 @@ local ADDON, ns = ...
 
 local L, Schema, CD = ns.L, ns.Schema, ns.CD
 
--- Settings pages of the cooldown module: the module page, a page for the proc display, and per group a page with
+-- Settings pages of the cooldown module: the module page, a page for the alert row, and per group a page with
 -- the scalar options (the spell lists have their own pages in Editor.lua). Every default under modules.cooldowns
 -- has exactly one control here; the spell lists are stored maps and are edited on the list pages.
 
 Schema.Page({ id = "cooldowns", order = 50, icon = "cooldowns", module = "cooldowns",
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
-    desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine zentrale Proc-Anzeige.",
-        "Up to four cooldown groups with spell icons, class templates and a central proc display.") })
+    desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe.",
+        "Up to four cooldown groups with spell icons, class templates and an alert row.") })
 
 Schema.Add("cooldowns", {
     { type = "text",
-        text = L("Die Gruppen und die Proc-Anzeige haben eigene Unterseiten.",
-            "The groups and the proc display have pages of their own.") },
+        text = L("Die Gruppen und die Hinweisreihe haben eigene Unterseiten.",
+            "The groups and the alert row have pages of their own.") },
 })
 
 Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "cooldowns", module = "cooldowns",
-    title = L("Procs", "Procs"),
-    desc = L("Zeigt aktivierte Zauber groß in der Bildmitte.",
-        "Shows activated spells large in the centre of the screen.") })
+    title = L("Hinweisreihe", "Alert row"),
+    desc = L("Zeigt Procs und zurückgesetzte Abklingzeiten als Symbole in der Bildmitte.",
+        "Shows procs and reset cooldowns as icons in the centre of the screen.") })
 
 Schema.Add("cooldowns.procs", {
-    { type = "header", label = L("Proc-Anzeige", "Proc display") },
+    { type = "header", label = L("Hinweisreihe", "Alert row") },
     { type = "toggle", path = "modules.cooldowns.procs.enabled",
-        label = L("Proc-Anzeige verwenden", "Use the proc display") },
+        label = L("Hinweisreihe verwenden", "Use the alert row") },
     { type = "slider", path = "modules.cooldowns.procs.size", min = 24, max = 96, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
     { type = "slider", path = "modules.cooldowns.procs.max", min = 1, max = 8, step = 1,

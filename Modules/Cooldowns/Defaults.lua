@@ -170,3 +170,46 @@ CD.KEY_CHARGES = "cooldowns.charges"
 CD.KEY_CHARGE_DURATION = "cooldowns.chargeDuration"
 CD.KEY_OVERLAY = "cooldowns.overlay"
 CD.KEY_BOOK = "cooldowns.book"
+
+CD.KEY_ALERTS = "cooldowns.alerts"
+CD.KEY_WATCH = "cooldowns.watch"
+CD.KEY_NOTIFY = "cooldowns.notify"
+CD.KEY_FX = "cooldowns.fx"
+
+-- Notification helpers --------------------------------------------------------------------------------------------------
+-- The shared service (ns.Notify, ns.FX) is looked up at call time and may be missing: every helper then does nothing.
+
+local logged = {}
+
+-- pcall without a breaker: a failing notification never switches anything off. Each key logs its first three failures.
+function CD.Safe(key, fn, ...)
+    local ok, a, b = pcall(fn, ...)
+    if ok then
+        return a, b
+    end
+    local n = (logged[key] or 0) + 1
+    logged[key] = n
+    if n <= 3 then
+        C.LogFailure(key, a)
+    end
+    return nil
+end
+
+-- True when the notification of this kind applies to the spell. False without the service.
+function CD.NotifyOn(kind, id)
+    local N = ns.Notify
+    if type(N) ~= "table" or type(N.On) ~= "function" then
+        return false
+    end
+    return CD.Safe(CD.KEY_NOTIFY, N.On, kind, id) == true
+end
+
+-- Hands one event to the service. Returns true when the service took it (even if it chose to stay silent).
+function CD.NotifyFire(kind, target, id, silent)
+    local N = ns.Notify
+    if type(N) ~= "table" or type(N.Fire) ~= "function" or target == nil then
+        return false
+    end
+    CD.Safe(CD.KEY_NOTIFY, N.Fire, kind, target, { spellID = id, silent = silent == true })
+    return true
+end
