@@ -23,6 +23,11 @@ ns.MinimapMod = M
 -- right action bars follow it, it does not follow them); a post-hook of that puts the own anchor back. The cluster is
 -- scaled itself (SetScaleBase): Edit Mode's own minimap size scales the container inside it (SetEditModeScale), never the
 -- cluster, and the own frames follow the effective scale of the map (MM.Rescale).
+-- Known limit: while the cluster counts as default-positioned, Blizzard takes the space above its right action bars
+-- from MinimapCluster:GetBottom() (EditModeManagerFrameMixin:GetRightActionBarTopLimit, UpdateRightActionBarPositions)
+-- and scales MultiBarRight with it. With the minimap placed low on the right and Blizzard's right bars shown (the own
+-- action bars off) that space can reach zero or less and Blizzard calls SetScale with it. No guard: keep the minimap
+-- high, or let ZENIAL UI's action bars replace Blizzard's.
 MM.system = ns.Systems.New({
     id = "minimap", title = L("Minimap", "Minimap"), group = "interface",
     place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = 0 }, -- where Blizzard's layouts put it

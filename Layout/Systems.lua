@@ -18,6 +18,9 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --  - The points (and the scale) the frame had before ZenialUI took it, or the latest ones Blizzard gave it since, are
 --    put back with the Base methods when the element goes off.
 --  - Everything is guarded with its own breaker key per system.
+-- A system may also size its frame: `fit(frame, holder)` runs after every anchor and after every call of a hook with
+-- `resize = true`, while the frame hangs on the holder (the quest tracker's height). `layout = { resizable, minSize =
+-- function(w, h), maxSize = function(w, h) }` makes the layout item resizable within limits.
 -- A system is described by
 --   id        the layout item id and the name of the system
 --   key       the prefix of the breaker keys (default "systems.<id>")
@@ -123,6 +126,8 @@ function Systems.New(spec)
             title = spec.title, group = spec.group or "interface", size = { lw, lh },
             default = { point = place.point, anchor = place.anchor, x = place.x, y = place.y },
             scalable = scalable, protected = true,
+            resizable = spec.layout and spec.layout.resizable, minSize = spec.layout and spec.layout.minSize(lw, lh),
+            maxSize = spec.layout and spec.layout.maxSize(lw, lh),
         }
     end
 
@@ -168,8 +173,21 @@ function Systems.New(spec)
         end
         f:ClearAllPointsBase()
         f:SetPointBase(corner, s.holder, corner, 0, 0)
+        if spec.fit then
+            C.guard(key .. ".fit", spec.fit, f, s.holder)
+        end
         done(f, true)
         return true
+    end
+
+    -- Anchors may be changed at once when the frame is not protected (read at run time); a protected frame (or one that
+    -- cannot be asked) waits for the end of combat.
+    local function movable(f)
+        if not C.inCombat() then
+            return true
+        end
+        local ok, protected = pcall(f.IsProtected, f)
+        return ok and protected == false
     end
 
     local function reapply()
@@ -201,7 +219,35 @@ function Systems.New(spec)
                 savedPoints = points
             end
         end
-        E.AfterCombat(taskKey .. "_moved", reapply)
+        if f and movable(f) then
+            reapply()
+        else
+            E.AfterCombat(taskKey .. "_moved", reapply)
+        end
+    end
+
+    -- Blizzard set the size of the frame (a post-hook of its height function): while the frame hangs on the holder, the
+    -- size the layout item gives it is put back (spec.fit).
+    local function resized()
+        if not s.active or savedPoints == nil or not spec.fit then
+            return
+        end
+        local f = frame()
+        if not f then
+            return
+        end
+        local points = C.guard(key .. ".read", readPoints, f)
+        if not points or not ours(points) then
+            return
+        end
+        local function run()
+            C.guard(key .. ".fit", spec.fit, f, s.holder)
+        end
+        if movable(f) then
+            run()
+        else
+            E.AfterCombat(taskKey .. "_fit", run)
+        end
     end
 
     local function install()
@@ -214,7 +260,7 @@ function Systems.New(spec)
                 local target = C.guard(key .. ".target." .. i, entry.target)
                 if type(target) == "table" and type(target[entry.name]) == "function" then
                     hooked[i] = C.guard(key .. ".hook." .. i, function()
-                        _G.hooksecurefunc(target, entry.name, moved)
+                        _G.hooksecurefunc(target, entry.name, entry.resize and resized or moved)
                         return true
                     end) == true
                 end
@@ -312,20 +358,36 @@ end
 
 -- Events ---------------------------------------------------------------------------------------------------------------------------
 
--- A frame that loads on demand or shows up late: every system that has not finished tries again.
-local function retry()
-    for i = 1, #Systems.list do
-        local s = Systems.list[i]
-        if s.on and not s.complete then
-            s.Refresh()
-        end
-    end
-end
-
 local function refreshAll()
     for i = 1, #Systems.list do
         if Systems.list[i].on then
             Systems.list[i].Refresh()
+        end
+    end
+end
+
+-- Blizzard's Edit Mode closes: after a saved drag Blizzard treats the moved systems as placed by the player (the tracker
+-- takes its Edit Mode height, the right action bars stop following the minimap), so every owned system is brought in line
+-- once (after combat when needed). Registered once; EventRegistry runs its callbacks isolated (securecallfunction).
+local exitRegistered = false
+local function registerExit()
+    if exitRegistered or type(_G.EventRegistry) ~= "table" or type(_G.EventRegistry.RegisterCallback) ~= "function" then
+        return
+    end
+    exitRegistered = C.guard("systems.exit", function()
+        _G.EventRegistry:RegisterCallback("EditMode.Exit", refreshAll, Systems)
+        return true
+    end) == true
+end
+registerExit()
+
+-- A frame that loads on demand or shows up late: every system that has not finished tries again.
+local function retry()
+    registerExit()
+    for i = 1, #Systems.list do
+        local s = Systems.list[i]
+        if s.on and not s.complete then
+            s.Refresh()
         end
     end
 end

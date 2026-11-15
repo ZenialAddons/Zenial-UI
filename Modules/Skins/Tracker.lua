@@ -16,16 +16,41 @@ local AREA = "tracker"
 -- is an Edit Mode system and a right managed frame (Blizzard_ObjectiveTracker.xml: RightManagedFrameTemplate,
 -- EditModeObjectiveTrackerSystemTemplate). In the default position the managed container puts it below the minimap
 -- (ManagedFrameContainerMixin:UpdateFrame, and the Layout of the container); Edit Mode anchors it in ApplySystemAnchor.
--- A post-hook of each puts the own anchor back (Layout/Systems.lua). The parent stays the container, the height stays
--- Blizzard's (ObjectiveTrackerContainerMixin:UpdateHeight), the scale stays 1: position only.
+-- A post-hook of each puts the own anchor back (Layout/Systems.lua). The parent stays the container, the scale stays 1.
+-- The height is the layout item's: while the tracker counts as default-positioned, ObjectiveTrackerContainerMixin:
+-- UpdateHeight sets it to the height of the managed container plus the offset of its first anchor (screen height minus
+-- the minimap, which would run past the bottom once the holder sits low). A post-hook of UpdateHeight (a method call
+-- from the container's UpdateFrame and RemoveManagedFrame and from ManageFramePositions) sets the height of the holder
+-- again (SetHeight is no Edit Mode override); Blizzard reads it back as GetHeight for the space of its modules, which is
+-- what is wanted. The item is resizable in height only (width pinned to the tracker's); its default is 360 (it ends above the damage meter's default place at 1080 high; taller trackers are set in the editor). The tracker
+-- is not protected in this build; the system checks IsProtected() at run time and only waits for the end of combat
+-- when it is.
+local TRACKER_MIN_H, TRACKER_MAX_H = 120, 2000
 SK.trackerSystem = ns.Systems.New({
     id = "tracker", title = SK.TITLES.tracker, group = "interface",
     place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = -260 }, -- below the minimap, at the right edge
-    size = { 260, 320 }, measure = { w = true }, scalable = false, corner = "TOPRIGHT",
+    size = { 260, 360 }, measure = { w = true }, scalable = false, corner = "TOPRIGHT",
+    layout = {
+        resizable = true,
+        minSize = function(w) return { w, TRACKER_MIN_H } end,
+        maxSize = function(w) return { w, TRACKER_MAX_H } end,
+    },
     path = "modules.skins.trackerLayout",
     find = function() return _G.ObjectiveTrackerFrame end,
+    fit = function(frame, holder)
+        local height, own, base = holder:GetHeight(), holder:GetEffectiveScale(), frame:GetEffectiveScale()
+        if type(height) == "number" and type(own) == "number" and type(base) == "number" and own > 0 and base > 0
+            and not C.secret(height) then
+            local wanted = height * own / base
+            local now = frame:GetHeight()
+            if type(now) ~= "number" or C.secret(now) or math.abs(now - wanted) > 0.01 then
+                frame:SetHeight(wanted)
+            end
+        end
+    end,
     hooks = {
         { target = function() return _G.ObjectiveTrackerFrame end, name = "ApplySystemAnchor" },
+        { target = function() return _G.ObjectiveTrackerFrame end, name = "UpdateHeight", resize = true },
         { target = function() return _G.RightManagedFrameContainer end, name = "UpdateFrame" },
         { target = function() return _G.RightManagedFrameContainer end, name = "Layout" },
     },
