@@ -92,6 +92,12 @@ function UF.Geometry(frame)
     geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
 end
 
+-- One-line frames: the width of the name and the room the level takes in front of it. The raid marker follows them.
+function UF.NameRoom(frame)
+    local level = frame.zuiLevelOn and 26 or 0
+    return math.max((frame.zuiGeo.barWidth - 8) * 0.55 - level, 20), level
+end
+
 -- Places the bars (the power bar disappears when the unit has no power) and lets the elements follow.
 function UF.LayoutBars(frame)
     local hb, pb, geo, cfg = frame.zuiHealth, frame.zuiPower, frame.zuiGeo, frame.zuiCfg
@@ -105,6 +111,9 @@ function UF.LayoutBars(frame)
         ph = height
     end
     geo.powerH = ph
+    -- two text lines need a health bar of at least 30; a 40 high frame with a power bar has one line
+    local healthH = frame.zuiH - geo.top - geo.bottom - (ph > 0 and ph + px(1) or 0)
+    geo.twoLine = frame.zuiH >= 40 and healthH >= 30
     hb:ClearAllPoints()
     hb:SetPoint("TOPLEFT", frame, "TOPLEFT", geo.barLeft, -geo.top)
     hb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom + (ph > 0 and ph + px(1) or 0))

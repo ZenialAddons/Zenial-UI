@@ -38,14 +38,27 @@ UF.Element("raidtarget", {
     end,
 
     Style = function(frame, cfg)
-        local tex = frame.zuiRaid
-        local size = math.min(18, math.max(10, math.floor(frame.zuiH * 0.4)))
-        tex:SetSize(size, size)
-        tex:ClearAllPoints()
-        tex:SetPoint("BOTTOM", frame, "TOP", 0, 1)
         if cfg.raidTarget ~= true then
-            tex:Hide()
+            frame.zuiRaid:Hide()
         end
+    end,
+
+    -- Inside the health bar, where no text sits: the space above the frame belongs to the aura rows of target and focus.
+    Layout = function(frame)
+        local geo, hb, tex = frame.zuiGeo, frame.zuiHealth, frame.zuiRaid
+        tex:ClearAllPoints()
+        if geo.twoLine then
+            -- bottom line, centred: the name runs along the top, the health text sits in the trailing corner
+            tex:SetSize(14, 14)
+            tex:SetPoint("BOTTOM", hb, "BOTTOM", 0, 2)
+            return
+        end
+        -- one line: behind the level and the name, in front of the health text
+        local size = math.min(14, math.max(10, math.floor(frame.zuiH * 0.4)))
+        local width, level = UF.NameRoom(frame)
+        local lead = geo.mirror and "RIGHT" or "LEFT"
+        tex:SetSize(size, size)
+        tex:SetPoint(lead, hb, lead, (4 + level + width + 3) * (geo.mirror and -1 or 1), 0)
     end,
 
     Preview = function(frame, fake)

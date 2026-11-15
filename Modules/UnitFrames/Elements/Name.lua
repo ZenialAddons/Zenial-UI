@@ -38,13 +38,19 @@ local function updateName(frame)
     setColor(frame, fs, "zuiNameRGB", D.color("text"))
 end
 
+-- The level sits on the health bar: the difficulty colour is lifted halfway to white, so a red level stays readable on
+-- the red bar of a hostile unit.
+local function onBar(r, g, b)
+    return r + (1 - r) * 0.5, g + (1 - g) * 0.5, b + (1 - b) * 0.5
+end
+
 local function difficulty(level)
     if level < 1 then
-        return D.color("danger")
+        return onBar(D.color("danger"))
     end
     local color = GetCreatureDifficultyColor and GetCreatureDifficultyColor(level)
     if type(color) == "table" and type(color.r) == "number" then
-        return color.r, color.g, color.b
+        return onBar(color.r, color.g, color.b)
     end
     return D.color("text")
 end
@@ -101,20 +107,27 @@ UF.Element("name", {
         local mirror = geo.mirror
         local lead, trail = mirror and "RIGHT" or "LEFT", mirror and "LEFT" or "RIGHT"
         local sign = mirror and -1 or 1
-        local top = geo.twoLine and "TOP" or ""
-        local y = geo.twoLine and -3 or 0
-        name:ClearAllPoints()
-        name:SetPoint(top .. lead, hb, top .. lead, 4 * sign, y)
-        name:SetJustifyH(lead)
-        level:ClearAllPoints()
-        level:SetPoint(top .. trail, hb, top .. trail, -4 * sign, y)
-        level:SetJustifyH(trail)
         -- the width decides where the name is cut
         local room = geo.barWidth - 8
+        name:ClearAllPoints()
+        level:ClearAllPoints()
+        name:SetJustifyH(lead)
         if geo.twoLine then
+            name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+            level:SetPoint("TOP" .. trail, hb, "TOP" .. trail, -4 * sign, -3)
+            level:SetJustifyH(trail)
             name:SetWidth(math.max(room - (frame.zuiLevelOn and 30 or 0), 20))
+        elseif frame.zuiLevelOn then
+            -- one line: level, name, and the health text on the trailing side
+            level:SetPoint(lead, hb, lead, 4 * sign, 0)
+            level:SetJustifyH(lead)
+            name:SetPoint(lead, level, trail, 4 * sign, 0)
+            name:SetWidth((UF.NameRoom(frame)))
         else
-            name:SetWidth(math.max(room * 0.6, 20))
+            name:SetPoint(lead, hb, lead, 4 * sign, 0)
+            level:SetPoint(trail, hb, trail, -4 * sign, 0)
+            level:SetJustifyH(trail)
+            name:SetWidth((UF.NameRoom(frame)))
         end
     end,
 
