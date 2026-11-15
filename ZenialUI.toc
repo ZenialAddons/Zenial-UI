@@ -4,7 +4,7 @@
 ## Notes-deDE: Vollständiges, rollenbewusstes Interface für WoW Forever
 ## Author: ZENIAL
 ## Version: 1.0.0-alpha.1
-## SavedVariables: ZenialUIDB
+## SavedVariables: ZenialUIDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialUI\Media\Icon.tga
 ## X-License: MIT
 
@@ -188,3 +188,5 @@ Presets\WizardSteps.lua
 
 # Boot
 Boot.lua
+Launcher.lua
+LauncherSpec.lua
