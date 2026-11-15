@@ -12,7 +12,8 @@ local floor, type, ipairs = math.floor, type, ipairs
 local NO_NOTO = { koKR = true, zhCN = true, zhTW = true }
 
 local function makePanel(tooltip)
-    return D.panel(tooltip, { surface = "panel" })
+    -- the tooltips hang below UIParent, not below the root
+    return D.panel(tooltip, { surface = "panel", ownScale = true })
 end
 
 local function nineAlpha(slice, alpha)

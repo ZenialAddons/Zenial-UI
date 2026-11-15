@@ -269,7 +269,7 @@ local function restylePanel(p)
             if p.roundBorder then
                 p.roundBorder:SetShown(false)
             end
-            layoutLines(p.lines, frame, px(1))
+            layoutLines(p.lines, frame, p.ownScale and Pixel.pxOn(frame, 1) or px(1))
             for _, line in pairs(p.lines) do
                 line:SetColorTexture(lr, lg, lb, la)
                 line:Show()
@@ -314,14 +314,15 @@ local function restylePanel(p)
 end
 
 -- opts: surface ("bg" | "panel" | "raised"), alpha, border (false omits), shadow (false omits),
--- edge ("LEFT" | "RIGHT" | "TOP" | "BOTTOM").
+-- edge ("LEFT" | "RIGHT" | "TOP" | "BOTTOM"), ownScale (the frame is not below the root: the border is one pixel
+-- in the frame's own units).
 function D.panel(frame, opts)
     if frame.zuiPanel then
         return frame.zuiPanel
     end
     opts = opts or {}
     local p = setmetatable({ frame = frame, surface = opts.surface or "panel", alpha = opts.alpha,
-        shadowWanted = opts.shadow ~= false }, Panel)
+        shadowWanted = opts.shadow ~= false, ownScale = opts.ownScale == true }, Panel)
     p.fill = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
     p.fill:SetAllPoints(frame)
     if opts.border ~= false then

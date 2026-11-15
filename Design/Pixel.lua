@@ -91,6 +91,16 @@ function Pixel.px(n)
     return n / state.K
 end
 
+-- Length of n physical pixels in the units of `frame`. px is only right below the root: a frame of the client hangs
+-- below UIParent, whose units are another size, and a line of px(1) there can be thinner than a pixel and vanish.
+function Pixel.pxOn(frame, n)
+    local scale = frame.GetEffectiveScale and frame:GetEffectiveScale()
+    if type(scale) ~= "number" or scale <= 0 then
+        return n / state.K
+    end
+    return n * 768 / (state.physicalH * scale)
+end
+
 -- Snaps a root-unit length to whole physical pixels; a positive length never becomes 0.
 function Pixel.snap(v)
     local K = state.K
