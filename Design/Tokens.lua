@@ -218,6 +218,7 @@ D.type = { tiny = 10, small = 11, body = 12, label = 13, title = 16, display = 2
 
 local TEXTURES = "Interface\\AddOns\\ZenialUI\\Media\\Textures\\"
 local BARS = "Interface\\AddOns\\ZenialUI\\Media\\Bars\\"
+local EFFECTS = "Interface\\AddOns\\ZenialUI\\Media\\Effects\\"
 D.tex = {
     BarSoft = TEXTURES .. "BarSoft.tga",
     BarGloss = TEXTURES .. "BarGloss.tga",
@@ -230,6 +231,9 @@ D.tex = {
     white = "Interface\\Buttons\\WHITE8X8",
     Shadow = TEXTURES .. "Shadow.tga",
     Glow = TEXTURES .. "Glow.tga",
+    FxRing = EFFECTS .. "Ring.tga", -- notification effects (Notify/Effects.lua): white, tinted at runtime
+    FxBurst = EFFECTS .. "Burst.tga",
+    FxGlow = EFFECTS .. "Glow.tga",
     Round3 = TEXTURES .. "Round3.tga",
     Round6 = TEXTURES .. "Round6.tga",
     RoundBorder3 = TEXTURES .. "RoundBorder3.tga",

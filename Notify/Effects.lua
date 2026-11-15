@@ -1,3 +1,450 @@
 local ADDON, ns = ...
 
 -- Notifications: the effect building blocks and the recipes per event (N-01).
+--
+-- Seven effects built from animation groups on an overlay frame that is created lazily per target
+-- (`target.zuiFX`), parented to the target, above its content and never taking the mouse. There is no OnUpdate:
+-- the client runs the animations. Textures are white and tinted with theme colours when an effect starts.
+local D, E, DB, Perf = ns.D, ns.E, ns.DB, ns.Perf
+
+local pcall, type, pairs, setmetatable = pcall, type, pairs, setmetatable
+local floor, max, min = math.floor, math.max, math.min
+
+local FX = {}
+ns.FX = FX
+
+local OVERLAY_LEVEL = 12 -- frame levels above the target
+local DEFAULT_SIZE = 32
+
+-- Three well-tuned steps per effect (index = intensity 1 subtle, 2 standard, 3 intense).
+local POP = { alpha = { 0.5, 0.7, 0.9 }, up = { 0.08, 0.09, 0.10 }, down = { 0.14, 0.18, 0.24 }, peak = { 1.1, 1.2, 1.3 },
+    size = { 1.4, 1.6, 1.8 } }
+local RING = { alpha = { 0.6, 0.8, 1.0 }, time = { 0.40, 0.50, 0.60 }, to = { 1.4, 1.7, 2.1 }, size = 1.0 }
+local BURST = { alpha = { 0.7, 0.9, 1.0 }, time = { 0.45, 0.55, 0.65 }, to = { 1.1, 1.3, 1.5 }, turn = { -12, -18, -25 },
+    size = 1.3 }
+local GLOW = { alpha = { 0.45, 0.65, 0.85 }, size = { 1.6, 1.8, 2.0 }, fadeIn = 0.25 }
+local PULSE = { alpha = { 0.4, 0.6, 0.8 }, half = { 0.5, 0.45, 0.4 }, low = 0.3, grow = 1.08, size = { 1.5, 1.7, 1.9 } }
+local FLASH = { alpha = { 0.45, 0.65, 0.85 }, up = 0.06, down = { 0.20, 0.26, 0.32 } }
+local FADE = { time = { 0.25, 0.4, 0.6 } }
+
+-- Recipes: which effects a kind plays at which intensity. Shared tables, callers must not change them.
+local RECIPES = {
+    reset = { { "pop", "ring" }, { "pop", "ring" }, { "pop", "ring", "burst" } },
+    ready = { { "flash" }, { "flash" }, { "flash" } },
+    charge = { { "pop" }, { "pop" }, { "pop" } },
+    proc = { { "pop", "glow" }, { "pop", "glow" }, { "pop", "glow" } },
+    stack = { { "pulse" }, { "pulse" }, { "pulse" } },
+    expire = { { "pulse" }, { "pulse" }, { "pulse" } },
+    missing = { { "fade" }, { "fade" }, { "fade" } },
+}
+local EMPTY = {}
+local SMALL = { charge = 1 } -- the intensity cap of a kind ("small pop")
+local ONCE = { stack = true } -- kinds whose pulse plays once instead of repeating
+
+FX.EFFECTS = { "pop", "glow", "pulse", "flash", "ring", "burst", "fade" }
+
+-- Gating ----------------------------------------------------------------------------------------------------------------------------
+
+-- 3 full, 2 alpha effects only (reduce motion or animation level 0), 1 flash and static glow only (performance
+-- profile). Unlike D.glow this does not look at Perf.k.glow: these are the notifications themselves.
+local function tier()
+    if Perf.profile == "performance" then
+        return 1
+    end
+    local general = DB.profile and DB.profile.general
+    if Perf.k.animLevel < 1 or (general and general.reduceMotion == true) then
+        return 2
+    end
+    return 3
+end
+
+local MOTION = { pop = true, ring = true, burst = true, pulse = true }
+
+local function resolve(effect, t)
+    if t < 3 and (MOTION[effect] or (t == 1 and effect == "fade")) then
+        return "flash"
+    end
+    return effect
+end
+
+local function levelOf(intensity)
+    if type(intensity) ~= "number" or intensity ~= intensity then
+        local db = DB.profile and DB.profile.notify
+        intensity = db and db.intensity
+    end
+    if type(intensity) ~= "number" or intensity ~= intensity then
+        return 2
+    end
+    return max(1, min(3, floor(intensity + 0.5)))
+end
+
+-- Overlay and textures --------------------------------------------------------------------------------------------------------------
+
+local overlays = setmetatable({}, { __mode = "k" }) -- overlay -> true, to settle running effects on a level change
+local fades = setmetatable({}, { __mode = "k" }) -- target -> fade entry (the fade animates the target itself)
+
+local function buildOverlay(target)
+    local frame = CreateFrame("Frame", nil, target)
+    frame:SetAllPoints(target)
+    frame:EnableMouse(false)
+    frame:SetFrameLevel(target:GetFrameLevel() + OVERLAY_LEVEL)
+    frame.fx = {}
+    return frame
+end
+
+local function overlayOf(target)
+    local frame = target.zuiFX
+    if frame then
+        return frame
+    end
+    local ok, built = pcall(buildOverlay, target)
+    if not ok or not built then
+        return nil
+    end
+    target.zuiFX = built
+    overlays[built] = true
+    return built
+end
+
+local function newTexture(frame, path, sublevel, additive)
+    local t = frame:CreateTexture(nil, "OVERLAY")
+    t:SetDrawLayer("OVERLAY", sublevel)
+    t:SetTexture(path)
+    if additive then
+        t:SetBlendMode("ADD")
+    end
+    t:Hide()
+    return t
+end
+
+local function setScale(anim, from, to)
+    if anim.SetScaleFrom then
+        anim:SetScaleFrom(from, from)
+        anim:SetScaleTo(to, to)
+    else
+        anim:SetScale(to / from, to / from)
+    end
+end
+
+local function sizeOf(target)
+    local w, h = target:GetWidth(), target:GetHeight()
+    w = type(w) == "number" and w or 0
+    h = type(h) == "number" and h or 0
+    local s = max(w, h)
+    if s < 8 then
+        s = DEFAULT_SIZE
+    end
+    return s
+end
+
+-- The accent mixed `mix` of the way towards white; the vertex alpha carries the intensity (the animations multiply on top).
+local function tint(e, mix, alpha)
+    local r, g, b = D.color("accent")
+    e.tex:SetVertexColor(r + (1 - r) * mix, g + (1 - g) * mix, b + (1 - b) * mix, alpha)
+end
+
+local function stopEntry(e)
+    if e.group:IsPlaying() then
+        e.group:Stop()
+    end
+    if e.tex then
+        e.tex:Hide()
+    end
+    e.running = false
+end
+
+-- A centered texture of `factor` times the target size, scaled around its centre.
+local function place(e, frame, s, factor)
+    e.tex:ClearAllPoints()
+    e.tex:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    e.tex:SetSize(s * factor, s * factor)
+end
+
+local function oneShot(e)
+    e.group:SetScript("OnFinished", function()
+        e.tex:Hide()
+        e.running = false
+    end)
+end
+
+-- Builders create the animation objects once; starters set their numbers on every start. -----------------------------------------
+
+local BUILD, START = {}, {}
+
+function BUILD.pop(frame)
+    local tex = newTexture(frame, D.tex.FxGlow, 4, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, a1 = g:CreateAnimation("Alpha"), s1 = g:CreateAnimation("Scale"),
+        a2 = g:CreateAnimation("Alpha"), s2 = g:CreateAnimation("Scale") }
+    e.a1:SetOrder(1)
+    e.s1:SetOrder(1)
+    e.a2:SetOrder(2)
+    e.s2:SetOrder(2)
+    e.s1:SetOrigin("CENTER", 0, 0)
+    e.s2:SetOrigin("CENTER", 0, 0)
+    oneShot(e)
+    return e
+end
+
+function START.pop(e, frame, s, i)
+    place(e, frame, s, POP.size[i])
+    tint(e, 0.35, POP.alpha[i])
+    e.tex:SetAlpha(1)
+    e.a1:SetFromAlpha(0)
+    e.a1:SetToAlpha(POP.alpha[i])
+    e.a1:SetDuration(POP.up[i])
+    setScale(e.s1, 0.8, POP.peak[i])
+    e.s1:SetDuration(POP.up[i])
+    e.a2:SetFromAlpha(POP.alpha[i])
+    e.a2:SetToAlpha(0)
+    e.a2:SetDuration(POP.down[i])
+    setScale(e.s2, POP.peak[i], 1.0)
+    e.s2:SetDuration(POP.down[i])
+end
+
+function BUILD.ring(frame)
+    local tex = newTexture(frame, D.tex.FxRing, 3, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, a = g:CreateAnimation("Alpha"), s = g:CreateAnimation("Scale") }
+    e.s:SetOrigin("CENTER", 0, 0)
+    oneShot(e)
+    return e
+end
+
+function START.ring(e, frame, s, i)
+    place(e, frame, s, RING.size)
+    tint(e, 0.15, RING.alpha[i])
+    e.tex:SetAlpha(1)
+    e.a:SetFromAlpha(RING.alpha[i])
+    e.a:SetToAlpha(0)
+    e.a:SetDuration(RING.time[i])
+    setScale(e.s, 0.7, RING.to[i])
+    e.s:SetDuration(RING.time[i])
+    e.s:SetSmoothing("OUT")
+end
+
+function BUILD.burst(frame)
+    local tex = newTexture(frame, D.tex.FxBurst, 2, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, a = g:CreateAnimation("Alpha"), s = g:CreateAnimation("Scale"),
+        r = g:CreateAnimation("Rotation") }
+    e.s:SetOrigin("CENTER", 0, 0)
+    e.r:SetOrigin("CENTER", 0, 0)
+    oneShot(e)
+    return e
+end
+
+function START.burst(e, frame, s, i)
+    place(e, frame, s, BURST.size)
+    tint(e, 0.5, BURST.alpha[i])
+    e.tex:SetAlpha(1)
+    e.a:SetFromAlpha(BURST.alpha[i])
+    e.a:SetToAlpha(0)
+    e.a:SetDuration(BURST.time[i])
+    setScale(e.s, 0.6, BURST.to[i])
+    e.s:SetDuration(BURST.time[i])
+    e.s:SetSmoothing("OUT")
+    e.r:SetDegrees(BURST.turn[i])
+    e.r:SetDuration(BURST.time[i])
+end
+
+function BUILD.glow(frame)
+    local tex = newTexture(frame, D.tex.FxGlow, 1, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, a = g:CreateAnimation("Alpha") }
+    g:SetToFinalAlpha(true)
+    return e
+end
+
+-- The glow stays until FX.Stop. Below tier 3 it is shown without the fade-in.
+function START.glow(e, frame, s, i, t)
+    place(e, frame, s, GLOW.size[i])
+    tint(e, 0.1, GLOW.alpha[i])
+    e.tex:SetAlpha(1)
+    e.fadeIn = t == 3
+    if e.fadeIn then
+        e.a:SetFromAlpha(0)
+        e.a:SetToAlpha(1)
+        e.a:SetDuration(GLOW.fadeIn)
+    end
+end
+
+function BUILD.pulse(frame)
+    local tex = newTexture(frame, D.tex.FxGlow, 5, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, up = g:CreateAnimation("Alpha"), down = g:CreateAnimation("Alpha"),
+        grow = g:CreateAnimation("Scale"), shrink = g:CreateAnimation("Scale") }
+    e.up:SetOrder(1)
+    e.grow:SetOrder(1)
+    e.down:SetOrder(2)
+    e.shrink:SetOrder(2)
+    e.grow:SetOrigin("CENTER", 0, 0)
+    e.shrink:SetOrigin("CENTER", 0, 0)
+    oneShot(e) -- only fires when the pulse is played once
+    return e
+end
+
+function START.pulse(e, frame, s, i, _, once)
+    place(e, frame, s, PULSE.size[i])
+    tint(e, 0.2, PULSE.alpha[i])
+    e.tex:SetAlpha(1)
+    e.up:SetFromAlpha(PULSE.low)
+    e.up:SetToAlpha(1)
+    e.up:SetDuration(PULSE.half[i])
+    setScale(e.grow, 1.0, PULSE.grow)
+    e.grow:SetDuration(PULSE.half[i])
+    e.down:SetFromAlpha(1)
+    e.down:SetToAlpha(PULSE.low)
+    e.down:SetDuration(PULSE.half[i])
+    setScale(e.shrink, PULSE.grow, 1.0)
+    e.shrink:SetDuration(PULSE.half[i])
+    e.group:SetLooping(once and "NONE" or "REPEAT")
+end
+
+function BUILD.flash(frame)
+    local tex = newTexture(frame, D.tex.white, 6, true)
+    tex:SetAllPoints(frame)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, up = g:CreateAnimation("Alpha"), down = g:CreateAnimation("Alpha"), whole = true }
+    e.up:SetOrder(1)
+    e.down:SetOrder(2)
+    oneShot(e)
+    return e
+end
+
+function START.flash(e, _, _, i)
+    e.tex:SetVertexColor(1, 1, 1, FLASH.alpha[i])
+    e.tex:SetAlpha(1)
+    e.up:SetFromAlpha(0)
+    e.up:SetToAlpha(1)
+    e.up:SetDuration(FLASH.up)
+    e.down:SetFromAlpha(1)
+    e.down:SetToAlpha(0)
+    e.down:SetDuration(FLASH.down[i])
+end
+
+-- Public ----------------------------------------------------------------------------------------------------------------------------
+
+local function playFade(target, i)
+    local e = fades[target]
+    if not e then
+        local g = target:CreateAnimationGroup()
+        e = { group = g, a = g:CreateAnimation("Alpha") }
+        e.a:SetFromAlpha(0)
+        e.a:SetToAlpha(1)
+        fades[target] = e
+    end
+    stopEntry(e)
+    e.a:SetDuration(FADE.time[i])
+    e.running = true
+    e.group:Play()
+    return true
+end
+
+-- Plays one effect on `target`. Returns true when it started. `intensity` 1..3 (default: the setting). `once` only
+-- matters for "pulse": one pulse instead of repeating. Restarting an effect stops the running one first.
+function FX.Play(target, effect, intensity, once)
+    if type(target) ~= "table" or type(effect) ~= "string" or not target.CreateAnimationGroup then
+        return false
+    end
+    local t = tier()
+    local name = resolve(effect, t)
+    if not (BUILD[name] or name == "fade") then
+        return false
+    end
+    local ok, visible = pcall(target.IsVisible, target)
+    if not ok or not visible then
+        return false
+    end
+    local i = levelOf(intensity)
+    if name == "fade" then
+        return playFade(target, i)
+    end
+    local frame = overlayOf(target)
+    if not frame then
+        return false
+    end
+    local e = frame.fx[name]
+    if not e then
+        e = BUILD[name](frame)
+        frame.fx[name] = e
+    end
+    stopEntry(e)
+    e.from = effect
+    START[name](e, frame, sizeOf(target), i, t, once == true)
+    e.tex:Show()
+    e.running = true
+    if name == "glow" and not e.fadeIn then
+        return true -- static
+    end
+    e.group:Play()
+    return true
+end
+
+-- Stops one effect (nil: all) on the target and hides what it showed. A degraded effect (a flash standing in for a
+-- pop) counts as that effect.
+function FX.Stop(target, effect)
+    if type(target) ~= "table" then
+        return
+    end
+    local frame = target.zuiFX
+    if frame then
+        for name, e in pairs(frame.fx) do
+            if effect == nil or effect == name or (name == "flash" and e.from == effect) then
+                stopEntry(e)
+            end
+        end
+    end
+    local fade = fades[target]
+    if fade and (effect == nil or effect == "fade") then
+        stopEntry(fade)
+    end
+end
+
+function FX.IsPlaying(target, effect)
+    local frame = type(target) == "table" and target.zuiFX
+    local e = frame and frame.fx[effect]
+    if e and e.running then
+        return true
+    end
+    local fade = effect == "fade" and type(target) == "table" and fades[target]
+    return fade and fade.running == true or false
+end
+
+-- The effects of a kind at an intensity (a shared table).
+function FX.Recipe(kind, intensity)
+    local recipe = RECIPES[kind]
+    if not recipe then
+        return EMPTY
+    end
+    return recipe[levelOf(intensity)]
+end
+
+-- Plays the recipe of a kind with the intensity of the setting. Returns true when at least one effect started.
+function FX.PlayRecipe(target, kind)
+    local i = levelOf(nil)
+    local cap = SMALL[kind]
+    if cap and i > cap then
+        i = cap
+    end
+    local list = FX.Recipe(kind, i)
+    local played = false
+    for n = 1, #list do
+        if FX.Play(target, list[n], i, ONCE[kind]) then
+            played = true
+        end
+    end
+    return played
+end
+
+-- A level change that turns motion off settles the repeating pulses.
+E.On("ZUI_PERF_CHANGED", function()
+    if tier() < 3 then
+        for frame in pairs(overlays) do
+            local e = frame.fx.pulse
+            if e and e.running then
+                stopEntry(e)
+            end
+        end
+    end
+end, "notify")
