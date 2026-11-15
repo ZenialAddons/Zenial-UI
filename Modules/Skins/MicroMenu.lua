@@ -108,23 +108,21 @@ local function hookButtons()
 end
 
 -- The panel follows the option; the client's art behind the buttons only while the panel is there or the buttons are
--- gone from MicroMenu. The panel hangs on the holder of the own menu while that is on, else on MicroMenu.
+-- gone from MicroMenu. The panel belongs to MicroMenu at Blizzard's place. The own menu (ActionBars/MicroMenu.lua)
+-- gets none: the button frames are taller than their art, so a panel around the holder stands above the buttons,
+-- and a flat slab does not suit the buttons' own art.
 local function panel(cfg)
     local frame = menu()
     local own = ownHolder()
-    if cfg and cfg.micromenuPanel == true and SK.Switch(AREA) then
-        local use, other = "host", "ownHost"
-        if own then
-            use, other = other, use
+    if cfg and cfg.micromenuPanel == true and SK.Switch(AREA) and not own then
+        if not state.host then
+            state.host = Kit.Host(frame, { surface = "panel", pad = PAD })
         end
-        if not state[use] then
-            state[use] = Kit.Host(own or frame, { surface = "panel", pad = PAD })
+        if state.ownHost then
+            state.ownHost:Hide()
         end
-        if state[other] then
-            state[other]:Hide()
-        end
-        if state[use] then
-            state[use]:Show()
+        if state.host then
+            state.host:Show()
         end
     else
         if state.host then
