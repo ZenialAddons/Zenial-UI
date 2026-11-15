@@ -18,12 +18,16 @@ local min = math.min
 --    threshold), so the colour is the whole warning; there is no pulse and no per-frame work.
 -- 2. Missing long-term buffs, out of combat only: the addon learns which long self-buffs the player casts and
 --    reminds in the alert row of the cooldown module when one is missing.
+-- 3. Missing weapon enchantments (shaman weapon spells, poisons by spell, oils by spell), same rules: they are no auras
+--    but temporary enchantments of the weapon (C_Item.GetWeaponEnchantInfo), so they are learned from an own spell that
+--    is followed by a new enchantment of at least four minutes on a weapon slot, and judged by the slot's enchantment.
 
 local Warn = {}
 Auras.Warn = Warn
 
 local KEY_CURVE, KEY_EXPIRY, KEY_READ, KEY_HINT = "auras.warn.curve", "auras.warn.expiry", "auras.warn.read",
     "auras.warn.hint"
+local KEY_ENCHANT = "auras.warn.enchant"
 
 -- Quiet failures --------------------------------------------------------------------------------------------------------
 
@@ -236,6 +240,11 @@ local LEARN_WINDOW = 1 -- seconds after the cast in which its aura must show up
 local CHECK_GAP = 0.5 -- at most one check per half second
 local TICK = "zui_warn_check"
 local EVENTS = { "UNIT_AURA", "UNIT_SPELLCAST_SUCCEEDED" }
+local MAX_IMBUES = 8 -- learned weapon spells per class
+local ENCHANT_MIN = 240 -- seconds: a fresh enchantment lasts at least four minutes (a plain refresh of a stone or oil may be shorter)
+local ENCHANT_JUMP = 5 -- seconds: an expiry moving back by more than this means the enchantment was applied again
+local INV_SLOT = { [0] = 16, [1] = 17 } -- Enum.WeaponSlot MainHand / OffHand -> inventory slot
+local WEAPON_CLASS, FISHING_POLE = 2, 20 -- item class "Weapon" and its sub class "Fishing Pole"
 
 local module, frame
 local running = false
@@ -243,6 +252,10 @@ local pending = {} -- spellID -> time until which an own cast waits for its aura
 local held = {} -- spellID -> true: the alert row shows it
 local fired = {} -- spellID -> true: the message of this missing period was sent
 local lastCheck, timerOn = -1000, false
+local snap = {} -- weapon slot -> { id, expires }: the enchantment seen last
+local applied = {} -- weapon slot -> time a new enchantment of at least ENCHANT_MIN showed up
+local wanted = {} -- spellID -> true: missing in this check (reused)
+local names = {} -- name -> true: aura names of this check (reused)
 
 local function classToken()
     local ok, _, class = pcall(UnitClass, "player")
@@ -309,6 +322,47 @@ local function plainNumber(v)
     return type(v) == "number" and v or nil
 end
 
+-- The imbue memory of a class: DB.global.notify.imbues[class] = { spells = { [spellID] = slot }, current = { [slot] = spellID } }
+-- (account wide); nil when there is none (or, without `create`, it is incomplete).
+local function imbueStore(class, create)
+    local g = DB.global
+    if type(g) ~= "table" or not class then
+        return nil
+    end
+    local notify = g.notify
+    if type(notify) ~= "table" then
+        if not create then
+            return nil
+        end
+        notify = {}
+        g.notify = notify
+    end
+    local all = notify.imbues
+    if type(all) ~= "table" then
+        if not create then
+            return nil
+        end
+        all = {}
+        notify.imbues = all
+    end
+    local store = all[class]
+    if type(store) ~= "table" then
+        if not create then
+            return nil
+        end
+        store = {}
+        all[class] = store
+    end
+    if type(store.spells) ~= "table" or type(store.current) ~= "table" then
+        if not create then
+            return nil
+        end
+        store.spells = type(store.spells) == "table" and store.spells or {}
+        store.current = type(store.current) == "table" and store.current or {}
+    end
+    return store
+end
+
 local function fieldOf(record, key)
     return record[key]
 end
@@ -320,6 +374,103 @@ local function numberField(record, key)
         return nil
     end
     return plainNumber(value)
+end
+
+-- One field of an aura record as a plain string; nil when the record raises, the value is secret or empty.
+local function stringField(record, key)
+    local ok, value = pcall(fieldOf, record, key)
+    if not ok then
+        return nil
+    end
+    value = C.plain(value)
+    return type(value) == "string" and value ~= "" and value or nil
+end
+
+-- Weapon enchantments ---------------------------------------------------------------------------------------------------
+
+-- Walks the enchantment list of one weapon slot (the client returns a list of entries). Returns "has", seconds left and
+-- the enchant id of the longest one, or "none", or "unreadable" (any secret field). Raises on a failing client call.
+local function scanEnchant(get, slot)
+    local list = get(slot)
+    if C.secret(list) or type(list) ~= "table" then
+        return "unreadable"
+    end
+    local left, id
+    for _, entry in pairs(list) do
+        if C.secret(entry) or type(entry) ~= "table" then
+            return "unreadable"
+        end
+        local has, ms, eid = entry.hasEnchant, entry.timeLeft, entry.enchantID
+        if C.secret(has) or C.secret(ms) or C.secret(eid) then
+            return "unreadable"
+        end
+        if has == true then
+            if type(ms) ~= "number" then
+                return "unreadable"
+            end
+            if not left or ms / 1000 > left then
+                left, id = ms / 1000, eid
+            end
+        end
+    end
+    if left then
+        return "has", left, id
+    end
+    return "none"
+end
+
+local function readEnchant(slot)
+    local get = type(C_Item) == "table" and C_Item.GetWeaponEnchantInfo
+    if type(get) ~= "function" then
+        return "unreadable"
+    end
+    local ok, state, left, id = pcall(scanEnchant, get, slot)
+    if not ok then
+        noteFailure(KEY_ENCHANT, state)
+        return "unreadable"
+    end
+    return state, left, id
+end
+
+-- Reads both slots into the snapshot. With `detect`, a new enchantment (other enchant id or an expiry that moved back,
+-- with at least ENCHANT_MIN left) is noted in `applied`.
+local function readSlots(detect)
+    local now = GetTime()
+    for slot = 0, 1 do
+        local state, left, id = readEnchant(slot)
+        if state == "has" then
+            local expires = now + left
+            local prev = snap[slot]
+            if detect and left >= ENCHANT_MIN and (not prev or prev.id ~= id or expires > prev.expires + ENCHANT_JUMP) then
+                applied[slot] = now
+            end
+            prev = prev or {}
+            prev.id, prev.expires = id, expires
+            snap[slot] = prev
+        elseif state == "none" then
+            snap[slot] = nil
+        end
+    end
+end
+
+-- Is a weapon (not a fishing pole) in the weapon slot; false when unknown.
+local function weaponIn(slot)
+    local get = type(GetInventoryItemID) == "function" and GetInventoryItemID
+    local info = type(C_Item) == "table" and C_Item.GetItemInfoInstant
+    if not get or type(info) ~= "function" then
+        return false
+    end
+    local ok, itemID = pcall(get, "player", INV_SLOT[slot])
+    itemID = ok and C.plain(itemID) or nil
+    if type(itemID) ~= "number" then
+        return false
+    end
+    local ok2, _, _, _, _, _, classID, subClassID = pcall(info, itemID)
+    if not ok2 then
+        return false
+    end
+    classID, subClassID = C.plain(classID), C.plain(subClassID)
+    return classID == WEAPON_CLASS and subClassID ~= FISHING_POLE
 end
 
 -- Learning: an own cast whose aura (same spell id, cast by the player) lasts at least five minutes or forever.
@@ -337,6 +488,72 @@ local function learn(class, id)
     end
     list[id] = true
     E.Fire("ZUI_WARN_BUFFS_CHANGED")
+end
+
+local function known(id)
+    local CD = ns.CD
+    return type(CD) == "table" and type(CD.Known) == "function" and CD.Known(id) == true
+end
+
+local function learnImbue(class, id, slot)
+    local store = imbueStore(class, true)
+    if not store then
+        return
+    end
+    if store.spells[id] == nil then
+        local n = 0
+        for _ in pairs(store.spells) do
+            n = n + 1
+        end
+        if n >= MAX_IMBUES then
+            return
+        end
+        store.spells[id], store.current[slot] = slot, id
+        E.Fire("ZUI_WARN_BUFFS_CHANGED")
+    else
+        store.spells[id], store.current[slot] = slot, id
+    end
+end
+
+-- Pairs a new enchantment with the youngest pending own spell the player knows (either event may come first).
+local function matchImbue()
+    if next(applied) == nil or next(pending) == nil or not readable() then
+        return
+    end
+    local class = classToken()
+    if not class then
+        return
+    end
+    local now = GetTime()
+    for slot, at in pairs(applied) do
+        if at + LEARN_WINDOW < now then
+            applied[slot] = nil
+        else
+            local best, bestUntil
+            for id, untilTime in pairs(pending) do
+                if untilTime >= now and (not bestUntil or untilTime > bestUntil) and known(id) then
+                    best, bestUntil = id, untilTime
+                end
+            end
+            if best then
+                applied[slot], pending[best] = nil, nil
+                learnImbue(class, best, slot)
+            end
+        end
+    end
+end
+
+-- An own cast of a learned weapon spell makes it the current one of its slot (plain table access, also in combat).
+local function noteCast(spellID)
+    spellID = C.plain(spellID)
+    if type(spellID) ~= "number" then
+        return
+    end
+    local store = imbueStore(classToken(), false)
+    local slot = store and store.spells[spellID]
+    if slot ~= nil then
+        store.current[slot] = spellID
+    end
 end
 
 local function learnPass()
@@ -393,21 +610,31 @@ local function spellIcon(id)
     end
 end
 
--- The learned buffs of the player's class, sorted by name: { { spellID, name, icon }, ... }.
+-- The learned buffs and weapon spells of the player's class, sorted by name: { { spellID, name, icon[, weapon] }, ... }.
 function Warn.Buffs()
-    local out = {}
-    local list = learned(classToken(), false)
+    local out, seen = {}, {}
+    local class = classToken()
+    local list = learned(class, false)
     if list then
         for id in pairs(list) do
+            seen[id] = true
             out[#out + 1] = { spellID = id, name = spellName(id), icon = spellIcon(id) }
         end
-        table.sort(out, function(a, b)
-            if a.name ~= b.name then
-                return a.name < b.name
-            end
-            return a.spellID < b.spellID
-        end)
     end
+    local store = imbueStore(class, false)
+    if store then
+        for id in pairs(store.spells) do
+            if not seen[id] then
+                out[#out + 1] = { spellID = id, name = spellName(id), icon = spellIcon(id), weapon = true }
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.spellID < b.spellID
+    end)
     return out
 end
 
@@ -447,11 +674,6 @@ end
 
 -- Checking ---------------------------------------------------------------------------------------------------------------
 
-local function known(id)
-    local CD = ns.CD
-    return type(CD) == "table" and type(CD.Known) == "function" and CD.Known(id) == true
-end
-
 local function playerFine()
     local ok, dead = pcall(UnitIsDeadOrGhost, "player")
     if not ok or C.plain(dead) ~= false then
@@ -486,37 +708,35 @@ local function sayMissing(id)
     end
 end
 
-local function check()
-    lastCheck = GetTime()
-    local Notify = ns.Notify
-    local list = learned(classToken(), false)
-    if not (running and type(Notify) == "table" and type(Notify.On) == "function") or not list
-        or not readable() or not playerFine() then
-        releaseAll()
-        return
-    end
+-- Buffs: the spell ids that are missing go into `wanted`. Returns false when the auras cannot be judged (unreadable, or
+-- an aura whose spell id is secret may be any learned buff); nothing is then wanted from the buffs.
+local function checkBuffs(list, Notify)
     local auras = helpful("HELPFUL")
     if type(auras) ~= "table" then
-        releaseAll()
-        return
+        return false
     end
-    -- an aura whose spell id is secret may be any of the learned buffs: then nothing can be judged
     local uncertain = false
     for id in pairs(present) do
         present[id] = nil
+    end
+    for name in pairs(names) do
+        names[name] = nil
     end
     for i = 1, #auras do
         local record = auras[i]
         local id = numberField(record, "spellId")
         if id then
             present[id] = numberField(record, "duration") or true
+            local name = stringField(record, "name")
+            if name then
+                names[name] = true
+            end
         else
             uncertain = true
         end
     end
     if uncertain then
-        releaseAll()
-        return
+        return false
     end
     for id in pairs(list) do
         if present[id] == 0 then
@@ -525,20 +745,70 @@ local function check()
             fired[id] = nil
             release(id)
             E.Fire("ZUI_WARN_BUFFS_CHANGED")
-        elseif present[id] then
+        elseif present[id] or names[spellName(id)] then
+            -- a higher rank of the same spell has another id but the same name
             fired[id] = nil
-            release(id)
         elseif known(id) and Notify.On(KIND, id) then
-            sayMissing(id)
-        else
+            wanted[id] = true
+        end
+    end
+    return true
+end
+
+-- Weapon spells: the current spell of a weapon slot is missing when the slot holds a weapon without any enchantment.
+local function checkWeapons(store, Notify)
+    for slot, id in pairs(store.current) do
+        if type(id) == "number" and store.spells[id] ~= nil and INV_SLOT[slot] then
+            local state = readEnchant(slot)
+            if state == "has" then
+                fired[id] = nil
+            elseif state == "none" and weaponIn(slot) and known(id) and Notify.On(KIND, id) then
+                wanted[id] = true
+            end
+        end
+    end
+end
+
+local function check()
+    lastCheck = GetTime()
+    local Notify = ns.Notify
+    local class = classToken()
+    local list = learned(class, false)
+    local store = imbueStore(class, false)
+    if store and next(store.spells) == nil then
+        store = nil
+    end
+    if not (running and type(Notify) == "table" and type(Notify.On) == "function") or not (list or store)
+        or not readable() or not playerFine() then
+        releaseAll()
+        return
+    end
+    for id in pairs(wanted) do
+        wanted[id] = nil
+    end
+    if store then
+        checkWeapons(store, Notify)
+    end
+    local judged = true
+    if list then
+        judged = checkBuffs(list, Notify)
+    end
+    if not judged then
+        -- nothing can be said about the buffs: a missing period that was shown starts anew (as releaseAll does)
+        for id in pairs(fired) do
+            if not wanted[id] then
+                fired[id] = nil
+            end
+        end
+    end
+    -- what is held and no longer wanted (present, unknown, switched off, no longer learned) leaves the row
+    for id in pairs(held) do
+        if not wanted[id] then
             release(id)
         end
     end
-    -- a buff that is no longer learned (or no longer wanted) leaves the row
-    for id in pairs(held) do
-        if not list[id] then
-            release(id)
-        end
+    for id in pairs(wanted) do
+        sayMissing(id)
     end
 end
 
@@ -565,13 +835,20 @@ end
 -- Events -----------------------------------------------------------------------------------------------------------------
 
 local function onUnit(_, event, _, _, spellID)
-    if not running or C.fighting() then
+    if not running then
+        return
+    end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        noteCast(spellID)
+    end
+    if C.fighting() then
         return
     end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         spellID = C.plain(spellID)
         if type(spellID) == "number" and readable() then
             pending[spellID] = GetTime() + LEARN_WINDOW
+            matchImbue()
         end
         return
     end
@@ -587,6 +864,9 @@ end
 local function onCombatStart()
     for id in pairs(pending) do
         pending[id] = nil
+    end
+    for slot in pairs(applied) do
+        applied[slot] = nil
     end
     releaseAll()
 end
@@ -611,7 +891,39 @@ end
 
 local function onWorld()
     releaseAll()
+    if running then
+        readSlots(false)
+    end
     onChange()
+end
+
+-- A weapon enchantment appeared, changed or ran out: noted (and learned) out of combat, then judged anew.
+local function onEnchant()
+    if not running then
+        return
+    end
+    local detect = readable()
+    readSlots(detect)
+    if detect then
+        matchImbue()
+    end
+    if not C.fighting() then
+        request()
+    end
+end
+
+-- Another weapon: only taken into the snapshot, never counted as applied.
+local function onWeaponSlot()
+    if not running then
+        return
+    end
+    for slot in pairs(applied) do
+        applied[slot] = nil
+    end
+    readSlots(false)
+    if not C.fighting() then
+        request()
+    end
 end
 
 -- Starts or stops the work with the module's enabled flag (no OnDisable: the module only asks for a reload).
@@ -622,10 +934,17 @@ function Warn.Sync()
     end
     running = on
     if on then
+        readSlots(false)
         request()
     else
         for id in pairs(pending) do
             pending[id] = nil
+        end
+        for slot in pairs(applied) do
+            applied[slot] = nil
+        end
+        for slot in pairs(snap) do
+            snap[slot] = nil
         end
         releaseAll()
         E.Cancel(TICK)
@@ -666,6 +985,8 @@ function Warn.Enable(m)
     m:On("ADDON_RESTRICTION_STATE_CHANGED", onChange)
     m:On("PLAYER_ENTERING_WORLD", onWorld)
     m:On("PLAYER_UPDATE_RESTING", onRest)
+    m:On("WEAPON_ENCHANT_CHANGED", onEnchant)
+    m:On("WEAPON_SLOT_CHANGED", onWeaponSlot)
     m:On("PLAYER_DEAD", onDeath)
     m:On("PLAYER_ALIVE", onChange)
     m:On("PLAYER_UNGHOST", onChange)
@@ -682,6 +1003,12 @@ function Warn.Disable()
     running = false
     for id in pairs(pending) do
         pending[id] = nil
+    end
+    for slot in pairs(applied) do
+        applied[slot] = nil
+    end
+    for slot in pairs(snap) do
+        snap[slot] = nil
     end
     releaseAll()
     E.Cancel(TICK)
