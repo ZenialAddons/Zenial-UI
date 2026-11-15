@@ -151,6 +151,65 @@ local function hook(key, target, name)
     end) == true
 end
 
+-- Left-out slots ---------------------------------------------------------------------------------------------------------------
+
+-- Seen in the game: the bar showed three of four totem slots although every slot was usable when asked later. The
+-- client decides that in MultiCastActionBarFrame_Update (a slot needs GetTotemInfo(slot) and
+-- GetMultiCastTotemSpells(slot)) and only runs it on PLAYER_ENTERING_WORLD and UPDATE_MULTI_CAST_ACTIONBAR, so a slot
+-- left out once stays out. Nothing here can run that update (it writes fields on secure buttons); a post-hook notes what
+-- the client was told at that moment, in the failure log of the saved file, so the cause can be read there. It reads
+-- only, at most four different notes per session.
+local SLOTS = 4
+local slotNotes, lastNote = 0, nil
+
+local function kind(ok, value)
+    if not ok then
+        return "error"
+    elseif C.secret(value) then
+        return "secret"
+    elseif value == nil then
+        return "nil"
+    elseif value == true or value == false then
+        return tostring(value)
+    end
+    return "value"
+end
+
+local function noteSlots()
+    local frame = bar()
+    if not frame or slotNotes >= 4 or not isShaman() then
+        return
+    end
+    local active = frame.numActiveSlots
+    if C.secret(active) or type(active) ~= "number" or active >= SLOTS then
+        lastNote = nil
+        return
+    end
+    local parts = { "active=" .. active, "combat=" .. tostring(C.inCombat()) }
+    for slot = 1, SLOTS do
+        local okInfo, have = pcall(_G.GetTotemInfo, slot)
+        local okSpells, spells = pcall(_G.GetMultiCastTotemSpells, slot)
+        parts[#parts + 1] = slot .. ":" .. kind(okInfo, have) .. "/" .. kind(okSpells, spells)
+    end
+    local note = table.concat(parts, " ")
+    if note ~= lastNote then
+        lastNote = note
+        slotNotes = slotNotes + 1
+        C.LogFailure(KEY .. ".slots", note)
+    end
+end
+
+local function watchSlots()
+    if hooked.slots or type(_G.hooksecurefunc) ~= "function" or type(_G.MultiCastActionBarFrame_Update) ~= "function"
+        or type(_G.GetTotemInfo) ~= "function" or type(_G.GetMultiCastTotemSpells) ~= "function" then
+        return
+    end
+    hooked.slots = C.guard(KEY .. ".hook.slots", function()
+        _G.hooksecurefunc("MultiCastActionBarFrame_Update", noteSlots)
+        return true
+    end) == true
+end
+
 -- Off ----------------------------------------------------------------------------------------------------------------------------
 
 local function restore(frame, points, scale)
@@ -192,5 +251,6 @@ function el.apply()
     el.active = true
     hook("system", frame, "ApplySystemAnchor")
     hook("stack", _G.EditModeManagerFrame, "UpdateBottomActionBarPositions")
+    watchSlots()
     relayout()
 end
