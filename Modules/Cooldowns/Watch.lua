@@ -29,7 +29,7 @@ local W = {}
 CD.Watch = W
 
 W.MAX_LEARNED = 40
-W.MIN_LEARN = 8
+W.MIN_LEARN = 4 -- seconds: shorter ends cannot be told safely from the global cooldown and its late detection
 W.MAX_RECORDS = 60
 local MAX_SECONDS = 86400
 

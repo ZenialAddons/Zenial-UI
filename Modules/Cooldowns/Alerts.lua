@@ -16,8 +16,8 @@ local type, pairs, abs, max = type, pairs, math.abs, math.max
 --                               spells) is seen but never armed. A cast while the cooldown still shows active and its
 --                               start is more than two seconds old means the old one ended unseen: it is closed as
 --                               unknown (no observation, no report) and a new period starts at the cast.
---   observation                 own-clock time from the arming cast to the end of the cooldown (at least 8 s), or a plain
---                               (not secret) duration reading of at least 8 s. A record keeps the last three. The
+--   observation                 own-clock time from the arming cast to the end of the cooldown (at least 4 s), or a plain
+--                               (not secret) duration reading of at least 4 s. A record keeps the last three. The
 --                               duration is CONFIRMED when three exist and lie within max(5 %, 0.75 s) of their median.
 --   reset                       only with a confirmed duration d: an end e with 2 s <= e < 0.85 d - 1 is short. The first
 --                               short end is a reset. A short end right after another short end (without a normal end in
