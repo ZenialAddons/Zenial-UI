@@ -18,14 +18,14 @@ Schema.Page({ id = "notify", order = 55, icon = "cooldowns",
         "Alerts for reset cooldowns, procs and expiring buffs.") })
 Schema.Page({ id = "notify.cooldowns", parent = "notify", order = 10, icon = "cooldowns",
     title = L("Abklingzeiten & Resets", "Cooldowns & resets"),
-    desc = L("Hinweise, wenn eine Abklingzeit zurückgesetzt wird.", "Alerts when a cooldown is reset.") })
+    desc = L("Ein Reset erscheint als Symbol in der Hinweisreihe.", "A reset shows as an icon in the alert row.") })
 Schema.Page({ id = "notify.procs", parent = "notify", order = 20, icon = "cooldowns",
     title = L("Procs & Stapel", "Procs & stacks"),
     desc = L("Hinweise, wenn ein Proc auslöst.", "Alerts when a proc triggers.") })
 Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras",
     title = L("Stärkungen & Schwächungen", "Buffs & debuffs"),
-    desc = L("Hinweise, wenn eine Stärkung oder Schwächung bald abläuft.",
-        "Alerts when a buff or debuff is about to expire.") })
+    desc = L("Bald ablaufende Auren färben ihre Zeit, fehlende Dauer-Stärkungen stehen in der Hinweisreihe.",
+        "Auras about to expire colour their time, missing long-term buffs show in the alert row.") })
 
 -- Blocks that other packages add to a page (the list of tracked buffs on the buffs page): fn(page) lays itself out with
 -- page.flow and page.scroll.child, after the kind of notification and before "Advanced".
@@ -205,9 +205,14 @@ local function newList(page, source, emptyText)
     return list
 end
 
-local function detected(method)
+local function detected(method, owner)
     return function()
-        local watch = ns.CD and ns.CD.Watch
+        local watch
+        if owner == "Auras" then
+            watch = ns.Auras and ns.Auras.Warn
+        else
+            watch = ns.CD and ns.CD.Watch
+        end
         local fn = type(watch) == "table" and watch[method]
         if type(fn) ~= "function" then
             return {}
@@ -221,7 +226,7 @@ end
 
 -- Light update while the page is shown: the state of the controls, the cards and the rows follows a changed setting
 -- without laying the page out again.
-local function update(page)
+local function update(page, path)
     for i = 1, #page.items do
         local c = page.items[i].c
         if c.def and c.frame:IsShown() then
@@ -234,6 +239,10 @@ local function update(page)
     end
     if page.paintCards then
         page.paintCards()
+    end
+    -- a new threshold replays the expiry preview
+    if path == "notify.expireAt" and page.test and page.test.kind == "expire" then
+        Stage.Play("expire", page.test.icon)
     end
 end
 
@@ -255,10 +264,10 @@ local function newPage(id, content, layout)
     page.onShow = function(p)
         p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
             if path == nil or string.sub(path, 1, 6) == "notify" then
-                update(p)
+                update(p, path)
             end
         end)
-        p:Listen({ "ZUI_WATCH_CHANGED" }, function()
+        p:Listen({ "ZUI_WATCH_CHANGED", "ZUI_WARN_BUFFS_CHANGED" }, function()
             p:Refresh()
         end)
     end
@@ -337,11 +346,15 @@ local function buildRoot(content)
         header(p, L("Vorschau", "Preview"))
         p.stage:Refresh()
         p.flow:Row(p.stage.frame, Stage.HEIGHT)
+        p.flow:Gap(8)
+        p.flow:Row(p.note.frame, p.note:Set(L("Hinweise erscheinen in der Hinweisreihe nahe der Spielfigur, die du im Layout-Editor verschieben kannst.",
+            "Alerts appear in the alert row near your character, which you can move in the layout editor."), "muted", p.flow.inner) + 4)
     end
     page = newPage("notify", content, layout)
     local child = page.scroll.child
     page.switch = toggleItem(page, "notify.enabled", L("Benachrichtigungen", "Notifications"))
     page.stage = Stage.New(child)
+    page.note = Kit.Note(child)
     page.cards = {}
     for i = 1, #LEVELS do
         page.cards[i] = newCard(child, LEVELS[i][1], LEVELS[i][2], function(level)
@@ -431,13 +444,15 @@ local CHILDREN = {
             return { soundItem(page, "notify.kinds.proc.sound", L("Ton bei Proc", "Proc sound")) }
         end },
     { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3,
+        list = { title = L("Dauer-Stärkungen", "Long-term buffs"), source = detected("Buffs", "Auras"),
+            empty = L("Eine Dauer-Stärkung erscheint hier, sobald du sie einmal außerhalb des Kampfes gewirkt hast.",
+                "A long-term buff appears here once you have cast it outside combat.") },
         advanced = function(page)
             return {
                 control(page, "slider", { path = "notify.expireAt", min = 2, max = 15, step = 1, unit = "s",
                     label = L("Warnen ab", "Warn at"),
-                    desc = L("Restzeit, ab der eine Stärkung oder Schwächung warnt.",
-                        "Remaining time at which a buff or debuff warns.") }),
-                soundItem(page, "notify.kinds.expire.sound", L("Ton bei Ablaufwarnung", "Expiry warning sound")),
+                    desc = L("Restzeit, ab der die Zeit einer Stärkung oder Schwächung die Farbe wechselt.",
+                        "Remaining time at which the time of a buff or debuff changes colour.") }),
             }
         end },
 }

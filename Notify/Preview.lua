@@ -3,13 +3,15 @@ local ADDON, ns = ...
 -- Notifications: the preview stage of the settings page (N-04).
 -- Stand-in icons that play the real effects and sounds of the service (Notify.Preview), so a setting can be judged
 -- on the page. The stage plays whether notifications are switched on or not and stops everything when it is hidden.
-local D, L, Notify, FX = ns.D, ns.L, ns.Notify, ns.FX
+local D, E, L, Notify, FX, DB = ns.D, ns.E, ns.L, ns.Notify, ns.FX, ns.DB
 local Kit = ns.Config.Kit
 
 local Stage = {}
 Notify.Stage = Stage
 
-local HOLD = 3 -- seconds a lasting preview (proc glow, expiry pulse) runs before it stops by itself
+local HOLD = 3 -- seconds the proc glow runs before it stops by itself
+local COUNT = 3 -- seconds the expiry preview counts down
+local serial = 0
 local FALLBACK = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ICON_SIZE = 44
 local COL_W, COL_GAP, STAGE_H = 160, 16, 140
@@ -51,21 +53,94 @@ function Stage.Icon(parent, size)
     return icon
 end
 
+-- The expiry warning of the game is the colour of the aura's time text: this is that, counted down on the icon. The
+-- thresholds are the ones of the aura module when it is there (the preview shows them whatever the switches say).
+local function thresholds()
+    local warn = ns.Auras and ns.Auras.Warn
+    if type(warn) == "table" and type(warn.ExpireAt) == "function" and type(warn.DangerAt) == "function" then
+        return warn.ExpireAt(), warn.DangerAt()
+    end
+    local at = DB.Get("notify.expireAt")
+    if type(at) ~= "number" or at < 1 then
+        at = 5
+    end
+    return at, math.min(3, at / 2)
+end
+
+local function expireColor(seconds)
+    local warn = ns.Auras and ns.Auras.Warn
+    if type(warn) == "table" and type(warn.ColorFor) == "function" then
+        local r, g, b = warn.ColorFor(seconds)
+        if r then
+            return r, g, b
+        end
+    end
+    local at, danger = thresholds()
+    if seconds <= danger then
+        return D.color("danger")
+    elseif seconds <= at then
+        return D.color("warning")
+    end
+    return D.color("text")
+end
+
 function Stage.Stop(icon)
     icon.token = (icon.token or 0) + 1
     FX.Stop(icon.frame)
+    if icon.ticker then
+        E.Cancel(icon.ticker)
+        icon.ticker = nil
+    end
+    if icon.time then
+        icon.time:Hide()
+    end
 end
 
--- Plays the notification of `kind` on the icon. A proc glow or an expiry pulse would run on, so they stop after
--- HOLD seconds, or when the icon is played again. Returns true when something was played.
+-- Counts a time text down from a little above the warning threshold to 0 in COUNT seconds.
+local function playExpire(icon)
+    if not icon.time then
+        icon.time = Kit.Text(icon.frame, "strong", "small", "text", "CENTER")
+        icon.time:SetPoint("CENTER", icon.frame, "CENTER", 0, 0)
+    end
+    if not icon.key then
+        serial = serial + 1
+        icon.key = "ZUI_notifyExpire" .. serial
+    end
+    local at = thresholds()
+    local from = math.ceil(at) + 2
+    local started = GetTime()
+    local function paint(seconds)
+        icon.time:SetText(tostring(math.max(0, math.ceil(seconds))))
+        icon.time:SetTextColor(expireColor(seconds))
+    end
+    paint(from)
+    icon.time:Show()
+    icon.ticker = icon.key
+    E.Every(icon.key, 0.1, function()
+        local elapsed = GetTime() - started
+        if elapsed >= COUNT then
+            Stage.Stop(icon)
+            return
+        end
+        paint(from * (1 - elapsed / COUNT))
+    end)
+    return true
+end
+
+-- Plays the notification of `kind` on the icon. A proc glow would run on, so it stops after HOLD seconds, or when the
+-- icon is played again. "expire" has no effect of the service: it counts a time text down. Returns true when something
+-- was played.
 function Stage.Play(kind, icon)
     if type(icon) ~= "table" or not icon.frame then
         return false
     end
     Stage.Stop(icon)
+    if kind == "expire" then
+        return playExpire(icon)
+    end
     local token = icon.token
     local played = Notify.Preview(kind, icon.frame)
-    if kind == "proc" or kind == "expire" then
+    if kind == "proc" then
         C_Timer.After(HOLD, function()
             if icon.token == token then
                 FX.Stop(icon.frame)
