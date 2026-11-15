@@ -510,8 +510,30 @@ E.On("ZUI_SITUATION_CHANGED", function()
     Layout.Reevaluate()
 end, "layout")
 
+-- A role change can only change the layout when a role has a mapping of its own. Without one it is ignored, so it
+-- does not undo a manual choice (the wizard sets the role and activates a layout in the same step).
+local function hasRoleMapping()
+    local auto = DB.profile and DB.profile.auto
+    local roles = auto and auto.enabled == true and type(auto.roles) == "table" and auto.roles
+    if not roles then
+        return false
+    end
+    for _, map in pairs(roles) do
+        if type(map) == "table" then
+            for _, name in pairs(map) do
+                if type(name) == "string" and name ~= "" then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 E.On("ZUI_ROLE_CHANGED", function()
-    Layout.Reevaluate()
+    if hasRoleMapping() then
+        Layout.Reevaluate()
+    end
 end, "layout")
 
 E.On("ZUI_SETTING_CHANGED", function(_, path)
