@@ -87,9 +87,11 @@ local function special(perRow)
     }
 end
 
-local function bar(enabled, perRow)
+-- rowsUp: a bar with several rows fills from the bottom row upward (button 1 at the bottom left), as Blizzard's
+-- main bar, bottom bars and bars 6 to 8 do; the two right-hand bars fill from the top.
+local function bar(enabled, perRow, rowsUp)
     return {
-        enabled = enabled, buttons = 12, perRow = perRow, buttonSize = 36, spacing = 4,
+        enabled = enabled, buttons = 12, perRow = perRow, rowsUp = rowsUp == true, buttonSize = 36, spacing = 4,
         visibility = "always", alpha = 1, fadeOutOfCombat = 0,
         showHotkeys = true, showMacroNames = false, showEmpty = true, showCount = true,
     }
@@ -97,9 +99,9 @@ end
 
 DB.RegisterDefaults("modules.actionbars", {
     showGcd = true, rangeTint = true, lockInCombatNote = true,
-    bar1 = bar(true, 12), bar2 = bar(true, 12), bar3 = bar(true, 12),
-    bar4 = bar(true, 1), bar5 = bar(true, 1),
-    bar6 = bar(false, 1), bar7 = bar(false, 1), bar8 = bar(false, 1),
+    bar1 = bar(true, 12, true), bar2 = bar(true, 12, true), bar3 = bar(true, 12, true),
+    bar4 = bar(true, 1, false), bar5 = bar(true, 1, false),
+    bar6 = bar(false, 1, true), bar7 = bar(false, 1, true), bar8 = bar(false, 1, true),
     petbar = special(10), stancebar = special(10),
     micromenu = { enabled = true, orientation = "horizontal", spacing = -5, mouseover = false },
     bagbar = { enabled = true, orientation = "horizontal", spacing = 2, freeSlots = true, ammo = true, money = true,

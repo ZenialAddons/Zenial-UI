@@ -286,7 +286,7 @@ local function request(n, what)
 end
 
 local FULL = { enabled = true, buttons = true }
-local GEOMETRY = { perRow = true, buttonSize = true, spacing = true }
+local GEOMETRY = { perRow = true, rowsUp = true, buttonSize = true, spacing = true }
 local TEXT = { showHotkeys = true, showMacroNames = true, showCount = true }
 
 local function eachButton(n, fn)

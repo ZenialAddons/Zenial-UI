@@ -209,6 +209,9 @@ function AB.LayoutBar(bar)
         local b = bar.buttons[i]
         if i <= count then
             local col, row = (i - 1) % cols, floor((i - 1) / cols)
+            if cfg.rowsUp == true then
+                row = rows - 1 - row -- button 1 in the bottom row, further rows above it
+            end
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", header, "TOPLEFT", col * (size + gap), -row * (size + gap))
             b:SetSize(size, size)
