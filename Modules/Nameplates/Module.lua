@@ -101,11 +101,36 @@ end
 
 -- Pool ------------------------------------------------------------------------------------------------------------------
 
-local function acquire()
-    if nPool > 0 then
-        local P = pool[nPool]
-        pool[nPool], nPool = nil, nPool - 1
-        return P
+-- The aura groups of a frame follow the kind of its unit (enemy: debuffs, buffs, crowd control; friend: dispellable
+-- debuffs). While auras are secret the container cannot be reconfigured (Container.lua: it waits for the end of the
+-- restriction), so a frame whose last unit was of the other kind would keep the wrong groups for the whole fight. The
+-- pool therefore hands out a frame of the same kind first. Without one: out of the restriction any frame is
+-- reconfigured at once; in it a new frame is made (its container is built complete in the callback) as long as there are
+-- fewer than NP.POOL_CAP frames. At the cap the mismatched frame is taken and shows its old groups until the
+-- restriction ends. Cost of a frame: about 51 buttons / 150 frames with the enemy groups (own, ownx, purge, steal,
+-- important: 5 x 10 buttons and the crowd control slot), 10 buttons with the friendly group.
+NP.POOL_CAP = 60
+
+local function sameKind(P, hostile)
+    -- a frame that was never styled has no display yet: it takes any kind
+    return P.styledHostile == nil or P.styledHostile == hostile
+end
+
+local function take(index)
+    local P = pool[index]
+    table.remove(pool, index)
+    nPool = nPool - 1
+    return P
+end
+
+local function acquire(hostile)
+    for i = nPool, 1, -1 do
+        if sameKind(pool[i], hostile) then
+            return take(i)
+        end
+    end
+    if nPool > 0 and (#all >= NP.POOL_CAP or not ns.Auras.Restricted()) then
+        return take(nPool)
     end
     local P = NP.NewPlate()
     all[#all + 1] = P
@@ -330,7 +355,7 @@ function attach(unit)
         leftWhy = "style_off"
         return
     end
-    local P = acquire()
+    local P = acquire(hostile)
     if C.guard(KEY_BIND, bind, P, unit, plate, hostile, mode) ~= true then
         leftWhy = "bind_failed"
         release(P)
@@ -391,6 +416,11 @@ end
 local function onAdded(_, unit)
     if isPlateUnit(unit) then
         seen[unit] = true
+        -- Blizzard has just set fresh hit-test points: whatever was saved for this plate is stale (Click.lua)
+        local plate = plateFor(unit)
+        if plate then
+            NP.ForgetHit(plate)
+        end
         attach(unit)
         C.guard("plates.probe", notePlate, unit)
     end

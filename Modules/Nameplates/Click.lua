@@ -82,19 +82,21 @@ function NP.ApplyHit(P, force)
         return
     end
     if C.guard(KEY, canChange, plate) ~= true then
-        -- refused (combat): nothing is touched; a plate we already own keeps its points, which follow the region
-        if not st.ours then
+        -- refused (combat): nothing is touched. A plate we already own keeps its points, which follow the region, but only
+        -- while it is the same region: a plate that went to another frame of ours waits for the end of combat.
+        if not st.ours or st.region ~= P.hit then
             P.hitWait = true
             E.AfterCombat(RETRY_KEY, retry)
         end
         return
     end
     if not st.ours then
-        -- Blizzard's points are the ones to give back later
+        -- Blizzard's points are the ones to give back later, as long as the plate keeps this unit frame
         st.saved = C.guard(KEY, getPoints, plate)
+        st.uf = plate.UnitFrame
     end
     if C.guard(KEY, setAll, plate, P.hit) == true then
-        st.ours, st.pending, P.hitWait = true, nil, nil
+        st.ours, st.pending, P.hitWait, st.region = true, nil, nil, P.hit
     else
         P.hitWait = true
         return
@@ -115,7 +117,14 @@ function NP.OnBlizzardHit(P)
     NP.ApplyHit(P, true)
 end
 
-local function restore(plate, st)
+-- A plate that was given up in combat and gets its points back later (strict): only while its unit frame is still the one
+-- the points were saved from; the client sets fresh points for every unit it adds, and saved ones refer to regions of a
+-- frame that may belong to another unit by now.
+local function restore(plate, st, strict)
+    if strict and (st.uf == nil or plate.UnitFrame ~= st.uf) then
+        state[plate] = nil
+        return true
+    end
     if C.guard(KEY, canChange, plate) ~= true then
         return false
     end
@@ -134,9 +143,14 @@ local function restorePending()
     local owner = NP.M.byPlate
     for plate, st in pairs(state) do
         if st.pending and not owner[plate] then
-            restore(plate, st)
+            restore(plate, st, true)
         end
     end
+end
+
+-- The client added a unit to this plate: its fresh points replace everything we knew.
+function NP.ForgetHit(plate)
+    state[plate] = nil
 end
 
 -- The plate lets go of its unit (or of its frame): Blizzard's points come back.
