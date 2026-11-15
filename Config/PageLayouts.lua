@@ -379,4 +379,4 @@ local function build(content)
     return page
 end
 
-Config.RegisterCustomPage("layouts", build)
+Config.RegisterCustomPage("layouts", build, { static = true })

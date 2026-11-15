@@ -131,6 +131,7 @@ function Flow:Row(frame, height, inset)
         frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", PAD + (inset or 0), -self.y)
         frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", -PAD, -self.y)
     end
+    frame.zuiY = self.y -- where the row starts; a search result scrolls to it
     frame:SetHeight(height)
     self.y = self.y + height
     self.gap = 0

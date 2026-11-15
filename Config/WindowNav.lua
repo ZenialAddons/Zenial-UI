@@ -5,7 +5,8 @@ local Config = ns.Config
 
 -- Sidebar navigation, the search field and the search results page.
 
-local NAV_TOP, NAV_BOTTOM = 64, 58
+local NAV_TOP, NAV_BOTTOM = 106, 58
+local SEARCH_TOP = 62
 local ITEM_H = 34
 local RESULT_H = 68
 
@@ -191,11 +192,18 @@ local function clearSearch(W)
     Config.SetSearch("")
 end
 
-function Config.BuildSearch(W, header)
-    local box = CreateFrame("Frame", nil, header)
-    box:SetSize(210, 30)
-    box:SetPoint("TOPRIGHT", header, "TOPRIGHT", -52, -20)
+-- The field sits at the top of the sidebar, over the full width, so it is seen before the page list.
+function Config.BuildSearch(W, side)
+    local box = CreateFrame("Frame", nil, side)
+    box:SetHeight(30)
+    box:SetPoint("TOPLEFT", side, "TOPLEFT", 12, -SEARCH_TOP)
+    box:SetPoint("TOPRIGHT", side, "TOPRIGHT", -13, -SEARCH_TOP)
     Controls.Field(box)
+    -- a visible hairline at rest (the plain field border vanishes on the sidebar surface)
+    local function rest()
+        box.zuiPanel:SetBorderColor(D.color("lineStrong"))
+    end
+    rest()
     local icon = box:CreateTexture(nil, "OVERLAY")
     D.setIcon(icon, "search")
     icon:SetSize(14, 14)
@@ -211,7 +219,7 @@ function Config.BuildSearch(W, header)
     placeholder:SetPoint("LEFT", box, "LEFT", 30, 0)
     placeholder.zuiColor = "muted"
     Controls.Paint(placeholder)
-    placeholder:SetText(L("Einstellungen durchsuchen", "Search settings"))
+    placeholder:SetText(L("Suchen", "Search"))
     local clear = Config.IconButton(box, "close", 22)
     clear:SetPoint("RIGHT", box, "RIGHT", -3, 0)
     clear:Hide()
@@ -235,15 +243,16 @@ function Config.BuildSearch(W, header)
     edit:SetScript("OnEditFocusGained", function()
         Controls.StyleField(box, "focus")
     end)
-    edit:SetScript("OnEditFocusLost", function()
-        Controls.StyleField(box, nil)
-    end)
+    edit:SetScript("OnEditFocusLost", rest)
     clear:SetScript("OnClick", function()
         clearSearch(W)
         edit:SetFocus()
     end)
     D.register(box, function()
         if not Controls.suspended then
+            if not edit:HasFocus() then
+                rest()
+            end
             icon:SetVertexColor(D.color("muted"))
             edit:SetTextColor(D.color("text"))
             Controls.Paint(placeholder)
@@ -371,7 +380,7 @@ function Config.RenderResults()
         item:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
         item:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -y)
         item.label:SetText(Controls.Resolve(r.control.label))
-        item.crumb:SetText(crumbText(r.pageId, r.control.section))
+        item.crumb:SetText(crumbText(r.pageId, r.section or r.control.section))
         item.desc:SetText(Controls.Resolve(r.control.desc))
         item:Show()
         y = y + RESULT_H

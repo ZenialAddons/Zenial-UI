@@ -356,6 +356,8 @@ function Config.ScrollToControl(def)
     if c and not c.hiddenNow and c.y then
         W.scroll:SetScroll(c.y - 56)
         c:Flash()
+    elseif W and W.active then
+        Config.ScrollToKitControl(def)
     end
 end
 
@@ -421,6 +423,7 @@ function Config.OnProfile()
     end
     Config.stats.profile = Config.stats.profile + 1
     W.profileName:SetText(DB.profileName or "")
+    Config.ResetSearchIndex()
     Config.Render(true)
 end
 

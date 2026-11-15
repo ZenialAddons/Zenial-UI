@@ -55,6 +55,7 @@ Config\WindowScroll.lua
 Config\Window.lua
 Config\WindowPage.lua
 Config\WindowNav.lua
+Config\Search.lua
 Config\Pages.lua
 Config\PageKit.lua
 Config\PageKitInputs.lua

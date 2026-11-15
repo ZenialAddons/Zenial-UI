@@ -481,4 +481,4 @@ local function build(content)
     return page
 end
 
-Config.RegisterCustomPage("performance", build)
+Config.RegisterCustomPage("performance", build, { static = true })

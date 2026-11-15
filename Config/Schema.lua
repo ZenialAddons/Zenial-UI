@@ -299,6 +299,13 @@ local function score(entry, terms)
     return total
 end
 
+-- fn() returns more entries in the shape of the index (pageId, control, label, desc, page, section, seq, shownSection),
+-- collected by the caller on first use; the pages that are built in code (Search.lua) come in this way.
+local extraSource
+function Schema.SetExtraIndex(fn)
+    extraSource = fn
+end
+
 local function hiddenControl(ctl)
     if type(ctl.hidden) ~= "function" then
         return false
@@ -318,13 +325,17 @@ function Schema.Search(text)
         return results
     end
     index = index or buildIndex()
-    for i = 1, #index do
-        local entry = index[i]
-        if Schema.IsVisible(entry.pageId) and not hiddenControl(entry.control) then
-            local value = score(entry, terms)
-            if value then
-                results[#results + 1] = { pageId = entry.pageId, control = entry.control, score = value,
-                    seq = entry.seq }
+    local extra = extraSource and extraSource()
+    for pass = 1, 2 do
+        local list = pass == 1 and index or extra
+        for i = 1, #(list or {}) do
+            local entry = list[i]
+            if Schema.IsVisible(entry.pageId) and not hiddenControl(entry.control) then
+                local value = score(entry, terms)
+                if value then
+                    results[#results + 1] = { pageId = entry.pageId, control = entry.control, score = value,
+                        seq = entry.seq, section = entry.shownSection }
+                end
             end
         end
     end

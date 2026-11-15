@@ -375,4 +375,4 @@ local function build(content)
     return page
 end
 
-Config.RegisterCustomPage("dashboard", build)
+Config.RegisterCustomPage("dashboard", build, { static = true })

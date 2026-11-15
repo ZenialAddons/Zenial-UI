@@ -190,11 +190,11 @@ local function build()
     end)
 
     Config.BuildNav(W, side)
-    Config.BuildSearch(W, header)
+    Config.BuildSearch(W, side)
 
-    -- "Edit layout" left of the search field, on every page
+    -- "Edit layout" left of the close button, on every page
     local editor = Config.Kit.Button(header)
-    editor.frame:SetPoint("RIGHT", W.searchBox, "LEFT", -10, 0)
+    editor.frame:SetPoint("RIGHT", W.close, "LEFT", -10, 0)
     W.editor = editor
     -- crumb and title stop before the button; the subtitle sits below it
     W.crumb:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 8)
@@ -381,6 +381,7 @@ end
 -- For pages that are not driven by the schema (dashboard, profiles, performance). The page itself must still
 -- be registered with Schema.Page. buildFn(content) returns an object with Refresh() and optional
 -- OnShow()/OnHide().
-function Config.RegisterCustomPage(pageId, buildFn)
-    Config.custom[pageId] = { build = buildFn }
+-- opts.static: the page has no settings the search could list, so it is not built for it (its title is still found).
+function Config.RegisterCustomPage(pageId, buildFn, opts)
+    Config.custom[pageId] = { build = buildFn, static = opts and opts.static == true }
 end

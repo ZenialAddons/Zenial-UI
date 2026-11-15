@@ -245,4 +245,4 @@ local function build(content)
     return page
 end
 
-Config.RegisterCustomPage("diagnostics", build)
+Config.RegisterCustomPage("diagnostics", build, { static = true })
