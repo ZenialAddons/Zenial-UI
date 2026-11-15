@@ -22,8 +22,8 @@ function Setup.StepTitles()
 end
 
 local function laterHint()
-    ns.Print(L("Der Einrichtungsassistent bleibt zu. Mit /zui setup oder im Dashboard der Einstellungen startest du ihn jederzeit.",
-        "The setup assistant stays closed. Start it any time with /zui setup or from the dashboard of the settings."))
+    ns.Print(L("Der Einrichtungsassistent bleibt zu. Starte ihn mit /zui setup oder im Dashboard.",
+        "The setup assistant stays closed. Start it with /zui setup or from the dashboard."))
 end
 
 -- Choice ---------------------------------------------------------------------------------------------------------
@@ -295,11 +295,11 @@ function Setup.Finish()
     Setup.report = report
     Setup.choice = nil
     Setup.Close()
-    ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen, den Layout-Editor findest du dort unter „Layouts“.",
-        "Done. Type /zui for the settings; the layout editor is on the “Layouts” page there."))
+    ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen. Den Layout-Editor findest du unter „Layouts“.",
+        "Done. Type /zui for the settings. The layout editor is on the “Layouts” page."))
     if #report.modulesOff > 0 then
-        ns.Print(L("Vorsichtiger Start: Die übrigen Module schaltest du in den Einstellungen (Dashboard) ein.",
-            "Cautious start: you can switch on the remaining modules in the settings (dashboard)."))
+        ns.Print(L("Die übrigen Module schaltest du im Dashboard ein.",
+            "You can switch on the remaining modules on the dashboard."))
     end
     if combat then
         ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",

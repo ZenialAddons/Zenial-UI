@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: ZENIAL UI
-## Notes: Complete, role-aware interface for WoW Forever
-## Notes-deDE: Vollständiges, rollenbewusstes Interface für WoW Forever
+## Notes: Unit, group and raid frames, action bars, nameplates, cast bars and a layout editor for WoW Forever
+## Notes-deDE: Einheiten-, Gruppen- und Raidframes, Aktionsleisten, Namensplaketten, Castbars und Layout-Editor für WoW Forever
 ## Author: ZENIAL
 ## Version: 1.0.0-alpha.1
 ## SavedVariables: ZenialUIDB, ZenialMinimapDB

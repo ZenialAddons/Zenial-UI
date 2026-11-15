@@ -8,8 +8,8 @@ local Kit = Config.Kit
 
 Schema.Page({ id = "profiles", order = 710, icon = "profiles",
     title = L("Profile", "Profiles"),
-    desc = L("Einstellungen als Profil speichern, wechseln, kopieren und mit anderen teilen.",
-        "Save, switch, copy and share your settings as profiles."),
+    desc = L("Einstellungen je Charakter, Export und Import.",
+        "Settings per character, export and import."),
 })
 
 local DEFAULT = "Default"
@@ -172,9 +172,6 @@ local function build(content)
         local names = DB.Profiles()
 
         header(L("Deine Profile", "Your profiles"))
-        note(L("Ein Profil enthält alle Einstellungen und Layouts. Jeder Charakter wählt sein eigenes Profil; mehrere Charaktere können dasselbe verwenden.",
-            "A profile holds all settings and layouts. Each character picks its own profile; several characters can share one."),
-            "muted")
         if S.message then
             note(S.message[1], S.message[2])
         end
@@ -209,8 +206,8 @@ local function build(content)
             local count = usedBy(name)
             local sub = string.format(L("Wird von %d Charakter(en) verwendet.", "Used by %d character(s)."), count)
             if name == DEFAULT then
-                sub = L("Standardprofil: kann weder gelöscht noch umbenannt werden.",
-                    "Default profile: it can be neither deleted nor renamed.")
+                sub = L("Das Standardprofil ist geschützt und kann weder gelöscht noch umbenannt werden.",
+                    "The default profile is protected and can be neither deleted nor renamed.")
             end
             row:Set({ title = name, current = name == DB.profileName,
                 tag = name == DB.profileName and L("Aktiv für diesen Charakter", "Active for this character") or nil,
@@ -247,8 +244,8 @@ local function build(content)
         flow:Gap(10)
 
         header(L("Importieren", "Import"))
-        note(L("Füge den Text eines exportierten Profils ein. Ein vorhandenes Profil wird nur überschrieben, wenn du es unten ausdrücklich erlaubst.",
-            "Paste the text of an exported profile. An existing profile is only overwritten if you explicitly allow it below."),
+        note(L("Füge den Text eines exportierten Profils ein.",
+            "Paste the text of an exported profile."),
             "muted")
         importArea:Fit(flow.inner)
         flow:Row(importArea.frame, 96)

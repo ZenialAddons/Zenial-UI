@@ -27,25 +27,17 @@ local function section(key, hidden, controls)
         out[#out + 1] = ctl
     end
     add({ type = "toggle", path = base .. "enabled",
-        label = L("Leiste anzeigen", "Show bar"),
-        desc = L("Schaltet diese Leiste ein oder aus.", "Switches this bar on or off.") })
+        label = L("Leiste anzeigen", "Show bar") })
     add({ type = "slider", path = base .. "width", min = 80, max = 1920, step = 1, unit = "px",
         label = L("Breite", "Width"),
-        desc = L("Die Breite der Leiste; im Layout-Editor lässt sie sich auch ziehen.",
-            "The width of the bar; you can also drag it in the layout editor.") })
+        desc = L("Im Layout-Editor lässt sich die Breite auch ziehen.", "You can also drag the width in the layout editor.") })
     add({ type = "slider", path = base .. "height", min = 3, max = 60, step = 1, unit = "px",
-        label = L("Höhe", "Height"),
-        desc = L("Die Höhe der Leiste; schmale Leisten zeigen den Text oberhalb der Füllung.",
-            "The height of the bar; slim bars draw the text over the fill.") })
+        label = L("Höhe", "Height") })
     add({ type = "select", path = base .. "text",
         label = L("Text", "Text"),
-        desc = L("Legt fest, welche Angaben als Text auf der Leiste stehen.",
-            "Sets which figures are shown as text on the bar."),
         values = DBars.TEXT_MODES })
     add({ type = "toggle", path = base .. "textOnHover",
-        label = L("Text nur bei Mausover", "Text on mouse-over only"),
-        desc = L("Zeigt den Text nur, solange die Maus über der Leiste steht.",
-            "Shows the text only while the mouse is over the bar.") })
+        label = L("Text nur bei Mausover", "Text on mouse-over only") })
     for i = 1, #controls do
         add(controls[i])
     end
@@ -59,28 +51,25 @@ end
 add({
     { type = "text", hidden = function() return not DBars.Blizzard.NeedsReload() end,
         text = function()
-            return L("Blizzards Statusleisten sind ausgeblendet und kommen erst nach einem Neustart der Oberfläche zurück (/reload).",
-                "Blizzard's status bars are hidden and only come back after a reload of the interface (/reload).")
+            return L("Blizzards Statusleisten kommen erst nach /reload zurück.",
+                "Blizzard's status bars only come back after /reload.")
         end },
     { type = "text", hidden = function() return not utilityLoaded() end,
         text = function()
-            return L("ZenialUtility ist geladen und kann ebenfalls Erfahrungsangaben anzeigen; beide laufen unabhängig voneinander.",
-                "ZenialUtility is loaded and can show experience information as well; both run independently of each other.")
+            return L("ZenialUtility zeigt ebenfalls Erfahrungsangaben, beide laufen unabhängig.",
+                "ZenialUtility also shows experience information, and both run independently.")
         end },
 })
 
 add(section("xp", nil, {
     { type = "toggle", path = "modules.databars.xp.showAtMax",
         label = L("Auch auf Maximalstufe anzeigen", "Show at maximum level"),
-        desc = L("Zeigt die Leiste auch dann, wenn die Maximalstufe erreicht ist; sie ist dann voll.",
-            "Keeps the bar visible once the maximum level is reached; it is then full.") },
+        desc = L("Die Leiste ist dann voll.", "The bar is then full.") },
 }))
 
 add(section("rep", nil, {
     { type = "toggle", path = "modules.databars.rep.colorByStanding",
-        label = L("Nach Ansehen färben", "Colour by standing"),
-        desc = L("Färbt die Leiste je nach Ansehen bei der Fraktion von feindselig bis ehrfürchtig.",
-            "Colours the bar by your standing with the faction, from hostile to exalted.") },
+        label = L("Nach Ansehen färben", "Colour by standing") },
 }))
 
 add(section("pet", petHidden, {}))

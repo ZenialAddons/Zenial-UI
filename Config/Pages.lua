@@ -31,8 +31,6 @@ Schema.Add("general", {
     { type = "header", label = L("Leistung und Bewegung", "Performance and motion") },
     { type = "select", path = "general.perfProfile",
         label = L("Leistungsprofil", "Performance profile"),
-        desc = L("Legt fest, wie viele Effekte und Details die Oberfläche verwenden darf.",
-            "Sets how many effects and details the interface may use."),
         values = {
             { "performance", "Performance",
                 L("Keine Animationen, Schatten oder gerundete Ecken.", "No animations, shadows or rounded corners.") },
@@ -44,8 +42,6 @@ Schema.Add("general", {
         } },
     { type = "select", path = "general.animLevel",
         label = L("Animationsstufe", "Animation level"),
-        desc = L("Bestimmt, wie viel Bewegung Übergänge und Hervorhebungen zeigen.",
-            "Sets how much motion transitions and highlights show."),
         values = {
             { 0, L("Aus", "Off") }, { 1, L("Reduziert", "Reduced") },
             { 2, L("Standard", "Standard") }, { 3, L("Auffällig", "Prominent") },
@@ -77,8 +73,8 @@ Schema.Add("general", {
 
 Schema.Page({ id = "appearance", order = 20, icon = "eye",
     title = L("Aussehen", "Appearance"),
-    desc = L("Vorlagen, Formen, Flächen und Akzente aller ZENIAL-UI-Elemente.",
-        "Presets, shapes, surfaces and accents of all ZENIAL UI elements.") })
+    desc = L("Stile, Formen, Flächen und Akzente aller ZENIAL-UI-Elemente.",
+        "Styles, shapes, surfaces and accents of all ZENIAL UI elements.") })
 
 local function presetValues()
     local out = {}
@@ -92,11 +88,11 @@ end
 local DEFAULT_PRESET = "modern"
 
 Schema.Add("appearance", {
-    { type = "header", label = L("Vorlage", "Preset") },
+    { type = "header", label = L("Stil", "Style") },
     { type = "select", path = "theme.preset",
-        label = L("Vorlage", "Preset"),
-        desc = L("Wendet einen kompletten Stil an; die einzelnen Werte darunter lassen sich danach weiter anpassen.",
-            "Applies a complete style; the individual values below can be adjusted afterwards."),
+        label = L("Stil", "Style"),
+        desc = L("Wendet einen kompletten Stil an, die Werte darunter bleiben anpassbar.",
+            "Applies a complete style, the values below stay adjustable."),
         values = presetValues,
         set = function(id)
             Themes.Apply(id)
@@ -107,85 +103,70 @@ Schema.Add("appearance", {
     { type = "text", watch = "theme.",
         text = function()
             if Themes.IsModified() then
-                return L("Einzelne Werte weichen von der gewählten Vorlage ab.",
-                    "Some values differ from the chosen preset.")
+                return L("Einzelne Werte weichen vom gewählten Stil ab.",
+                    "Some values differ from the chosen style.")
             end
-            return L("Alle Werte entsprechen der gewählten Vorlage.", "All values match the chosen preset.")
+            return L("Alle Werte entsprechen dem gewählten Stil.", "All values match the chosen style.")
         end },
 
     { type = "header", label = L("Balken", "Bars") },
     { type = "select", path = "theme.barTexture",
         label = L("Balkentextur", "Bar texture"),
-        desc = L("Bestimmt das Aussehen der Füllung von Lebens- und Ressourcenbalken.",
-            "Sets how the fill of health and resource bars looks."),
         values = {
             { "BarSoft", L("Weich", "Soft") }, { "BarGloss", L("Glänzend", "Glossy") },
             { "BarMatte", L("Matt", "Matte") }, { "Flat", L("Flach", "Flat") },
         } },
     { type = "slider", path = "theme.barBgDim", min = 0, max = 1, step = 0.05, format = "%.2f",
-        label = L("Balkenhintergrund abdunkeln", "Darken bar background"),
-        desc = L("Wie stark der Hintergrund hinter einem Balken gegenüber der Balkenfarbe abgedunkelt wird.",
-            "How much the background behind a bar is darkened against the bar colour.") },
+        label = L("Balkenhintergrund abdunkeln", "Darken bar background"), },
     { type = "toggle", path = "theme.classColorBars",
-        label = L("Balken in Klassenfarbe", "Class-coloured bars"),
-        desc = L("Färbt die Lebensbalken von Spielern nach ihrer Klasse.",
-            "Colours the health bars of players by their class.") },
+        label = L("Balken in Klassenfarbe", "Class-coloured bars"), },
     { type = "slider", path = "theme.classTint", min = 0, max = 0.6, step = 0.01, format = "%.2f",
         label = L("Klassenfarben abdunkeln", "Soften class colours"),
-        desc = L("Wie weit Klassen- und Reaktionsfarben auf Balken zur Flächenfarbe hin gemischt werden; Text behält seine reine Farbe.",
-            "How far class and reaction colours on bars are blended toward the panel colour; text stays unchanged.") },
+        desc = L("Wie weit Klassen- und Reaktionsfarben auf Balken zur Flächenfarbe hin gemischt werden, Text behält seine Farbe.",
+            "How far class and reaction colours on bars are blended toward the panel colour, text keeps its colour.") },
 
     { type = "header", label = L("Flächen", "Surfaces") },
     { type = "select", path = "theme.corner",
         label = L("Ecken", "Corners"),
-        desc = L("Eckige Flächen sind am schnellsten; gerundete Ecken entfallen im Performance-Profil.",
-            "Square panels are the fastest; rounded corners are off in the Performance profile."),
+        desc = L("Im Profil „Performance“ immer eckig.",
+            "Always square in the \"Performance\" profile."),
         values = {
             { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
             { 6, L("Gerundet", "Rounded") },
         } },
     { type = "toggle", path = "theme.shadow",
         label = L("Schatten", "Shadows"),
-        desc = L("Zeichnet einen weichen Schatten um Flächen; im Performance-Profil immer aus.",
-            "Draws a soft shadow around panels; always off in the Performance profile.") },
+        desc = L("Im Profil „Performance“ immer aus.",
+            "Always off in the \"Performance\" profile.") },
     { type = "slider", path = "theme.bgAlpha", min = 0, max = 1, step = 0.01, format = "%.2f",
         label = L("Deckkraft der Hintergründe", "Background opacity"),
-        desc = L("Wie durchsichtig die Hintergründe von Frames sind; 1 ist vollständig deckend.",
-            "How transparent frame backgrounds are; 1 is fully opaque.") },
+        desc = L("1 ist vollständig deckend.",
+            "1 is fully opaque.") },
     { type = "slider", path = "theme.borderAlpha", min = 0, max = 1, step = 0.01, format = "%.2f",
-        label = L("Deckkraft der Rahmen", "Border opacity"),
-        desc = L("Wie deutlich die feinen Linien um Flächen zu sehen sind.",
-            "How visible the fine lines around panels are.") },
+        label = L("Deckkraft der Rahmen", "Border opacity") },
     { type = "slider", path = "theme.gap", min = 0, max = 12, step = 1, unit = "px",
-        label = L("Abstand zwischen Elementen", "Spacing between elements"),
-        desc = L("Der Abstand, den Frames innerhalb von Gruppen zueinander halten.",
-            "The distance frames keep from each other inside groups.") },
+        label = L("Abstand zwischen Elementen", "Spacing between elements") },
 
     { type = "header", label = L("Akzent", "Accent") },
     { type = "color", path = "theme.accent", alpha = false,
         label = L("Akzentfarbe", "Accent colour"),
-        desc = L("Die Farbe der Zenial-Kante, von Schaltern und Hervorhebungen.",
-            "The colour of the Zenial edge, of switches and of highlights.") },
+        desc = L("Für Akzentkante, Schalter und Hervorhebungen.",
+            "For the accent edge, switches and highlights.") },
     { type = "toggle", path = "theme.edge",
-        label = L("Akzentkante", "Accent edge"),
-        desc = L("Zeigt die schmale Akzentlinie an der führenden Seite von Elementen.",
-            "Shows the narrow accent line on the leading side of elements.") },
+        label = L("Akzentkante", "Accent edge") },
     { type = "slider", path = "theme.edgeWidth", min = 1, max = 4, step = 1, unit = "px",
         label = L("Breite der Akzentkante", "Accent edge width"),
-        desc = L("Wie breit die Akzentlinie gezeichnet wird.", "How wide the accent line is drawn."),
         disabled = function()
             return ns.DB.Get("theme.edge") ~= true
         end },
     { type = "toggle", path = "theme.classColorEdge",
         label = L("Akzentkante in Klassenfarbe", "Class-coloured accent edge"),
-        desc = L("Färbt die Akzentkante von Einheitenframes nach der Klasse statt in der Akzentfarbe.",
-            "Colours the accent edge of unit frames by class instead of the accent colour.") },
+        desc = L("Gilt für Einheitenframes.",
+            "Applies to unit frames.") },
 
     { type = "header", label = L("Text und Porträt", "Text and portrait") },
     { type = "slider", path = "theme.fontScale", min = 0.8, max = 1.4, step = 0.05, format = "%.2f",
-        label = L("Schriftgröße", "Font scale"),
-        desc = L("Vergrößert oder verkleinert jeden Text der Oberfläche um denselben Faktor.",
-            "Enlarges or shrinks all text of the interface by the same factor.") },
+        label = L("Schriftgröße", "Font scale") },
     { type = "select", path = "theme.hudOutline",
         label = L("Textkontur im HUD", "HUD text outline"),
         desc = L("Die Kontur macht Schrift auf unruhigem Hintergrund besser lesbar.",
@@ -195,8 +176,6 @@ Schema.Add("appearance", {
         } },
     { type = "select", path = "theme.portrait",
         label = L("Porträtstil", "Portrait style"),
-        desc = L("Legt fest, ob Einheitenframes ein Porträt zeigen.",
-            "Sets whether unit frames show a portrait."),
         values = { { "none", L("Kein Porträt", "No portrait") }, { "model", L("Modellporträt", "Model portrait") } } },
 })
 
@@ -213,8 +192,8 @@ local function moduleControls()
     local modules = ns.Modules and ns.Modules.List() or {}
     if #modules == 0 then
         return { { type = "text",
-            text = L("Es sind noch keine Module registriert. Sobald Module hinzukommen, lassen sie sich hier einzeln ein- und ausschalten.",
-                "No modules are registered yet. Once modules are added, you can switch each of them on or off here.") } }
+            text = L("Keine Module vorhanden.",
+                "No modules available.") } }
     end
     local out = {}
     for g = 1, #GROUPS do
@@ -234,6 +213,4 @@ local function moduleControls()
 end
 
 Schema.Page({ id = "modules", order = 900, icon = "grid", build = moduleControls,
-    title = L("Module", "Modules"),
-    desc = L("Schaltet einzelne Bereiche von ZENIAL UI ein oder aus.",
-        "Switches individual parts of ZENIAL UI on or off.") })
+    title = L("Module", "Modules") })

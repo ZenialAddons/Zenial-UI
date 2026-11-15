@@ -19,8 +19,8 @@ local M = ns.Modules.New("nameplates", {
     default = true,
     conflicts = { "Plater", "Kui_Nameplates", "TidyPlates", "NeatPlates", "ElvUI" },
     hints = { { addon = "ZenialClassFrames",
-        text = L("ZENIAL Class Frames gestaltet die Blizzard-Namensplaketten, die ZENIAL UI ersetzt; seine Balkentexte und Klassenfarben wirken dort nicht mehr.",
-            "ZENIAL Class Frames styles the Blizzard nameplates that ZENIAL UI replaces; its bar texts and class colours no longer take effect there.") } },
+        text = L("ZENIAL Class Frames wirkt auf den Namensplaketten nicht mehr.",
+            "ZENIAL Class Frames no longer applies to the nameplates.") } },
 })
 ns.Nameplates = M
 NP.M = M
@@ -40,8 +40,8 @@ M.bound, M.all, M.seen = active, all, seen
 
 local attach, detach, suspend
 
-local REASON_BIND = L("Beim Anbringen der Namensplaketten ist wiederholt ein Fehler aufgetreten; ZENIAL UI zeigt keine eigenen Namensplaketten.",
-    "Attaching nameplates failed repeatedly; ZENIAL UI shows no nameplates of its own.")
+local REASON_BIND = L("Wegen wiederholter Fehler zeigt ZENIAL UI keine eigenen Namensplaketten.",
+    "Because of repeated errors, ZENIAL UI shows no nameplates of its own.")
 
 -- Client access (guarded: the plate API is only known from Blizzard's source) ------------------------------------------
 
@@ -163,8 +163,8 @@ function suspend(reason)
         return
     end
     suspended = true
-    M.reason = reason or L("Die Plakette des Clients lässt sich nicht ausblenden; ZENIAL UI zeigt keine eigenen Namensplaketten.",
-        "The client's nameplate cannot be hidden; ZENIAL UI shows no nameplates of its own.")
+    M.reason = reason or L("Blizzards Namensplakette lässt sich nicht ausblenden, deshalb bleiben die eigenen aus.",
+        "Blizzard's nameplate cannot be hidden, so the own ones stay off.")
     for _, P in pairs(active) do
         detach(P)
     end

@@ -38,48 +38,35 @@ add({
     { type = "header", label = L("Allgemein", "General"), hidden = function() return not CBar.AnyApplies() end },
     { type = "toggle", path = "modules.classbar.hideOutOfCombat", hidden = function() return not CBar.AnyApplies() end,
         label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat"),
-        desc = L("Blendet die Klassenleiste aus, solange sie nichts anzeigt, zum Beispiel bei null Combopunkten und ohne Totems.",
-            "Fades the class bar out while it has nothing to show, for example with no combo points and no totems.") },
+        desc = L("Nur solange die Leiste nichts anzeigt, zum Beispiel bei null Combopunkten.",
+            "Only while the bar has nothing to show, for example with no combo points.") },
     { type = "toggle", path = "modules.classbar.background", hidden = function() return not CBar.AnyApplies() end,
-        label = L("Hintergrund", "Background"),
-        desc = L("Zeichnet eine Fläche hinter alle Komponenten der Klassenleiste.",
-            "Draws a panel behind all components of the class bar.") },
+        label = L("Hintergrund", "Background") },
 })
 
 add(section("combo", {
     { type = "toggle", path = "modules.classbar.combo.enabled",
-        label = L("Combopunkte anzeigen", "Show combo points"),
-        desc = L("Zeigt die Combopunkte als segmentierte Leiste an.", "Shows the combo points as a segmented bar.") },
+        label = L("Combopunkte anzeigen", "Show combo points") },
     { type = "slider", path = "modules.classbar.combo.width", min = 40, max = 400, step = 1, unit = "px",
-        label = L("Breite", "Width"),
-        desc = L("Die Breite der Combopunkt-Leiste.", "The width of the combo point bar.") },
+        label = L("Breite", "Width") },
     { type = "slider", path = "modules.classbar.combo.height", min = 4, max = 40, step = 1, unit = "px",
-        label = L("Höhe", "Height"),
-        desc = L("Die Höhe der Combopunkt-Leiste.", "The height of the combo point bar.") },
+        label = L("Höhe", "Height") },
     { type = "color", path = "modules.classbar.combo.colorFull", alpha = false,
-        label = L("Farbe bei voller Leiste", "Colour when full"),
-        desc = L("Die Farbe der Leiste, sobald alle Combopunkte gesammelt sind.",
-            "The bar colour once all combo points are gathered.") },
+        label = L("Farbe bei voller Leiste", "Colour when full") },
 }))
 
 add(section("totems", {
     { type = "toggle", path = "modules.classbar.totems.enabled",
-        label = L("Totems anzeigen", "Show totems"),
-        desc = L("Zeigt die aktiven Totems mit ihrer Restzeit an.", "Shows the active totems with their time left.") },
+        label = L("Totems anzeigen", "Show totems") },
     { type = "slider", path = "modules.classbar.totems.size", min = 16, max = 64, step = 1, unit = "px",
-        label = L("Symbolgröße", "Icon size"),
-        desc = L("Die Kantenlänge eines Totemsymbols.", "The edge length of one totem icon.") },
+        label = L("Symbolgröße", "Icon size") },
     { type = "slider", path = "modules.classbar.totems.spacing", min = 0, max = 20, step = 1, unit = "px",
-        label = L("Abstand", "Spacing"),
-        desc = L("Der Abstand zwischen den Totemsymbolen.", "The space between the totem icons.") },
+        label = L("Abstand", "Spacing") },
     { type = "toggle", path = "modules.classbar.totems.showTimer",
-        label = L("Restzeit als Zahl", "Time left as number"),
-        desc = L("Zeigt die verbleibende Zeit als Zahl auf dem Symbol; der Client aktualisiert sie selbst.",
-            "Shows the time left as a number on the icon; the client keeps it up to date.") },
+        label = L("Restzeit als Zahl", "Time left as number") },
     { type = "toggle", path = "modules.classbar.totems.destroyOnRightClick", protected = true,
         label = L("Rechtsklick zerstört das Totem", "Right click destroys the totem"),
-        desc = L("Ein Rechtsklick auf ein Totemsymbol zerstört das Totem; die Änderung gilt nach dem Kampf.",
-            "A right click on a totem icon destroys the totem; the change applies after combat.") },
+        desc = L("Die Änderung gilt erst nach dem Kampf.", "The change applies only after combat.") },
 }))
 
 add(section("mana", {
@@ -88,22 +75,18 @@ add(section("mana", {
         desc = L("Zeigt in Katzen- und Bärengestalt eine schmale Manaleiste an.",
             "Shows a slim mana bar while you are in cat or bear form.") },
     { type = "slider", path = "modules.classbar.mana.height", min = 4, max = 30, step = 1, unit = "px",
-        label = L("Höhe", "Height"),
-        desc = L("Die Höhe der Manaleiste.", "The height of the mana bar.") },
+        label = L("Höhe", "Height") },
     { type = "toggle", path = "modules.classbar.mana.text",
-        label = L("Prozenttext", "Percent text"),
-        desc = L("Zeigt den Manawert in Prozent auf der Leiste.", "Shows the mana value in percent on the bar.") },
+        label = L("Prozenttext", "Percent text") },
 }))
 
 add(section("happiness", {
     { type = "toggle", path = "modules.classbar.happiness.enabled",
         label = L("Zufriedenheit anzeigen", "Show happiness"),
-        desc = L("Zeigt neben dem Begleiterframe eine Markierung für die Zufriedenheit deines Begleiters.",
-            "Shows a marker for your pet's happiness next to the pet frame.") },
+        desc = L("Zeigt eine Markierung neben dem Begleiterframe.", "Shows a marker next to the pet frame.") },
 }))
 
 add(section("shards", {
     { type = "toggle", path = "modules.classbar.shards.enabled",
-        label = L("Seelensplitter anzeigen", "Show soul shards"),
-        desc = L("Zeigt die Anzahl der Seelensplitter in deinen Taschen.", "Shows how many soul shards are in your bags.") },
+        label = L("Seelensplitter anzeigen", "Show soul shards"), },
 }))

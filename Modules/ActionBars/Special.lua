@@ -450,8 +450,8 @@ function AB.SpecialSelfCheck(only)
                 for n = 1, spec.max do
                     local b = bar.buttons[n]
                     if b:GetName() ~= spec.button .. n or b:GetID() ~= n or not spec.secureOk(b, n) then
-                        return false, string.format(L("Taste %d der %s hat keine sicheren Attribute.",
-                            "Button %d of the %s has no secure attributes."), n, title)
+                        return false, string.format(L("Taste %d der %s hat keine Belegung.",
+                            "Button %d of the %s has no assignment."), n, title)
                     end
                 end
                 bar.checked = true

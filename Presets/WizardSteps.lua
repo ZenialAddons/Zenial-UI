@@ -31,15 +31,15 @@ end
 -- 1. Style -------------------------------------------------------------------------------------------------------------
 
 local STYLE_TEXT = {
-    modern = L("Ausgewogen mit ruhigen Akzenten. Der Standard für alle Rollen.",
-        "Balanced with calm accents. The default for every role."),
-    minimal = L("Aufgeräumt: wenige, kleine Elemente und viel Platz für die Spielwelt.",
-        "Tidy: few, small elements and maximum room for the world."),
-    tactical = L("Fürs PvP: große Gegner-Castbars und klare Informationen.",
-        "For PvP: large enemy castbars and clear information."),
+    modern = L("Ausgewogen. Der Standard für alle Rollen.",
+        "Balanced. The default for every role."),
+    minimal = L("Reduziert: wenige, kleine Elemente und viel Platz für die Spielwelt.",
+        "Reduced: few, small elements and plenty of room for the world."),
+    tactical = L("Fürs PvP: große Gegner-Castbars und hoher Kontrast.",
+        "For PvP: large enemy cast bars and high contrast."),
     raid = L("Kompakt und dicht: Die Raidframes stehen im Mittelpunkt.",
         "Compact and dense: the raid frames take centre stage."),
-    classic = L("Nah am Original, mit modernen Verbesserungen.", "Close to the original, with modern improvements."),
+    classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
 }
 
 local function styleStep(parent)
@@ -68,19 +68,19 @@ end
 -- 2. Role --------------------------------------------------------------------------------------------------------------
 
 local ROLE_TEXT = {
-    TANK = { L("Tank", "Tank"), "tank", L("Großes eigenes Leben, Bedrohung und Ziel des Ziels im Blick; defensive Abklingzeiten neben dir.",
-        "Large own health with threat and target of target in view; defensive cooldowns next to you.") },
-    HEALER = { L("Heiler", "Healer"), "healer", L("Gruppen- und Raidframes groß und nah an der Mitte; fehlendes Leben und Mana im Blick.",
-        "Group and raid frames large and near the centre; missing health and mana in view.") },
-    DAMAGER = { L("Schaden", "Damage"), "damage", L("Klassenressource, Procs und Abklingzeiten mittig; eigene Debuffs am Ziel gut sichtbar.",
-        "Class resource, procs and cooldowns central; your own debuffs on the target easy to see.") },
+    TANK = { L("Tank", "Tank"), "tank", L("Großes eigenes Leben, Bedrohung, Ziel des Ziels und defensive Abklingzeiten neben dir.",
+        "Large own health, threat, target of target and defensive cooldowns next to you.") },
+    HEALER = { L("Heiler", "Healer"), "healer", L("Gruppen- und Raidframes groß und nah an der Mitte, mit fehlendem Leben und Mana.",
+        "Group and raid frames large and near the centre, with missing health and mana.") },
+    DAMAGER = { L("Schaden", "Damage"), "damage", L("Klassenressource, Procs und Abklingzeiten mittig, eigene Debuffs am Ziel gut sichtbar.",
+        "Class resource, procs and cooldowns central, your own debuffs on the target easy to see.") },
 }
 Setup.ROLE_TEXT = ROLE_TEXT
 
 local function roleStep(parent)
     Cards.Heading(parent, L("Welche Rolle spielst du?", "Which role do you play?"),
-        L("Die Rolle bestimmt Anordnung und Gewichtung, nicht nur die Farben.",
-            "The role changes arrangement and priority, not only the colours."))
+        L("Die Rolle bestimmt die Anordnung.",
+            "The role decides the arrangement."))
     local step = { frame = parent, cards = {} }
     for i, id in ipairs(Presets.ROLES) do
         local card = Cards.New(parent, { id = id, w = 260, h = 190, icon = ROLE_TEXT[id][2], iconColor = id,
@@ -110,7 +110,7 @@ local MODE_TEXT = {
     party = { L("Gruppe / Dungeon", "Group / dungeon"), "group", L("Gruppenframes mit Rollen, Debuffs und Casts.",
         "Group frames with roles, debuffs and casts.") },
     raid = { L("Raid", "Raid"), "layout", L("Platzsparende Raidframes, ein kompaktes HUD.", "Space-saving raid frames and a compact HUD.") },
-    pvp = { L("PvP", "PvP"), "pvp", L("Große Ziel-, Fokus- und Gegner-Castbars.", "Large target, focus and enemy castbars.") },
+    pvp = { L("PvP", "PvP"), "pvp", L("Große Ziel-, Fokus- und Gegner-Castbars.", "Large target, focus and enemy cast bars.") },
 }
 local MODES = { "solo", "party", "raid", "pvp" }
 
@@ -129,8 +129,8 @@ local function modeStep(parent)
     step.switchTitle = Cards.Line(parent, 56, -250, 700, "strong", "label", "text")
     step.switchTitle:SetText(L("Layout automatisch an die Situation anpassen", "Adapt the layout to the situation automatically"))
     step.switchDesc = Cards.Line(parent, 56, -272, 700, "body", "small", "muted")
-    step.switchDesc:SetText(L("Beim Wechsel zwischen Solo, Gruppe, Raid und PvP wird das passende Layout aktiv. Deine Layouts werden dabei nie verändert.",
-        "Entering a group, a raid or PvP activates the matching layout. Your layouts are never changed by this."))
+    step.switchDesc:SetText(L("Beim Wechsel zwischen Solo, Gruppe, Raid und PvP wird das passende Layout aktiv.",
+        "The matching layout becomes active when you switch between solo, group, raid and PvP."))
     function step:Refresh()
         local c = choice()
         for _, id in ipairs(MODES) do
@@ -150,8 +150,8 @@ local SIZE_TEXT = { { L("Klein", "Small"), "85 %" }, { L("Normal", "Normal"), "1
     { L("Sehr groß", "Very large"), "130 %" } }
 local PERF = { "performance", "balanced", "visual" }
 local PERF_TEXT = {
-    performance = { L("Performance", "Performance"), L("Keine Animationen und Schatten; für schwächere Rechner.",
-        "No animations or shadows; for weaker machines.") },
+    performance = { L("Performance", "Performance"), L("Keine Animationen und Schatten, für schwächere Rechner.",
+        "No animations or shadows, for weaker machines.") },
     balanced = { L("Balanced", "Balanced"), L("Weiche Balken und Übergänge an Spieler und Ziel. Der Standard.",
         "Smooth bars and transitions on player and target. The default.") },
     visual = { L("Visual", "Visual"), L("Zusätzlich Leuchteffekte und Animationen überall.",
@@ -159,8 +159,7 @@ local PERF_TEXT = {
 }
 
 local function sizeStep(parent)
-    Cards.Heading(parent, L("Größe der Bedienelemente", "Size of the controls"),
-        L("Die Vorschau passt sich der Größe an.", "The preview follows the size."))
+    Cards.Heading(parent, L("Größe der Bedienelemente", "Size of the controls"), "")
     local step = { frame = parent, sizes = {}, perf = {} }
     for i = 1, 4 do
         local card = Cards.New(parent, { id = i, w = 188, h = 66, onClick = pick("sizeStep", i) })
@@ -217,10 +216,10 @@ end
 
 local HUD_TEXT = {
     ["16:9"] = { L("16:9", "16:9"), L("Die Oberfläche bleibt kompakt in der Bildmitte.", "The interface stays compact in the middle.") },
-    ["21:9"] = { L("21:9", "21:9"), L("Etwas breiter; die wichtigsten Elemente bleiben nah beieinander.",
-        "A little wider; the key elements stay close together.") },
-    full = { L("Volle Breite", "Full width"), L("Das HUD nutzt den ganzen Bildschirm; Elemente liegen weit auseinander.",
-        "The HUD uses the whole screen; elements sit far apart.") },
+    ["21:9"] = { L("21:9", "21:9"), L("Etwas breiter, die wichtigsten Elemente bleiben nah beieinander.",
+        "A little wider, the key elements stay close together.") },
+    full = { L("Volle Breite", "Full width"), L("Das HUD nutzt den ganzen Bildschirm, Elemente liegen weit auseinander.",
+        "The HUD uses the whole screen, elements sit far apart.") },
 }
 local HUD_IDS = { "16:9", "21:9", "full" }
 
@@ -246,8 +245,8 @@ local function screenStep(parent)
             self.text:SetText(L("Dein Bildschirm ist breiter als 16:9. Wähle, wie breit das HUD sein soll.",
                 "Your screen is wider than 16:9. Choose how wide the HUD should be."))
         else
-            self.text:SetText(L("Das passt: Die Oberfläche nutzt die ganze Breite, hier ist nichts einzustellen.",
-                "That fits: the interface uses the whole width, nothing to set here."))
+            self.text:SetText(L("Die Oberfläche nutzt die ganze Breite, hier ist nichts einzustellen.",
+                "The interface uses the whole width, nothing to set here."))
         end
         for _, id in ipairs(HUD_IDS) do
             local card = self.cards[id]
@@ -270,7 +269,7 @@ end
 
 local function summaryStep(parent)
     Cards.Heading(parent, L("Zusammenfassung", "Summary"),
-        L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt dein Interface unverändert.",
+        L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt deine Oberfläche unverändert.",
             "“Finish” creates everything. Until then your interface stays as it is."))
     local step = { frame = parent, lines = {}, cards = {}, previews = {}, captions = {} }
     for i = 1, 8 do
@@ -294,8 +293,8 @@ local function summaryStep(parent)
     step.cautiousTitle = Cards.Line(parent, 412, -372, 400, "strong", "label", "text")
     step.cautiousTitle:SetText(L("Vorsichtiger Start", "Cautious start"))
     step.cautiousDesc = Cards.Line(parent, 412, -394, 400, "body", "small", "muted")
-    step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben vorerst bei der Blizzard-Oberfläche; im Dashboard schaltest du sie jederzeit ein.",
-        "Action bars, group frames, nameplates and buffs/debuffs stay with the Blizzard interface for now; you can switch them on at any time on the dashboard."))
+    step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie im Dashboard einschaltest.",
+        "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on in the dashboard."))
     function step:Refresh()
         local c = choice()
         local names = Presets.LayoutNames()

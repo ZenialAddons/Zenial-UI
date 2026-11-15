@@ -14,7 +14,7 @@ local max = math.max
 Schema.Page({ id = "groupframes.clicks", parent = "groupframes", order = 30, icon = "group", module = "groupframes",
     title = L("Klickbelegung", "Click casting"),
     desc = L("Zauber, Ziel, Fokus und Makros auf Mausklicks der Gruppen- und Raidframes legen.",
-        "Put spells, target, focus and macros on mouse clicks of the party and raid frames.") })
+        "Put spells, target, focus and macros on mouse clicks of the group and raid frames.") })
 
 local ROW_H = 44
 local ICON = 28
@@ -376,7 +376,7 @@ local function build(content)
             local name = type(entry.spell) == "number" and spellLabel(entry.spell) or tostring(entry.spell)
             local text = names.spell .. ": " .. name
             if not known then
-                text = text .. " – " .. L("nicht bekannt", "not known")
+                text = text .. " (" .. L("nicht bekannt", "not known") .. ")"
             end
             return text
         elseif entry.action == "macro" then
@@ -413,11 +413,11 @@ local function build(content)
         local status, list = GF.ClickStatus(class)
 
         header(string.format(L("Klickbelegung für %s", "Click casting for %s"), className(class)))
-        note(L("Mit einer Klickbelegung wirkst du einen Zauber oder eine Aktion per Mausklick auf ein Gruppen- oder Raidframe; das Frame bestimmt das Ziel. Ohne eigene Belegung wählt der Linksklick das Ziel und der Rechtsklick öffnet das Menü. Die Liste gilt für jeden Charakter dieser Klasse in diesem Profil.",
-            "A click binding casts a spell or runs an action with a mouse click on a party or raid frame; the frame supplies the target. Without your own binding the left click selects the target and the right click opens the menu. The list applies to every character of this class in this profile."),
+        note(L("Das Frame bestimmt das Ziel. Die Liste gilt für jeden Charakter dieser Klasse in diesem Profil.",
+            "The frame supplies the target. The list applies to every character of this class in this profile."),
             "muted")
-        note(L("Wichtig: Blizzards eigene Klickbelegungen haben auf derselben Maustaste mit demselben Umschalter Vorrang vor diesen. Du findest sie im Spiel im Zauberbuch unter „Klickbelegung“, sofern dein Client sie anbietet; dort Belegtes überstimmt die Liste hier.",
-            "Important: Blizzard's own click bindings take priority over these on the same mouse button with the same modifier. You find them in the game's spell book under \"Click casting\" if your client offers it; whatever is set there overrules this list."),
+        note(L("Blizzards eigene Klickbelegungen haben bei gleicher Maustaste und gleichem Umschalter Vorrang.",
+            "Blizzard's own click bindings take priority on the same mouse button and modifier."),
             "accent")
 
         header(string.format(L("Aktuelle Belegungen (%d von %d)", "Current bindings (%d of %d)"), #list, GF.MAX_CLICKS))
@@ -425,8 +425,8 @@ local function build(content)
             note(S.message[1], S.message[2])
         end
         if #list == 0 then
-            note(L("Keine eigenen Belegungen: Linksklick wählt das Ziel, Rechtsklick öffnet das Menü.",
-                "No bindings of your own: left click selects the target, right click opens the menu."), "muted")
+            note(L("Ohne eigene Belegung wählt der Linksklick das Ziel und der Rechtsklick öffnet das Menü.",
+                "Without bindings of your own, left click selects the target and right click opens the menu."), "muted")
         end
         for i = 1, #list do
             local entry = list[i]
@@ -474,8 +474,8 @@ local function build(content)
         flow:Row(fields.frame, 50)
         flow:Gap(8)
         if restricted then
-            note(L("Ziel wählen und Menü öffnen sind nur beim einfachen Links- und Rechtsklick ohne Umschalttaste möglich, weil Blizzards Klickbelegung sie für andere Tasten und Umschalter nicht ausführt.",
-                "Select target and Open the menu are only available for a plain left or right click without a modifier, because Blizzard's click binding does not run them for other buttons and modifiers."),
+            note(L("Ziel wählen und Menü öffnen gehen nur mit einfachem Links- oder Rechtsklick ohne Umschalttaste.",
+                "Select target and Open the menu only work with a plain left or right click without a modifier."),
                 "muted")
         end
 
@@ -483,8 +483,7 @@ local function build(content)
         area.frame:Hide()
         if S.action == "spell" then
             note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellLabel(S.spell))
-                or L("Noch kein Zauber gewählt. Suche unten einen Zauber aus deinem Zauberbuch.",
-                    "No spell chosen yet. Search your spell book below."), S.spell and "accent" or "muted")
+                or L("Noch kein Zauber gewählt.", "No spell chosen yet."), S.spell and "accent" or "muted")
             search.frame:Show()
             search.frame:ClearAllPoints()
             search.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
@@ -508,12 +507,12 @@ local function build(content)
                 flow:Gap(4)
             end
             if #found > MAX_SPELL_ROWS then
-                note(string.format(L("Es gibt %d Treffer; die ersten %d werden gezeigt. Grenze die Suche ein.",
-                    "There are %d matches; the first %d are shown. Narrow the search."), #found, MAX_SPELL_ROWS), "muted")
+                note(string.format(L("Es gibt %d Treffer. Gezeigt werden die ersten %d.",
+                    "There are %d matches. The first %d are shown."), #found, MAX_SPELL_ROWS), "muted")
             end
         elseif S.action == "macro" then
-            note(string.format(L("Makrotext (höchstens %d Zeichen). Ein Makro erhält vom Frame keine Einheit und wirkt sonst auf dein aktuelles Ziel: Nenne die Einheit unter der Maus selbst, zum Beispiel /cast [@mouseover] <Zaubername>",
-                "Macro text (at most %d characters). A macro gets no unit from the frame and otherwise acts on your current target: name the unit under the mouse yourself, for example /cast [@mouseover] <spell name>"),
+            note(string.format(L("Makrotext, höchstens %d Zeichen. Für die Einheit unter der Maus: /cast [@mouseover] <Zaubername>",
+                "Macro text, at most %d characters. For the unit under the mouse: /cast [@mouseover] <spell name>"),
                 GF.MAX_MACRO), "muted")
             area.frame:Show()
             flow:Row(area.frame, 96)

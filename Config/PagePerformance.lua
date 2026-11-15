@@ -8,8 +8,8 @@ local Kit = Config.Kit
 
 Schema.Page({ id = "performance", order = 720, icon = "performance",
     title = L("Performance", "Performance"),
-    desc = L("Leistungsprofil einstellen, Rechenzeit und Speicher messen und mit und ohne Module vergleichen.",
-        "Set the performance profile, measure CPU time and memory and compare with and without modules."),
+    desc = L("Leistungsprofil, Messungen und Belastungstest.",
+        "Performance profile, measurements and stress test."),
 })
 
 local RECORD_SECONDS = 60
@@ -183,8 +183,8 @@ local function build(content)
         local profiling = Perf.IsProfiling()
         local row = settings:Next()
         row:Set({ title = L("Profiler", "Profiler"),
-            sub = L("Misst die Rechenzeit der ZENIAL-UI-Ereignisse. Er kostet selbst etwas Leistung; schalte ihn nach der Messung aus.",
-                "Measures the CPU time of the ZENIAL UI events. It costs a little performance itself; switch it off after measuring."),
+            sub = L("Der Profiler kostet selbst Leistung. Schalte ihn nach der Messung aus.",
+                "The profiler itself costs performance. Switch it off after measuring."),
             switch = { on = profiling, onChange = function(value)
                 Perf.SetProfiling(value)
                 stats()
@@ -205,25 +205,25 @@ local function build(content)
                 local r = S.rows[i]
                 cells[i] = { r.owner, Kit.Num(r.cps, 1), Kit.Num(r.msps, 3), Kit.Num(r.peak, 3) }
             end
-            local height = ownerTable:Set({ L("Besitzer", "Owner"), L("Aufrufe/s", "Calls/s"), "ms/s",
+            local height = ownerTable:Set({ L("Bereich", "Area"), L("Aufrufe/s", "Calls/s"), "ms/s",
                 L("Spitze ms", "Peak ms") }, cells)
             ownerTable.frame:Show()
             flow:Row(ownerTable.frame, height)
             flow:Gap(8)
             if #S.rows == 0 then
-                note(L("Noch keine Messwerte: Sie erscheinen, sobald ZENIAL UI etwas ausführt.",
-                    "No readings yet: they appear as soon as ZENIAL UI runs something."), "muted")
+                note(L("Noch keine Messwerte.",
+                    "No readings yet."), "muted")
             end
         else
             ownerTable.frame:Hide()
-            note(L("Der Profiler ist aus. Schalte ihn ein, um die Rechenzeit je Besitzer zu sehen.",
-                "The profiler is off. Switch it on to see the CPU time per owner."), "muted")
+            note(L("Der Profiler ist aus. Schalte ihn ein, um die Rechenzeit je Bereich zu sehen.",
+                "The profiler is off. Switch it on to see the CPU time per area."), "muted")
         end
         if S.client then
-            note(string.format(L("Profiler des Clients: %s ms pro Bild für ZENIAL UI (Durchschnitt der letzten Bilder).",
-                "Client profiler: %s ms per frame for ZENIAL UI (average of recent frames)."), Kit.Num(S.client, 3)), "text")
+            note(string.format(L("Profiler des Spiels: %s ms pro Bild für ZENIAL UI, gemittelt über die letzten Bilder.",
+                "Game profiler: %s ms per frame for ZENIAL UI, averaged over recent frames."), Kit.Num(S.client, 3)), "text")
         else
-            note(L("Der Profiler des Clients ist nicht verfügbar.", "The client's own profiler is not available."), "muted")
+            note(L("Der Profiler des Spiels ist nicht verfügbar.", "The game's profiler is not available."), "muted")
         end
     end
 
@@ -259,14 +259,14 @@ local function build(content)
             L("Stand", "Status") }, rows)
         flow:Row(targetTable.frame, height)
         flow:Gap(6)
-        note(L("Die Ziele sind Vorgaben; ein Wert erscheint nur, wenn die Messung dazu vorliegt. Gemessen im Spiel ist noch nichts.",
-            "The targets are guidelines; a status appears only when the matching measurement exists. Nothing has been measured in game yet."),
+        note(L("Ein Messwert erscheint erst nach der passenden Messung.",
+            "A reading appears only after the matching measurement."),
             "muted")
     end
 
     local function recordSection(flow, compare)
-        note(L("So misst du ohne ZenialUI-Module: Schalte auf dem Dashboard alle Module aus, gib /reload ein, stelle dich an dieselbe Stelle und starte die Messung mit „Ohne ZenialUI-Module“.",
-            "To measure without ZenialUI modules: switch all modules off on the dashboard, type /reload, stand in the same place and start the measurement with \"Without ZenialUI modules\"."),
+        note(L("Schalte im Dashboard alle Module aus, gib /reload ein und starte „Ohne ZenialUI-Module“ an derselben Stelle.",
+            "Switch all modules off on the dashboard, type /reload and start \"Without ZenialUI modules\" in the same place."),
             "muted")
         recordRow:Set({ title = L("Beschriftung der Messung", "Label of the measurement"),
             sub = L("Ordnet den Lauf der Vergleichstabelle zu.", "Assigns the run to the comparison."),
@@ -350,11 +350,11 @@ local function build(content)
     local function stressSection(flow)
         local Stress = Perf.Stress
         local can, code, why = Stress.CanRun()
-        note(L("Der Belastungstest simuliert einen Raid mit 40 Spielern: Er führt den eigenen Aktualisierungscode von ZENIAL UI auf simulierten Rahmen aus und misst die Rechenzeit je Bild. Er prüft nicht das Zeichnen des Clients.",
-            "The stress test simulates a 40-player raid: it runs ZENIAL UI's own update code on simulated frames and measures the time per frame. It does not test the client's rendering."), "muted")
+        note(L("Der Belastungstest simuliert einen Raid mit 40 Spielern und misst die Rechenzeit je Bild.",
+            "The stress test simulates a 40-player raid and measures the time per frame."), "muted")
         stressRow:Set({ title = L("Belastungsrate", "Stress rate"),
-            sub = L("Kampf entspricht etwa 400 Lebens-, 100 Ressourcen-, 80 Reichweiten- und 20 Aura-Aktualisierungen pro Sekunde; Schwer das Doppelte.",
-                "Combat is about 400 health, 100 power, 80 range and 20 aura updates per second; Heavy doubles it."),
+            sub = L("„Schwer“ erzeugt die doppelte Last von „Kampf“.",
+                "\"Heavy\" produces twice the load of \"Combat\"."),
             select = { values = { { "combat", Stress.RateLabel("combat") }, { "heavy", Stress.RateLabel("heavy") } },
                 current = S.rate, onPick = function(value)
                     S.rate = value
@@ -375,8 +375,8 @@ local function build(content)
         elseif code == "combat" or code == "editor" then
             note(why, "warning")
         elseif busy then
-            note(L("Eine Vergleichsmessung läuft; der Belastungstest wartet darauf.",
-                "A comparison measurement is running; the stress test waits for it."), "warning")
+            note(L("Eine Vergleichsmessung läuft. Der Belastungstest wartet darauf.",
+                "A comparison measurement is running. The stress test waits for it."), "warning")
         elseif S.stressError then
             note(S.stressError, "warning")
         end
@@ -419,16 +419,12 @@ local function build(content)
         local row = settings:Next()
         local perf = DB.Get("general.perfProfile")
         row:Set({ title = L("Leistungsprofil", "Performance profile"),
-            sub = L("Legt fest, wie viele Effekte und Details die Oberfläche verwenden darf.",
-                "Sets how many effects and details the interface may use."),
             select = { values = settingValues("general.perfProfile"), current = perf, onPick = function(value)
                 DB.Set("general.perfProfile", value)
             end } })
         flow:Row(row.frame, Kit.ROW_H)
         row = settings:Next()
         row:Set({ title = L("Animationsstufe", "Animation level"),
-            sub = L("Bestimmt, wie viel Bewegung Übergänge und Hervorhebungen zeigen.",
-                "Sets how much motion transitions and highlights show."),
             select = { values = settingValues("general.animLevel"), current = DB.Get("general.animLevel"),
                 onPick = function(value)
                     DB.Set("general.animLevel", value)

@@ -8,8 +8,8 @@ local Kit = Config.Kit
 
 Schema.Page({ id = "layouts", order = 700, icon = "layout",
     title = L("Layouts", "Layouts"),
-    desc = L("Positionen und Größen der Oberfläche als Layouts verwalten und je Situation automatisch wechseln.",
-        "Manage positions and sizes of the interface as layouts and switch them automatically per situation."),
+    desc = L("Positionen und Größen der Oberfläche.",
+        "Positions and sizes of the interface."),
 })
 
 local DEFAULT = "Default"
@@ -170,8 +170,6 @@ local function build(content)
         local layouts = DB.Get("layouts")
 
         header(L("Deine Layouts", "Your layouts"))
-        note(L("Ein Layout speichert nur, was von seiner Vorlage abweicht. Das Layout „Default“ ist immer vorhanden.",
-            "A layout stores only what differs from its preset. The layout \"Default\" is always there."), "muted")
         if auto and active ~= manual then
             note(string.format(L("„%s“ ist gerade durch den automatischen Wechsel in Verwendung. Deine manuelle Wahl ist „%s“.",
                 "\"%s\" is in use right now because of automatic switching. Your manual choice is \"%s\"."), active, manual),
@@ -232,14 +230,14 @@ local function build(content)
                     or L("In Verwendung", "In use")
             end
             if auto and name == manual and active ~= manual then
-                sub = sub .. " · " .. L("Deine manuelle Wahl; gerade vom automatischen Wechsel überdeckt.",
-                    "Your manual choice; currently covered by automatic switching.")
+                sub = sub .. " · " .. L("Deine manuelle Wahl, derzeit vom automatischen Wechsel überdeckt.",
+                    "Your manual choice, currently covered by automatic switching.")
             elseif not auto and name == manual and active ~= manual then
                 sub = sub .. " · " .. L("Wird nach dem Kampf angewendet.", "Applied after combat.")
             end
             if name == DEFAULT then
-                sub = sub .. "\n" .. L("Geschützt: kann weder gelöscht noch umbenannt werden.",
-                    "Protected: it can be neither deleted nor renamed.")
+                sub = sub .. "\n" .. L("Das Layout ist geschützt und kann weder gelöscht noch umbenannt werden.",
+                    "The layout is protected and can be neither deleted nor renamed.")
             end
             row:Set({ title = name, current = name == active, tag = tag, sub = sub,
                 buttons = layoutButtons(name, active) })
@@ -249,8 +247,8 @@ local function build(content)
         flow:Gap(8)
 
         header(L("Automatischer Wechsel", "Automatic switching"))
-        note(L("Der automatische Wechsel ändert nie den Inhalt eines Layouts. Er wählt nur, welches Layout gilt, und wartet dafür auf das Ende des Kampfes.",
-            "Automatic switching never changes the content of a layout. It only chooses which layout applies, and waits for the end of combat."),
+        note(L("Das Layout wechselt erst nach dem Kampf.",
+            "The layout changes only after combat."),
             "muted")
         local row = autoRows:Next()
         row:Set({ title = L("Automatisch wechseln", "Switch automatically"),

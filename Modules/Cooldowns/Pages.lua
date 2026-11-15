@@ -13,39 +13,31 @@ Schema.Page({ id = "cooldowns", order = 50, icon = "cooldowns", module = "cooldo
 
 Schema.Add("cooldowns", {
     { type = "text",
-        text = L("Die Gruppen und die Proc-Anzeige haben eigene Unterseiten. Die Zaubernummern musst du nie eintippen: Die Zauberlisten wählst du aus deinem Zauberbuch.",
-            "The groups and the proc display have pages of their own. You never type spell numbers: you pick the spells of a list from your spell book.") },
+        text = L("Die Gruppen und die Proc-Anzeige haben eigene Unterseiten.",
+            "The groups and the proc display have pages of their own.") },
 })
 
 Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "cooldowns", module = "cooldowns",
     title = L("Procs", "Procs"),
-    desc = L("Zeigt Zauber, die der Client als aktiviert meldet, groß in der Bildmitte.",
-        "Shows spells that the client reports as activated, large in the centre of the screen.") })
+    desc = L("Zeigt aktivierte Zauber groß in der Bildmitte.",
+        "Shows activated spells large in the centre of the screen.") })
 
 Schema.Add("cooldowns.procs", {
     { type = "header", label = L("Proc-Anzeige", "Proc display") },
     { type = "toggle", path = "modules.cooldowns.procs.enabled",
-        label = L("Proc-Anzeige verwenden", "Use the proc display"),
-        desc = L("Zeigt das Symbol eines Zaubers in der Bildmitte, sobald der Client ihn als aktiviert meldet.",
-            "Shows the icon of a spell in the centre as soon as the client reports it as activated.") },
+        label = L("Proc-Anzeige verwenden", "Use the proc display") },
     { type = "slider", path = "modules.cooldowns.procs.size", min = 24, max = 96, step = 1, unit = "px",
-        label = L("Symbolgröße", "Icon size"),
-        desc = L("Die Kantenlänge eines Proc-Symbols.", "The edge length of one proc icon.") },
+        label = L("Symbolgröße", "Icon size") },
     { type = "slider", path = "modules.cooldowns.procs.max", min = 1, max = 8, step = 1,
         label = L("Höchstzahl", "Maximum"),
-        desc = L("Wie viele Procs gleichzeitig nebeneinander erscheinen; die neuesten stehen vorn.",
-            "How many procs show side by side at once; the newest come first.") },
+        desc = L("Die neuesten Procs stehen vorn.", "The newest procs come first.") },
     { type = "slider", path = "modules.cooldowns.procs.spacing", min = 0, max = 24, step = 1, unit = "px",
-        label = L("Abstand", "Spacing"),
-        desc = L("Der Abstand zwischen den Proc-Symbolen.", "The space between the proc icons.") },
+        label = L("Abstand", "Spacing") },
     { type = "toggle", path = "modules.cooldowns.procs.pulse",
         label = L("Leuchten pulsiert", "Pulsing glow"),
-        desc = L("Lässt das Leuchten um ein Proc-Symbol pulsieren; es erscheint nur, wenn Leuchteffekte aktiv sind.",
-            "Lets the glow around a proc icon pulse; it only appears while glow effects are on.") },
+        desc = L("Wirkt nur, wenn Leuchteffekte aktiv sind.", "Only takes effect while glow effects are on.") },
     { type = "toggle", path = "modules.cooldowns.procs.hideOutOfCombat",
-        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat"),
-        desc = L("Blendet die Proc-Anzeige außerhalb des Kampfes aus; sie zeigt sich im Kampf wieder.",
-            "Hides the proc display out of combat; it shows again in combat.") },
+        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
 })
 
 local function groupControls(n)
@@ -53,15 +45,14 @@ local function groupControls(n)
     return {
         { type = "header", label = L("Gruppe", "Group") },
         { type = "toggle", path = base .. "enabled",
-            label = L("Gruppe verwenden", "Use this group"),
-            desc = L("Schaltet die Gruppe ein oder aus.", "Turns the group on or off.") },
+            label = L("Gruppe verwenden", "Use this group") },
         { type = "input", path = base .. "title", maxLength = 24,
             label = L("Name", "Name"),
-            desc = L("Ein kurzer Name für die Gruppe, der in den Einstellungen und im Layout-Editor erscheint.",
-                "A short name for the group, shown in the settings and in the layout editor.") },
+            desc = L("Erscheint in den Einstellungen und im Layout-Editor.",
+                "Shown in the settings and in the layout editor.") },
         { type = "action", label = L("Zauberliste bearbeiten", "Edit spell list"),
-            desc = L("Öffnet die Zauberliste dieser Gruppe für die Klasse deines Charakters.",
-                "Opens the spell list of this group for your character's class."),
+            desc = L("Die Liste gilt für die Klasse deines Charakters.",
+                "The list applies to your character's class."),
             run = function()
                 ns.Config.Open("cooldowns.list" .. n)
             end },
@@ -69,49 +60,33 @@ local function groupControls(n)
         { type = "header", label = L("Anzeige", "Display") },
         { type = "select", path = base .. "mode",
             label = L("Anzeigemodus", "Display mode"),
-            desc = L("Legt fest, welche Zauber der Liste sichtbar sind: alle, nur die laufenden oder nur die bereiten.",
-                "Sets which spells of the list show: all, only those on cooldown, or only those that are ready."),
             values = {
                 { "all", L("Alle immer", "Always all") },
                 { "cooling", L("Nur laufende Abklingzeiten", "Only on cooldown") },
                 { "ready", L("Nur bereite Zauber", "Only ready") },
             } },
         { type = "toggle", path = base .. "showSwipe",
-            label = L("Abklingzeit-Kreis", "Cooldown swipe"),
-            desc = L("Zeichnet den Kreis, der die verbleibende Abklingzeit auf dem Symbol zeigt.",
-                "Draws the swipe that shows the remaining cooldown on the icon.") },
+            label = L("Abklingzeit-Kreis", "Cooldown swipe") },
         { type = "toggle", path = base .. "showCountdown",
-            label = L("Zahlen der Abklingzeit", "Cooldown numbers"),
-            desc = L("Zeigt die verbleibende Zeit als Zahl; die Zahlen kommen vom Client.",
-                "Shows the remaining time as a number; the client draws the numbers.") },
+            label = L("Zahlen der Abklingzeit", "Cooldown numbers") },
         { type = "toggle", path = base .. "desaturate",
-            label = L("Abgedunkelt bei Abklingzeit", "Dimmed on cooldown"),
-            desc = L("Färbt das Symbol grau und dunkler ein, solange der Zauber nicht bereit ist.",
-                "Turns the icon grey and darker while the spell is not ready.") },
+            label = L("Abgedunkelt bei Abklingzeit", "Dimmed on cooldown") },
         { type = "toggle", path = base .. "flashOnReady",
-            label = L("Aufblitzen bei Bereitschaft", "Flash when ready"),
-            desc = L("Lässt das Symbol einmal aufblitzen, sobald der Zauber wieder bereit ist.",
-                "Flashes the icon once as soon as the spell is ready again.") },
+            label = L("Aufblitzen bei Bereitschaft", "Flash when ready") },
         { type = "toggle", path = base .. "hideOutOfCombat",
-            label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat"),
-            desc = L("Blendet die Gruppe außerhalb des Kampfes aus; im Kampf erscheint sie wieder.",
-                "Hides the group out of combat; it shows again in combat.") },
+            label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = base .. "size", min = 24, max = 64, step = 1, unit = "px",
-            label = L("Symbolgröße", "Icon size"),
-            desc = L("Die Kantenlänge eines Symbols.", "The edge length of one icon.") },
+            label = L("Symbolgröße", "Icon size") },
         { type = "slider", path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
-            label = L("Abstand", "Spacing"),
-            desc = L("Der Abstand zwischen den Symbolen.", "The space between the icons.") },
+            label = L("Abstand", "Spacing") },
         { type = "slider", path = base .. "perRow", min = 1, max = CD.MAX_SPELLS, step = 1,
             label = L("Symbole pro Reihe", "Icons per row"),
-            desc = L("Nach so vielen Symbolen beginnt eine neue Reihe, bei senkrechtem Wachstum eine neue Spalte.",
-                "A new row starts after this many icons, a new column when the group grows vertically.") },
+            desc = L("Bei senkrechtem Wachstum beginnt eine neue Spalte.",
+                "When the group grows vertically, a new column starts.") },
         { type = "select", path = base .. "growth",
             label = L("Wachstumsrichtung", "Growth direction"),
-            desc = L("Die Richtung, in die die Symbole der Gruppe nacheinander angeordnet werden.",
-                "The direction in which the icons of the group follow one another."),
             values = {
                 { "RIGHT", L("Nach rechts", "To the right") },
                 { "LEFT", L("Nach links", "To the left") },
@@ -123,12 +98,8 @@ end
 
 for n = 1, CD.GROUPS do
     Schema.Page({ id = "cooldowns.group" .. n, parent = "cooldowns", order = 20 + n * 10, icon = "cooldowns",
-        module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n),
-        desc = string.format(L("Anzeige, Größe und Anordnung der Cooldown-Gruppe %d.",
-            "Display, size and arrangement of cooldown group %d."), n) })
+        module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n) })
     Schema.Add("cooldowns.group" .. n, groupControls(n))
     Schema.Page({ id = "cooldowns.list" .. n, parent = "cooldowns", order = 25 + n * 10, icon = "cooldowns",
-        module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n),
-        desc = string.format(L("Die Zauber von Gruppe %d für die Klasse deines Charakters.",
-            "The spells of group %d for your character's class."), n) })
+        module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n) })
 end

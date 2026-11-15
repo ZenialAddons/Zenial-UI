@@ -8,8 +8,8 @@ local C, E, DB, D, L, CBar = ns.C, ns.E, ns.DB, ns.D, ns.L, ns.CBar
 -- layout item; the holder reports the size of the visible components to the layout so the editor overlay matches.
 local M = ns.Modules.New("classbar", {
     title = L("Klassenleiste", "Class bar"),
-    desc = L("Klassenanzeigen: Combopunkte, Totems, Zusatz-Mana des Druiden, Begleiter-Zufriedenheit und Seelensplitter.",
-        "Class displays: combo points, totems, the druid's extra mana, pet happiness and soul shards."),
+    desc = L("Combopunkte, Totems, Zusatz-Mana des Druiden, Begleiter-Zufriedenheit und Seelensplitter.",
+        "Combo points, totems, the druid's extra mana, pet happiness and soul shards."),
     group = "combat",
     default = true,
 })

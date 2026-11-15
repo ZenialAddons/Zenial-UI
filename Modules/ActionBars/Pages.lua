@@ -13,21 +13,14 @@ Schema.Page({ id = "actionbars", order = 40, icon = "actionbars", module = "acti
 Schema.Add("actionbars", {
     { type = "header", label = L("Anzeige", "Display") },
     { type = "toggle", path = "modules.actionbars.showGcd",
-        label = L("Globale Abklingzeit anzeigen", "Show global cooldown"),
-        desc = L("Zeigt den Abklingzeit-Kreis auch während der globalen Abklingzeit.",
-            "Shows the cooldown swipe during the global cooldown as well.") },
+        label = L("Globale Abklingzeit anzeigen", "Show global cooldown") },
     { type = "toggle", path = "modules.actionbars.rangeTint",
-        label = L("Außer Reichweite rot färben", "Tint out of range red"),
-        desc = L("Färbt das Symbol einer Fähigkeit rot, wenn das Ziel außer Reichweite ist.",
-            "Tints the icon of an ability red while the target is out of range.") },
+        label = L("Außer Reichweite rot färben", "Tint out of range red") },
     { type = "header", label = L("Kampf", "Combat") },
     { type = "toggle", path = "modules.actionbars.lockInCombatNote",
         label = L("Hinweis bei verschobenen Änderungen", "Note about postponed changes"),
         desc = L("Meldet im Chat, wenn eine Änderung an den Leisten erst nach dem Kampf wirkt.",
-            "Reports in the chat when a change to the bars only takes effect after combat.") },
-    { type = "text",
-        text = L("Leisten lassen sich im Kampf weder erzeugen noch verschieben oder umstellen; solche Änderungen werden nach dem Kampf angewendet.",
-            "Bars cannot be created, moved or reconfigured in combat; such changes are applied after combat.") },
+            "Reports in the chat when a change to the bars only takes effect after combat.") }
 })
 
 local function barControls(n)
@@ -36,11 +29,10 @@ local function barControls(n)
         { type = "header", label = L("Leiste", "Bar") },
         { type = "toggle", path = base .. "enabled", protected = true,
             label = L("Leiste verwenden", "Use this bar"),
-            desc = L("Schaltet die Leiste ein oder aus; ihre Tastenbelegung geht dann an Blizzards Leiste zurück.",
-                "Turns the bar on or off; its key bindings then go back to Blizzard's bar.") },
+            desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
+                "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = L("Sichtbarkeit", "Visibility"),
-            desc = L("Legt fest, wann die Leiste zu sehen ist.", "Sets when the bar is visible."),
             values = {
                 { "always", L("Immer", "Always") },
                 { "combat", L("Nur im Kampf", "Only in combat") },
@@ -49,76 +41,53 @@ local function barControls(n)
                 { "hidden", L("Versteckt", "Hidden") },
             } },
         { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
-            label = L("Deckkraft", "Opacity"),
-            desc = L("Wie deutlich die Leiste zu sehen ist; 1 ist vollständig sichtbar.",
-                "How clearly the bar shows; 1 is fully visible.") },
+            label = L("Deckkraft", "Opacity") },
         { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
-            desc = L("Deckkraft der Leiste außerhalb des Kampfes; 0 schaltet die reduzierte Darstellung aus.",
-                "Opacity of the bar out of combat; 0 turns the reduced display off.") },
+            desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = base .. "buttons", min = 1, max = 12, step = 1, protected = true,
-            label = L("Anzahl der Tasten", "Number of buttons"),
-            desc = L("Wie viele der zwölf Tasten der Leiste angezeigt werden.",
-                "How many of the twelve buttons of the bar are shown.") },
+            label = L("Anzahl der Tasten", "Number of buttons") },
         { type = "slider", path = base .. "perRow", min = 1, max = 12, step = 1, protected = true,
             label = L("Tasten pro Zeile", "Buttons per row"),
-            desc = L("Wie viele Tasten in einer Zeile stehen; 1 ergibt eine senkrechte Leiste.",
-                "How many buttons sit in one row; 1 makes a vertical bar.") },
+            desc = L("1 ergibt eine senkrechte Leiste.", "1 makes a vertical bar.") },
         { type = "slider", path = base .. "buttonSize", min = 24, max = 64, step = 1, unit = "px", protected = true,
-            label = L("Tastengröße", "Button size"),
-            desc = L("Kantenlänge einer Taste.", "Edge length of one button.") },
+            label = L("Tastengröße", "Button size") },
         { type = "slider", path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
-            label = L("Abstand der Tasten", "Button spacing"),
-            desc = L("Der Abstand zwischen zwei Tasten.", "The distance between two buttons.") },
+            label = L("Abstand der Tasten", "Button spacing") },
 
         { type = "header", label = L("Inhalt", "Content") },
         { type = "toggle", path = base .. "showHotkeys",
-            label = L("Tastenbelegung anzeigen", "Show key bindings"),
-            desc = L("Zeigt die Taste, die der Aktion zugewiesen ist, in der Ecke der Taste.",
-                "Shows the key assigned to the action in the corner of the button.") },
+            label = L("Tastenbelegung anzeigen", "Show key bindings") },
         { type = "toggle", path = base .. "showMacroNames",
-            label = L("Makronamen anzeigen", "Show macro names"),
-            desc = L("Zeigt den Namen eines Makros am unteren Rand der Taste.",
-                "Shows the name of a macro at the bottom of the button.") },
+            label = L("Makronamen anzeigen", "Show macro names") },
         { type = "toggle", path = base .. "showCount",
             label = L("Anzahl anzeigen", "Show count"),
-            desc = L("Zeigt Gegenstandsanzahl und Aufladungen auf der Taste.",
-                "Shows item counts and charges on the button.") },
+            desc = L("Zeigt Gegenstandsanzahl und Aufladungen.", "Shows item counts and charges.") },
         { type = "toggle", path = base .. "showEmpty",
             label = L("Leere Tasten anzeigen", "Show empty buttons"),
-            desc = L("Zeigt auch Tasten ohne Aktion; beim Ziehen einer Aktion erscheinen sie immer.",
-                "Also shows buttons without an action; while you drag an action they always appear.") },
+            desc = L("Beim Ziehen einer Aktion erscheinen leere Tasten immer.", "Empty buttons always appear while you drag an action.") },
     }
 end
 
 for n = 1, AB.NUM_BARS do
     Schema.Page({ id = "actionbars.bar" .. n, parent = "actionbars", order = n * 10, module = "actionbars",
-        title = AB.Title(n),
-        desc = string.format(L("Größe, Sichtbarkeit und Inhalt der Aktionsleiste %d.",
-            "Size, visibility and content of action bar %d."), n) })
+        title = AB.Title(n) })
     Schema.Add("actionbars.bar" .. n, barControls(n))
 end
 
 -- The pet bar and the stance bar: one child page each, the same options (modules.actionbars.petbar / .stancebar).
 local function specialControls(key)
     local base = "modules.actionbars." .. key .. "."
-    local pet = key == "petbar"
     return {
         { type = "header", label = L("Leiste", "Bar") },
         { type = "toggle", path = base .. "enabled", protected = true,
             label = L("Leiste verwenden", "Use this bar"),
-            desc = pet and L("Schaltet die Begleiterleiste von ZENIAL UI ein oder aus; ihre Tastenbelegung geht dann an Blizzards Leiste zurück.",
-                "Turns the ZENIAL UI pet bar on or off; its key bindings then go back to Blizzard's bar.")
-                or L("Schaltet die Haltungsleiste von ZENIAL UI ein oder aus; ihre Tastenbelegung geht dann an Blizzards Leiste zurück.",
-                "Turns the ZENIAL UI stance bar on or off; its key bindings then go back to Blizzard's bar.") },
+            desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
+                "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = L("Sichtbarkeit", "Visibility"),
-            desc = pet and L("Legt fest, wann die Begleiterleiste zu sehen ist; \"Immer\" zeigt sie, solange der Client sie anzeigen würde.",
-                "Sets when the pet bar is visible; \"Always\" shows it whenever the client would show it.")
-                or L("Legt fest, wann die Haltungsleiste zu sehen ist; \"Immer\" zeigt sie, solange der Client sie anzeigen würde.",
-                "Sets when the stance bar is visible; \"Always\" shows it whenever the client would show it."),
             values = {
                 { "always", L("Immer", "Always") },
                 { "combat", L("Nur im Kampf", "Only in combat") },
@@ -126,31 +95,23 @@ local function specialControls(key)
                 { "hidden", L("Versteckt", "Hidden") },
             } },
         { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
-            label = L("Deckkraft", "Opacity"),
-            desc = L("Wie deutlich die Leiste zu sehen ist; 1 ist vollständig sichtbar.",
-                "How clearly the bar shows; 1 is fully visible.") },
+            label = L("Deckkraft", "Opacity") },
         { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
-            desc = L("Deckkraft der Leiste außerhalb des Kampfes; 0 schaltet die reduzierte Darstellung aus.",
-                "Opacity of the bar out of combat; 0 turns the reduced display off.") },
+            desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = base .. "perRow", min = 1, max = 10, step = 1, protected = true,
             label = L("Tasten pro Zeile", "Buttons per row"),
-            desc = L("Wie viele Tasten in einer Zeile stehen; 1 ergibt eine senkrechte Leiste.",
-                "How many buttons sit in one row; 1 makes a vertical bar.") },
+            desc = L("1 ergibt eine senkrechte Leiste.", "1 makes a vertical bar.") },
         { type = "slider", path = base .. "buttonSize", min = 24, max = 64, step = 1, unit = "px", protected = true,
-            label = L("Tastengröße", "Button size"),
-            desc = L("Kantenlänge einer Taste.", "Edge length of one button.") },
+            label = L("Tastengröße", "Button size") },
         { type = "slider", path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
-            label = L("Abstand der Tasten", "Button spacing"),
-            desc = L("Der Abstand zwischen zwei Tasten.", "The distance between two buttons.") },
+            label = L("Abstand der Tasten", "Button spacing") },
 
         { type = "header", label = L("Inhalt", "Content") },
         { type = "toggle", path = base .. "showHotkeys",
-            label = L("Tastenbelegung anzeigen", "Show key bindings"),
-            desc = L("Zeigt die Taste, die der Aktion zugewiesen ist, in der Ecke der Taste.",
-                "Shows the key assigned to the action in the corner of the button.") },
+            label = L("Tastenbelegung anzeigen", "Show key bindings") },
     }
 end
 
@@ -158,10 +119,6 @@ local SPECIAL_ORDER = { petbar = 90, stancebar = 100 }
 
 for _, key in ipairs(AB.SPECIAL_KEYS) do
     Schema.Page({ id = "actionbars." .. key, parent = "actionbars", order = SPECIAL_ORDER[key], module = "actionbars",
-        title = AB.SpecialTitle(key),
-        desc = key == "petbar" and L("Größe, Sichtbarkeit und Tastenanzeige der Begleiterleiste.",
-            "Size, visibility and key display of the pet bar.")
-            or L("Größe, Sichtbarkeit und Tastenanzeige der Haltungsleiste.",
-            "Size, visibility and key display of the stance bar.") })
+        title = AB.SpecialTitle(key) })
     Schema.Add("actionbars." .. key, specialControls(key))
 end

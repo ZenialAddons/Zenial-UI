@@ -6,8 +6,8 @@ local C, E, DB, Auras, L = ns.C, ns.E, ns.DB, ns.Auras, ns.L
 -- boss frames (attached to the ZenialUI unit frames). All of it is built on ns.Auras (Display.lua).
 local M = ns.Modules.New("auras", {
     title = L("Auren", "Auras"),
-    desc = L("Eigene Buff- und Debuff-Anzeigen für Spieler, Ziel, Fokus und Bosse; ersetzt die Blizzard-Anzeigen.",
-        "Own buff and debuff displays for player, target, focus and bosses; replaces Blizzard's displays."),
+    desc = L("Eigene Buff- und Debuff-Anzeigen für Spieler, Ziel, Fokus und Bosse.",
+        "Own buff and debuff displays for player, target, focus and bosses."),
     group = "combat",
     default = true,
     conflicts = { "ElvUI" },
@@ -477,7 +477,7 @@ function M:OnEnable()
         any = any or d.engine ~= "none"
     end
     if next(self.displays) and not any then
-        error(L("Dem Client fehlt eine Möglichkeit, Auren anzuzeigen.", "The client has no way to show auras."))
+        error(L("Das Spiel bietet keine Möglichkeit, Auren anzuzeigen.", "The game has no way to show auras."))
     end
     self:On("ZUI_PREVIEW", onPreview)
     self:On("ZUI_EDITOR", onEditor)

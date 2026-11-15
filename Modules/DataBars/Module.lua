@@ -9,8 +9,8 @@ local Bars, Src, Blizzard = DBars.Bars, DBars.Sources, DBars.Blizzard
 -- layout holders of their own (xpbar, repbar, petxpbar). Updates are event driven and coalesced per bar.
 local M = ns.Modules.New("databars", {
     title = L("Statusleisten", "Status bars"),
-    desc = L("Eigene Leisten für Erfahrung, Ruf und Begleiter-Erfahrung; ersetzt Blizzards Statusleisten.",
-        "Own bars for experience, reputation and pet experience; replaces Blizzard's status bars."),
+    desc = L("Eigene Leisten für Erfahrung, Ruf und Begleiter-Erfahrung.",
+        "Own bars for experience, reputation and pet experience."),
     group = "interface",
     default = true,
     conflicts = { "ElvUI" },
@@ -180,7 +180,7 @@ local function requireClient()
     local probe = CreateFrame("StatusBar")
     probe:Hide()
     if type(probe.GetStatusBarTexture) ~= "function" then
-        error(L("Dem Client fehlt: StatusBar:GetStatusBarTexture", "The client lacks: StatusBar:GetStatusBarTexture"))
+        error(L("Dem Spiel fehlt StatusBar:GetStatusBarTexture.", "The game lacks StatusBar:GetStatusBarTexture."))
     end
 end
 

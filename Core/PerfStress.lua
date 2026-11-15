@@ -58,7 +58,7 @@ end
 
 local function familyName(id)
     if id == "groupframes" then
-        return L("Gruppenrahmen", "Group frames")
+        return L("Gruppenframes", "Group frames")
     elseif id == "nameplates" then
         return L("Namensplaketten", "Nameplates")
     end
@@ -74,9 +74,9 @@ local function skipText(code)
     if why == "off" then
         reason = L("Modul ist aus", "module is off")
     elseif why == "preview" then
-        reason = L("die Vorschau konnte nicht starten (Raid-Rahmen aus?)", "the preview could not start (raid frames off?)")
+        reason = L("die Vorschau konnte nicht starten, vielleicht sind die Raidframes aus", "the preview could not start, the raid frames may be off")
     else
-        reason = L("keine simulierten Rahmen möglich", "no simulated frames possible")
+        reason = L("keine simulierten Frames möglich", "no simulated frames possible")
     end
     return familyName(id) .. ": " .. reason
 end
@@ -181,23 +181,21 @@ function Stress.Lines(result)
             num(result.cpuPeak, 2), mark(result.verdict and result.verdict.cpuPeak))
         lines[#lines + 1] = string.format(L("Speicherwachstum: %s KB/min (%s).", "Memory growth: %s KB/min (%s)."),
             num(result.growth, 0, true), mark(result.verdict and result.verdict.growth))
-        lines[#lines + 1] = string.format(L("Anteile (gesamt): Gruppenrahmen %s ms, Namensplaketten %s ms, Aktionsleisten %s ms.",
+        lines[#lines + 1] = string.format(L("Anteile (gesamt): Gruppenframes %s ms, Namensplaketten %s ms, Aktionsleisten %s ms.",
             "Shares (total): group frames %s ms, nameplates %s ms, action bars %s ms."), num(result.groupMs, 1),
             num(result.platesMs, 1), num(result.barsMs, 1))
     end
     if type(result.skipped) == "table" then
         for i = 1, #result.skipped do
-            lines[#lines + 1] = L("Übersprungen – ", "Skipped – ") .. skipText(result.skipped[i])
+            lines[#lines + 1] = L("Übersprungen: ", "Skipped: ") .. skipText(result.skipped[i])
         end
     end
     if (result.errors or 0) > 0 then
         lines[#lines + 1] = string.format(L("Fehler in simulierten Aktualisierungen: %d.", "Errors in simulated updates: %d."),
             result.errors)
     end
-    lines[#lines + 1] = L("Gemessen wird der eigene Aktualisierungscode von ZENIAL UI auf simulierten Rahmen, nicht das Zeichnen des Clients und nicht die Ereigniszustellung von Blizzard.",
-        "This measures ZENIAL UI's own update code on simulated frames, not the client's rendering and not Blizzard's event delivery.")
-    lines[#lines + 1] = L("Die Vorschaudaten sind einfache Werte: die Pfade für geheime Werte (Kampf im Spiel) prüft dieser Test nicht.",
-        "The preview data are plain values: this test does not exercise the paths for secret values (real combat).")
+    lines[#lines + 1] = L("Der Test nutzt simulierte Werte, nicht echten Kampf.",
+        "The test uses simulated values, not real combat.")
     return lines
 end
 
@@ -585,8 +583,8 @@ function Stress.Run(opts, onDone)
         skipped[#skipped + 1] = "actionbars:off"
     end
     if not (wantGroup or wantPlates or wantBars) then
-        return false, L("Kein Modul ist aktiv, das der Test messen kann (Gruppenrahmen, Namensplaketten, Aktionsleisten).",
-            "No module is active that the test can measure (group frames, nameplates, action bars).")
+        return false, L("Der Test braucht aktive Gruppenframes, Namensplaketten oder Aktionsleisten.",
+            "The test needs active group frames, nameplates or action bars.")
     end
 
     local r = { seconds = clampSeconds(opts.seconds), rate = rate, scale = RATES[rate], onDone = onDone, skipped = skipped,

@@ -8,8 +8,8 @@ local MM = ns.MM
 -- the module off takes a reload, because the client's frames were restyled.
 local M = ns.Modules.New("minimap", {
     title = L("Minimap", "Minimap"),
-    desc = L("Gestaltet Blizzards Minimap: quadratische oder runde Karte, schlanker Rahmen, Zonentext und aufgeräumte Schaltflächen.",
-        "Restyles Blizzard's minimap: square or round map, slim frame, zone text and tidied buttons."),
+    desc = L("Quadratische oder runde Karte, Rahmen, Zonentext und Schaltflächen im ZENIAL-Stil.",
+        "Square or round map, border, zone text and buttons in the ZENIAL style."),
     group = "interface",
     default = true,
     conflicts = { "SexyMap", "ElvUI" },
@@ -89,7 +89,7 @@ end
 
 function M:OnEnable()
     if type(_G.Minimap) ~= "table" or type(_G.MinimapCluster) ~= "table" then
-        error(L("Die Minimap des Clients fehlt.", "The client's minimap is missing."))
+        error(L("Die Minimap fehlt.", "The minimap is missing."))
     end
     defineShape()
     install()

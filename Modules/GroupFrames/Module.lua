@@ -9,9 +9,9 @@ local pairs, ipairs, type = pairs, ipairs, type
 -- and the silencing of Blizzard's frames (Blizzard.lua). There is no OnDisable: switching the module off needs a
 -- reload (the secure headers cannot be destroyed).
 local M = ns.Modules.New("groupframes", {
-    title = L("Gruppen- und Raidframes", "Party and raid frames"),
-    desc = L("Eigene Frames für Gruppe und Raid mit Rollen, Reichweite, Debuffs und eigenen Heilungseffekten; ersetzt die Blizzard-Frames.",
-        "Own party and raid frames with roles, range, debuffs and your own healing effects; replaces Blizzard's frames."),
+    title = L("Gruppen- und Raidframes", "Group and raid frames"),
+    desc = L("Eigene Frames für Gruppe und Raid mit Rollen, Reichweite, Debuffs und eigenen Heilungseffekten.",
+        "Own frames for party and raid with roles, range, debuffs and your own healing effects."),
     group = "combat",
     default = true,
     conflicts = { "Grid2", "VuhDo", "HealBot", "Cell", "ElvUI" },
@@ -32,7 +32,7 @@ local function requireClient()
         end
     end
     if #missing > 0 then
-        error(string.format(L("Dem Client fehlen Funktionen: %s", "The client lacks functions: %s"),
+        error(string.format(L("Dem Spiel fehlen Funktionen: %s", "The game lacks functions: %s"),
             table.concat(missing, ", ")))
     end
 end

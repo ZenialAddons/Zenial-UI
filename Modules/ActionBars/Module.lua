@@ -6,14 +6,14 @@ local C, E, AB, L = ns.C, ns.E, ns.AB, ns.L
 -- of Blizzard's main and multi bars. Turning the module off needs a reload (no OnDisable).
 local M = ns.Modules.New("actionbars", {
     title = L("Aktionsleisten", "Action bars"),
-    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Tastenanzeige, Abklingzeiten und Proc-Hervorhebung; ersetzt Blizzards Leisten.",
-        "Up to eight own action bars with paging, key display, cooldowns and proc highlights; replaces Blizzard's bars."),
+    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Tastenanzeige, Abklingzeiten und Proc-Hervorhebung.",
+        "Up to eight own action bars with paging, key display, cooldowns and proc highlights."),
     group = "combat",
     default = true,
     conflicts = { "Bartender4", "Dominos", "ElvUI" },
     hints = { { addon = "ZenialUtility",
-        text = L("ZENIAL Utility zeigt seine Rang-Anzeige auf Blizzards Aktionstasten; auf den Leisten von ZENIAL UI ist sie nicht sichtbar.",
-            "ZENIAL Utility shows its rank display on Blizzard's action buttons; it is not visible on the ZENIAL UI bars.") } },
+        text = L("ZENIAL Utility zeigt die Rang-Anzeige nur auf Blizzards Aktionstasten, nicht auf diesen Leisten.",
+            "ZENIAL Utility shows its rank display only on Blizzard's action buttons, not on these bars.") } },
 })
 AB.module = M
 
@@ -152,8 +152,8 @@ local function isGamepad()
     return style ~= nil and kinds ~= nil and style == kinds.Gamepad
 end
 
-local PASSIVE_REASON = L("Die Gamepad-Oberfläche ist aktiv: Die Aktionsleisten bleiben passiv und lassen Blizzards Leisten unberührt.",
-    "The gamepad interface is active: the action bars stay passive and leave Blizzard's bars alone.")
+local PASSIVE_REASON = L("Die Gamepad-Oberfläche ist aktiv, deshalb bleiben Blizzards Leisten unberührt.",
+    "The gamepad interface is active, so Blizzard's bars are left alone.")
 
 local started = false
 

@@ -8,8 +8,8 @@ local TT = ns.TT
 -- no OnDisable: switching the module off takes a reload.
 local M = ns.Modules.New("tooltip", {
     title = L("Tooltips", "Tooltips"),
-    desc = L("Gestaltet Tooltips: schlanker Rahmen, Schrift, Einheitenfarben, Rand nach Qualität und frei wählbare Position.",
-        "Restyles tooltips: slim frame, font, unit colours, border by quality and a position of your choice."),
+    desc = L("Rahmen, Schrift, Einheitenfarben, Rand nach Qualität und wählbare Position.",
+        "Border, font, unit colours, border by quality and a selectable position."),
     group = "interface",
     default = true,
     conflicts = { "TipTac", "ElvUI" },
@@ -72,7 +72,7 @@ local function requireClient()
         missing[#missing + 1] = "Enum.TooltipDataType"
     end
     if #missing > 0 then
-        error(string.format(L("Dem Client fehlen Funktionen: %s", "The client lacks functions: %s"),
+        error(string.format(L("Dem Spiel fehlen Funktionen: %s", "The game lacks functions: %s"),
             table.concat(missing, ", ")))
     end
 end

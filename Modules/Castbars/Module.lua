@@ -8,8 +8,8 @@ local C, E, DB, L, Cast, CB = ns.C, ns.E, ns.DB, ns.L, ns.Cast, ns.CB
 -- frames module provides that frame.
 local M = ns.Modules.New("castbars", {
     title = L("Castbars", "Cast bars"),
-    desc = L("Eigene Zauberleisten für Spieler, Ziel, Fokus, Begleiter und Bosse; ersetzt Blizzards Spielerleiste.",
-        "Own cast bars for player, target, focus, pet and bosses; replaces Blizzard's player cast bar."),
+    desc = L("Eigene Castbars für Spieler, Ziel, Fokus, Begleiter und Bosse.",
+        "Own cast bars for player, target, focus, pet and bosses."),
     group = "combat",
     default = true,
     conflicts = { "Quartz" },
@@ -371,7 +371,7 @@ local function requireClient()
         end
     end
     if #missing > 0 then
-        error(string.format(L("Dem Client fehlen Funktionen: %s", "The client lacks functions: %s"),
+        error(string.format(L("Dem Spiel fehlen Funktionen: %s", "The game lacks functions: %s"),
             table.concat(missing, ", ")))
     end
 end

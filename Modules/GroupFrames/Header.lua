@@ -119,7 +119,7 @@ function GF.RegisterHolder(kind)
     local place = GF.place[kind]
     local size = { spec.holderW, spec.holderH }
     GF.holders[kind] = ns.Layout.Register(kind, {
-        title = kind == "party" and L("Gruppenframes", "Party frames") or L("Raidframes", "Raid frames"),
+        title = kind == "party" and L("Gruppenframes", "Group frames") or L("Raidframes", "Raid frames"),
         group = "units",
         size = size, minSize = { size[1], size[2] }, maxSize = { size[1], size[2] },
         default = { point = place.point, anchor = place.anchor, x = place.x, y = place.y },

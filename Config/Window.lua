@@ -308,7 +308,7 @@ function Config.Open(pageId)
         selected = firstPage()
     end
     if not selected then
-        ns.Print(L("Es gibt noch keine Einstellungsseiten.", "There are no settings pages yet."))
+        ns.Print(L("Es gibt keine Einstellungsseiten.", "There are no settings pages."))
         return false
     end
     build()

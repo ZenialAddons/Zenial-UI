@@ -12,8 +12,8 @@ local type = type
 -- off takes a reload, because the client's windows were restyled.
 local M = ns.Modules.New("chat", {
     title = L("Chat", "Chat"),
-    desc = L("Gestaltet Blizzards Chatfenster: Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
-        "Restyles Blizzard's chat windows: background, font, tabs and edit box in the ZENIAL style."),
+    desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
+        "Background, font, tabs and edit box in the ZENIAL style."),
     group = "interface",
     default = true,
     conflicts = { "ZenialChat", "Prat-3.0", "Chattynator", "Chatter", "ElvUI" },
@@ -76,7 +76,7 @@ end
 
 local function requireClient()
     if type(_G.ChatFrame1) ~= "table" or type(_G.hooksecurefunc) ~= "function" then
-        error(L("Dem Client fehlt das Chatfenster.", "The client lacks the chat window."))
+        error(L("Das Chatfenster fehlt.", "The chat window is missing."))
     end
 end
 

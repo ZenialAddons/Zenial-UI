@@ -8,8 +8,8 @@ local Kit = Config.Kit
 
 Schema.Page({ id = "diagnostics", order = 950, icon = "warning",
     title = L("Diagnose", "Diagnostics"),
-    desc = L("Was der Client kann, welche Prüfungen abgeschaltet wurden und was schiefgelaufen ist.",
-        "What the client can do, which checks were switched off and what went wrong."),
+    desc = L("Fähigkeiten, abgeschaltete Prüfungen und Fehler.",
+        "Capabilities, switched-off checks and errors."),
 })
 
 local MAX_FAILURES = 20
@@ -135,14 +135,11 @@ local function build(content)
         notes:Reset()
         guards:Reset()
 
-        header(L("Fähigkeiten des Clients", "Client capabilities"))
+        header(L("Fähigkeiten des Spiels", "Game capabilities"))
         local height = capTable:Set({ L("Fähigkeit", "Capability"), L("Technischer Name", "Technical name"),
             L("Vorhanden", "Available") }, capabilityRows())
         flow:Row(capTable.frame, height)
         flow:Gap(6)
-        note(L("ZENIAL UI prüft Fähigkeiten durch Ausprobieren, nie an der Versionsnummer. „Unbekannt“ heißt: noch nicht im Spiel getestet.",
-            "ZENIAL UI checks capabilities by testing them, never by version number. \"Unknown\" means: not tested in game yet."),
-            "muted")
         flow:Gap(12)
 
         header(L("Abgeschaltete Prüfungen", "Switched-off checks"))
@@ -150,8 +147,8 @@ local function build(content)
         if #keys == 0 then
             note(L("Keine Prüfung ist abgeschaltet.", "No check is switched off."), "muted")
         else
-            note(L("Eine Prüfung wird abgeschaltet, wenn sie mehrmals hintereinander fehlgeschlagen ist. Das Zurücksetzen erlaubt einen neuen Versuch.",
-                "A check is switched off when it failed several times in a row. Resetting allows a new attempt."), "muted")
+            note(L("Nach mehreren Fehlern wird eine Prüfung abgeschaltet. Zurücksetzen erlaubt einen neuen Versuch.",
+                "A check is switched off after several failures. Resetting allows a new attempt."), "muted")
             for i = 1, #keys do
                 local key = keys[i]
                 local row = guards:Next()
@@ -195,8 +192,8 @@ local function build(content)
         flow:Gap(12)
 
         header(L("Probe", "Probe"))
-        note(L("Die Probe prüft, welche Funktionen dieser Client bietet, und speichert nur diese Fähigkeiten: keine Namen, keine Chatinhalte. Die Ergebnisse helfen bei der Weiterentwicklung.",
-            "The probe checks which functions this client offers and stores only those capabilities: no names, no chat content. The results help development."),
+        note(L("Die Probe speichert nur Fähigkeiten des Spiels, keine Namen und keine Chatinhalte.",
+            "The probe stores only game capabilities, no names and no chat content."),
             "muted")
         probeBar:Set({
             { label = L("Probe ausführen", "Run probe"), primary = true, run = runProbe },
@@ -209,8 +206,8 @@ local function build(content)
         flow:Row(probeBar.frame, Kit.BUTTON_H)
         flow:Gap(8)
         autoRow:Set({ title = L("Automatisch prüfen", "Probe automatically"),
-            sub = L("Führt die Kontextprüfungen einmal je Situation und Sitzung aus.",
-                "Runs the context checks once per situation and session."),
+            sub = L("Prüft einmal je Situation und Sitzung.",
+                "Checks once per situation and session."),
             switch = { on = type(ZenialUIDB.global) == "table" and ZenialUIDB.global.probeAuto == true,
                 onChange = function(value)
                     ns.Probe.SetAuto(value)

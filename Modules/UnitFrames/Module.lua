@@ -5,14 +5,14 @@ local C, E, DB, UF, L = ns.C, ns.E, ns.DB, ns.UF, ns.L
 -- The unit frames module: player, target, target of target, focus, focus target, pet and the boss frames.
 local M = ns.Modules.New("unitframes", {
     title = L("Einheitenframes", "Unit frames"),
-    desc = L("Eigene Frames für Spieler, Ziel, Fokus, Begleiter und Bosse; ersetzt die Blizzard-Frames.",
-        "Own frames for player, target, focus, pet and bosses; replaces Blizzard's frames."),
+    desc = L("Eigene Frames für Spieler, Ziel, Fokus, Begleiter und Bosse.",
+        "Own frames for player, target, focus, pet and bosses."),
     group = "combat",
     default = true,
     conflicts = { "ShadowedUnitFrames", "PitBull4", "ElvUI" },
     hints = { { addon = "ZenialClassFrames",
-        text = L("ZENIAL Class Frames gestaltet die Blizzard-Frames, die ZENIAL UI ersetzt; seine Balkentexte und Klassenfarben wirken dort nicht mehr.",
-            "ZENIAL Class Frames styles the Blizzard frames that ZENIAL UI replaces; its bar texts and class colours no longer take effect there.") } },
+        text = L("ZENIAL Class Frames wirkt auf diesen Frames nicht mehr.",
+            "ZENIAL Class Frames no longer applies to these frames.") } },
 })
 ns.UnitFrames = M
 
@@ -291,7 +291,7 @@ local function requireClient()
         missing[#missing + 1] = "StatusBar:GetStatusBarTexture"
     end
     if #missing > 0 then
-        error(string.format(L("Dem Client fehlen Funktionen: %s", "The client lacks functions: %s"),
+        error(string.format(L("Dem Spiel fehlen Funktionen: %s", "The game lacks functions: %s"),
             table.concat(missing, ", ")))
     end
 end

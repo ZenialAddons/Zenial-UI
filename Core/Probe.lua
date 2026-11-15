@@ -284,8 +284,8 @@ local function handle(arg)
     elseif arg == "on" then
         Probe.SetAuto(true)
         Probe.RunStatic()
-        Print(L("Automatische Probe eingeschaltet: Kontextprüfungen laufen einmal je Situation und Sitzung.",
-            "Automatic probing is on: context checks run once per situation and session."))
+        Print(L("Automatische Probe eingeschaltet.",
+            "Automatic probing is on."))
     elseif arg == "off" then
         Probe.SetAuto(false)
         Print(L("Automatische Probe ausgeschaltet.", "Automatic probing is off."))

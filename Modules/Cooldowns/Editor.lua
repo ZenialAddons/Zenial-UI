@@ -169,8 +169,8 @@ local function build(n, content)
                 S.message = { L("Die Liste wurde durch die Vorlage ersetzt.", "The list was replaced by the template."),
                     "success" }
             else
-                S.message = { L("Dein Charakter kennt noch keinen Zauber dieser Vorlage; die Liste bleibt, wie sie ist.",
-                    "Your character does not know any spell of this template yet; the list stays as it is."), "danger" }
+                S.message = { L("Dein Charakter kennt keinen Zauber dieser Vorlage. Die Liste bleibt unverändert.",
+                    "Your character does not know any spell of this template. The list stays unchanged."), "danger" }
             end
             refresh()
         end }
@@ -196,8 +196,8 @@ local function build(n, content)
         local list = copy(CD.List(n, class))
 
         header(string.format(L("Zauberliste für %s", "Spell list for %s"), className(class)))
-        note(L("Die Liste gilt für jeden Charakter dieser Klasse in diesem Profil. Zauber, die der Charakter nicht kennt, bleiben in der Liste, erscheinen aber nicht in der Gruppe.",
-            "The list applies to every character of this class in this profile. Spells the character does not know stay in the list but do not show in the group."),
+        note(L("Die Liste gilt für alle Charaktere dieser Klasse in diesem Profil. Unbekannte Zauber erscheinen nicht in der Gruppe.",
+            "The list applies to all characters of this class in this profile. Unknown spells do not show in the group."),
             "muted")
         bar:Set({
             templateButton(L("Vorlage Offensiv", "Template offensive"), "offensive", class),
@@ -227,8 +227,8 @@ local function build(n, content)
         flow:Gap(8)
 
         header(L("Zauber hinzufügen", "Add spells"))
-        note(L("Ohne Suchtext erscheinen aktive Zauber mit längerer Abklingzeit aus deinem Zauberbuch; mit Suchtext alle aktiven Zauber, deren Name passt.",
-            "Without search text you see active spells with a longer cooldown from your spell book; with search text every active spell whose name matches."),
+        note(L("Ohne Suchtext erscheinen Zauber mit längerer Abklingzeit. Mit Suchtext erscheinen alle Zauber, deren Name passt.",
+            "Without search text, spells with a longer cooldown appear. With search text, every spell whose name matches appears."),
             "muted")
         search.frame:ClearAllPoints()
         search.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
@@ -251,8 +251,8 @@ local function build(n, content)
             flow:Gap(4)
         end
         if #found > MAX_ADD_ROWS then
-            note(string.format(L("Es gibt %d Treffer; die ersten %d werden gezeigt. Grenze die Suche ein.",
-                "There are %d matches; the first %d are shown. Narrow the search."), #found, MAX_ADD_ROWS), "muted")
+            note(string.format(L("Es gibt %d Treffer, die ersten %d werden gezeigt. Grenze die Suche ein.",
+                "There are %d matches and the first %d are shown. Narrow the search."), #found, MAX_ADD_ROWS), "muted")
         end
     end
 

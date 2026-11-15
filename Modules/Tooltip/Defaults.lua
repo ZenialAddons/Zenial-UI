@@ -31,7 +31,7 @@ DB.RegisterDefaults("modules.tooltip", TT.defaults)
 
 TT.HEALTH_MODES = { { "styled", L("Schmale Leiste", "Slim bar") }, { "hidden", L("Ausgeblendet", "Hidden") } }
 TT.ANCHORS = {
-    { "default", L("Standard des Clients", "Client default") },
+    { "default", L("Standard von Blizzard", "Blizzard default") },
     { "cursor", L("Am Mauszeiger", "At the cursor") },
     { "fixed", L("Feste Position", "Fixed position") },
 }

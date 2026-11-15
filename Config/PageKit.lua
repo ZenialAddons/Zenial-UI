@@ -172,7 +172,7 @@ end
 function Kit.EditorState()
     local editor = ns.Editor
     if not (editor and type(editor.Open) == "function") then
-        return false, L("Der Layout-Editor ist noch nicht verfügbar.", "The layout editor is not available yet.")
+        return false, L("Der Layout-Editor ist nicht verfügbar.", "The layout editor is not available.")
     end
     if C.inCombat() then
         return false, L("Im Kampf lässt sich der Layout-Editor nicht öffnen.",

@@ -10,8 +10,8 @@ local Kit, SK = ns.Kit, ns.Skins
 -- frames) and stops its hooks.
 local M = ns.Modules.New("skins", {
     title = L("Oberflächen-Stile", "Interface skins"),
-    desc = L("Gestaltet Questtracker, Mikromenü, Beutefenster, Meldungen und Spiegel-Timer im ZENIAL-Stil.",
-        "Restyles the quest tracker, micro menu, loot window, alerts and mirror timers in the ZENIAL style."),
+    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen und Spiegel-Timer im ZENIAL-Stil.",
+        "Quest tracker, micro menu, loot window, alerts and mirror timers in the ZENIAL style."),
     group = "interface",
     default = true,
     conflicts = { "ElvUI" },

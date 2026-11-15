@@ -7,9 +7,7 @@ local Kit = Config.Kit
 -- most important actions. The page is built on its first display and listens only while it is visible.
 
 Schema.Page({ id = "dashboard", order = 1, icon = "dashboard",
-    title = L("Dashboard", "Dashboard"),
-    desc = L("Auf einen Blick: was aktiv ist, was gerade gilt und die wichtigsten Aktionen.",
-        "At a glance: what is active, what applies right now and the most important actions.") })
+    title = L("Dashboard", "Dashboard") })
 
 local MAX_ATTENTION = 6
 
@@ -185,10 +183,10 @@ local function newBanner(parent, page)
     b.wizard.frame:SetPoint("LEFT", b.start.frame, "RIGHT", 10, 0)
     function b:Set(width)
         self.title:SetText(L("Die Blizzard-Oberfläche ist noch aktiv", "The Blizzard interface is still active"))
-        self.text:Set(L("ZENIAL UI verändert nichts, solange du es nicht einschaltest. Mit „Interface aktivieren“ übernimmt es die Oberfläche; ein Neustart des Spiels ist dafür nicht nötig.",
-            "ZENIAL UI changes nothing until you switch it on. \"Activate interface\" lets it take over the interface; no game restart is needed."),
+        self.text:Set(L("ZENIAL UI verändert nichts, bis du es einschaltest.",
+            "ZENIAL UI changes nothing until you switch it on."),
             "muted", width - 36)
-        self.start:Configure({ label = L("Interface aktivieren", "Activate interface"), primary = true,
+        self.start:Configure({ label = L("Oberfläche aktivieren", "Activate interface"), primary = true,
             run = function()
                 startInterface()
                 page:Refresh()
@@ -319,8 +317,8 @@ local function build(content)
         header(L("Module", "Modules"))
         local modules = ns.Modules.List()
         if #modules == 0 then
-            note(L("Es sind noch keine Module registriert. Sobald Module hinzukommen, erscheinen sie hier und lassen sich einzeln ein- und ausschalten.",
-                "No modules are registered yet. Once modules are added they appear here and can each be switched on or off."), "muted")
+            note(L("Keine Module vorhanden.",
+                "No modules available."), "muted")
         else
             local frames2 = {}
             for i = 1, #modules do

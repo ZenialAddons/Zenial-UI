@@ -50,18 +50,13 @@ local function buildFooter(W, frame)
     local line = D.line(footer)
     line:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
     line:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
-    local hint = D.text(footer, "body", "small")
-    hint.zuiColor = "muted"
-    Controls.Paint(hint)
-    hint:SetPoint("LEFT", footer, "LEFT", 24, 0)
-    hint:SetText(L("Änderungen wirken sofort.", "Changes apply immediately."))
     local btn = CreateFrame("Button", nil, footer)
     btn:SetSize(190, 28)
     btn:SetPoint("RIGHT", footer, "RIGHT", -24, 0)
     Controls.Field(btn)
     local text = D.text(btn, "strong", "body")
     text:SetPoint("CENTER", btn, "CENTER", 0, 0)
-    W.footer, W.footerHint, W.resetButton, W.resetText = footer, hint, btn, text
+    W.footer, W.resetButton, W.resetText = footer, btn, text
     btn:SetScript("OnEnter", function()
         if W.resetEnabled and not W.resetConfirming then
             Controls.StyleField(btn, "hover")
@@ -96,7 +91,6 @@ local function buildFooter(W, frame)
         if Controls.suspended then
             return
         end
-        Controls.Paint(hint)
         paintReset(W)
     end)
 end
@@ -182,7 +176,7 @@ function Config.ModuleDef(m)
     return {
         type = "toggle", module = id, path = "modules." .. id .. ".enabled",
         label = m.title,
-        desc = m.desc ~= "" and m.desc or L("Schaltet dieses Modul ein oder aus.", "Switches this module on or off."),
+        desc = m.desc ~= "" and m.desc or nil,
         set = function(value)
             ns.Modules.SetEnabled(id, value)
         end,

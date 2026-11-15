@@ -32,8 +32,8 @@ end
 
 local function safe()
     DB.Char().setupDone = false
-    Print(L("Sicherer Start: Beim nächsten Laden bleibt die Blizzard-Oberfläche unverändert. Bitte /reload eingeben.",
-        "Safe start: the Blizzard interface is left alone on the next load. Please type /reload."))
+    Print(L("Sicherer Start: Beim nächsten Laden bleibt die Blizzard-Oberfläche unverändert. Gib /reload ein.",
+        "Safe start: the Blizzard interface is left alone on the next load. Type /reload."))
 end
 
 local function profile()
@@ -48,7 +48,7 @@ local function perf()
         return
     end
     local rows = Perf.Stats()
-    Print(string.format(L("Profiler: %d Besitzer, %.0f FPS", "Profiler: %d owners, %.0f FPS"), #rows, Perf.Fps() or 0))
+    Print(string.format(L("Profiler: %d Bereiche, %.0f FPS", "Profiler: %d areas, %.0f FPS"), #rows, Perf.Fps() or 0))
     for i = 1, math.min(#rows, 8) do
         local row = rows[i]
         Print(string.format(L("%s: %d Aufrufe, %.3f ms/s, Spitze %.3f ms", "%s: %d calls, %.3f ms/s, peak %.3f ms"),

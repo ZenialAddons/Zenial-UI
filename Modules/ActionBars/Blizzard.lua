@@ -35,13 +35,13 @@ function AB.SelfCheck()
                 local b = bar.buttons[i]
                 if b:GetName() ~= "ZenialUIBar" .. n .. "Button" .. i or b:GetID() ~= i
                     or b:GetAttribute("type") ~= "action" or type(b:GetAttribute("actionpage")) ~= "number" then
-                    return false, string.format(L("Taste %d der Leiste %d hat keine Slot-Attribute.",
-                        "Button %d of bar %d has no slot attributes."), i, n)
+                    return false, string.format(L("Taste %d der Leiste %d hat keine Belegung.",
+                        "Button %d of bar %d has no assignment."), i, n)
                 end
             end
             if n == 1 and not (bar.header.zuiPageDriver and bar.header:GetAttribute("_onstate-page")) then
-                return false, L("Der Seitenwechsel der Leiste 1 ist nicht registriert.",
-                    "The paging driver of bar 1 is not registered.")
+                return false, L("Leiste 1 hat keinen Seitenwechsel.",
+                    "Bar 1 has no paging.")
             end
         end
     end

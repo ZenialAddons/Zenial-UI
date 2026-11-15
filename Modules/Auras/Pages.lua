@@ -14,20 +14,17 @@ Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
 Schema.Add("auras", {
     { type = "header", label = L("Darstellung", "Rendering") },
     { type = "select", path = "modules.auras.engine",
-        label = L("Aura-Engine", "Aura engine"),
-        desc = L("„Automatisch“ nutzt den Aura-Container des Clients, sobald er verfügbar ist, sonst eigene Symbole.",
-            "\"Automatic\" uses the client's aura container when it is available, otherwise own icons."),
+        label = L("Anzeigeart", "Display method"),
+        desc = L("„Automatisch“ ist die richtige Wahl, solange keine Symbole fehlen.",
+            "\"Automatic\" is the right choice unless icons are missing."),
         values = {
-            { "auto", L("Automatisch", "Automatic"),
-                L("Container des Clients, wenn möglich.", "The client's container when possible.") },
-            { "container", L("Aura-Container", "Aura container"),
-                L("Erzwingt den Container des Clients.", "Forces the client's container.") },
-            { "icons", L("Eigene Symbole", "Own icons"),
-                L("Erzwingt die eigenen Symbole.", "Forces the own icons.") },
+            { "auto", L("Automatisch", "Automatic") },
+            { "container", L("Symbole des Spiels", "Game icons") },
+            { "icons", L("Eigene Symbole", "Own icons") },
         } },
     { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.auras.pvpEmphasis",
-        label = L("Kontrolleffekte hervorheben", "Emphasize control effects"),
+        label = L("Kontrolleffekte hervorheben", "Emphasise control effects"),
         desc = L("Zeigt Kontrolleffekte und wichtige Auren an Ziel und Fokus als zusätzliche größere Gruppe.",
             "Shows control effects and important auras on target and focus as an additional larger group.") },
 })
@@ -46,29 +43,22 @@ local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
     local list = {
         { type = "toggle", path = p .. "enabled",
-            label = L("Anzeige aktiv", "Display enabled"),
-            desc = L("Schaltet diese Aura-Anzeige ein oder aus.", "Turns this aura display on or off.") },
+            label = L("Anzeige aktiv", "Display enabled") },
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = p .. "size", min = 12, max = 64, step = 1,
-            label = L("Symbolgröße", "Icon size"),
-            desc = L("Kantenlänge eines Aura-Symbols.", "Edge length of one aura icon.") },
+            label = L("Symbolgröße", "Icon size") },
         { type = "slider", path = p .. "spacing", min = 0, max = 16, step = 1,
-            label = L("Abstand", "Spacing"),
-            desc = L("Abstand zwischen zwei Symbolen.", "Gap between two icons.") },
+            label = L("Abstand", "Spacing") },
         { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
             label = L("Höchstzahl", "Maximum"),
-            desc = L("Höchstzahl der Symbole; das Leistungsprofil kann sie weiter begrenzen.",
-                "Highest number of icons; the performance profile may limit it further.") },
+            desc = L("Das Leistungsprofil kann die Höchstzahl weiter begrenzen.",
+                "The performance profile may limit the maximum further.") },
         { type = "select", path = p .. "growth", values = GROWTH,
-            label = L("Wachstumsrichtung", "Growth direction"),
-            desc = L("Legt fest, von welcher Ecke aus die Symbole wachsen.",
-                "Sets the corner the icons grow from.") },
+            label = L("Wachstumsrichtung", "Growth direction") },
     }
     if not SINGLE_ROW[name] then
         table.insert(list, 5, { type = "slider", path = p .. "perRow", min = 1, max = 20, step = 1,
-            label = L("Symbole pro Zeile", "Icons per row"),
-            desc = L("Anzahl der Symbole, nach der eine neue Zeile beginnt.",
-                "Number of icons after which a new row starts.") })
+            label = L("Symbole pro Zeile", "Icons per row") })
     end
     if ownOptions then
         list[#list + 1] = { type = "header", label = L("Eigene Debuffs", "Own debuffs") }
@@ -77,9 +67,7 @@ local function controls(name, ownOptions)
             desc = L("Zeigt deine eigenen Debuffs in einer eigenen, größeren Gruppe vor allen anderen.",
                 "Shows your own debuffs in a separate larger group ahead of all others.") }
         list[#list + 1] = { type = "slider", path = p .. "ownSize", min = 12, max = 64, step = 1,
-            label = L("Größe eigener Debuffs", "Size of own debuffs"),
-            desc = L("Kantenlänge der Symbole deiner eigenen Debuffs.",
-                "Edge length of the icons of your own debuffs.") }
+            label = L("Größe eigener Debuffs", "Size of own debuffs") }
     end
     local show = {
         { type = "header", label = L("Inhalt", "Content") },
@@ -88,21 +76,17 @@ local function controls(name, ownOptions)
             desc = L("Zeigt die verbleibende Zeit als Abdunklung auf dem Symbol.",
                 "Shows the remaining time as a swipe over the icon.") },
         { type = "toggle", path = p .. "showTime",
-            label = L("Restzeit als Text", "Remaining time as text"),
-            desc = L("Schreibt die verbleibende Zeit als Zahl auf das Symbol.",
-                "Writes the remaining time as a number on the icon.") },
+            label = L("Restzeit als Text", "Remaining time as text") },
         { type = "toggle", path = p .. "showStacks",
-            label = L("Stapel anzeigen", "Show stacks"),
-            desc = L("Zeigt die Anzahl der Stapel in der Ecke des Symbols.",
-                "Shows the number of stacks in the corner of the icon.") },
+            label = L("Stapel anzeigen", "Show stacks") },
         { type = "toggle", path = p .. "dispelBorder",
             label = L("Rahmen nach Bannart", "Border by dispel type"),
             desc = L("Färbt den Rahmen nach Magie, Fluch, Krankheit, Gift oder Blutung.",
-                "Colors the border by magic, curse, disease, poison or bleed.") },
+                "Colours the border by magic, curse, disease, poison or bleed.") },
         { type = "toggle", path = p .. "tooltips",
             label = L("Tooltips", "Tooltips"),
-            desc = L("Zeigt beim Darüberfahren eine Beschreibung der Aura, soweit der Client sie erlaubt.",
-                "Shows a description of the aura on mouse-over where the client allows it.") },
+            desc = L("Zeigt beim Darüberfahren eine Beschreibung der Aura.",
+                "Shows a description of the aura on mouse-over.") },
     }
     for i = 1, #show do
         list[#list + 1] = show[i]
@@ -112,10 +96,9 @@ end
 
 local PAGES = {
     { "buffs", 10, L("Spieler-Buffs", "Player buffs"),
-        L("Deine Buffs, einschließlich Waffenverzauberungen, wenn der Client sie liefert.",
-            "Your buffs, including weapon enchantments when the client supplies them.") },
-    { "debuffs", 20, L("Spieler-Debuffs", "Player debuffs"),
-        L("Deine Debuffs mit Rahmen nach Bannart.", "Your debuffs with a border by dispel type.") },
+        L("Deine Buffs, einschließlich Waffenverzauberungen.",
+            "Your buffs, including weapon enchantments.") },
+    { "debuffs", 20, L("Spieler-Debuffs", "Player debuffs") },
     { "target", 30, L("Ziel: Debuffs", "Target: debuffs"),
         L("Debuffs in einer Reihe über dem Zielframe, deine eigenen zuerst.", "Debuffs in one row above the target frame, yours first."), true },
     { "targetBuffs", 40, L("Ziel: Buffs", "Target: buffs"),
