@@ -40,6 +40,7 @@ Layout\EditorSnap.lua
 Layout\EditorHistory.lua
 Layout\EditorView.lua
 Layout\EditorToolbar.lua
+Layout\EditorPanel.lua
 Layout\Editor.lua
 
 # Config

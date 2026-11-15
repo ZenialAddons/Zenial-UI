@@ -227,6 +227,36 @@ function Layout.Names()
     return names
 end
 
+-- The layouts ({ name = { base, items } }) of any profile, read without switching to it. The active profile
+-- returns its live table, another profile a validated copy of what is saved. Read only; nil for an unknown profile.
+function Layout.ProfileLayouts(profile)
+    if profile == DB.profileName then
+        return currentLayouts()
+    end
+    local profiles = ZenialUIDB and ZenialUIDB.profiles
+    local saved = type(profiles) == "table" and profiles[profile]
+    if type(saved) ~= "table" then
+        return nil
+    end
+    return validate(saved.layouts)
+end
+
+-- Layout names of a profile: Default first, then alphabetical.
+function Layout.ProfileLayoutNames(profile)
+    local layouts = Layout.ProfileLayouts(profile)
+    local names = {}
+    if not layouts then
+        return names
+    end
+    for _, name in ipairs(sortedKeys(layouts)) do
+        if name ~= DEFAULT then
+            names[#names + 1] = name
+        end
+    end
+    table.insert(names, 1, DEFAULT)
+    return names
+end
+
 function Layout.Exists(name)
     local layouts = currentLayouts()
     return type(name) == "string" and layouts ~= nil and layouts[name] ~= nil

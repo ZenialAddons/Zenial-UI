@@ -217,6 +217,8 @@ local function createOverlay(item)
     o:SetScript("OnMouseDown", function(_, button)
         if button == "LeftButton" then
             Editor.OnOverlayDown(id)
+        elseif button == "RightButton" then
+            Editor.OnOverlayRightDown(id)
         end
     end)
     o:SetScript("OnMouseUp", function()

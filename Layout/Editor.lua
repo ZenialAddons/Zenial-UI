@@ -53,6 +53,9 @@ end
 local function notify()
     if open then
         Toolbar.Refresh()
+        if Editor.Panel then
+            Editor.Panel.Refresh()
+        end
     end
 end
 
@@ -105,6 +108,9 @@ function Editor.Select(id)
     end
     selected = id
     View.SetSelected(id)
+    if Editor.Panel then
+        Editor.Panel.OnSelect(id)
+    end
     notify()
 end
 
@@ -163,12 +169,72 @@ function Editor.ResetAll()
     return true
 end
 
-function Editor.SetScale(id, scale)
+-- `separate` makes the change its own undo step (typed values) instead of joining the wheel steps before it.
+function Editor.SetScale(id, scale, separate)
     if not open or C.inCombat() then
         return false
     end
-    return perform(id, "scale:" .. id, function()
+    return perform(id, not separate and "scale:" .. id or nil, function()
         return Layout.Set(id, { scale = scale })
+    end)
+end
+
+-- Typed offsets (either may be nil): clamped into the screen exactly as the holder is, like a drag would leave them.
+function Editor.SetOffset(id, x, y)
+    if not open or drag or C.inCombat() or not Layout.Item(id) or (x == nil and y == nil) then
+        return false
+    end
+    local item, st = applied(id)
+    local env = Geo.env()
+    st.x, st.y = x or st.x, y or st.y
+    local _, _, _, _, ax, ay = Geo.resolve(item, st, env)
+    local fields = { x = x ~= nil and Geo.snapOffset(env, ax) or nil, y = y ~= nil and Geo.snapOffset(env, ay) or nil }
+    return perform(id, nil, function()
+        return Layout.Set(id, fields)
+    end)
+end
+
+-- Typed size (either may be nil) of a resizable item, limited like a resize by handle: the item limits, the
+-- smallest size and the screen. The offsets follow so that the item stays inside the screen.
+function Editor.SetSize(id, w, h)
+    local item = Layout.Item(id)
+    if not open or drag or C.inCombat() or not item or not item.spec.resizable or (w == nil and h == nil) then
+        return false
+    end
+    local _, st = applied(id)
+    local env = Geo.env()
+    local scale = Geo.clampScale(item, st.scale)
+    local nw, nh = Geo.clampSize(item, w or st.w, h or st.h)
+    nw = env.snap(max(min(nw, env.W / scale), Geo.MIN_SIZE))
+    nh = env.snap(max(min(nh, env.H / scale), Geo.MIN_SIZE))
+    st.w, st.h = nw, nh
+    local _, _, _, _, ax, ay = Geo.resolve(item, st, env)
+    local fields = { x = Geo.snapOffset(env, ax), y = Geo.snapOffset(env, ay), w = w ~= nil and nw or nil,
+        h = h ~= nil and nh or nil }
+    return perform(id, nil, function()
+        return Layout.Set(id, fields)
+    end)
+end
+
+-- Takes over resolved values (point, anchor, x, y, w, h, scale, hidden; see Layout.ValuesOf) from another layout,
+-- clamped to the current screen and the limits of the item, as one undo step.
+function Editor.Take(id, values)
+    local item = Layout.Item(id)
+    if not open or drag or C.inCombat() or not item or type(values) ~= "table" then
+        return false
+    end
+    local st = { point = values.point, anchor = values.anchor, x = values.x, y = values.y, w = values.w, h = values.h,
+        scale = values.scale, hidden = values.hidden == true }
+    if type(st.x) ~= "number" or type(st.y) ~= "number" or type(st.w) ~= "number" or type(st.h) ~= "number"
+        or type(st.scale) ~= "number" or (st.anchor ~= "hud" and st.anchor ~= "screen") then
+        return false
+    end
+    local env = Geo.env()
+    local _, _, _, _, x, y, w, h, scale, point = Geo.resolve(item, st, env)
+    local fields = { point = point, anchor = st.anchor, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y), w = w,
+        h = h, scale = scale, hidden = st.hidden }
+    return perform(id, nil, function()
+        return Layout.Set(id, fields)
     end)
 end
 
@@ -360,6 +426,9 @@ local function dragUpdate()
     end
     View.Place(d.item, live)
     View.ShowGuides(gx, gy)
+    if Editor.Panel then
+        Editor.Panel.Refresh(live)
+    end
 end
 
 local function beginDrag(id, kind)
@@ -385,6 +454,21 @@ end
 function Editor.OnOverlayDown(id)
     Editor.Select(id)
     beginDrag(id, "move")
+end
+
+-- A right click selects the element and opens its properties panel; on the element that already shows it, it closes it.
+function Editor.OnOverlayRightDown(id)
+    if drag or not open or not Editor.Panel then
+        return
+    end
+    if selected == id and Editor.Panel.IsOpen() then
+        Editor.Panel.Close()
+        return
+    end
+    Editor.Select(id)
+    if selected == id then
+        Editor.Panel.Open(id)
+    end
 end
 
 function Editor.OnHandleDown(kind)
@@ -431,6 +515,9 @@ function Editor.OnKey(frame, key)
         consumed = true
         if drag then
             cancelDrag()
+        elseif Editor.Panel and Editor.Panel.IsOpen() then
+            Editor.Panel.Close()
+            Editor.Select(nil)
         elseif selected then
             Editor.Select(nil)
         else
@@ -458,6 +545,24 @@ end
 
 -- Open and close -------------------------------------------------------------------------------------------------------------
 
+-- The preview group that matches the player: 5 alone or in a party, the nearest of 10, 25 and 40 in a raid.
+local function previewGroup()
+    local size = 5
+    if IsInRaid and IsInRaid() and GetNumGroupMembers then
+        local count = GetNumGroupMembers()
+        if type(count) == "number" then
+            local best
+            for _, bucket in ipairs({ 10, 25, 40 }) do
+                if not best or math.abs(bucket - count) <= math.abs(best - count) then
+                    best = bucket
+                end
+            end
+            size = best
+        end
+    end
+    return size
+end
+
 function Editor.Open()
     if open then
         return true
@@ -480,7 +585,8 @@ function Editor.Open()
     stage:EnableKeyboard(true)
     View.SetSelected(nil)
     View.Refresh()
-    ns.Preview.Start({ target = true, focus = true, pet = true, boss = true, group = 5 })
+    ns.Preview.Start({ target = true, focus = true, pet = true, boss = true, casts = true, auras = true,
+        group = previewGroup() })
     Toolbar.Refresh()
     E.Fire("ZUI_EDITOR", true)
     return true
@@ -492,6 +598,9 @@ function Editor.Close()
         return
     end
     cancelDrag()
+    if Editor.Panel then
+        Editor.Panel.Close()
+    end
     open, selected = false, nil
     local stage = View.Stage()
     stage:EnableKeyboard(false)
@@ -530,6 +639,9 @@ local function refresh()
     if open then
         View.Refresh()
         Toolbar.Refresh()
+        if Editor.Panel then
+            Editor.Panel.Refresh()
+        end
     end
 end
 

@@ -108,8 +108,8 @@ local function activeLayout()
     return layouts[Layout.active] or layouts[DEFAULT]
 end
 
-local function resolve(item)
-    local layout = activeLayout()
+-- point, anchor, x, y, w, h, scale, hidden of one item as `layout` ({ base, items }) defines them.
+local function resolveIn(layout, item)
     local o, p
     if layout then
         local items = layout.items
@@ -120,6 +120,24 @@ local function resolve(item)
     return pick(o, p, "point", item.point), pick(o, p, "anchor", item.anchor), pick(o, p, "x", item.x),
         pick(o, p, "y", item.y), pick(o, p, "w", item.w), pick(o, p, "h", item.h), pick(o, p, "scale", 1),
         pick(o, p, "hidden", false)
+end
+
+local function resolve(item)
+    return resolveIn(activeLayout(), item)
+end
+
+-- The resolved values of item `id` in layout `layoutName` of profile `profile` (a field the layout does not
+-- override falls back to its base preset, then to the item default), as a table with the fields of Layout.FIELDS.
+-- Reads only: no profile is switched or written, nothing is applied. Nil for an unknown item, profile or layout.
+function Layout.ValuesOf(profile, layoutName, id)
+    local item = byId[id]
+    local layouts = item and Layout.ProfileLayouts(profile)
+    local layout = layouts and layouts[layoutName]
+    if not layout then
+        return nil
+    end
+    local point, anchor, x, y, w, h, scale, hidden = resolveIn(layout, item)
+    return { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale, hidden = hidden }
 end
 
 -- point, anchor, x, y, w, h, scale, hidden of the active layout; nothing for an unknown id.
