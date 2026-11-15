@@ -40,6 +40,7 @@ local suspended = false
 M.bound, M.all, M.seen, M.byPlate = active, all, seen, byPlate
 
 local attach, detach, suspend
+local leftWhy -- why the last attach left a plate alone (short code, for the probe)
 
 local REASON_BIND = L("Wegen wiederholter Fehler zeigt ZENIAL UI keine eigenen Namensplaketten.",
     "Because of repeated errors, ZENIAL UI shows no nameplates of its own.")
@@ -290,13 +291,17 @@ end
 -- Takes a frame for the unit's plate. Called again for a unit that is already bound (the client re-added it for
 -- another unit, or a setting changed): the old binding goes first.
 function attach(unit)
+    leftWhy = nil
     if suspended then
+        leftWhy = "suspended"
         return
     end
     if C.broken[KEY_HIDE] then
+        leftWhy = "broken"
         suspend()
         return
     elseif C.broken[KEY_BIND] then
+        leftWhy = "broken"
         suspend(REASON_BIND)
         return
     end
@@ -306,6 +311,7 @@ function attach(unit)
         detach(stale)
     end
     if not plate then
+        leftWhy = "no_plate"
         return
     end
     -- the client moved a pooled unit frame to this plate while another plate of ours still held it
@@ -321,10 +327,12 @@ function attach(unit)
     local hostile = isHostile(unit)
     local mode = modeFor(hostile)
     if not mode then
+        leftWhy = "style_off"
         return
     end
     local P = acquire()
     if C.guard(KEY_BIND, bind, P, unit, plate, hostile, mode) ~= true then
+        leftWhy = "bind_failed"
         release(P)
         if C.broken[KEY_BIND] then
             suspend(REASON_BIND)
@@ -361,10 +369,30 @@ local function isPlateUnit(unit)
     return type(unit) == "string" and unit:find("^nameplate%d") ~= nil
 end
 
+-- Diagnostics (/zui probe, P-08): what became of a plate the client added. Counts only, no names.
+local function notePlate(unit)
+    local Checks = ns.ProbeChecks
+    if not (Checks and Checks.NotePlate) then
+        return
+    end
+    local plate = plateFor(unit)
+    local hostile = isHostile(unit)
+    local kind = "hostile"
+    if not hostile then
+        local isPlayer = UnitIsPlayer(unit)
+        kind = (not secret(isPlayer) and isPlayer == true) and "friendlyPlayer" or "friendlyNpc"
+    end
+    local P = active[unit]
+    local hadFrame = plate ~= nil and plate.UnitFrame ~= nil
+    Checks.NotePlate(kind, P and P.mode or "left", leftWhy, hadFrame)
+    return true
+end
+
 local function onAdded(_, unit)
     if isPlateUnit(unit) then
         seen[unit] = true
         attach(unit)
+        C.guard("plates.probe", notePlate, unit)
     end
 end
 

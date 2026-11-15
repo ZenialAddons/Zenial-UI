@@ -365,10 +365,95 @@ end
 local PLATE_FUNCTIONS = { { "UnitIsPlayer", "UnitIsPlayer", nil }, { "UnitIsFriend", "UnitIsFriend", "player" },
     { "UnitHealth", "UnitHealth", nil }, { "UnitName", "UnitName", nil } }
 
+-- The game options that decide which plates the client creates and how friendly ones look: the plain value as the client
+-- keeps it ("0", "1", ...) or "missing".
+local PLATE_CVARS = { "nameplateShowFriendlyPlayers", "nameplateShowFriendlyNpcs", "nameplateShowFriendlyPlayerMinions",
+    "nameplateShowOnlyNameForFriendlyPlayerUnits", "nameplateShowAll", "nameplateShowEnemies", "nameplateStyle",
+    "nameplateSimplifiedTypes" }
+
+local function cvarText(name)
+    local get = (type(C_CVar) == "table" and C_CVar.GetCVar) or GetCVar
+    if type(get) ~= "function" then
+        return "missing"
+    end
+    local ok, value = pcall(get, name)
+    if not ok or value == nil or isSecret(value) or type(value) ~= "string" then
+        return "missing"
+    end
+    return string.sub(value, 1, 16)
+end
+
+local function ctxPlateTreatment(r)
+    for i = 1, #PLATE_CVARS do
+        r:put("P-08.cvar." .. PLATE_CVARS[i], cvarText(PLATE_CVARS[i]))
+    end
+    local p = Checks.plates
+    for _, group in ipairs({ "seen", "treated", "left", "friendlyFrame" }) do
+        local names = {}
+        for name in pairs(p[group]) do
+            names[#names + 1] = name
+        end
+        table.sort(names)
+        for i = 1, #names do
+            r:put("P-08." .. group .. "." .. names[i], p[group][names[i]])
+        end
+    end
+end
+
+-- The aura display of one bound plate on the client's container (no aura is read): per group the frames the client owns and
+-- how many of them are shown; shown frames cannot be asked while auras are secret (access denied: "denied"). Fixed group
+-- keys only. Context decides: the same probe in the open world and in a dungeon shows whether a group stays empty.
+local PLATE_GROUPS = { "own", "ownx", "purge", "steal", "important", "dispel" }
+
+local function ctxPlateAuras(r)
+    local NPM = ns.Nameplates
+    local bound = NPM and NPM.bound
+    if type(bound) ~= "table" then
+        return r:put("P-08.plateAura.state", "nomodule")
+    end
+    local display
+    for _, P in pairs(bound) do
+        if P.auras and P.auras.engine == "container" and P.aurasOn then
+            display = P.auras
+            break
+        end
+    end
+    if not display or not display.container then
+        return r:put("P-08.plateAura.state", "noplate")
+    end
+    r:put("P-08.plateAura.state", "container")
+    local frame = display.container
+    for i = 1, #PLATE_GROUPS do
+        local key = PLATE_GROUPS[i]
+        if display.spec and display.spec.groups then
+            local ok, count = pcall(frame.GetAuraGroupFrameCount, frame, key)
+            if ok and type(count) == "number" and count > 0 then
+                r:put("P-08.plateAura." .. key .. ".frames", count)
+                local shown, denied = 0, false
+                for n = 1, count do
+                    local okFrame, button = pcall(frame.GetAuraGroupFrame, frame, key, n)
+                    if okFrame and button then
+                        local okShown, value = pcall(button.IsShown, button)
+                        if not okShown then
+                            denied = true
+                            break
+                        elseif value == true then
+                            shown = shown + 1
+                        end
+                    end
+                end
+                r:put("P-08.plateAura." .. key .. ".shown", denied and "denied" or shown)
+            end
+        end
+    end
+end
+
 local function ctxPlates(r)
     local c = Checks.counters
+    ctxPlateAuras(r)
     r:put("P-08.plateAdded", c.plateAdded)
     r:put("P-08.forbiddenAdded", c.forbiddenAdded)
+    ctxPlateTreatment(r)
     local unit = c.lastPlate
     if unit == nil then
         for i = 1, #PLATE_FUNCTIONS do

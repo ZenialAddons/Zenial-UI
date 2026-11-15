@@ -18,6 +18,29 @@ local Checks = {
 }
 ns.ProbeChecks = Checks
 
+-- What the nameplates module did with the plates the client added (P-08): per session, only counts. `seen` by kind of
+-- unit, `treated` as what became of it, `left` by a short code for why a plate was left alone, `friendlyFrame` whether
+-- a friendly plate already had the client's unit frame when it was added. Fixed tokens only, never a unit name.
+Checks.plates = { seen = { friendlyPlayer = 0, friendlyNpc = 0, hostile = 0 }, treated = { bar = 0, name = 0, left = 0 },
+    left = { style_off = 0, no_plate = 0, suspended = 0, broken = 0, bind_failed = 0 },
+    friendlyFrame = { yes = 0, no = 0 } }
+
+function Checks.NotePlate(kind, treated, why, hadFrame)
+    local p = Checks.plates
+    if p.seen[kind] == nil or p.treated[treated] == nil then
+        return
+    end
+    p.seen[kind] = p.seen[kind] + 1
+    p.treated[treated] = p.treated[treated] + 1
+    if treated == "left" and p.left[why] ~= nil then
+        p.left[why] = p.left[why] + 1
+    end
+    if kind ~= "hostile" then
+        local key = hadFrame and "yes" or "no"
+        p.friendlyFrame[key] = p.friendlyFrame[key] + 1
+    end
+end
+
 local MAX_TEXT = 80
 
 local function isSecret(v)

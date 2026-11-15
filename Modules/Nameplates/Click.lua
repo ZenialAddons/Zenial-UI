@@ -156,6 +156,45 @@ function NP.ReleaseHit(P)
     end
 end
 
+-- The game option for friendly plates ------------------------------------------------------------------------------------------
+-- Which friendly units get a plate at all is decided by the client (the option "Show friendly players", the key binding
+-- FRIENDNAMEPLATES, and the CVar nameplateShowFriendlyPlayers behind it; friendly NPCs: nameplateShowFriendlyNpcs).
+-- Without a plate there is nothing for ZenialUI to draw on. The switch on the settings page turns the first one on.
+
+local FRIENDLY_CVAR = "nameplateShowFriendlyPlayers"
+
+local function friendlyValue()
+    local read = (type(C_CVar) == "table" and C_CVar.GetCVar) or GetCVar
+    if type(read) ~= "function" then
+        return nil
+    end
+    return read(FRIENDLY_CVAR)
+end
+
+-- The option exists on this client.
+function NP.FriendlyOptionAvailable()
+    return C.guard("plates.friendlyOption", friendlyValue) ~= nil
+end
+
+function NP.FriendlyOptionOn()
+    local value = C.guard("plates.friendlyOption", friendlyValue)
+    return value == "1" or value == 1 or value == true
+end
+
+local function writeFriendly()
+    local set = (type(C_CVar) == "table" and C_CVar.SetCVar) or SetCVar
+    return set(FRIENDLY_CVAR, "1")
+end
+
+-- Out of combat only; returns true when the option is on afterwards.
+function NP.EnableFriendlyOption()
+    if C.inCombat() or not NP.FriendlyOptionAvailable() then
+        return false
+    end
+    C.guard("plates.friendlyOption", writeFriendly)
+    return NP.FriendlyOptionOn()
+end
+
 -- Stacking of the enemy plates (the game's own setting) -------------------------------------------------------------------
 
 local CVAR = "nameplateStackingTypes"

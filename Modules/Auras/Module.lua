@@ -130,9 +130,17 @@ local SPECS = {
         spec.max, spec.rowWidth = rowMax("targetBuffs", cfg, cfg.size), Auras.ROW_WIDTH.targetBuffs
         return spec
     end,
+    -- Own debuffs by the source of the aura (PLAYER) show nothing on a map with addon restrictions (a dungeon): the second
+    -- group takes what the client flags for plates whose source is not PLAYER or cannot be told (see Nameplates/Frame.lua).
     boss = function(cfg)
         local spec = common(cfg)
-        spec.filter, spec.sort = "HARMFUL|PLAYER", "Default"
+        spec.sort = "Default"
+        spec.groups = {
+            { key = "all", filter = "HARMFUL|PLAYER", max = cfg.max, order = 1, forceNew = false },
+            { key = "ownx", filter = "HARMFUL|INCLUDE_NAME_PLATE_ONLY|!PLAYER", candidate = { nameplateShowPersonal = true },
+                max = math.min(2, cfg.max), order = 2, forceNew = false },
+        }
+        spec.max = cfg.max
         return spec
     end,
 }

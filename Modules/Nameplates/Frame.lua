@@ -274,9 +274,15 @@ end
 --   "!IMPORTANT"), as far as the neighbour group is switched on. The crowd control slot (HARMFUL|CROWD_CONTROL) is
 --   excluded from the debuff row the same way.
 --   allies: the debuffs the group can dispel.
--- INCLUDE_NAME_PLATE_ONLY is not added: it widens the filter by auras the client marks as nameplate-only
--- (Blizzard_FrameXMLUtil/AuraUtil.lua:279), which are not what these rows are for.
+-- Own debuffs depend on the source of the aura (token PLAYER). On a map with addon restrictions (a dungeon) that source
+-- cannot be told to the addon's filter and a PLAYER group stayed empty (owner's game test, probe P-01.restriction.Map).
+-- So "own" is two groups, as the target display has them: HARMFUL|PLAYER, and HARMFUL|!PLAYER with the candidate
+-- nameplateShowPersonal and INCLUDE_NAME_PLATE_ONLY, which is what Blizzard's own plates use for enemy debuffs
+-- (Blizzard_NamePlateAuras.lua:49-53, 176): auras whose source is not PLAYER, or cannot be told, show when the client flags
+-- them as relevant on a plate. Where the source is known the first group takes the own debuffs and the second only adds
+-- what the client itself flags for plates.
 local BUFFS_PURGE, BUFFS_STEAL, BUFFS_IMPORTANT = 2, 1, 2
+local FALLBACK_MAX = 2
 
 local function debuffMode(db)
     local mode = db.auras.debuffs
@@ -319,6 +325,13 @@ function NP.AuraSpec(P)
             groups[#groups + 1] = { key = "own", filter = (mode == "all" and "HARMFUL" or "HARMFUL|PLAYER")
                 .. (crowd and "|!CROWD_CONTROL" or ""), max = count, size = size, own = mode == "own", order = 1,
                 forceNew = false }
+        end
+        if mode == "own" then
+            -- room in the row: the first group's icons and these share one line when they fit
+            local perLine = math.floor((w + 2) / (size + 2))
+            groups[#groups + 1] = { key = "ownx", filter = "HARMFUL|INCLUDE_NAME_PLATE_ONLY|!PLAYER"
+                .. (crowd and "|!CROWD_CONTROL" or ""), candidate = { nameplateShowPersonal = true },
+                max = math.max(1, math.min(FALLBACK_MAX, perLine - count)), size = size, order = 1.5, forceNew = false }
         end
         local removable, important = a.removable == true, a.important == true
         local bsize = clamp(a.buffSize, 14, 10, 40)
