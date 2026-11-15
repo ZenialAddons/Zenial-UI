@@ -95,7 +95,8 @@ end
 -- One-line frames: the width of the name and the room the level takes in front of it. The raid marker follows them.
 function UF.NameRoom(frame)
     local level = frame.zuiLevelOn and 26 or 0
-    return math.max((frame.zuiGeo.barWidth - 8) * 0.55 - level, 20), level
+    local badge = UF.Class and UF.Class.Room(frame) or 0
+    return math.max((frame.zuiGeo.barWidth - 8) * 0.55 - level - badge, 20), level
 end
 
 -- Places the bars (the power bar disappears when the unit has no power) and lets the elements follow.
@@ -151,8 +152,21 @@ local function setEdge(frame, r, g, b)
     end
 end
 
+-- Elite, rare and boss units: the edge takes the classification colour (before the class colour, which only players have).
+local function classEdge(frame)
+    local kind = frame.zuiClassKind
+    if kind and ns.Theme.edge == true then
+        setEdge(frame, UF.Class.Colors(kind))
+        return true
+    end
+    return false
+end
+
 function UF.UpdateChrome(frame)
     local theme = ns.Theme
+    if classEdge(frame) then
+        return
+    end
     if theme.classColorEdge ~= true or theme.edge ~= true then
         setEdge(frame, nil)
         return
@@ -166,8 +180,20 @@ function UF.UpdateChrome(frame)
     end
 end
 
+-- The edge again, for the real unit or the preview that the frame shows.
+function UF.RefreshEdge(frame)
+    if frame.zuiPreview then
+        UF.UpdateChromePreview(frame, frame.zuiPreview)
+    else
+        UF.UpdateChrome(frame)
+    end
+end
+
 function UF.UpdateChromePreview(frame, fake)
     local theme = ns.Theme
+    if classEdge(frame) then
+        return
+    end
     if theme.classColorEdge == true and theme.edge == true and fake.class then
         setEdge(frame, D.classColor(fake.class))
     else

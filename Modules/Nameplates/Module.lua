@@ -9,8 +9,8 @@ local secret = C.secret
 -- The nameplates module: its own look for the client's plates (ARCHITECTURE section 5, API_CAPABILITIES A6).
 -- The plate is only an anchor: a ZenialUI frame is parented to it, anchored to its centre and never measured
 -- against it, and the client's own visual (plate.UnitFrame) is made invisible with SetAlpha(0) while the frame is
--- attached. Forbidden plates are never touched. No CVar is changed and no hit area is touched: the clickable
--- area stays the client's.
+-- attached. Forbidden plates are never touched. The clickable area is ZenialUI's own (Click.lua); the only game
+-- setting that is written is the stacking of enemy plates, and only when the player chose it.
 local M = ns.Modules.New("nameplates", {
     title = L("Namensplaketten", "Nameplates"),
     desc = L("Eigene Darstellung der Namensplaketten mit Lebensbalken, Zielhervorhebung, Bedrohungsfarben, Castbar und Debuffs.",
@@ -28,7 +28,7 @@ NP.M = M
 local OWNER = NP.OWNER
 local KEY_HIDE, KEY_RESTORE, KEY_BIND = "plates.hide", "plates.restore", "plates.bind"
 local KEY_GET, KEY_FORBIDDEN, KEY_SCAN = "plates.get", "plates.forbidden", "plates.scan"
-local KEY_KEEP, KEY_HOOK = "plates.keep", "plates.hook"
+local KEY_KEEP, KEY_HOOK, KEY_HITHOOK = "plates.keep", "plates.hook", "plates.hithook"
 local LATE_KEY = "zui_plates_late"
 
 local active = {}  -- unit token -> bound frame
@@ -37,7 +37,7 @@ local seen = {}    -- unit token -> true for every plate the client currently sh
 local pool, nPool = {}, 0
 local all = {}     -- every frame ever created
 local suspended = false
-M.bound, M.all, M.seen = active, all, seen
+M.bound, M.all, M.seen, M.byPlate = active, all, seen, byPlate
 
 local attach, detach, suspend
 
@@ -129,12 +129,24 @@ local function keepHidden(uf)
     keeping = false
 end
 
+-- Blizzard's unit frame sets the plate's hit-test points again on setup and on option changes
+-- (NamePlateUnitFrameMixin:UpdateHitTestArea): ours go back on top, right after.
+local function keepHitArea(uf)
+    local P = owned[uf]
+    if P and P.bound then
+        NP.OnBlizzardHit(P)
+    end
+end
+
 local function installHook(uf)
     if hooked[uf] then
         return
     end
     hooked[uf] = true
     C.guard(KEY_HOOK, hooksecurefunc, uf, "SetAlpha", keepHidden)
+    if type(uf.UpdateHitTestArea) == "function" then
+        C.guard(KEY_HITHOOK, hooksecurefunc, uf, "UpdateHitTestArea", keepHitArea)
+    end
 end
 
 local function restoreBlizzard(P)
@@ -167,6 +179,7 @@ function detach(P)
         byPlate[P.plate] = nil
     end
     NP.UnbindExtras(P)
+    NP.ReleaseHit(P)
     P:Hide()
     P:ClearAllPoints()
     P:SetParent(ns.Root)
@@ -264,6 +277,8 @@ local function bind(P, unit, plate, hostile, mode)
     else
         NP.ApplyScale(P)
     end
+    -- the tick the unit is assigned: the one moment tainted code may always change the hit-test points
+    NP.ApplyHit(P, true)
     E.UnitEvents(P, OWNER, unit, P.eventNames, onPlateEvent)
     P.registered = P.eventNames
     NP.BindExtras(P)
@@ -380,6 +395,20 @@ local function onScale()
     NP.version = NP.version + 1
     for _, P in pairs(active) do
         NP.Style(P)
+        NP.ApplyHit(P, true)
+    end
+end
+
+-- The quest log changed: the marks follow, one pass per frame however many events come.
+local function runQuest()
+    for _, P in pairs(active) do
+        NP.UpdateQuest(P)
+    end
+end
+
+local function onQuest()
+    if next(active) ~= nil then
+        E.NextFrame("zui_plates_quest", runQuest)
     end
 end
 
@@ -394,6 +423,7 @@ end
 -- Restyles a bound frame in place and brings events, cast bar, auras and content up to date.
 local function refresh(P)
     NP.Style(P)
+    NP.ApplyHit(P, true)
     if P.eventNames ~= P.registered then
         E.UnitEvents(P, OWNER, P.unit, P.eventNames, onPlateEvent)
         P.registered = P.eventNames
@@ -454,12 +484,15 @@ function M:OnEnable()
     self:On("RAID_TARGET_UPDATE", onRaidTarget)
     self:On("ZUI_SCALE_CHANGED", onScale)
     self:On("ZUI_ROLE_CHANGED", onRole)
+    self:On("QUEST_LOG_UPDATE", onQuest)
     scan()
+    NP.ApplyStacking()
 end
 
 function M:OnSettings()
     NP.version = NP.version + 1
     reconcile()
+    NP.ApplyStacking()
 end
 
 function M:OnTheme()

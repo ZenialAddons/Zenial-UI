@@ -43,7 +43,7 @@ end
 
 local function common(cfg)
     return { size = cfg.size, spacing = cfg.spacing, perRow = cfg.perRow, max = cfg.max, growth = cfg.growth,
-        showDuration = cfg.showDuration, showTime = cfg.showTime, showStacks = cfg.showStacks,
+        showTime = cfg.showTime, showStacks = cfg.showStacks,
         dispelBorder = cfg.dispelBorder, tooltips = cfg.tooltips, timeBelow = cfg.timeBelow, kind = "unit" }
 end
 
@@ -508,7 +508,10 @@ function M:OnSettings(path)
     if not key then
         return
     end
-    if key == "pvpEmphasis" then
+    if key == "expiry" then
+        -- one look for every display, also the ones of other modules (nameplates, group frames)
+        Auras.RestyleAll()
+    elseif key == "pvpEmphasis" then
         restyle("target")
         restyle("focus")
         restyle("targetBuffs")

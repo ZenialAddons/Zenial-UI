@@ -103,6 +103,17 @@ function Auras.TimePad(size)
     return ceil(Auras.TimeFont(size) * fontScale()) + 3
 end
 
+-- Expiry display (one setting of the auras module for every display): "clock" (the dark sector grows as time passes),
+-- "top" (a dark layer moves from the top edge down over the icon) or "off".
+Auras.EXPIRY = { "clock", "top", "off" }
+local EXPIRY = { clock = true, top = true, off = true }
+
+function Auras.ExpiryMode()
+    local db = ns.DB and ns.DB.profile
+    local mode = db and db.modules and db.modules.auras and db.modules.auras.expiry
+    return EXPIRY[mode] and mode or "clock"
+end
+
 -- The largest number of aura frames a display of this kind may show (performance profile knob).
 function Auras.KindLimit(kind)
     local k = Perf.k
@@ -120,7 +131,14 @@ function Auras.Normalize(spec, into)
     out.perRow = floor(number(spec.perRow, 8, 1, 40))
     out.growth = Auras.Growth(spec.growth)
     out.kind = spec.kind == "group" and "group" or "unit"
-    out.showDuration = spec.showDuration ~= false
+    -- an explicit mode of the spec wins; otherwise the setting of the auras module (a spec that says showDuration = false
+    -- shows no expiry at all)
+    local expiry = spec.expiry
+    if not EXPIRY[expiry] then
+        expiry = spec.showDuration == false and "off" or Auras.ExpiryMode()
+    end
+    out.expiry = expiry
+    out.showDuration = expiry ~= "off"
     out.showTime = spec.showTime == true
     out.showStacks = spec.showStacks ~= false
     out.dispelBorder = spec.dispelBorder == true
@@ -137,10 +155,30 @@ function Auras.Normalize(spec, into)
         defs = { { key = "all", filter = spec.filter, max = spec.max, size = spec.size, sort = spec.sort,
             sortDirection = spec.sortDirection } }
     end
-    local count = 0
+    local count, nslots = 0, 0
+    local slots = out.slots or {}
+    out.slots = slots
     for i = 1, #defs do
         local def = defs[i]
-        if type(def) == "table" and type(def.filter) == "string" and def.filter ~= "" then
+        if type(def) == "table" and type(def.filter) == "string" and def.filter ~= "" and def.slot == true then
+            -- one button showing the top aura of the filter, placed by hand (container path only)
+            nslots = nslots + 1
+            local sl = slots[nslots]
+            if not sl then
+                sl = {}
+                slots[nslots] = sl
+            end
+            sl.key = type(def.key) == "string" and def.key or ("s" .. nslots)
+            sl.filter = def.filter
+            sl.size = number(def.size, out.size, 8, 128)
+            sl.pad = 0
+            sl.candidate = def.candidate
+            sl.border = def.border
+            sl.showTime = def.showTime == true
+            sl.place = def.place
+            sl.sort = def.sort or "Default"
+            sl.sortDirection = def.sortDirection or "Normal"
+        elseif type(def) == "table" and type(def.filter) == "string" and def.filter ~= "" then
             count = count + 1
             local g = groups[count]
             if not g then
@@ -156,7 +194,14 @@ function Auras.Normalize(spec, into)
             g.order = number(def.order, count)
             g.own = def.own == true
             g.emphasis = def.emphasis == true
-            g.forceNew = count > 1 and not spec.rowWidth
+            if def.forceNew ~= nil then
+                g.forceNew = def.forceNew == true
+            else
+                g.forceNew = count > 1 and not spec.rowWidth
+            end
+            g.candidate = def.candidate
+            g.border = def.border
+            g.showTime = def.showTime
             g.sortRule = Auras.UnitSortRule(g.sort)
             g.sortDir = Auras.UnitSortDirection(g.sortDirection)
         end
@@ -177,6 +222,10 @@ function Auras.Normalize(spec, into)
     end
     out.spacing = max(out.spacing, need)
     out.ng = count
+    for i = nslots + 1, #slots do
+        slots[i] = nil
+    end
+    out.nslots = nslots
     -- a single-row display (rowWidth) never starts a new line: perRow does not apply
     out.maxLine = spec.rowWidth and number(spec.rowWidth, 240, 1) or out.perRow * out.size + (out.perRow - 1) * out.spacing
     return out

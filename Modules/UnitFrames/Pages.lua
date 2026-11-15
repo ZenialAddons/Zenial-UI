@@ -43,6 +43,13 @@ Schema.Add("unitframes", {
         end },
 })
 
+Schema.Add("unitframes", {
+    { type = "toggle", path = ROOT .. "highlightElite",
+        label = L("Elite und seltene Gegner hervorheben", "Highlight elite and rare mobs"),
+        desc = L("Färbt Rand und Umriss und zeigt ein Symbol neben der Stufe; Ziel, Fokus und Bosse.",
+            "Colours the edge and outline and shows a badge beside the level; target, focus and bosses.") },
+})
+
 -- Shared value lists ---------------------------------------------------------------------------------------------
 
 local function valueFormats(missing)

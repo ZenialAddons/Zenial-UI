@@ -16,7 +16,7 @@ Auras.MINIMAP_CLEAR = 280
 local function display(over)
     local out = {
         enabled = true, size = 28, spacing = 4, perRow = 10, max = 16, growth = "RIGHT_DOWN",
-        showDuration = true, showTime = true, showStacks = true, dispelBorder = false, tooltips = true,
+        showTime = true, showStacks = true, dispelBorder = false, tooltips = true,
     }
     for k, v in pairs(over) do
         out[k] = v
@@ -25,6 +25,8 @@ local function display(over)
 end
 
 Auras.defaults = {
+    -- how the time that has passed shows on the icons of every display: clock | top | off (Flow.lua, Icons.lua)
+    expiry = "clock",
     -- crowd control and important auras as an additional larger group on target and focus
     pvpEmphasis = false,
     -- timeBelow: the remaining time under the icon (the cell grows by one text line); the displays above the unit

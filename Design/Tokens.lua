@@ -24,6 +24,8 @@ local BASE_HEX = {
     TANK = "#5aa9ff", HEALER = "#3ecf8e", DAMAGER = "#e5484d",
     threatHigh = "#f5d142", threatUnsafe = "#ff8a3d", threatAggro = "#e5484d",
     Magic = "#4a8dff", Curse = "#a66bff", Disease = "#c98a3c", Poison = "#3ecf8e",
+    -- classification of mobs: elite = gold, rare = silver (cool light grey-blue); bosses use danger
+    elite = "#e8b422", rare = "#b9c8e2",
     black = "#000000", white = "#ffffff",
 }
 

@@ -12,6 +12,13 @@ Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
         "Buffs and debuffs of player, target, focus and bosses.") })
 
 Schema.Add("auras", {
+    { type = "header", label = L("Darstellung", "Appearance") },
+    { type = "select", path = "modules.auras.expiry",
+        label = L("Ablaufanzeige", "Expiry display"),
+        desc = L("Gilt auch für Namensplaketten und Gruppenframes.",
+            "Also applies to nameplates and group frames."),
+        values = { { "clock", L("Uhr", "Clock") }, { "top", L("Von oben nach unten", "Top to bottom") },
+            { "off", L("Aus", "Off") } } },
     { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.auras.pvpEmphasis",
         label = L("Kontrolleffekte hervorheben", "Emphasise control effects"),
@@ -64,10 +71,6 @@ local function controls(name, ownOptions)
     end
     local show = {
         { type = "header", label = L("Inhalt", "Content") },
-        { type = "toggle", path = p .. "showDuration",
-            label = L("Ablaufanzeige", "Duration swipe"),
-            desc = L("Zeigt die verbleibende Zeit als Abdunklung auf dem Symbol.",
-                "Shows the remaining time as a swipe over the icon.") },
         { type = "toggle", path = p .. "showTime",
             label = L("Restzeit als Text", "Remaining time as text") },
         { type = "toggle", path = p .. "showStacks",

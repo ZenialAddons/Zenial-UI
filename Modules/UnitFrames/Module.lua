@@ -21,7 +21,7 @@ local KNOWN = {}
 for _, unit in ipairs(ORDER) do
     KNOWN[unit] = true
 end
-local ELEMENTS = { "health", "power", "name", "status", "portrait", "threat", "raidtarget", "role", "healprediction",
+local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "raidtarget", "role", "healprediction",
     "lowhealth", "highlight" }
 
 local TITLE = {
@@ -335,6 +335,15 @@ function M:OnSettings(path)
                 restyle(unit)
             end
             applyEnabled(unit)
+        end
+        return
+    end
+    if path == "modules.unitframes.highlightElite" then
+        -- one switch for every frame
+        for _, unit in ipairs(ORDER) do
+            if M.frames[unit] then
+                restyle(unit)
+            end
         end
         return
     end

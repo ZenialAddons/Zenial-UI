@@ -7,12 +7,14 @@ local UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled = UnitIsPlayer, UnitIs
 local UnitReaction, UnitAffectingCombat, UnitThreatSituation = UnitReaction, UnitAffectingCombat, UnitThreatSituation
 local UnitLevel, UnitClassification, UnitExists, UnitIsUnit = UnitLevel, UnitClassification, UnitExists, UnitIsUnit
 local GetRaidTargetIndex = GetRaidTargetIndex
+local UnitShouldDisplaySpellTargetName, UnitSpellTargetName = UnitShouldDisplaySpellTargetName, UnitSpellTargetName
 local setBar, secret = D.setBar, C.secret
 
 -- What a plate shows for its unit. Everything unit-derived may be a secret value (API_CAPABILITIES A2): health, name
 -- and the raid marker only travel to widget sinks; the colour decisions use plain data (tap state, reaction,
 -- class of players) and skip a secret threat status.
 
+local SIDES = { "top", "bottom", "left", "right" }
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 local RAID_ROWS, RAID_COLUMNS = 4, 4
 
@@ -162,6 +164,9 @@ function NP.UpdateLevel(P)
     end
     if level < 1 then
         fs:SetText("??")
+    elseif P.classKind then
+        -- the badge says it
+        fs:SetFormattedText("%d", level)
     else
         fs:SetFormattedText("%d%s", level, MARK[UnitClassification(unit)] or "")
     end
@@ -240,15 +245,109 @@ function NP.UpdateTarget(P)
     P:SetAlpha((on or not dimOn) and 1 or dim)
 end
 
+-- Cast target ------------------------------------------------------------------------------------------------------------------
+
+-- The target of the spell the unit casts, as a line under the cast bar. UnitShouldDisplaySpellTargetName is not secret
+-- (it is false without a cast and for spells without a target); the name itself is secret text and only goes to SetText.
+local function showCastTarget(P)
+    local unit = P.unit
+    local show = UnitShouldDisplaySpellTargetName(unit)
+    if not secret(show) and show == true then
+        P.castTarget:SetText(UnitSpellTargetName(unit))
+    else
+        P.castTarget:SetText("")
+    end
+    return true
+end
+
+function NP.UpdateCastTarget(P)
+    if not P.castTargetOn or not P.castTarget then
+        return
+    end
+    if C.guard("plates.castTarget", showCastTarget, P) == nil then
+        P.castTarget:SetText("")
+    end
+end
+
+-- The cast ended (or the plate lets go of its unit): nothing stays behind.
+function NP.ClearCastTarget(P)
+    local fs = P.castTarget
+    if fs then
+        fs:SetText("")
+    end
+end
+
+-- Classification ------------------------------------------------------------------------------------------------------------------
+
+local function classOf(unit)
+    return ns.UF.Class.OfUnit(unit)
+end
+
+-- Elite, rare and boss units: a border around the bar in the colour of the kind and a badge before the name. The value is
+-- checked for a secret (UF.Class.Of): a secret classification shows nothing. Work only on a change.
+function NP.UpdateClass(P)
+    if not P.classOn then
+        return
+    end
+    local kind = C.guard("plates.class", classOf, P.unit)
+    if P.classKind == kind and P.classShown == (kind ~= nil) then
+        return
+    end
+    local before = P.classKind
+    P.classKind, P.classShown = kind, kind ~= nil
+    if kind then
+        local Class = ns.UF.Class
+        local r, g, b = Class.Colors(kind)
+        local lines = P.classFrame.lines
+        for i = 1, #SIDES do
+            lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+        end
+        Class.SetBadge(P.classBadge, kind)
+        P.classBadge:Show()
+        P.classFrame:Show()
+    else
+        P.classBadge:Hide()
+        P.classFrame:Hide()
+    end
+    if before ~= kind then
+        NP.PlaceName(P)
+    end
+    NP.UpdateLevel(P)
+end
+
+-- Quest mark ---------------------------------------------------------------------------------------------------------------------
+
+local function relatedToQuest(unit)
+    return C_QuestLog.UnitIsRelatedToActiveQuest(unit)
+end
+
+-- Shown only when the answer is plainly true; a secret or missing answer shows nothing.
+function NP.UpdateQuest(P)
+    local mark = P.quest
+    if not P.questOn then
+        mark:Hide()
+        return
+    end
+    local value = C.guard("plates.quest", relatedToQuest, P.unit)
+    if secret(value) or value ~= true then
+        mark:Hide()
+    else
+        mark:Show()
+    end
+end
+
 -- Everything -------------------------------------------------------------------------------------------------------------------
 
 function NP.UpdateAll(P)
     NP.UpdateColor(P)
     NP.UpdateHealth(P)
     NP.UpdateName(P)
+    NP.UpdateClass(P)
     NP.UpdateLevel(P)
     NP.UpdateRaid(P)
     NP.UpdateTarget(P)
+    NP.UpdateQuest(P)
+    NP.UpdateCastTarget(P)
 end
 
 -- Unit event -> update, one plate at a time.
@@ -257,8 +356,16 @@ local HANDLER = {
     UNIT_MAXHEALTH = NP.UpdateHealth,
     UNIT_NAME_UPDATE = NP.UpdateName,
     UNIT_LEVEL = NP.UpdateLevel,
-    UNIT_CLASSIFICATION_CHANGED = NP.UpdateLevel,
+    UNIT_CLASSIFICATION_CHANGED = function(P)
+        NP.UpdateClass(P)
+        NP.UpdateLevel(P)
+    end,
     UNIT_THREAT_LIST_UPDATE = NP.UpdateColor,
     UNIT_THREAT_SITUATION_UPDATE = NP.UpdateColor,
+    UNIT_SPELLCAST_START = NP.UpdateCastTarget,
+    UNIT_SPELLCAST_CHANNEL_START = NP.UpdateCastTarget,
+    UNIT_SPELLCAST_STOP = NP.ClearCastTarget,
+    UNIT_SPELLCAST_CHANNEL_STOP = NP.ClearCastTarget,
+    UNIT_SPELLCAST_INTERRUPTED = NP.ClearCastTarget,
 }
 NP.HANDLER = HANDLER

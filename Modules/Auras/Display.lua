@@ -20,6 +20,8 @@ local READ = Auras.KEYS.READ
 local A = Auras.Container
 local EVENTS = { "UNIT_AURA" }
 local seq = 0
+-- Every display ever attached (weak): a setting that all displays share restyles them without their owners knowing.
+local everyDisplay = setmetatable({}, { __mode = "k" })
 
 local function restricted()
     local secrets = _G.C_Secrets
@@ -85,7 +87,9 @@ local function fillGroups(d)
     local changed = false
     for g = 1, spec.ng do
         local group = groups[g]
-        local limit, n = group.max, 0
+        -- candidate filters (isStealable ...) exist only on the client's container; without them such a group would
+        -- show everything its filter string lets through, so on this path it shows nothing
+        local limit, n = group.candidate ~= nil and 0 or group.max, 0
         if limit > 0 then
             local auras
             if group.sortRule ~= nil then
@@ -175,7 +179,8 @@ end
 -- Position `display.frame` through display:SetAnchor, or anchor it yourself.
 function Auras.Attach(parent, unit, spec)
     seq = seq + 1
-    local d = setmetatable({ id = "d" .. seq, key = "zui_aura_" .. seq, unit = unit, raw = spec }, Display)
+    local d = setmetatable({ id = "d" .. seq, key = "zui_aura_" .. seq, unit = unit, raw = spec, parent = parent }, Display)
+    everyDisplay[d] = true
     d.spec = Auras.Normalize(spec)
     d.frame = CreateFrame("Frame", nil, parent)
     d.frame.zuiDisplay = d
@@ -425,6 +430,16 @@ function Display:SetPreview(list)
     end
     self.preview = list
     renderPreview(self, list)
+end
+
+-- Applies the shared settings (the expiry display) again to every display. The containers are reconfigured out of
+-- combat only (Container.Restyle).
+function Auras.RestyleAll()
+    for d in pairs(everyDisplay) do
+        if not d.released then
+            d:Restyle()
+        end
+    end
 end
 
 function Display:Release()

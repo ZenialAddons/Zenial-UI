@@ -126,6 +126,64 @@ function Auras.DispelColorMap()
     return map
 end
 
+-- Expiry display ----------------------------------------------------------------------------------------------------
+
+-- The dark layer over a running aura. Moderate alpha, black: it darkens the artwork without hiding it.
+local EXPIRY_ALPHA = 0.55
+
+-- Clock: Cooldown:SetReverse(true). The default swipe is dark at the start and uncovers the icon as time runs out;
+-- reversed it is the other way round (the client's own aura cooldowns, CooldownViewer.xml, set reverse="true" for the
+-- same reason): a full aura is bright and the dark sector grows with the time that has passed. Verified from the
+-- source only (the direction is a render result): see the needs-the-game list.
+function Auras.StyleCooldown(cd)
+    if cd.SetReverse then
+        cd:SetReverse(true)
+    end
+    if cd.SetDrawSwipe then
+        cd:SetDrawSwipe(true)
+    end
+    if cd.SetSwipeColor then
+        cd:SetSwipeColor(0, 0, 0, EXPIRY_ALPHA)
+    end
+    if cd.SetDrawEdge then
+        cd:SetDrawEdge(false)
+    end
+    if cd.SetHideCountdownNumbers then
+        cd:SetHideCountdownNumbers(true)
+    end
+end
+
+-- Top to bottom: a dark vertical status bar over the icon, driven by the aura's duration object.
+--   * ElapsedTime: the value is the share of the duration that has passed (0 at the start, 1 at expiry), so the bar
+--     is empty at full duration and full at expiry (the cast bars use the same enum the other way for channels).
+--   * VERTICAL orientation fills from the bottom up; reverse fill turns it round, so the dark area GROWS from the top
+--     edge downwards and covers the whole icon at expiry.
+-- If the game fills the other way, flipping TOP_DOWN_REVERSE is the only change needed.
+local TOP_DOWN_REVERSE = true
+
+function Auras.NewExpiryBar(parent)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    bar:SetFrameLevel(parent:GetFrameLevel())
+    bar:SetStatusBarTexture(D.tex.Flat)
+    bar:SetStatusBarColor(0, 0, 0, EXPIRY_ALPHA)
+    bar:SetOrientation("VERTICAL")
+    if bar.SetReverseFill then
+        bar:SetReverseFill(TOP_DOWN_REVERSE)
+    end
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    bar:Hide()
+    return bar
+end
+
+-- Options of SetDurationBar (container path); the same values the icon path hands to SetTimerDuration.
+function Auras.ExpiryBarOptions()
+    local interpolation = type(Enum) == "table" and Enum.StatusBarInterpolation
+    local direction = type(Enum) == "table" and Enum.StatusBarTimerDirection
+    return { interpolation = interpolation and interpolation.Immediate or 0,
+        direction = direction and direction.ElapsedTime or 0 }
+end
+
 -- Icon -------------------------------------------------------------------------------------------------------------
 
 -- Time below the icon (outside, centred, in the strip the flow reserves) or inside at the bottom edge; the stack
@@ -225,6 +283,8 @@ function Auras.NewIcon(parent, size)
         -- the remaining time is written by the duration text binding, not by the cooldown's own numbers
         icon.cd:SetHideCountdownNumbers(true)
     end
+    icon.bar = Auras.NewExpiryBar(icon)
+    icon.bar:SetAllPoints(icon.tex)
     local ring = icon:CreateTexture(nil, "BORDER", nil, 1)
     ring:SetColorTexture(1, 1, 1, 1)
     ring:SetAlpha(0)
@@ -252,11 +312,14 @@ function Auras.StyleIcon(icon, spec, size)
     D.font(icon.time, "number", font, "theme")
     D.font(icon.count, "number", font, "theme")
     Auras.PlaceTexts(icon)
-    if spec.showDuration then
+    icon.zuiExpiry = spec.expiry
+    if spec.expiry == "clock" then
+        Auras.StyleCooldown(icon.cd)
         icon.cd:Show()
     else
         icon.cd:Hide()
     end
+    icon.bar:SetShown(spec.expiry == "top")
     if not spec.showStacks then
         icon.count:SetText("")
     end
@@ -297,8 +360,11 @@ function Auras.FillIcon(icon, unit, aura, spec)
     local binding = spec.showTime and icon.binding
     if spec.showDuration or binding then
         local duration = C_UnitAuras.GetAuraDuration(unit, id)
-        if spec.showDuration then
+        if spec.expiry == "clock" then
             icon.cd:SetCooldownFromDurationObject(duration, true)
+        elseif spec.expiry == "top" then
+            local options = Auras.ExpiryBarOptions()
+            icon.bar:SetTimerDuration(duration, options.interpolation, options.direction)
         end
         if binding then
             binding:SetDuration(duration)
@@ -327,10 +393,15 @@ end
 function Auras.FillPreview(icon, item, spec)
     icon.tex:SetTexture(item.icon)
     local duration = type(item.duration) == "number" and item.duration or 0
-    if spec.showDuration and duration > 0 then
+    if spec.expiry == "clock" and duration > 0 then
         icon.cd:SetCooldown(GetTime(), duration)
     elseif icon.cd.Clear then
         icon.cd:Clear()
+    end
+    if spec.expiry == "top" then
+        -- the preview is a still picture: a third of the time has passed
+        icon.bar:SetMinMaxValues(0, 1)
+        icon.bar:SetValue(duration > 0 and 0.35 or 0)
     end
     local count = type(item.count) == "number" and item.count or 1
     icon.count:SetText((spec.showStacks and count > 1) and tostring(count) or "")

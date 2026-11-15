@@ -35,38 +35,70 @@ local function enchantSlots()
     return { enum.MainHand, enum.OffHand, enum.Ranged }
 end
 
-local function groupSize(d, key)
+-- The normalized group or slot of a key (nil for the item enchantments).
+local function groupDef(d, key)
     local spec = d.spec
     for g = 1, spec.ng do
         if spec.groups[g].key == key then
-            return spec.groups[g].size
+            return spec.groups[g]
         end
     end
-    return spec.size
+    for s = 1, spec.nslots or 0 do
+        if spec.slots[s].key == key then
+            return spec.slots[s]
+        end
+    end
+end
+
+local function groupSize(d, key)
+    local def = groupDef(d, key)
+    return def and def.size or d.spec.size
+end
+
+-- Shows the remaining time as text: the group's own say when it has one, else the display's.
+local function groupTime(d, def)
+    if def and def.showTime ~= nil then
+        return def.showTime
+    end
+    return d.spec.showTime
 end
 
 -- Button ---------------------------------------------------------------------------------------------------------------
 
 local LINES = { "top", "bottom", "left", "right" }
 
-local function dispelOptions()
+-- border: nil = the display's harmful-only dispel border; "helpful" = also on helpful auras (removable buffs);
+-- "steal" = only on helpful auras the player can steal (stealableFilter of the dispel type texture).
+local function dispelOptions(border)
     local styles = type(Enum) == "table" and Enum.CustomAuraButtonDispelTypeTextureStyle
     local asset = { asset = D.tex.Flat }
     local assets = { None = asset, Magic = asset, Curse = asset, Disease = asset, Poison = asset, Bleed = asset }
-    return {
+    local options = {
         showAlways = false, showWhenHarmful = true, showWhenHelpful = false, showWithoutDispelType = false,
         style = styles and styles.CustomAsset or 4,
         customDispelAssetMap = assets,
         customDispelColorMap = Auras.DispelColorMap(),
     }
+    if border == "helpful" or border == "steal" then
+        options.showWhenHarmful, options.showWhenHelpful = false, true
+        options.showWithoutDispelType = true
+    end
+    if border == "steal" then
+        local enum = type(Enum) == "table" and Enum.CustomAuraButtonDispelTypeStealableFilter
+        options.stealableFilter = type(enum) == "table" and enum.Stealable or 0
+    end
+    return options
 end
 
 -- The button is the whole cell: the icon square at its top left, the strip for the time text below it when the time
 -- sits below the icon (cell height = size + pad). Everything is anchored to the top left corner with explicit sizes,
 -- so the artwork keeps its place however tall the cell is.
-local function layoutButton(d, parts, size)
+local function layoutButton(d, parts, size, def)
     local spec = d.spec
-    local pad = spec.timeBelow and Auras.TimePad(size) or 0
+    local slot = parts.slot
+    local showTime = groupTime(d, def)
+    local timeBelow = spec.timeBelow and not slot
+    local pad = timeBelow and Auras.TimePad(size) or 0
     local t = px(1)
     local btn = parts.btn
     btn:SetSize(size, size + pad)
@@ -91,13 +123,21 @@ local function layoutButton(d, parts, size)
     parts.ring:SetSize(size + 2 * t, size + 2 * t)
     parts.cd:ClearAllPoints()
     parts.cd:SetAllPoints(parts.tex)
+    parts.bar:ClearAllPoints()
+    parts.bar:SetAllPoints(parts.tex)
+    if slot and def and def.place then
+        -- a slot is not part of the flow: the button sits where the display's owner says, relative to its parent
+        local place = def.place
+        btn:ClearAllPoints()
+        btn:SetPoint(place.point, d.parent, place.relPoint, place.x, place.y)
+    end
     local font = Auras.TimeFont(size)
     D.font(parts.time, "number", font, "theme")
     D.font(parts.count, "number", font, "theme")
     -- time: centred below the icon or inside at its bottom edge; count: bottom right, top right when the time is inside
-    local inside = spec.showTime and not spec.timeBelow
+    local inside = showTime and not timeBelow
     parts.time:ClearAllPoints()
-    if spec.timeBelow then
+    if timeBelow then
         parts.time:SetPoint("TOP", btn, "TOPLEFT", size / 2, -(size + px(1)))
     else
         parts.time:SetPoint("BOTTOM", btn, "TOPLEFT", size / 2, -(size - px(2)))
@@ -114,18 +154,32 @@ end
 -- every existing one when a setting or the theme changes.
 local function styleButton(d, parts)
     local spec, btn = d.spec, parts.btn
-    layoutButton(d, parts, groupSize(d, parts.key))
+    local def = groupDef(d, parts.key)
+    layoutButton(d, parts, groupSize(d, parts.key), def)
     local r, g, b = D.color("line")
     local a = D.surfaceAlpha(ns.Theme.borderAlpha)
     for i = 1, #LINES do
         parts.lines[LINES[i]]:SetColorTexture(r, g, b, a)
     end
-    if spec.showDuration then
+    -- Expiry display: the clock is the button's cooldown, "top" a status bar the client drives with the aura's
+    -- duration. Only one of them is registered, so the other widget stays hidden and idle.
+    local expiry = spec.expiry
+    if expiry == "clock" then
+        btn:ClearDurationBar()
+        parts.bar:Hide()
+        Auras.StyleCooldown(parts.cd)
         parts.cd:Show()
         btn:SetDurationCooldown(parts.cd)
-    else
+    elseif expiry == "top" then
         btn:ClearDurationCooldown()
         parts.cd:Hide()
+        parts.bar:Show()
+        btn:SetDurationBar(parts.bar, Auras.ExpiryBarOptions())
+    else
+        btn:ClearDurationCooldown()
+        btn:ClearDurationBar()
+        parts.cd:Hide()
+        parts.bar:Hide()
     end
     if spec.showStacks then
         btn:SetApplicationCount(parts.count, {})
@@ -133,16 +187,17 @@ local function styleButton(d, parts)
         btn:ClearApplicationCount()
         parts.count:SetText("")
     end
-    if spec.showTime then
+    if groupTime(d, def) then
         btn:SetDurationText(parts.time, Auras.TimeTextOptions())
     else
         btn:ClearDurationText()
         parts.time:SetText("")
     end
     btn:ClearDispelTypeTextures()
-    if spec.dispelBorder then
+    local border = def and def.border
+    if border or spec.dispelBorder then
         parts.ring:SetAlpha(1)
-        btn:AddDispelTypeTexture(parts.ring, dispelOptions())
+        btn:AddDispelTypeTexture(parts.ring, dispelOptions(border))
     else
         parts.ring:SetAlpha(0)
     end
@@ -154,7 +209,7 @@ local function styleButton(d, parts)
     return true
 end
 
-local function buildButton(d, key, btn)
+local function buildButton(d, key, btn, isSlot)
     local parts = { btn = btn, key = key, lines = {} }
     parts.tex = btn:CreateTexture(nil, "ARTWORK")
     parts.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -163,13 +218,17 @@ local function buildButton(d, key, btn)
     end
     parts.ring = btn:CreateTexture(nil, "BORDER", nil, 1)
     parts.ring:SetColorTexture(1, 1, 1, 1)
+    parts.slot = isSlot == true
     parts.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+    -- same level as the button: its texts (regions of the button) stay above the swipe
+    parts.cd:SetFrameLevel(btn:GetFrameLevel())
     if parts.cd.SetDrawEdge then
         parts.cd:SetDrawEdge(false)
     end
     if parts.cd.SetHideCountdownNumbers then
         parts.cd:SetHideCountdownNumbers(true)
     end
+    parts.bar = Auras.NewExpiryBar(btn)
     parts.count = D.text(btn, "number", "small", "theme")
     parts.count:SetJustifyH("RIGHT")
     parts.time = D.text(btn, "number", "small", "theme")
@@ -183,8 +242,8 @@ end
 
 -- initializeFrame callback of the container: runs inside securecallfunction for every button the client
 -- creates, so an error must not leave it.
-local function initButton(d, key, btn)
-    C.guard(STYLE, buildButton, d, key, btn)
+local function initButton(d, key, btn, isSlot)
+    C.guard(STYLE, buildButton, d, key, btn, isSlot)
 end
 
 -- Container ---------------------------------------------------------------------------------------------------------------
@@ -195,6 +254,7 @@ local function groupOptions(d, group)
         maxFrameCount = group.max,
         sortMethod = Auras.ContainerSortMethod(group.sort),
         sortDirection = Auras.ContainerSortDirection(group.sortDirection),
+        candidateFilters = group.candidate,
         layout = {
             elementSpacing = d.spec.spacing, lineSpacing = d.spec.spacing, groupSpacing = 0,
             forceNewLine = group.forceNew, elementWidth = group.size, elementHeight = group.size + group.pad,
@@ -212,13 +272,42 @@ local function setupGroup(d, group)
     if not known then
         frame:AddAuraGroup(key, group.filter, groupOptions(d, group))
         d.cgroups[key] = true
+        d.ccandidates[key] = group.candidate ~= nil
         return
     end
     frame:SetAuraGroupEnabled(key, true)
     frame:SetAuraGroupFilterString(key, group.filter)
+    if group.candidate ~= nil or d.ccandidates[key] then
+        frame:SetAuraGroupCandidateFilters(key, group.candidate or {})
+    end
+    d.ccandidates[key] = group.candidate ~= nil
     frame:SetAuraGroupMaxFrameCount(key, group.max)
     frame:SetAuraGroupSortMethod(key, Auras.ContainerSortMethod(group.sort), Auras.ContainerSortDirection(group.sortDirection))
     frame:SetAuraGroupLayout(key, groupOptions(d, group).layout)
+end
+
+-- One slot: a single button that shows the top aura of the filter. Its position is set by the owner (def.place).
+local function setupSlot(d, slot)
+    local frame, key = d.container, slot.key
+    if not d.cslots[key] then
+        frame:AddAuraSlot(key, slot.filter, {
+            candidateFilters = slot.candidate,
+            sortMethod = Auras.ContainerSortMethod(slot.sort),
+            sortDirection = Auras.ContainerSortDirection(slot.sortDirection),
+            initializeFrame = function(btn)
+                initButton(d, key, btn, true)
+            end,
+        })
+        d.cslots[key] = true
+        d.ccandidates["slot:" .. key] = slot.candidate ~= nil
+        return
+    end
+    frame:SetAuraSlotEnabled(key, true)
+    frame:SetAuraSlotFilterString(key, slot.filter)
+    if slot.candidate ~= nil or d.ccandidates["slot:" .. key] then
+        frame:SetAuraSlotCandidateFilters(key, slot.candidate or {})
+    end
+    d.ccandidates["slot:" .. key] = slot.candidate ~= nil
 end
 
 local function setupEnchants(d)
@@ -262,6 +351,19 @@ local function configure(d)
     for key in pairs(d.cgroups) do
         if not used[key] then
             frame:SetAuraGroupEnabled(key, false)
+        end
+    end
+    local slotUsed = d.slotUsed
+    for key in pairs(slotUsed) do
+        slotUsed[key] = nil
+    end
+    for s = 1, spec.nslots or 0 do
+        slotUsed[spec.slots[s].key] = true
+        setupSlot(d, spec.slots[s])
+    end
+    for key in pairs(d.cslots) do
+        if not slotUsed[key] then
+            frame:SetAuraSlotEnabled(key, false)
         end
     end
     if spec.enchants or next(d.cenchants) then
@@ -310,11 +412,13 @@ function A.Create(d)
     end
     d.container, d.buttons, d.cgroups, d.cenchants, d.used, d.styled = frame, setmetatable({}, { __mode = "k" }),
         {}, {}, {}, 0
+    d.cslots, d.slotUsed, d.ccandidates = {}, {}, {}
     if C.guard(KEY .. ".setup", setup, d) ~= true or d.styled == 0 then
         -- unusable: park it out of sight and use the icons
         C.guard(KEY .. ".park", frame.SetEnabled, frame, false)
         frame:Hide()
         d.container, d.buttons, d.cgroups, d.cenchants, d.used, d.styled = nil, nil, nil, nil, nil, nil
+        d.cslots, d.slotUsed, d.ccandidates = nil, nil, nil
         if C.has.auraContainer == nil then
             C.has.auraContainer = false
         end

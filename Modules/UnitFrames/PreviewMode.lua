@@ -25,6 +25,11 @@ local fallback = {}
 local function fakeFor(key)
     local fake = ns.Preview and ns.Preview.Unit and ns.Preview.Unit(key)
     if fake then
+        -- the preview shows every kind of mob once: target elite, focus rare, bosses boss (Layout/Preview.lua), and the
+        -- target of the target a rare elite
+        if key == "targettarget" and (fake.classification == nil or fake.classification == "normal") then
+            fake.classification = "rareelite"
+        end
         return fake
     end
     fake = fallback[key]

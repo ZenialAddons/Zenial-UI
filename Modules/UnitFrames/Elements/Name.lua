@@ -63,6 +63,9 @@ local function updateLevel(frame)
     local level = UnitLevel(unit)
     if level < 1 then
         fs:SetText("??")
+    elseif frame.zuiClassKind then
+        -- the badge of the classification element says it: the level stays a plain number
+        fs:SetFormattedText("%d", level)
     else
         fs:SetFormattedText("%d%s", level, MARK[UnitClassification(unit)] or "")
     end
@@ -109,24 +112,48 @@ UF.Element("name", {
         local sign = mirror and -1 or 1
         -- the width decides where the name is cut
         local room = geo.barWidth - 8
+        -- the badge of an elite, rare or boss unit (classification element): beside the level, else before the name
+        local badge = frame.zuiClassKind and frame.zuiClassBadge
+        local bs = badge and UF.Class.Room(frame) or 0
         name:ClearAllPoints()
         level:ClearAllPoints()
+        if badge then
+            badge:ClearAllPoints()
+        end
         name:SetJustifyH(lead)
         if geo.twoLine then
-            name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
             level:SetPoint("TOP" .. trail, hb, "TOP" .. trail, -4 * sign, -3)
             level:SetJustifyH(trail)
-            name:SetWidth(math.max(room - (frame.zuiLevelOn and 30 or 0), 20))
+            if badge and frame.zuiLevelOn then
+                badge:SetPoint(trail, level, lead, -2 * sign, 0)
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+            elseif badge then
+                badge:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, (4 + bs) * sign, -3)
+            else
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+            end
+            name:SetWidth(math.max(room - (frame.zuiLevelOn and 30 or 0) - bs, 20))
         elseif frame.zuiLevelOn then
-            -- one line: level, name, and the health text on the trailing side
+            -- one line: level, badge, name, and the health text on the trailing side
             level:SetPoint(lead, hb, lead, 4 * sign, 0)
             level:SetJustifyH(lead)
-            name:SetPoint(lead, level, trail, 4 * sign, 0)
+            if badge then
+                badge:SetPoint(lead, level, trail, 2 * sign, 0)
+                name:SetPoint(lead, badge, trail, 2 * sign, 0)
+            else
+                name:SetPoint(lead, level, trail, 4 * sign, 0)
+            end
             name:SetWidth((UF.NameRoom(frame)))
         else
-            name:SetPoint(lead, hb, lead, 4 * sign, 0)
             level:SetPoint(trail, hb, trail, -4 * sign, 0)
             level:SetJustifyH(trail)
+            if badge then
+                badge:SetPoint(lead, hb, lead, 4 * sign, 0)
+                name:SetPoint(lead, badge, trail, 2 * sign, 0)
+            else
+                name:SetPoint(lead, hb, lead, 4 * sign, 0)
+            end
             name:SetWidth((UF.NameRoom(frame)))
         end
     end,
@@ -145,6 +172,8 @@ UF.Element("name", {
             local level = fake.level or 60
             if level < 1 then
                 frame.zuiLevel:SetText("??")
+            elseif frame.zuiClassKind then
+                frame.zuiLevel:SetFormattedText("%d", level)
             else
                 frame.zuiLevel:SetFormattedText("%d%s", level, MARK[fake.classification] or "")
             end
