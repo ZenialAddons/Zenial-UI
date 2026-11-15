@@ -25,6 +25,7 @@ SK.defaults = {
     damagemeterLayout = true,
     micromenu = true,
     micromenuPanel = true,
+    micromenuButtons = false,
     loot = true,
     alerts = true,
     mirror = true,
@@ -39,7 +40,7 @@ DB.RegisterDefaults("modules.skins", SK.defaults)
 -- Which area a setting below modules.skins belongs to.
 SK.SETTING_AREA = {
     tracker = "tracker", trackerBackground = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
-    loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
+    micromenuButtons = "micromenu", loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
     damagemeterPanel = "damagemeter", bags = "bags",
 }
 

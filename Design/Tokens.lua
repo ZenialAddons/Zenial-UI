@@ -233,6 +233,7 @@ D.tex = {
     RoundBorder3 = TEXTURES .. "RoundBorder3.tga",
     RoundBorder6 = TEXTURES .. "RoundBorder6.tga",
     Icons = TEXTURES .. "Icons.tga",
+    MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 
@@ -264,6 +265,34 @@ function D.setIcon(texture, name)
         return false
     end
     texture:SetTexture(D.tex.Icons)
+    texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+    return true
+end
+
+-- Cell order of MicroIcons.tga (_dev/tools/zui_micro_icons.py): 4 x 4 cells, index = position - 1, row 0 on top.
+local MICRO_ICON_NAMES = {
+    "character", "professions", "spellbook", "talents",
+    "legacy", "quest", "housing", "guild",
+    "group", "collections", "guide", "help",
+    "shop", "menu", "dot",
+}
+
+D.microIcons = {}
+local microCoords = {}
+for i = 1, #MICRO_ICON_NAMES do
+    local index = i - 1
+    local col, row = index % 4, floor(index / 4)
+    D.microIcons[MICRO_ICON_NAMES[i]] = index
+    microCoords[MICRO_ICON_NAMES[i]] = { col / 4, (col + 1) / 4, row / 4, (row + 1) / 4 }
+end
+
+-- Returns false for an unknown icon name.
+function D.setMicroIcon(texture, name)
+    local coords = microCoords[name]
+    if not coords then
+        return false
+    end
+    texture:SetTexture(D.tex.MicroIcons)
     texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
     return true
 end
