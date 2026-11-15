@@ -43,9 +43,9 @@ Schema.Add("skins", {
         desc = L("Ersetzt die Grafik von Blizzard hinter den Schaltflächen.",
             "Replaces Blizzard's art behind the buttons.") },
     { type = "toggle", path = "modules.skins.micromenuButtons",
-        label = L("Eigene Tasten", "Own buttons"),
-        desc = L("Zeichnet flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
-            "Draws flat buttons with own icons instead of Blizzard's art.") },
+        label = L("Eigene Symbole", "Own icons"),
+        desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
+            "Flat buttons with own icons instead of Blizzard's art.") },
     { type = "header", label = SK.TITLES.loot },
     { type = "text", hidden = function() return not utilityLoaded() end,
         text = function()

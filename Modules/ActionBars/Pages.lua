@@ -152,7 +152,17 @@ local function microControls()
     return {
         { type = "header", label = L("Mikromenü", "Micro menu") },
         { type = "toggle", path = base .. "enabled", protected = true, reload = true,
-            label = L("Eigenes Mikromenü verwenden", "Use own micro menu") },
+            label = L("Eigenes Mikromenü verwenden", "Use own micro menu"),
+            desc = L("Macht das Mikromenü im Layout-Editor verschiebbar.", "Makes the micro menu movable in the layout editor.") },
+        -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
+        { type = "toggle", path = "modules.skins.micromenuButtons",
+            label = L("Eigene Symbole", "Own icons"),
+            desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
+                "Flat buttons with own icons instead of Blizzard's art."),
+            hidden = function()
+                local DB = ns.DB
+                return not (DB.Get("modules.skins.enabled") == true and DB.Get("modules.skins.micromenu") == true)
+            end },
         orientation(base),
         spacing(base),
         mouseover(base),
