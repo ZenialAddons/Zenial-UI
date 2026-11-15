@@ -109,6 +109,7 @@ local function frames()
         dial = cluster and cluster.DielFrame, calendar = _G.GameTimeFrame, compartment = _G.AddonCompartmentFrame,
         compass = _G.MinimapCompassTexture, underlay = _G.MinimapCompassTextureUnderlay,
         zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut, clock = _G.TimeManagerClockButton,
+        indicator = cluster and cluster.IndicatorFrame,
     }
 end
 
@@ -226,8 +227,10 @@ local function corner(map)
     return inset
 end
 
--- Tracking (the mail and crafting order icons hang below it), the calendar and the addon compartment move into the
--- corners of the map; buttons other addons attach to the minimap are not touched.
+-- Tracking, the calendar, the addon compartment and the indicator frame (the mail and crafting order icons) move into
+-- the corners of the map; buttons other addons attach to the minimap are not touched. The client hangs the indicator
+-- frame above the left end of its zone text button (Blizzard_Minimap/Camelot/Minimap.lua), which is where the own zone
+-- bar draws the name of the zone: the mail icon sat on the text.
 local function indicators(f, own)
     if not f.map then
         return
@@ -235,7 +238,7 @@ local function indicators(f, own)
     local inset = corner(f.map)
     local list = {
         { f.tracking, "TOPLEFT", inset, -inset }, { f.calendar, "TOPRIGHT", -inset, -inset },
-        { f.compartment, "BOTTOMRIGHT", -inset, inset },
+        { f.compartment, "BOTTOMRIGHT", -inset, inset }, { f.indicator, "BOTTOMLEFT", inset, inset },
     }
     for _, item in ipairs(list) do
         local object = item[1]
