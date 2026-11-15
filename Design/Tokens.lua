@@ -228,6 +228,7 @@ D.tex = {
     RoundBorder3 = TEXTURES .. "RoundBorder3.tga",
     RoundBorder6 = TEXTURES .. "RoundBorder6.tga",
     Icons = TEXTURES .. "Icons.tga",
+    Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 
 -- Cell order of Icons.tga (ARCHITECTURE section 10): index = position - 1, row = index / 8, row 0 on top.

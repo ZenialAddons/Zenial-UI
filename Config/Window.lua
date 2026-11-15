@@ -137,7 +137,7 @@ local function build()
     divider:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", 0, 0)
     W.side = side
     local mark = side:CreateTexture(nil, "OVERLAY")
-    D.setIcon(mark, "zenial")
+    mark:SetTexture(D.tex.Brand)
     mark:SetSize(28, 28)
     mark:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -16)
     local brand = D.text(side, "strong", "title")

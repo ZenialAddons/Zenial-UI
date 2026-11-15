@@ -291,7 +291,7 @@ local function summaryStep(parent)
     step.cautious = Kit.Switch(parent)
     step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -372)
     step.cautiousTitle = Cards.Line(parent, 412, -372, 400, "strong", "label", "text")
-    step.cautiousTitle:SetText(L("Vorsichtiger Start", "Cautious start"))
+    step.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
     step.cautiousDesc = Cards.Line(parent, 412, -394, 400, "body", "small", "muted")
     step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie im Dashboard einschaltest.",
         "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on in the dashboard."))
@@ -314,7 +314,7 @@ local function summaryStep(parent)
             c.autoSwitch and L("Automatischer Layoutwechsel: an", "Automatic layout switch: on")
                 or L("Automatischer Layoutwechsel: aus", "Automatic layout switch: off"),
             c.cautious and string.format(L("Bleibt bei Blizzard: %s", "Stays with Blizzard: %s"), table.concat(titles, ", "))
-                or L("Vorsichtiger Start: aus", "Cautious start: off"),
+                or L("Schrittweise umstellen: aus", "Switch over step by step: off"),
         }
         for i = 1, #rows do
             self.lines[i]:SetText(rows[i])
