@@ -67,6 +67,11 @@ add(section("totems", {
     { type = "toggle", path = "modules.classbar.totems.destroyOnRightClick", protected = true,
         label = L("Rechtsklick zerstört das Totem", "Right click destroys the totem"),
         desc = L("Die Änderung gilt erst nach dem Kampf.", "The change applies only after combat.") },
+    { type = "toggle", path = "modules.classbar.totems.markRange",
+        label = L("Totems außer Reichweite markieren", "Mark totems out of range") },
+    { type = "slider", path = "modules.classbar.totems.range", min = 10, max = 40, step = 1, unit = "yd",
+        label = L("Reichweite", "Range"),
+        desc = L("Gemessen ab dem Ort, an dem du das Totem gestellt hast.", "Measured from where you placed the totem.") },
 }))
 
 add(section("mana", {

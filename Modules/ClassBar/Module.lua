@@ -411,6 +411,9 @@ function M:OnEnable()
         ensure(CBar.comps[i])
     end
     state.active = true
+    if ns.TotemRange then
+        ns.TotemRange.Start()
+    end
     M.RegisterEvents()
     for _, event in ipairs(REFRESH) do
         self:On(event, onRefresh)
@@ -426,6 +429,9 @@ end
 
 function M:OnDisable()
     state.active = false
+    if ns.TotemRange then
+        ns.TotemRange.Stop()
+    end
     if state.content then
         state.content:Hide()
     end
@@ -469,6 +475,9 @@ function M:OnSettings(path)
     local comp = CBar.byId[key]
     if comp then
         applyComp(comp, rest)
+        if key == "totems" and (rest == "markRange" or rest == "range") and ns.TotemRange then
+            ns.TotemRange.Refresh()
+        end
         if comp.id == "happiness" and comp.frame then
             comp.attach(state.content)
         end

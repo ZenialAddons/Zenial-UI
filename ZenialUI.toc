@@ -70,6 +70,7 @@ Modules\UnitFrames\Format.lua
 Modules\UnitFrames\Chrome.lua
 Modules\UnitFrames\Elements\Health.lua
 Modules\UnitFrames\Elements\Power.lua
+Modules\UnitFrames\Elements\Classification.lua
 Modules\UnitFrames\Elements\Name.lua
 Modules\UnitFrames\Elements\Status.lua
 Modules\UnitFrames\Elements\Portrait.lua
@@ -119,6 +120,9 @@ Modules\Auras\Pages.lua
 Modules\ClassBar\Defaults.lua
 Modules\ClassBar\Combo.lua
 Modules\ClassBar\Totems.lua
+Modules\ClassBar\TotemRange.lua
+Modules\ClassBar\TotemRangeMark.lua
+Modules\ClassBar\TotemRangeBar.lua
 Modules\ClassBar\Mana.lua
 Modules\ClassBar\Pet.lua
 Modules\ClassBar\Shards.lua
@@ -127,6 +131,7 @@ Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
 Modules\Nameplates\Frame.lua
 Modules\Nameplates\Update.lua
+Modules\Nameplates\Click.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Pages.lua
 Modules\GroupFrames\Defaults.lua

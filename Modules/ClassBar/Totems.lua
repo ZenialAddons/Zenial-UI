@@ -207,6 +207,10 @@ function comp.create(parent)
         slot.back = row:CreateTexture(nil, "BACKGROUND")
         slot.icon = D.icon(row, cfg.size)
         slot.icon:SetAlpha(0)
+        if ns.TotemRange then
+            -- a child of the icon: it fades with it, so a slot without a totem shows no outline
+            slot.mark = ns.TotemRange.NewMark(slot.icon, slot.index)
+        end
         comp.slots[i] = slot
         comp.slotActive[i] = false
     end
