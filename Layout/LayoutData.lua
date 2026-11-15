@@ -303,12 +303,63 @@ function Layout.Copy(from, to)
     return Layout.Create(to, nil, from)
 end
 
+-- Copies a layout of another profile (or of the active one) into the active profile under its own name, numbered
+-- when taken ("Raid 2"). Base and element overrides are validated like imported data; the source is only read.
+-- Returns true and the new name.
+function Layout.CopyFrom(profile, name)
+    local layouts = currentLayouts()
+    if not layouts then
+        return false, notReady()
+    end
+    local source = Layout.ProfileLayouts(profile)
+    source = type(name) == "string" and source and source[name]
+    if not source then
+        return false, notFound()
+    end
+    if #Layout.Names() >= MAX_LAYOUTS then
+        return false, L("Es sind höchstens 50 Layouts möglich.", "At most 50 layouts are possible.")
+    end
+    local new, n = name, 1
+    while layouts[new] do
+        n = n + 1
+        local suffix = " " .. n
+        new = string.sub(name, 1, MAX_NAME - #suffix) .. suffix
+    end
+    local ok, err = Layout.Commit(new, validate({ [new] = deepCopy(source) })[new])
+    if not ok then
+        return false, err
+    end
+    return true, new
+end
+
 -- Runs fn with the activation logic paused, then re-evaluates once.
 local function paused(fn)
     Layout.suspended = Layout.suspended + 1
     fn()
     Layout.suspended = Layout.suspended - 1
     Layout.Reevaluate()
+end
+
+-- Points every automatic-switching entry (per situation and per role) that names `old` to `new`.
+local AUTO_SITUATIONS = { "solo", "party", "raid", "pvp" }
+local AUTO_ROLES = { "TANK", "HEALER", "DAMAGER" }
+local function remapAuto(old, new)
+    local auto = DB.profile.auto
+    for _, key in ipairs(AUTO_SITUATIONS) do
+        if auto[key] == old then
+            DB.Set("auto." .. key, new)
+        end
+    end
+    for _, role in ipairs(AUTO_ROLES) do
+        local map = type(auto.roles) == "table" and auto.roles[role]
+        if type(map) == "table" then
+            for _, key in ipairs(AUTO_SITUATIONS) do
+                if map[key] == old then
+                    DB.Set("auto.roles." .. role .. "." .. key, new)
+                end
+            end
+        end
+    end
 end
 
 function Layout.Rename(old, new)
@@ -344,11 +395,7 @@ function Layout.Rename(old, new)
         if DB.profile.activeLayout == old then
             DB.Set("activeLayout", clean)
         end
-        for _, key in ipairs({ "solo", "party", "raid", "pvp" }) do
-            if DB.profile.auto[key] == old then
-                DB.Set("auto." .. key, clean)
-            end
-        end
+        remapAuto(old, clean)
     end)
     return ok, commitErr
 end
@@ -369,11 +416,7 @@ function Layout.Delete(name)
         if DB.profile.activeLayout == name then
             DB.Set("activeLayout", DEFAULT)
         end
-        for _, key in ipairs({ "solo", "party", "raid", "pvp" }) do
-            if DB.profile.auto[key] == name then
-                DB.Set("auto." .. key, "")
-            end
-        end
+        remapAuto(name, "")
     end)
     return ok, err
 end

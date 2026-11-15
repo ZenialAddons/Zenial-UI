@@ -67,13 +67,35 @@ local function layoutValues()
     return values
 end
 
+local ROLES = { "TANK", "HEALER", "DAMAGER" }
+
+-- Layout choices of a mapping: the first entry clears it ("None" for all roles, "As for all roles" for one role).
+local function mappingValues(scope)
+    local values = layoutValues()
+    if scope ~= "all" then
+        values[1] = { "", L("Wie alle Rollen", "Same as all roles") }
+    end
+    return values
+end
+
+local function scopeValues()
+    local values = { { "all", L("Alle Rollen", "All roles") } }
+    for i = 1, #ROLES do
+        values[#values + 1] = { ROLES[i], Kit.RoleName(ROLES[i]) }
+    end
+    return values
+end
+
 local function build(content)
-    local S = { formBase = "default" }
+    local S = { formBase = "default", scope = "all" }
     local page = Kit.Page("layouts", content)
     local child = page.scroll.child
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local rows = Kit.Pool(function() return Kit.ListRow(child) end)
+    local copyRow = Kit.Setting(child)
+    local copyLayoutRow = Kit.Setting(child)
+    local copyBar = Kit.Bar(child)
     local autoRows = Kit.Pool(function() return Kit.Setting(child) end)
     local bar = Kit.Bar(child)
     local form = Kit.Form(child)
@@ -246,6 +268,60 @@ local function build(content)
         end
         flow:Gap(8)
 
+        local others = {}
+        local profiles = DB.Profiles()
+        for i = 1, #profiles do
+            if profiles[i] ~= DB.profileName then
+                others[#others + 1] = { profiles[i], profiles[i] }
+            end
+        end
+        if #others > 0 then
+            if not S.copyProfile or S.copyProfile == DB.profileName or not ZenialUIDB.profiles[S.copyProfile] then
+                S.copyProfile = others[1][1]
+            end
+            local sourceNames = Layout.ProfileLayoutNames(S.copyProfile)
+            local found
+            for i = 1, #sourceNames do
+                found = found or sourceNames[i] == S.copyLayout
+            end
+            if not found then
+                S.copyLayout = sourceNames[1]
+            end
+            local layoutChoices = {}
+            for i = 1, #sourceNames do
+                layoutChoices[i] = { sourceNames[i], sourceNames[i] }
+            end
+            header(L("Aus anderem Profil kopieren", "Copy from another profile"))
+            copyRow.frame:Show()
+            copyLayoutRow.frame:Show()
+            copyBar.frame:Show()
+            copyRow:Set({ title = L("Profil", "Profile"),
+                select = { values = others, current = S.copyProfile, onPick = function(value)
+                    S.copyProfile = value
+                    refresh()
+                end } })
+            flow:Row(copyRow.frame, Kit.ROW_H)
+            copyLayoutRow:Set({ title = L("Layout", "Layout"),
+                select = { values = layoutChoices, current = S.copyLayout, onPick = function(value)
+                    S.copyLayout = value
+                    refresh()
+                end } })
+            flow:Row(copyLayoutRow.frame, Kit.ROW_H)
+            flow:Gap(6)
+            copyBar:Set({ { label = L("Kopieren", "Copy"), primary = true, run = function()
+                local ok, result = Layout.CopyFrom(S.copyProfile, S.copyLayout)
+                S.message = ok and { string.format(L("Das Layout „%s“ wurde angelegt.", "The layout \"%s\" was created."), result),
+                    "success" } or { result, "danger" }
+                refresh()
+            end } })
+            flow:Row(copyBar.frame, Kit.BUTTON_H)
+            flow:Gap(8)
+        else
+            copyRow.frame:Hide()
+            copyLayoutRow.frame:Hide()
+            copyBar.frame:Hide()
+        end
+
         header(L("Automatischer Wechsel", "Automatic switching"))
         note(L("Das Layout wechselt erst nach dem Kampf.",
             "The layout changes only after combat."),
@@ -258,13 +334,26 @@ local function build(content)
                 DB.Set("auto.enabled", value)
             end } })
         flow:Row(row.frame, Kit.ROW_H)
+        local scope = S.scope or "all"
+        row = autoRows:Next()
+        row:Set({ title = L("Zuordnung für", "Mapping for"),
+            sub = string.format(L("Aktuelle Rolle: %s", "Current role: %s"), Kit.RoleName(ns.Situation.role)),
+            select = { values = scopeValues(), current = scope, onPick = function(value)
+                S.scope = value
+                refresh()
+            end } })
+        flow:Row(row.frame, Kit.ROW_H)
         for i = 1, #SITUATIONS do
             local key = SITUATIONS[i]
+            local path = scope == "all" and ("auto." .. key) or ("auto.roles." .. scope .. "." .. key)
             row = autoRows:Next()
             row:Set({ title = Kit.SituationName(key),
-                sub = string.format(L("Layout für die Situation „%s“.", "Layout for the situation \"%s\"."), Kit.SituationName(key)),
-                select = { values = layoutValues(), current = DB.Get("auto." .. key) or "", onPick = function(value)
-                    DB.Set("auto." .. key, value)
+                sub = scope == "all"
+                    and string.format(L("Layout für die Situation „%s“.", "Layout for the situation \"%s\"."), Kit.SituationName(key))
+                    or string.format(L("Layout für „%s“ als %s.", "Layout for \"%s\" as %s."), Kit.SituationName(key),
+                        Kit.RoleName(scope)),
+                select = { values = mappingValues(scope), current = DB.Get(path) or "", onPick = function(value)
+                    DB.Set(path, value)
                 end } })
             flow:Row(row.frame, Kit.ROW_H)
         end
@@ -277,16 +366,16 @@ local function build(content)
     end
 
     page.onShow = function(p)
-        p:Listen({ "ZUI_LAYOUT_CHANGED", "ZUI_SITUATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+        p:Listen({ "ZUI_LAYOUT_CHANGED", "ZUI_SITUATION_CHANGED", "ZUI_ROLE_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
             "ZUI_EDITOR" }, function()
                 p:Refresh()
             end)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
     end
     page.onHide = function()
-        S.message = nil
+        S.message, S.scope = nil, "all"
     end
-    page.ui = { rows = rows, autoRows = autoRows, notes = notes, bar = bar, form = form, state = S }
+    page.ui = { rows = rows, autoRows = autoRows, copyRow = copyRow, copyLayoutRow = copyLayoutRow, copyBar = copyBar, notes = notes, bar = bar, form = form, state = S }
     return page
 end
 

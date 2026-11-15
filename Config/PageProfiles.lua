@@ -38,7 +38,7 @@ local function profileValues()
 end
 
 local function build(content)
-    local S = {}
+    local S = { copyOf = "" }
     local page = Kit.Page("profiles", content)
     local child = page.scroll.child
     local headers = Kit.Pool(function() return Kit.Header(child) end)
@@ -71,14 +71,14 @@ local function build(content)
     end
 
     local function closeForm()
-        S.mode, S.source, S.formText, S.formError = nil, nil, nil, nil
+        S.mode, S.source, S.formText, S.formError, S.copyOf = nil, nil, nil, nil, ""
     end
 
     local function submitForm(text)
         local name = trim(text)
         local ok, err
         if S.mode == "new" then
-            ok, err = DB.NewProfile(name)
+            ok, err = DB.NewProfile(name, S.copyOf ~= "" and S.copyOf or nil)
         elseif S.mode == "copy" then
             ok, err = DB.NewProfile(name, S.source)
         else
@@ -99,7 +99,7 @@ local function build(content)
     end
 
     local function openForm(mode, source)
-        S.mode, S.source, S.formError, S.message = mode, source, nil, nil
+        S.mode, S.source, S.formError, S.message, S.copyOf = mode, source, nil, nil, ""
         if mode == "copy" then
             S.formText = source .. L(" Kopie", " copy")
         elseif mode == "rename" then
@@ -186,14 +186,25 @@ local function build(content)
                 or string.format(L("„%s“ umbenennen", "Rename \"%s\""), S.source)
             local okLabel = S.mode == "rename" and L("Umbenennen", "Rename")
                 or S.mode == "copy" and L("Duplizieren", "Duplicate") or L("Anlegen", "Create")
-            local height = form:Set({ title = title, placeholder = L("Name des Profils", "Profile name"),
+            local def = { title = title, placeholder = L("Name des Profils", "Profile name"),
                 text = S.formText or "", okLabel = okLabel, error = S.formError, onOk = submitForm,
                 onChange = function(text)
                     S.formText = text
                 end, onCancel = function()
                     closeForm()
                     refresh()
-                end }, flow.inner)
+                end }
+            if S.mode == "new" then
+                local values = { { "", L("Leeres Profil", "Empty profile") } }
+                for i = 1, #names do
+                    values[#values + 1] = { names[i], string.format(L("Als Kopie von %s", "Copy of %s"), names[i]) }
+                end
+                def.select = { values = values, current = S.copyOf, onPick = function(value)
+                    S.copyOf = value
+                    refresh()
+                end }
+            end
+            local height = form:Set(def, flow.inner)
             form.frame:Show()
             flow:Row(form.frame, height)
             flow:Gap(10)

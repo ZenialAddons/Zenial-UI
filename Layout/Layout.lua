@@ -449,7 +449,12 @@ local function desired()
     local layouts = profile.layouts
     local auto = profile.auto
     if auto and auto.enabled == true then
-        local name = auto[ns.Situation.current]
+        local roles = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
+        local name = type(roles) == "table" and roles[ns.Situation.current]
+        if type(name) == "string" and name ~= "" and layouts[name] then
+            return name
+        end
+        name = auto[ns.Situation.current]
         if type(name) == "string" and name ~= "" and layouts[name] then
             return name
         end
@@ -502,6 +507,10 @@ function Layout.Activate(name)
 end
 
 E.On("ZUI_SITUATION_CHANGED", function()
+    Layout.Reevaluate()
+end, "layout")
+
+E.On("ZUI_ROLE_CHANGED", function()
     Layout.Reevaluate()
 end, "layout")
 
