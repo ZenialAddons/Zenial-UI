@@ -61,46 +61,60 @@ local function dispelOptions()
     }
 end
 
-local function layoutButton(parts, size)
+-- The button is the whole cell: the icon square at its top left, the strip for the time text below it when the time
+-- sits below the icon (cell height = size + pad). Everything is anchored to the top left corner with explicit sizes,
+-- so the artwork keeps its place however tall the cell is.
+local function layoutButton(d, parts, size)
+    local spec = d.spec
+    local pad = spec.timeBelow and Auras.TimePad(size) or 0
     local t = px(1)
     local btn = parts.btn
-    btn:SetSize(size, size)
+    btn:SetSize(size, size + pad)
     parts.tex:ClearAllPoints()
     parts.tex:SetPoint("TOPLEFT", btn, "TOPLEFT", t, -t)
-    parts.tex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -t, t)
+    parts.tex:SetSize(size - 2 * t, size - 2 * t)
     local lines = parts.lines
     lines.top:ClearAllPoints()
     lines.top:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
-    lines.top:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
-    lines.top:SetHeight(t)
+    lines.top:SetSize(size, t)
     lines.bottom:ClearAllPoints()
-    lines.bottom:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
-    lines.bottom:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
-    lines.bottom:SetHeight(t)
+    lines.bottom:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, -(size - t))
+    lines.bottom:SetSize(size, t)
     lines.left:ClearAllPoints()
     lines.left:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
-    lines.left:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 0, 0)
-    lines.left:SetWidth(t)
+    lines.left:SetSize(t, size)
     lines.right:ClearAllPoints()
-    lines.right:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
-    lines.right:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, 0)
-    lines.right:SetWidth(t)
+    lines.right:SetPoint("TOPLEFT", btn, "TOPLEFT", size - t, 0)
+    lines.right:SetSize(t, size)
     parts.ring:ClearAllPoints()
     parts.ring:SetPoint("TOPLEFT", btn, "TOPLEFT", -t, t)
-    parts.ring:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", t, -t)
+    parts.ring:SetSize(size + 2 * t, size + 2 * t)
     parts.cd:ClearAllPoints()
     parts.cd:SetAllPoints(parts.tex)
-    parts.count:ClearAllPoints()
-    parts.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -px(2), px(2))
+    local font = Auras.TimeFont(size)
+    D.font(parts.time, "number", font, "theme")
+    D.font(parts.count, "number", font, "theme")
+    -- time: centred below the icon or inside at its bottom edge; count: bottom right, top right when the time is inside
+    local inside = spec.showTime and not spec.timeBelow
     parts.time:ClearAllPoints()
-    parts.time:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    if spec.timeBelow then
+        parts.time:SetPoint("TOP", btn, "TOPLEFT", size / 2, -(size + px(1)))
+    else
+        parts.time:SetPoint("BOTTOM", btn, "TOPLEFT", size / 2, -(size - px(2)))
+    end
+    parts.count:ClearAllPoints()
+    if inside then
+        parts.count:SetPoint("TOPRIGHT", btn, "TOPLEFT", size - px(2), -px(2))
+    else
+        parts.count:SetPoint("BOTTOMRIGHT", btn, "TOPLEFT", size - px(2), -(size - px(2)))
+    end
 end
 
 -- Applies the settings and the theme to one button. Idempotent: it runs for every new button and again for
 -- every existing one when a setting or the theme changes.
 local function styleButton(d, parts)
     local spec, btn = d.spec, parts.btn
-    layoutButton(parts, groupSize(d, parts.key))
+    layoutButton(d, parts, groupSize(d, parts.key))
     local r, g, b = D.color("line")
     local a = D.surfaceAlpha(ns.Theme.borderAlpha)
     for i = 1, #LINES do
@@ -120,7 +134,7 @@ local function styleButton(d, parts)
         parts.count:SetText("")
     end
     if spec.showTime then
-        btn:SetDurationText(parts.time, {})
+        btn:SetDurationText(parts.time, Auras.TimeTextOptions())
     else
         btn:ClearDurationText()
         parts.time:SetText("")
@@ -183,7 +197,7 @@ local function groupOptions(d, group)
         sortDirection = Auras.ContainerSortDirection(group.sortDirection),
         layout = {
             elementSpacing = d.spec.spacing, lineSpacing = d.spec.spacing, groupSpacing = 0,
-            forceNewLine = group.forceNew, elementWidth = group.size, elementHeight = group.size,
+            forceNewLine = group.forceNew, elementWidth = group.size, elementHeight = group.size + group.pad,
             layoutIndex = group.order,
         },
         initializeFrame = function(btn)
@@ -224,7 +238,7 @@ local function setupEnchants(d)
     frame:SetItemEnchantmentLayout({
         placement = type(placement) == "table" and placement.BeforeAuraGroups or 0,
         elementSpacing = spec.spacing, lineSpacing = spec.spacing, groupSpacing = 0, forceNewLine = false,
-        elementWidth = spec.size, elementHeight = spec.size,
+        elementWidth = spec.size, elementHeight = spec.size + (spec.timeBelow and Auras.TimePad(spec.size) or 0),
     })
 end
 

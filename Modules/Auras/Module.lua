@@ -22,8 +22,9 @@ M.editorOpen = false
 local HOLDERS = { "buffs", "debuffs" }
 local TITLE = { buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs") }
 -- Top right, left of the minimap (Auras.MINIMAP_CLEAR), growing left and down: the buffs at the top, the debuffs
--- below the largest height the buffs take (two rows of 28 and the gap, 60 units) and a gap of 8.
-local BUFFS_TOP, BUFFS_MAX_HEIGHT, BLOCK_GAP = 24, 60, 8
+-- below the largest height the buffs take (two rows of 28 plus the 15 of the time text below, one gap of 6: 92 units)
+-- and a gap of 8.
+local BUFFS_TOP, BUFFS_MAX_HEIGHT, BLOCK_GAP = 24, 92, 8
 local PLACE = {
     buffs = { point = "TOPRIGHT", anchor = "screen", x = -Auras.MINIMAP_CLEAR, y = -BUFFS_TOP },
     debuffs = { point = "TOPRIGHT", anchor = "screen", x = -Auras.MINIMAP_CLEAR,
@@ -43,7 +44,7 @@ end
 local function common(cfg)
     return { size = cfg.size, spacing = cfg.spacing, perRow = cfg.perRow, max = cfg.max, growth = cfg.growth,
         showDuration = cfg.showDuration, showTime = cfg.showTime, showStacks = cfg.showStacks,
-        dispelBorder = cfg.dispelBorder, tooltips = cfg.tooltips, kind = "unit" }
+        dispelBorder = cfg.dispelBorder, tooltips = cfg.tooltips, timeBelow = cfg.timeBelow, kind = "unit" }
 end
 
 local function pvp()
@@ -507,13 +508,7 @@ function M:OnSettings(path)
     if not key then
         return
     end
-    if key == "engine" then
-        E.AfterCombat("zui_auras_rebuild", function()
-            releaseAll()
-            createAll()
-            syncPreview()
-        end)
-    elseif key == "pvpEmphasis" then
+    if key == "pvpEmphasis" then
         restyle("target")
         restyle("focus")
         restyle("targetBuffs")

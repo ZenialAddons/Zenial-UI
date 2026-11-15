@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, DB, Auras = ns.C, ns.E, ns.DB, ns.Auras
+local C, E, Auras = ns.C, ns.E, ns.Auras
 
 local type = type
 local UnitExists = UnitExists
@@ -10,7 +10,7 @@ local UnitExists = UnitExists
 --   A "container": the client's CustomAuraContainerTemplate (Container.lua); the client does everything.
 --   B "icons":     a pool of D.icon frames filled from C_UnitAuras.GetUnitAuras. While auras are restricted (in
 --                  combat) the getters raise for addon code (P-03): the rows stay hidden and nothing is read.
--- Path A is taken when the client lets the addon create the container and the engine setting allows it.
+-- Path A is taken whenever the client lets the addon create the container; path B is the fallback.
 
 local Display = {}
 Display.__index = Display
@@ -36,17 +36,9 @@ function Auras.IconsAvailable()
     return type(C_UnitAuras) == "table" and type(C_UnitAuras.GetUnitAuras) == "function"
 end
 
--- What the engine setting asks for: "auto", "container" or "icons".
-local function engineSetting(spec)
-    local want = spec.engine
-    if want == nil then
-        local cfg = DB.profile and DB.profile.modules and DB.profile.modules.auras
-        want = cfg and cfg.engine
-    end
-    if want == "icons" or want == "container" then
-        return want
-    end
-    return "auto"
+-- The container is always preferred; spec.engine = "icons" (code, not a setting) forces the own icons.
+local function wantsIcons(spec)
+    return spec.engine == "icons"
 end
 
 -- Icon pool (path B and the preview) -------------------------------------------------------------------------------------------
@@ -193,8 +185,7 @@ function Auras.Attach(parent, unit, spec)
         end
     end
     d.engine = "none"
-    local want = engineSetting(d.spec)
-    if want ~= "icons" and A.Create(d) then
+    if not wantsIcons(d.spec) and A.Create(d) then
         d.engine = "container"
     elseif Auras.IconsAvailable() then
         d.engine = "icons"

@@ -8,7 +8,7 @@ local Perf = ns.Perf
 -- AnchorUtil.lua, AnchorUtil.ApplyFlowLayout): elements flow along a line until the next one would exceed the
 -- maximum line size, then a new line starts; a group may force a new line.
 
-local floor, min, max = math.floor, math.min, math.max
+local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 local type = type
 
 -- growth -> the corner the display is anchored at, then the sign of the horizontal and the vertical offsets
@@ -78,6 +78,31 @@ local function number(value, default, lo, hi)
     return value
 end
 
+-- Remaining-time text. The client writes it (duration text binding, Icons.lua: at most three characters, "45", "9m",
+-- "1h"), so its size is a visual call only: a font relative to the icon, never wider than the icon, and either below
+-- the icon (outside, in the cell's pad) or inside at the bottom edge.
+local TIME_CHARS, CHAR_WIDTH = 3, 0.62
+
+local function fontScale()
+    local scale = ns.Theme and ns.Theme.fontScale
+    return type(scale) == "number" and scale > 0 and scale or 1
+end
+
+-- Font size (root units) of the time and stack text of an icon of `size`.
+function Auras.TimeFont(size)
+    return max(8, min(14, floor(size * 0.42 + 0.5)))
+end
+
+-- Width the longest time text takes at the font of an icon of `size`.
+function Auras.TimeWidth(size)
+    return ceil(TIME_CHARS * CHAR_WIDTH * Auras.TimeFont(size) * fontScale())
+end
+
+-- Height of the strip below an icon that holds the time text.
+function Auras.TimePad(size)
+    return ceil(Auras.TimeFont(size) * fontScale()) + 3
+end
+
 -- The largest number of aura frames a display of this kind may show (performance profile knob).
 function Auras.KindLimit(kind)
     local k = Perf.k
@@ -103,6 +128,7 @@ function Auras.Normalize(spec, into)
     out.cancelable = spec.cancelable == true
     out.enchants = spec.enchants == true
     out.engine = spec.engine
+    out.timeBelow = out.showTime and spec.timeBelow == true
     local limit = Auras.KindLimit(out.kind)
     local groups = out.groups or {}
     out.groups = groups
@@ -137,7 +163,19 @@ function Auras.Normalize(spec, into)
     end
     for i = count + 1, #groups do
         groups[i].max, groups[i].n = 0, 0
+        groups[i].pad = 0
     end
+    -- the cell of an icon grows by the strip for the time text when it sits below; the gap between icons never
+    -- lets neighbouring time texts touch
+    local need = 0
+    for i = 1, count do
+        local g = groups[i]
+        g.pad = out.timeBelow and Auras.TimePad(g.size) or 0
+        if out.showTime then
+            need = max(need, Auras.TimeWidth(g.size) - g.size + 2)
+        end
+    end
+    out.spacing = max(out.spacing, need)
     out.ng = count
     -- a single-row display (rowWidth) never starts a new line: perRow does not apply
     out.maxLine = spec.rowWidth and number(spec.rowWidth, 240, 1) or out.perRow * out.size + (out.perRow - 1) * out.spacing
@@ -161,7 +199,8 @@ function Auras.Flow(spec, apply, parent, field)
             if placed and group.forceNew then
                 y, x, lineSize, lineCross = y + lineCross + spacing, 0, 0, 0
             end
-            local s = group.size
+            local s, pad = group.size, group.pad
+            local cell = s + pad
             for i = 1, count do
                 local nextSize = lineSize > 0 and lineSize + s or s
                 if lineSize > 0 and nextSize > limit then
@@ -171,12 +210,13 @@ function Auras.Flow(spec, apply, parent, field)
                 if apply then
                     local icon = group.icons[i]
                     icon:ClearAllPoints()
-                    icon:SetPoint(corner, parent, corner, dx * x, dy * y)
+                    -- growing up, the time strip is the lower part of the cell
+                    icon:SetPoint(corner, parent, corner, dx * x, dy * y + (dy > 0 and pad or 0))
                 end
                 x = x + s + spacing
                 lineSize = nextSize + spacing
-                if s > lineCross then
-                    lineCross = s
+                if cell > lineCross then
+                    lineCross = cell
                 end
                 if lineSize - spacing > width then
                     width = lineSize - spacing

@@ -12,17 +12,6 @@ Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
         "Buffs and debuffs of player, target, focus and bosses.") })
 
 Schema.Add("auras", {
-    { type = "header", label = L("Darstellung", "Rendering") },
-    { type = "select", path = "modules.auras.engine",
-        label = L("Anzeigeart", "Display method"),
-        desc = L("„Automatisch“ ist die richtige Wahl, solange keine Symbole fehlen.",
-            "\"Automatic\" is the right choice unless icons are missing."),
-        values = {
-            { "auto", L("Automatisch", "Automatic") },
-            { "container", L("Symbole des Spiels", "Game icons") },
-            { "icons", L("Eigene Symbole", "Own icons"),
-                L("Zeigt im Kampf nichts.", "Shows nothing in combat.") },
-        } },
     { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.auras.pvpEmphasis",
         label = L("Kontrolleffekte hervorheben", "Emphasise control effects"),
@@ -39,6 +28,9 @@ local GROWTH = {
 
 -- Displays that are one row: the number of icons per row does not apply.
 local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
+
+-- Displays whose rows may grow by a text line: the time can sit below the icons.
+local TIME_BELOW = { buffs = true, debuffs = true }
 
 local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
@@ -91,6 +83,12 @@ local function controls(name, ownOptions)
     }
     for i = 1, #show do
         list[#list + 1] = show[i]
+        if TIME_BELOW[name] and show[i].path == p .. "showTime" then
+            list[#list + 1] = { type = "toggle", path = p .. "timeBelow",
+                label = L("Restzeit unter dem Symbol", "Time below the icon"),
+                desc = L("Aus: Die Zeit steht am unteren Rand im Symbol.",
+                    "Off: the time sits at the bottom edge of the icon.") }
+        end
     end
     return list
 end

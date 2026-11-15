@@ -12,6 +12,73 @@ local GetTime = GetTime
 
 local READ, COLOR, TIP, CANCEL, BINDING = "auras.read", "auras.dispelColor", "auras.tooltip", "auras.cancel",
     "auras.binding"
+local FORMAT = "auras.timeFormat"
+
+-- Time formatter -------------------------------------------------------------------------------------------------
+
+-- The client's default aura formatter writes the localized unit ("50 min" in German), which is wider than a small
+-- icon. This one writes "45" below a minute, then "9m", "1h", "2d": at most three characters in every language.
+-- Numeric rule formatter: C_StringUtil.CreateNumericRuleFormatter (NumericRuleFormatterSharedDocumentation.lua).
+local function ruleFormatter()
+    local make = type(C_StringUtil) == "table" and C_StringUtil.CreateNumericRuleFormatter
+    if type(make) ~= "function" then
+        return nil
+    end
+    local rounding = type(Enum) == "table" and type(Enum.NumericRuleFormatRounding) == "table"
+        and Enum.NumericRuleFormatRounding.Down or 2
+    local function unit(threshold, format, divisor)
+        return { threshold = threshold, format = format, rounding = rounding, step = 1,
+            components = { { div = divisor, step = 1, rounding = rounding } } }
+    end
+    local formatter = make()
+    formatter:SetBreakpoints({
+        { threshold = 0, step = 1, rounding = rounding, format = "%d" },
+        unit(60, "%dm", 60),
+        unit(3600, "%dh", 3600),
+        unit(86400, "%dd", 86400),
+    })
+    return formatter
+end
+
+-- Fallback: the client's seconds formatter with one-letter units and without the space, a locale may still
+-- write more than one letter.
+local function secondsFormatter()
+    local make = type(C_StringUtil) == "table" and C_StringUtil.CreateSecondsFormatter
+    local enum = type(Enum) == "table" and Enum
+    if type(make) ~= "function" or not enum or type(enum.SecondsFormatterAbbreviation) ~= "table" then
+        return nil
+    end
+    local formatter = make()
+    formatter:SetDefaultAbbreviation(enum.SecondsFormatterAbbreviation.OneLetter)
+    if type(enum.SecondsFormatterIntervalWhitespace) == "table" then
+        formatter:SetStripIntervalWhitespace(enum.SecondsFormatterIntervalWhitespace.StripIgnoreLocale)
+    end
+    if type(enum.SecondsFormatterRounding) == "table" then
+        formatter:SetRounding(enum.SecondsFormatterRounding.Truncate)
+    end
+    formatter:SetDesiredUnitCount(1)
+    return formatter
+end
+
+local formatter, formatterBuilt
+
+-- The short time formatter, built once; nil when the client offers neither kind (the client's default text stays).
+function Auras.TimeFormatter()
+    if not formatterBuilt then
+        formatterBuilt = true
+        formatter = C.guard(FORMAT, ruleFormatter) or C.guard(FORMAT, secondsFormatter)
+    end
+    return formatter
+end
+
+-- Options of SetDurationText (container path).
+function Auras.TimeTextOptions()
+    local f = Auras.TimeFormatter()
+    if f then
+        return { textFormatter = f }
+    end
+    return {}
+end
 
 -- Dispel colour curve ----------------------------------------------------------------------------------------
 
@@ -61,6 +128,23 @@ end
 
 -- Icon -------------------------------------------------------------------------------------------------------------
 
+-- Time below the icon (outside, centred, in the strip the flow reserves) or inside at the bottom edge; the stack
+-- count stays at the bottom right and moves to the top right when the time sits inside.
+function Auras.PlaceTexts(icon)
+    icon.time:ClearAllPoints()
+    icon.count:ClearAllPoints()
+    if icon.zuiTimeBelow then
+        icon.time:SetPoint("TOP", icon, "BOTTOM", 0, -px(1))
+    else
+        icon.time:SetPoint("BOTTOM", icon, "BOTTOM", 0, px(2))
+    end
+    if icon.zuiTimeInside then
+        icon.count:SetPoint("TOPRIGHT", icon, "TOPRIGHT", -px(2), -px(2))
+    else
+        icon.count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -px(2), px(2))
+    end
+end
+
 local function restyleAux(aux)
     local icon = aux.icon
     local t = px(1)
@@ -68,8 +152,7 @@ local function restyleAux(aux)
     ring:ClearAllPoints()
     ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -t, t)
     ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", t, -t)
-    icon.time:ClearAllPoints()
-    icon.time:SetPoint("CENTER", icon, "CENTER", 0, 0)
+    Auras.PlaceTexts(icon)
 end
 
 local function setAuraTip(icon)
@@ -125,11 +208,12 @@ local function initBinding(icon)
     end
     C.guard(BINDING, binding.SetFontString, binding, icon.time)
     local inbound = _G.AuraContainerInbound
-    if type(inbound) == "table" and type(inbound.GetDefaultAuraDurationFormatter) == "function" then
-        local formatter = C.guard(BINDING, inbound.GetDefaultAuraDurationFormatter)
-        if formatter then
-            C.guard(BINDING, binding.SetFormatter, binding, formatter)
-        end
+    local short = Auras.TimeFormatter()
+    if not short and type(inbound) == "table" and type(inbound.GetDefaultAuraDurationFormatter) == "function" then
+        short = C.guard(BINDING, inbound.GetDefaultAuraDurationFormatter)
+    end
+    if short then
+        C.guard(BINDING, binding.SetFormatter, binding, short)
     end
     C.guard(BINDING, binding.SetEnabled, binding, false)
     icon.binding = binding
@@ -163,6 +247,11 @@ end
 -- Applies the display settings to one icon. `size` is the size of its group.
 function Auras.StyleIcon(icon, spec, size)
     icon:SetSize2(size)
+    icon.zuiTimeBelow, icon.zuiTimeInside = spec.timeBelow == true, spec.showTime and not spec.timeBelow
+    local font = Auras.TimeFont(size)
+    D.font(icon.time, "number", font, "theme")
+    D.font(icon.count, "number", font, "theme")
+    Auras.PlaceTexts(icon)
     if spec.showDuration then
         icon.cd:Show()
     else
@@ -250,7 +339,18 @@ function Auras.FillPreview(icon, item, spec)
         C.guard(BINDING, icon.binding.SetEnabled, icon.binding, false)
     end
     if spec.showTime and duration > 0 then
-        icon.time:SetText(tostring(duration >= 60 and (math.floor(duration / 60) .. "m") or (math.floor(duration) .. "s")))
+        -- the same short form as the formatter writes: "45", "9m", "1h", "2d"
+        local text
+        if duration >= 86400 then
+            text = math.floor(duration / 86400) .. "d"
+        elseif duration >= 3600 then
+            text = math.floor(duration / 3600) .. "h"
+        elseif duration >= 60 then
+            text = math.floor(duration / 60) .. "m"
+        else
+            text = tostring(math.floor(duration))
+        end
+        icon.time:SetText(text)
         icon.time:Show()
     else
         icon.time:SetText("")
