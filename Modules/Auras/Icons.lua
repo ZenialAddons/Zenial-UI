@@ -333,6 +333,10 @@ function Auras.StyleIcon(icon, spec, size)
     end
     icon.zuiCancel = spec.cancelable
     icon:EnableMouse(spec.tooltips or spec.cancelable)
+    -- the expiry warning: a colour curve on the remaining duration of the time text (Warn.lua)
+    if Auras.Warn then
+        Auras.Warn.StyleIcon(icon)
+    end
 end
 
 -- Aura fill (secret-safe) ----------------------------------------------------------------------------------------------
@@ -422,6 +426,9 @@ function Auras.FillPreview(icon, item, spec)
             text = tostring(math.floor(duration))
         end
         icon.time:SetText(text)
+        if Auras.Warn then
+            Auras.Warn.PreviewColor(icon, duration)
+        end
         icon.time:Show()
     else
         icon.time:SetText("")
@@ -442,6 +449,9 @@ end
 -- Back from the preview: the next real fill sets the time binding again.
 function Auras.EndPreview(icon, spec)
     icon.time:SetText("")
+    if Auras.Warn then
+        Auras.Warn.PreviewColor(icon, nil)
+    end
     icon.time:SetShown(spec.showTime and icon.binding ~= nil)
     if icon.binding then
         C.guard(BINDING, icon.binding.SetEnabled, icon.binding, spec.showTime)

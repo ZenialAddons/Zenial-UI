@@ -252,7 +252,8 @@ local function styleButton(d, parts)
         parts.count:SetText("")
     end
     if groupTime(d, def) then
-        btn:SetDurationText(parts.time, Auras.TimeTextOptions())
+        -- the expiry warning (Warn.lua) adds a colour curve on the remaining duration to the same call
+        Auras.Warn.SetDurationText(btn, parts.time, Auras.TimeTextOptions(), parts)
     else
         btn:ClearDurationText()
         parts.time:SetText("")

@@ -498,6 +498,8 @@ function M:OnEnable()
     self:On("PLAYER_FOCUS_CHANGED", onFocus)
     self:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", onEngage)
     self:On("ZUI_SETTING_CHANGED", onSettingElsewhere)
+    -- expiry warning and missing buffs (Warn.lua): its own events, owner is this module
+    Auras.Warn.Enable(self)
     -- the editor or a preview may already be up when the module starts
     self.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
