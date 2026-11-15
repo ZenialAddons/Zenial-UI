@@ -180,6 +180,7 @@ function CD.RebuildGroup(g)
     CD.UpdateGroup(g)
     place(g, cfg)
     CD.ApplyAlpha(g)
+    CD.StatesSync()
 end
 
 -- Switching ---------------------------------------------------------------------------------------------------------------
@@ -202,6 +203,7 @@ function CD.StopGroup(n)
     if g and g.on then
         g.on = false
         g.content:Hide()
+        CD.StatesSync()
     end
 end
 
@@ -263,4 +265,176 @@ function CD.RestyleGroups()
             CD.RebuildGroup(g)
         end
     end
+end
+
+-- Icon states ---------------------------------------------------------------------------------------------------------------
+-- With notify.iconStates (and notifications on) a ready icon tints like an action button: target out of range, not
+-- enough resource, not usable (colours and priority are the action bars': ns.AB.PaintIcon does the painting on a small
+-- stand-in with the same flags). The answers are plain booleans; anything else means "no verdict". Range checks are
+-- switched on per shown spell that has a range (counted per spell); the events exist only while the setting is on and a
+-- group shows an icon, and bundle into one pass per frame. Nothing here polls.
+
+local E = ns.E
+local S = { enabled = false, events = false, refs = {}, ranged = {}, want = {} }
+CD.States = S
+
+local STATE_EVENTS = { "SPELL_RANGE_CHECK_UPDATE", "SPELL_UPDATE_USABLE", "PLAYER_TARGET_CHANGED" }
+local KEY_STATE_PASS = "zui_cooldowns_states"
+local STATE_OWNER = "cooldowns"
+
+local function wipe(t)
+    for k in pairs(t) do
+        t[k] = nil
+    end
+end
+
+local function settingOn()
+    local profile = ns.DB.profile
+    local notify = profile and profile.notify
+    return type(notify) == "table" and notify.enabled == true and notify.iconStates == true
+end
+
+local function plainBool(v)
+    if C.secret(v) or type(v) ~= "boolean" then
+        return nil
+    end
+    return v
+end
+
+local function spellApi(name)
+    local fn = C_Spell and C_Spell[name]
+    return type(fn) == "function" and fn or nil
+end
+
+-- The state pass: every bound icon of a shown group, read once.
+function CD.StatesPass()
+    if not S.events then
+        return
+    end
+    local usableFn, rangeFn = spellApi("IsSpellUsable"), spellApi("IsSpellInRange")
+    for n = 1, CD.GROUPS do
+        local g = groups[n]
+        local cfg = g and g.on and CD.Cfg(n)
+        if cfg then
+            for i = 1, g.count do
+                local icon = g.icons[i]
+                local id = icon.zuiSpell
+                if id then
+                    local out, noPower, unusable = false, false, false
+                    if usableFn then
+                        local usable, lacking = CD.Safe(CD.KEY_STATES, usableFn, id)
+                        usable, lacking = plainBool(usable), plainBool(lacking)
+                        if usable ~= nil then
+                            noPower = usable ~= true and lacking == true
+                            unusable = usable ~= true and not noPower
+                        end
+                    end
+                    if rangeFn and S.ranged[id] then
+                        out = plainBool((CD.Safe(CD.KEY_STATES, rangeFn, id, "target"))) == false
+                    end
+                    local st = icon.zuiState
+                    if not st then
+                        st = { zuiTex = icon.tex }
+                        icon.zuiState = st
+                    end
+                    if st.zuiRangeOut ~= out or st.zuiNoPower ~= noPower or st.zuiUnusable ~= unusable then
+                        st.zuiRangeOut, st.zuiNoPower, st.zuiUnusable = out, noPower, unusable
+                        CD.PaintIcon(icon, cfg)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function onStateEvent()
+    E.NextFrame(KEY_STATE_PASS, CD.StatesPass)
+end
+
+local function setRange(id, on)
+    local fn = spellApi("EnableSpellRangeCheck")
+    if fn then
+        CD.Safe(CD.KEY_STATES, fn, id, on)
+    end
+end
+
+-- Clears the tint of every bound icon (the setting went off, the module stopped).
+local function clearStates()
+    for n = 1, CD.GROUPS do
+        local g = groups[n]
+        local cfg = g and CD.Cfg(n)
+        if cfg then
+            for i = 1, g.count do
+                local icon = g.icons[i]
+                local st = icon.zuiState
+                if st and (st.zuiRangeOut or st.zuiNoPower or st.zuiUnusable) then
+                    st.zuiRangeOut, st.zuiNoPower, st.zuiUnusable = false, false, false
+                    CD.PaintIcon(icon, cfg)
+                end
+            end
+        end
+    end
+end
+
+-- Brings events and range checks in line with the setting and the shown groups.
+function CD.StatesSync()
+    local want = S.want
+    wipe(want)
+    local on = false
+    if S.enabled and settingOn() then
+        for n = 1, CD.GROUPS do
+            local g = groups[n]
+            if g and g.on then
+                for i = 1, g.count do
+                    local id = g.icons[i].zuiSpell
+                    if id then
+                        want[id] = (want[id] or 0) + 1
+                        on = true
+                    end
+                end
+            end
+        end
+    end
+    if on and not S.events then
+        S.events = true
+        for _, event in ipairs(STATE_EVENTS) do
+            E.On(event, onStateEvent, STATE_OWNER)
+        end
+    elseif not on and S.events then
+        S.events = false
+        for _, event in ipairs(STATE_EVENTS) do
+            E.Off(event, onStateEvent)
+        end
+        clearStates()
+    end
+    if S.events then
+        onStateEvent()   -- icons may have been rebuilt: read the states again
+    end
+    local hasRange = spellApi("SpellHasRange")
+    for id, count in pairs(want) do
+        S.refs[id] = count
+        if not S.ranged[id] and hasRange and CD.Safe(CD.KEY_STATES, hasRange, id) == true then
+            S.ranged[id] = true
+            setRange(id, true)
+        end
+    end
+    for id in pairs(S.refs) do
+        if want[id] == nil then
+            S.refs[id] = nil
+            if S.ranged[id] then
+                S.ranged[id] = nil
+                setRange(id, false)
+            end
+        end
+    end
+end
+
+function CD.StatesStart()
+    S.enabled = true
+    CD.StatesSync()
+end
+
+function CD.StatesStop()
+    S.enabled = false
+    CD.StatesSync()
 end

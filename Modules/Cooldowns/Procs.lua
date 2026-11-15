@@ -13,7 +13,7 @@ local pairs, type, min = pairs, type, math.min
 -- the procs it already shows, the spells of the stored cooldown group lists and the spells on action slots 1 to
 -- MAX_SLOTS (the ten standard bars). That is a few hundred plain calls, once per zone change.
 
-local P = { ids = {}, byId = {}, pool = {}, want = {}, seen = {}, hints = {}, on = false, preview = false }
+local P = { ids = {}, byId = {}, pool = {}, want = {}, seen = {}, hints = {}, holds = {}, on = false, preview = false }
 CD.ProcState = P
 
 local MAX_IDS = 16        -- procs remembered at once; the display shows the newest procs.max of them
@@ -22,6 +22,9 @@ local SAMPLES = 3
 local APPEAR_SECONDS = 0.2
 local HINT_SECONDS = 1.6      -- a hint stays this long, then fades out
 local HINT_FADE = 0.25
+local HELD_ALPHA = 0.55      -- a held hint is paler than a proc
+local MAX_HELD = 4           -- held icons shown at once; further ones wait
+local MAX_HOLDS = 16
 local SPEC_ID = "procs"
 
 local function wipe(t)
@@ -119,7 +122,7 @@ local function lit(id)
     end
     for i = 1, #P.ids do
         if P.ids[i] == id then
-            return true
+            return not CD.NotifyDenies("proc", id)
         end
     end
     return false
@@ -153,15 +156,15 @@ local function acquire(id, cfg)
     icon:SetSize2(cfg.size)
     icon.tex:SetTexture(id > 0 and CD.Texture(id) or CD.UNKNOWN_ICON)
     icon:SetAlpha(0)
+    icon.zuiTarget = nil
     icon:Show()
-    Anim.fade(icon, 1, APPEAR_SECONDS)
     return icon
 end
 
 local function release(icon)
     P.byId[icon.zuiId] = nil
     icon.zuiId = nil
-    icon.zuiFading = nil
+    icon.zuiTarget = nil
     icon:Hide()
     stopGlow(icon)
     icon.zuiLit = false
@@ -180,6 +183,24 @@ function P.hintFading(id)
     return at ~= nil and P.hints[at].fading == true
 end
 
+local function holdIndex(id, kind)
+    for i = 1, #P.holds do
+        local hold = P.holds[i]
+        if (id == nil or hold.id == id) and (kind == nil or hold.kind == kind) then
+            return i
+        end
+    end
+end
+
+local function inWant(want, n, id)
+    for j = 1, n do
+        if want[j] == id then
+            return true
+        end
+    end
+    return false
+end
+
 -- Display ------------------------------------------------------------------------------------------------------------------
 
 -- Brings the icons in line with the proc list (and the samples while the editor is open): newest first, centred.
@@ -195,8 +216,11 @@ function CD.ProcsReconcile()
         if n >= cfg.max then
             break
         end
-        n = n + 1
-        want[n] = ids[i]
+        -- a proc switched off for its spell is not shown at all
+        if not CD.NotifyDenies("proc", ids[i]) then
+            n = n + 1
+            want[n] = ids[i]
+        end
     end
     -- hints fill what the procs leave free, the newest first
     local hints = P.hints
@@ -205,16 +229,22 @@ function CD.ProcsReconcile()
             break
         end
         local id = hints[i].id
-        local dup = false
-        for j = 1, n do
-            if want[j] == id then
-                dup = true
-                break
-            end
-        end
-        if not dup then
+        if not inWant(want, n, id) then
             n = n + 1
             want[n] = id
+        end
+    end
+    -- held hints come last, at most MAX_HELD of them; the others wait
+    local holds, held = P.holds, 0
+    for i = 1, #holds do
+        if n >= cfg.max or held >= MAX_HELD then
+            break
+        end
+        local id = holds[i].id
+        if not inWant(want, n, id) then
+            n = n + 1
+            want[n] = id
+            held = held + 1
         end
     end
     if P.preview then
@@ -244,13 +274,32 @@ function CD.ProcsReconcile()
     for i = 1, n do
         local id = want[i]
         local icon = P.byId[id] or acquire(id, cfg)
-        syncGlow(icon, cfg, lit(id))
-        if icon.zuiFading and (lit(id) or not P.hintFading(id)) then
-            icon.zuiFading = nil
-            Anim.fade(icon, 1, APPEAR_SECONDS)
+        local isLit = lit(id)
+        syncGlow(icon, cfg, isLit)
+        -- full for a proc and a hint (a fading hint goes to nothing), pale for a spell that is only held
+        local target = HELD_ALPHA
+        if isLit or (hintIndex(id) and not P.hintFading(id)) then
+            target = 1
+        elseif P.hintFading(id) then
+            target = 0
+        end
+        if icon.zuiTarget ~= target then
+            icon.zuiTarget = target
+            Anim.fade(icon, target, target == 0 and HINT_FADE or APPEAR_SECONDS)
         end
         icon:ClearAllPoints()
         icon:SetPoint("CENTER", P.content, "CENTER", (i - (n + 1) / 2) * step, 0)
+        -- a held icon plays the recipe of its kind once, the first time it shows
+        if target == HELD_ALPHA then
+            local hold = P.holds[holdIndex(id)]
+            if hold and not hold.played then
+                hold.played = true
+                local F = ns.FX
+                if type(F) == "table" and type(F.PlayRecipe) == "function" then
+                    CD.Safe(CD.KEY_FX, F.PlayRecipe, icon, hold.kind)
+                end
+            end
+        end
     end
     CD.ProcsAlpha()
 end
@@ -307,6 +356,7 @@ function CD.ProcShow(_, spellId)
     if not P.on or C.secret(spellId) or not CD.ValidId(spellId) then
         return
     end
+    CD.Safe(CD.KEY_WATCH, CD.Watch.RecordProc, spellId)
     local at = indexOf(spellId)
     if at then
         table.remove(P.ids, at)
@@ -318,7 +368,7 @@ function CD.ProcShow(_, spellId)
     CD.ProcsReconcile()
     -- a proc that was not there before: the notification (the icon is there unless the cap left it out)
     local icon = at == nil and P.byId[spellId] or nil
-    if icon then
+    if icon and not CD.NotifyDenies("proc", spellId) then
         CD.NotifyFire("proc", icon, spellId, false)
     end
 end
@@ -417,8 +467,7 @@ local function expireHints()
                 changed = true
             elseif icon then
                 hint.fading = true
-                icon.zuiFading = true
-                Anim.fade(icon, 0, HINT_FADE)
+                changed = true
             end
         end
     end
@@ -447,7 +496,48 @@ function CD.Hint(spellID, kind)
     C_Timer.After(HINT_SECONDS, expireHints)
     C_Timer.After(HINT_SECONDS + HINT_FADE, expireHints)
     CD.ProcsReconcile()
-    return P.byId[spellID]
+    local icon = P.byId[spellID]
+    if not icon then
+        -- no room: the caller reports elsewhere, so the hint must not turn up later
+        table.remove(hints, hintIndex(spellID))
+    end
+    return icon
+end
+
+-- Shows the icon of a spell in the row until CD.HintRelease (paler than a proc, no glow, after procs and hints).
+-- Returns true when it is held; nil when the row is off or the input is odd.
+function CD.HintHold(spellID, kind)
+    if not P.on or not CD.Procs() or C.secret(spellID) or not CD.ValidId(spellID) or type(kind) ~= "string" then
+        return nil
+    end
+    if holdIndex(spellID, kind) then
+        return true
+    end
+    if #P.holds >= MAX_HOLDS then
+        return nil
+    end
+    P.holds[#P.holds + 1] = { id = spellID, kind = kind }
+    CD.ProcsReconcile()
+    return true
+end
+
+-- Ends the hold of a spell and kind; spellID nil ends every hold of that kind.
+function CD.HintRelease(spellID, kind)
+    if C.secret(spellID) or (spellID ~= nil and type(spellID) ~= "number") then
+        return
+    end
+    local changed = false
+    while true do
+        local at = holdIndex(spellID, kind)
+        if not at then
+            break
+        end
+        table.remove(P.holds, at)
+        changed = true
+    end
+    if changed and P.on then
+        CD.ProcsReconcile()
+    end
 end
 
 function CD.ProcsStart()
@@ -462,6 +552,7 @@ function CD.ProcsStop()
     P.on = false
     wipe(P.ids)
     wipe(P.hints)
+    wipe(P.holds)
     if P.content then
         P.content:Hide()
     end

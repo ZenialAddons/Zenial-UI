@@ -14,7 +14,8 @@ local M = ns.Modules.New("cooldowns", {
 ns.Cooldowns = M
 
 local KEY_PASS, KEY_SPELLS, KEY_WORLD = "zui_cooldowns_pass", "zui_cooldowns_spells", "zui_cooldowns_world"
-local KEY_VIEWER = "zui_cooldowns_viewer"
+local KEY_VIEWER, KEY_TALENTS = "zui_cooldowns_viewer", "zui_cooldowns_talents"
+local WORLD_SETTLE = 5      -- seconds after entering the world in which talent events are noise
 
 -- Everything the module owns lives here; tests read it through M.State().
 local state = { active = false, dormant = false, editorOpen = false, previewing = false, procEvents = false,
@@ -91,8 +92,34 @@ end
 
 local function onWorld()
     -- cooldowns may have been reset by the zone change: nothing running before counts
+    state.worldAt = GetTime()
     CD.AlertsReset()
     E.NextFrame(KEY_WORLD, refreshWorld)
+end
+
+-- A talent or specialisation change may have shortened cooldowns: the learned durations go, the abilities stay. The
+-- burst of these events around entering the world is not a change.
+local TALENT_EVENTS = { "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }
+
+local function dropDurations()
+    if state.active and (not state.worldAt or GetTime() - state.worldAt > WORLD_SETTLE) then
+        CD.Watch.ForgetDurations()
+        CD.AlertsReset()
+    end
+end
+
+local function onTalents()
+    E.NextFrame(KEY_TALENTS, dropDurations)
+end
+
+-- notify.* changed (the proc of a spell switched off, icon states, notifications on or off).
+local function onSettingChanged(_, path)
+    if state.active and type(path) == "string" and string.find(path, "^notify") then
+        CD.StatesSync()
+        if CD.ProcState.on then
+            CD.ProcsReconcile()
+        end
+    end
 end
 
 -- The client's cooldown manager has its data (static, class and specialisation).
@@ -193,6 +220,7 @@ function M:OnEnable()
     CD.StartGroups()
     syncProcs()
     CD.AlertsStart()
+    CD.StatesStart()
     CD.Watch.Refresh()
     for _, event in ipairs(COOLDOWN_EVENTS) do
         self:On(event, onCooldown)
@@ -203,6 +231,10 @@ function M:OnEnable()
     -- unknown events are refused quietly (pcall inside the registration)
     self:On("COOLDOWN_VIEWER_DATA_LOADED", onViewer)
     self:On("ZUI_WATCH_CHANGED", CD.AlertsDirty)
+    self:On("ZUI_SETTING_CHANGED", onSettingChanged)
+    for _, event in ipairs(TALENT_EVENTS) do
+        self:On(event, onTalents)
+    end
     if not state.castFrame then
         state.castFrame = CreateFrame("Frame")
     end
@@ -223,6 +255,7 @@ function M:OnDisable()
     CD.SetGroupPreview(false)
     CD.SetProcPreview(false)
     CD.StopGroups()
+    CD.StatesStop()
     CD.ProcsStop()
     CD.AlertsStop()
     CD.Watch.Clear()
@@ -233,6 +266,7 @@ end
 local function fullRefresh()
     initClass()
     CD.StartGroups()
+    CD.StatesSync()
     CD.Watch.Refresh()
     syncProcs()
     if CD.ProcState.on then

@@ -16,6 +16,9 @@ local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
 --   learned[CLASS][spellID]   = seconds, the longest own measurement (at least MIN_LEARN)
 --   learnedAt[CLASS][spellID] = running number of the last write; the lowest goes first when the class holds too many
 --   learnedSeq                = the last number handed out
+--   learned[CLASS][spellID] = 0 means "known ability, duration unknown" (after a talent change): still watched, no
+--                             reset notification until a duration is learned again
+--   procs[CLASS][spellID]   = true for every spell a proc glow was seen for; procsAt / procsSeq order them like above
 
 local W = {}
 CD.Watch = W
@@ -89,13 +92,20 @@ function W.Learned(id, class)
     return nil
 end
 
--- Drops the entries with the lowest running number until at most MAX_LEARNED remain; `keep` is never dropped.
-local function trim(class, keep)
-    local learned, at = classTable("learned", class, true), classTable("learnedAt", class, true)
+-- Drops the entries with the lowest running number until at most MAX_LEARNED remain; `keep` is never dropped. Entries
+-- that do not pass `valid` go first.
+local function trimTable(key, atKey, class, keep, valid)
+    local entries_, at = classTable(key, class, true), classTable(atKey, class, true)
     local dropped = false
+    for id, v in pairs(entries_) do
+        if not valid(id, v) then
+            entries_[id], at[id] = nil, nil
+            dropped = true
+        end
+    end
     while true do
         local count, oldest, oldestAt = 0, nil, nil
-        for id in pairs(learned) do
+        for id in pairs(entries_) do
             count = count + 1
             if id ~= keep then
                 local n = type(at[id]) == "number" and at[id] or 0
@@ -107,9 +117,20 @@ local function trim(class, keep)
         if count <= W.MAX_LEARNED or oldest == nil then
             return dropped
         end
-        learned[oldest], at[oldest] = nil, nil
+        entries_[oldest], at[oldest] = nil, nil
         dropped = true
     end
+end
+
+local function validLearned(id, v)
+    return CD.ValidId(id) and (v == 0 or validSeconds(v))
+end
+
+local function nextSeq(root, field)
+    local seq = type(root[field]) == "number" and root[field] or 0
+    seq = seq + 1
+    root[field] = seq
+    return seq
 end
 
 -- Stores a measured duration. replace: the value is exact (a plain reading) and overwrites; otherwise it is an
@@ -121,22 +142,83 @@ function W.SetLearned(id, seconds, replace)
     end
     local learned = classTable("learned", class, true)
     local at = classTable("learnedAt", class, true)
-    local root = notifyRoot(true)
-    local seq = type(root.learnedSeq) == "number" and root.learnedSeq or 0
-    seq = seq + 1
-    root.learnedSeq = seq
+    local seq = nextSeq(notifyRoot(true), "learnedSeq")
     local old = learned[id]
-    local isNew = not validSeconds(old)
-    local changed = isNew or (replace == true and seconds ~= old) or (replace ~= true and seconds > old)
+    local had = type(old) == "number"
+    local known = validSeconds(old)
+    local changed = not known or (replace == true and seconds ~= old) or (replace ~= true and seconds > old)
     if changed then
         learned[id] = seconds
     end
     at[id] = seq
-    local dropped = isNew and trim(class, id) or false
-    if isNew or dropped then
+    local dropped = not had and trimTable("learned", "learnedAt", class, id, validLearned) or false
+    if not had or dropped then
         W.Refresh()
     end
     return changed
+end
+
+-- A talent or specialisation change may have shortened cooldowns: every learned duration goes, the abilities stay in
+-- the watch list (stored as 0, "duration unknown").
+function W.ForgetDurations()
+    local class = CD.Class()
+    local learned = class and classTable("learned", class, false)
+    if not learned then
+        return
+    end
+    for id in pairs(learned) do
+        learned[id] = 0
+    end
+end
+
+local function byName(a, b)
+    local x, y = string.lower(a.name), string.lower(b.name)
+    if x ~= y then
+        return x < y
+    end
+    return a.spellID < b.spellID
+end
+
+-- Seen procs ------------------------------------------------------------------------------------------------------------------
+
+local function validProc(id, v)
+    return CD.ValidId(id) and v == true
+end
+
+-- Remembers that a proc glow was seen for this spell (only spells the player knows). The message goes out when the
+-- list grows.
+function W.RecordProc(id)
+    local class = CD.Class()
+    if not class or C.secret(id) or not CD.ValidId(id) or not CD.Known(id) then
+        return false
+    end
+    local procs = classTable("procs", class, true)
+    local at = classTable("procsAt", class, true)
+    local seq = nextSeq(notifyRoot(true), "procsSeq")
+    local isNew = procs[id] ~= true
+    procs[id] = true
+    at[id] = seq
+    if isNew then
+        trimTable("procs", "procsAt", class, id, validProc)
+        E.Fire("ZUI_WATCH_CHANGED")
+    end
+    return isNew
+end
+
+-- { { spellID =, name =, icon = }, ... } sorted by name: the spells a proc was seen for, that the player still knows.
+function W.Procs()
+    local class = CD.Class()
+    local procs = class and classTable("procs", class, false)
+    local out = {}
+    if procs then
+        for id, v in pairs(procs) do
+            if validProc(id, v) and CD.Known(id) then
+                out[#out + 1] = { spellID = id, name = CD.Name(id), icon = CD.Texture(id) }
+            end
+        end
+    end
+    table.sort(out, byName)
+    return out
 end
 
 -- Sources -------------------------------------------------------------------------------------------------------------------
@@ -220,7 +302,7 @@ local function collectLearned(newSet, newEntries, class)
         return
     end
     for id, seconds in pairs(learned) do
-        if CD.ValidId(id) and validSeconds(seconds) and CD.Known(id) then
+        if CD.ValidId(id) and (seconds == 0 or validSeconds(seconds)) and CD.Known(id) then
             add(newSet, newEntries, id, "learned")
         end
     end
@@ -287,14 +369,6 @@ end
 -- The watched spell ids, once per ability (read only).
 function W.Ids()
     return ids
-end
-
-local function byName(a, b)
-    local x, y = string.lower(a.name), string.lower(b.name)
-    if x ~= y then
-        return x < y
-    end
-    return a.spellID < b.spellID
 end
 
 -- { { spellID =, name =, icon =, source = "group" | "client" | "learned" }, ... } sorted by name, for the settings page.

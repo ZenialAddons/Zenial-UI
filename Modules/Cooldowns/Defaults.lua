@@ -175,6 +175,7 @@ CD.KEY_ALERTS = "cooldowns.alerts"
 CD.KEY_WATCH = "cooldowns.watch"
 CD.KEY_NOTIFY = "cooldowns.notify"
 CD.KEY_FX = "cooldowns.fx"
+CD.KEY_STATES = "cooldowns.states"
 
 -- Notification helpers --------------------------------------------------------------------------------------------------
 -- The shared service (ns.Notify, ns.FX) is looked up at call time and may be missing: every helper then does nothing.
@@ -204,10 +205,21 @@ function CD.NotifyOn(kind, id)
     return CD.Safe(CD.KEY_NOTIFY, N.On, kind, id) == true
 end
 
--- Hands one event to the service. Returns true when the service took it (even if it chose to stay silent).
+-- True only when the service exists and says, without failing, that this notification does not apply.
+function CD.NotifyDenies(kind, id)
+    local N = ns.Notify
+    if type(N) ~= "table" or type(N.On) ~= "function" then
+        return false
+    end
+    local ok, result = pcall(N.On, kind, id)
+    return ok and result == false
+end
+
+-- Hands one event to the service (target may be nil: sound only). Returns true when the service took it (even if it
+-- chose to stay silent).
 function CD.NotifyFire(kind, target, id, silent)
     local N = ns.Notify
-    if type(N) ~= "table" or type(N.Fire) ~= "function" or target == nil then
+    if type(N) ~= "table" or type(N.Fire) ~= "function" then
         return false
     end
     CD.Safe(CD.KEY_NOTIFY, N.Fire, kind, target, { spellID = id, silent = silent == true })

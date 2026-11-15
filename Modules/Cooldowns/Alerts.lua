@@ -18,7 +18,9 @@ local type, pairs = type, pairs
 --                               and the end of an armed cooldown is an observation; the learned duration is the largest one.
 --                               Below MIN_LEARN seconds nothing is learned (global cooldown, spam abilities).
 --   reset                       an armed cooldown ends before 85 % of the learned duration minus one second: early reset.
---                               Without a learned duration there is no reset notification.
+--                               Without a learned duration there is no reset notification. An end within two seconds of
+--                               the cast is the global cooldown: no reset, no lesson. A second early end at the same
+--                               time as the previous one (within 0.7 s) is the real duration: adopted, not reported.
 --   charges                     a spell with maxCharges > 1 that stops recharging is "ready"; one gained charge is only
 --                               reported when it can be attributed without numbers.
 --
@@ -32,6 +34,8 @@ local ARM_WINDOW = 1.5          -- an own cast arms a cooldown that shows up wit
 local LATE_ARM = 0.5            -- a cast that arrives this late after the cooldown was first seen still arms it
 local MAX_CANDIDATES = 8        -- unwatched spells followed at a time to find out whether they have a real cooldown
 local RESET_FACTOR, RESET_MARGIN = 0.85, 1.0
+local MIN_ELAPSED = 2.0         -- an end sooner after the cast cannot be told from the global cooldown
+local SAME_END = 0.7            -- two early ends this close are the real duration
 local SILENT_SECONDS = 1.5      -- the ready effect after a reported reset stays quiet this long
 local CHARGE_CAST_GAP = 0.5     -- no own cast this long before a gained charge
 local CHARGE_REPEAT = 2         -- one gained charge per spell in this time
@@ -41,6 +45,7 @@ local KEY_TICK = "zui_cooldowns_alerts"
 local states = {}               -- spell id -> state of a tracked spell
 local casts = {}                -- spell id -> own clock of the last own cast
 local rejected = {}             -- spell id -> cast time that is neither watched nor a candidate
+local early = {}                -- spell id -> elapsed seconds of the last early end
 local resetAt = {}              -- spell id -> own clock of the last reported reset
 local chargeAt = {}             -- spell id -> own clock of the last reported charge
 local candidates = 0
@@ -74,17 +79,15 @@ function CD.ResetRecent(id)
     return at ~= nil and GetTime() - at <= SILENT_SECONDS
 end
 
--- An early reset: the spell appears in the alert row and the service plays it. Only when the row exists and the
--- service wants it.
+-- An early reset: the spell appears in the alert row. When the row cannot show it (off, full of procs) the icon in a
+-- group takes it, and without any icon only the sound plays. Never more than one of them.
 local function reportReset(id)
     if not CD.NotifyOn("reset", id) then
         return
     end
-    local icon = CD.Hint and CD.Hint(id, "reset")
-    if icon then
-        resetAt[id] = GetTime()
-        CD.NotifyFire("reset", icon, id, false)
-    end
+    resetAt[id] = GetTime()
+    local icon = (CD.Hint and CD.Hint(id, "reset")) or CD.ShownIcon(id)
+    CD.NotifyFire("reset", icon, id, false)
 end
 
 -- One gained charge: on the icon in a group, otherwise in the alert row.
@@ -119,11 +122,25 @@ local function ended(id, st, now)
         return
     end
     local elapsed = now - t0
+    if elapsed < MIN_ELAPSED then
+        return
+    end
     local learned = CD.Watch.Learned(id)
     if learned and elapsed < learned * RESET_FACTOR - RESET_MARGIN then
-        reportReset(id)
-    elseif elapsed >= MIN_LEARN then
-        CD.Watch.SetLearned(id, elapsed, false)
+        local prev = early[id]
+        if prev and elapsed - prev <= SAME_END and prev - elapsed <= SAME_END then
+            -- the learned duration was too long (a talent shortened the cooldown): this is the real one
+            early[id] = nil
+            CD.Watch.SetLearned(id, elapsed, true)
+        else
+            early[id] = elapsed
+            reportReset(id)
+        end
+    else
+        early[id] = nil
+        if elapsed >= MIN_LEARN then
+            CD.Watch.SetLearned(id, elapsed, false)
+        end
     end
 end
 
@@ -331,6 +348,7 @@ function CD.AlertsReset()
     wipe(states)
     wipe(casts)
     wipe(rejected)
+    wipe(early)
     candidates, chargeEvent, dirty, armed = 0, false, true, 0
     ticker()
 end

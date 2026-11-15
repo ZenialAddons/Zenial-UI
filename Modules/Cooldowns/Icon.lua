@@ -87,6 +87,7 @@ end
 -- The shown spell: nil shows a sample (question mark, no state).
 function CD.BindIcon(icon, id)
     icon.zuiSpell = id
+    icon.zuiState = nil
     icon.zuiOn, icon.zuiSwipe, icon.zuiCode, icon.zuiCharge = nil, SWIPE_NONE, nil, false
     icon.tex:SetTexture(id and CD.Texture(id) or CD.UNKNOWN_ICON)
     icon.cd:Clear()
@@ -95,13 +96,30 @@ end
 
 -- Look ------------------------------------------------------------------------------------------------------------------------
 
--- Dimmed and desaturated while on cooldown (when the option is on), full colour otherwise.
+-- Dimmed and desaturated while on cooldown (when the option is on). An icon that is ready takes the tint of its state
+-- (range, resource, usable: icon.zuiState, filled in by the state pass in Group.lua) with the colours of the action bars;
+-- otherwise full colour.
 local function paint(icon, dim)
+    local st = icon.zuiState
     local code = dim and 1 or 0
+    if not dim and st and icon.zuiOn == false and (st.zuiRangeOut or st.zuiNoPower or st.zuiUnusable) then
+        local AB = ns.AB
+        if type(AB) == "table" and type(AB.PaintIcon) == "function" then
+            code = 2
+            CD.Safe(CD.KEY_STATES, AB.PaintIcon, st)
+        end
+    end
+    if code == 2 then
+        icon.zuiCode = 2
+        return
+    end
     if icon.zuiCode == code then
         return
     end
     icon.zuiCode = code
+    if st then
+        st.zuiTint = nil
+    end
     local tex = icon.tex
     if code == 1 then
         tex:SetDesaturated(true)
@@ -110,6 +128,11 @@ local function paint(icon, dim)
         tex:SetDesaturated(false)
         tex:SetVertexColor(1, 1, 1)
     end
+end
+
+-- Paints the icon again from what it knows (a state changed).
+function CD.PaintIcon(icon, cfg)
+    paint(icon, icon.zuiOn == true and cfg.desaturate == true)
 end
 
 -- Applies the option set of the group (swipe, countdown numbers, size); the next pass repaints the state.
