@@ -1,16 +1,20 @@
 local ADDON, ns = ...
 
-local D, UF = ns.D, ns.UF
+local C, D, UF = ns.C, ns.D, ns.UF
 local GF = ns.GroupFrames
 local Text = UF.Text
 
 local UnitName = UnitName
+local secret = C.secret
+local byte, sub, floor = string.byte, string.sub, math.floor
 
 -- The text of a group frame. Modes (`text`): name; name-deficit (the name, and the missing health below it when it
 -- is not full); deficit; percent; none. The missing health and the percentage come from the library's formatter
 -- (UnitHealthMissing / UnitHealthPercent through AbbreviateNumbers and SetFormattedText, a zero hidden by alpha), so
 -- secret health never meets Lua arithmetic. A name is cut by the width of its text (fixed width, word wrap off), never
--- by measuring. Dead, ghost and offline units show their word (Elements/Status.lua) and a dimmed name.
+-- by measuring; a readable name that is longer than the box holds is shortened to whole characters first, so a narrow
+-- raid cell shows "Thessa" and not the client's "Th...". Dead, ghost and offline units show their word
+-- (Elements/Status.lua) and a dimmed name.
 
 local MODES = { name = true, ["name-deficit"] = true, deficit = true, percent = true, none = true }
 local NAME_ONLY = { "UNIT_NAME_UPDATE" }
@@ -27,6 +31,26 @@ local function paint(frame, key, fs, color)
         frame[key] = color
         fs:SetTextColor(D.color(color))
     end
+end
+
+-- Average width of a glyph of the name font, as a share of the font size (Noto Sans semibold, mixed case).
+local GLYPH = 0.58
+
+-- The first `chars` characters of a UTF-8 string. Names of group members are readable; a secret one is not touched.
+local function cut(name, chars)
+    if secret(name) or type(name) ~= "string" or not chars or #name <= chars then
+        return name
+    end
+    local n, i, len = 0, 1, #name
+    while i <= len do
+        if n == chars then
+            return sub(name, 1, i - 1)
+        end
+        local b = byte(name, i)
+        i = i + (b < 0x80 and 1 or b < 0xE0 and 2 or b < 0xF0 and 3 or 4)
+        n = n + 1
+    end
+    return name
 end
 
 -- What the top line shows right now: "name", "deficit", "percent" or nil.
@@ -49,9 +73,9 @@ local function renderMain(frame)
     local fake = frame.zuiPreview
     if kind == "name" then
         if fake then
-            fs:SetText(fake.name or "")
+            fs:SetText(cut(fake.name or "", frame.zuiNameChars))
         else
-            fs:SetText((UnitName(frame.unit)) or "")
+            fs:SetText(cut((UnitName(frame.unit)) or "", frame.zuiNameChars))
         end
     elseif fake then
         fs:SetText(Text.Plain(kind, fake.health, 50000))
@@ -152,6 +176,8 @@ UF.Element("grouptext", {
         local width = math.max(geo.barWidth - inset - 6, 16)
         local shift = inset / 2
         local main, sub = frame.zuiMain, frame.zuiSub
+        local _, size = main:GetFont()
+        frame.zuiNameChars = math.max(3, floor(width / ((type(size) == "number" and size > 0 and size or 11) * GLYPH)))
         main:ClearAllPoints()
         if frame.zuiTwoLine then
             main:SetPoint("TOP", hb, "TOP", shift, -2)

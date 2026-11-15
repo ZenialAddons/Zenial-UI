@@ -233,16 +233,18 @@ local function present(bar, kind, duration)
             end
             duration = nil -- own units keep a bar without progress
         elseif keys == KEY_OWN then
-            if not Cast.ownTimerWorked then
+            -- a pet cast proves the pet bar only: Blizzard's player bar stays until an own cast of the player worked
+            if unit == "pet" then
+                if not Cast.petTimerWorked then
+                    Cast.petTimerWorked = true
+                    local blizzard = ns.CB and ns.CB.DisableBlizzardPet
+                    if blizzard then
+                        blizzard()
+                    end
+                end
+            elseif not Cast.ownTimerWorked then
                 Cast.ownTimerWorked = true
                 local blizzard = ns.CB and ns.CB.DisableBlizzardPlayer
-                if blizzard then
-                    blizzard()
-                end
-            end
-            if unit == "pet" and not Cast.petTimerWorked then
-                Cast.petTimerWorked = true
-                local blizzard = ns.CB and ns.CB.DisableBlizzardPet
                 if blizzard then
                     blizzard()
                 end
