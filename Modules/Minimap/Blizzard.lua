@@ -108,7 +108,7 @@ local function frames()
         borderTop = cluster and cluster.BorderTop, zoneButton = cluster and cluster.ZoneTextButton,
         dial = cluster and cluster.DielFrame, calendar = _G.GameTimeFrame, compartment = _G.AddonCompartmentFrame,
         compass = _G.MinimapCompassTexture, underlay = _G.MinimapCompassTextureUnderlay,
-        zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut,
+        zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut, clock = _G.TimeManagerClockButton,
     }
 end
 
@@ -251,6 +251,60 @@ local function indicators(f, own)
     end
 end
 
+-- The clock (Blizzard_TimeManager, loaded at login). The client anchors it to the right end of its zone text button
+-- (Camelot/Blizzard_TimeManagerOverrides.lua), which is hidden while the own zone bar shows. While that bar is shown
+-- all the time ("top", "bottom") the clock sits at its right end and the zone text ends left of it; otherwise it goes
+-- back to where the client had it.
+local function placeClock(button, zone)
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", zone, "RIGHT", 0, 0)
+    button:SetFrameLevel(zone:GetFrameLevel() + 2)
+    return true
+end
+
+local function restoreClock(button)
+    local rec = saved[button]
+    if not rec or not rec.moved then
+        return true
+    end
+    restorePoints(button)
+    if rec.level then
+        button:SetFrameLevel(rec.level)
+    end
+    return true
+end
+
+local function clock(f, own)
+    local button, zone = f.clock, MM.frames.zone
+    if type(button) ~= "table" or not zone then
+        MM.ZoneTextEnd(nil)
+        return
+    end
+    local mode = MM.Cfg().zoneText
+    local rec = remember(button)
+    if own and (mode == "top" or mode == "bottom") then
+        if rec.level == nil then
+            local ok, level = pcall(button.GetFrameLevel, button)
+            rec.level = ok and level or false
+        end
+        rec.moved = true
+        if C.guard("minimap.clock", placeClock, button, zone) then
+            MM.ZoneTextEnd(button)
+            return
+        end
+    else
+        C.guard("minimap.clock", restoreClock, button)
+    end
+    MM.ZoneTextEnd(nil)
+end
+
+-- The zone text mode changed: only the clock follows. Out of combat, like everything on Blizzard's frames.
+function MM.SyncClock()
+    E.AfterCombat("zui_minimap_clock", function()
+        clock(frames(), MM.state.maskOk == true)
+    end)
+end
+
 -- Applies (own = true) or takes back (own = false) everything the module does to Blizzard's frames. Out of combat.
 function MM.ApplyBlizzard(own)
     local f = frames()
@@ -261,6 +315,7 @@ function MM.ApplyBlizzard(own)
     hideOne(f.calendar, own and cfg.hideCalendar, "minimap.calendar")
     hideAll(f, { "tracking", "trackingButton" }, own and cfg.hideTracking, "minimap.tracking")
     indicators(f, own)
+    clock(f, own)
 end
 
 -- Runs the whole thing: the own part first, the Blizzard part after it, out of combat only.

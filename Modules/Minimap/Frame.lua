@@ -102,6 +102,23 @@ function MM.UpdateZone()
     zone.text:SetTextColor(zoneColor(type(pvpType) == "string" and pvpType or nil))
 end
 
+-- The zone text ends at the right edge of the bar, or left of `object` (Blizzard's clock, Blizzard.lua) when it sits
+-- in the bar.
+function MM.ZoneTextEnd(object)
+    local zone = frames.zone
+    if not zone or zone.textEnd == (object or false) then
+        return
+    end
+    zone.textEnd = object or false
+    zone.text:ClearAllPoints()
+    zone.text:SetPoint("LEFT", zone, "LEFT", 6, 0)
+    if object then
+        zone.text:SetPoint("RIGHT", object, "LEFT", 4, 0)
+    else
+        zone.text:SetPoint("RIGHT", zone, "RIGHT", -6, 0)
+    end
+end
+
 -- "top" and "bottom" put the bar outside the panel, "hover" lays it over the top of the map while the mouse is over
 -- it (the bar then takes no mouse), "off" removes it.
 function MM.LayoutZone()

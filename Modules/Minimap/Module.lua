@@ -142,7 +142,10 @@ function M:OnSettings(path)
     if path == "modules.minimap.moveInLayout" then
         return -- the layout system follows it (Layout/Systems.lua)
     elseif path == "modules.minimap.zoneText" then
-        ok, err = pcall(MM.LayoutZone)
+        ok, err = pcall(function()
+            MM.LayoutZone()
+            MM.SyncClock()
+        end)
     else
         ok, err = pcall(MM.Apply)
     end
