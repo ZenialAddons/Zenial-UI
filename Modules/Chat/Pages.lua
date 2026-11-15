@@ -17,8 +17,8 @@ end
 Schema.Add("chat", {
     { type = "text", hidden = function() return not chatAddonLoaded() end,
         text = function()
-            return L("ZenialChat gestaltet die Chatfenster selbst, dieses Modul bleibt aus.",
-                "ZenialChat styles the chat windows itself, so this module stays off.")
+            return L("ZenialChat bestimmt Reiter und Nachrichtengruppen, ZENIAL UI ihr Aussehen.",
+                "ZenialChat sets tabs and message groups, ZENIAL UI their look.")
         end },
     { type = "text",
         text = function()

@@ -6,17 +6,18 @@ local Kit, CH = ns.Kit, ns.Chat
 local type = type
 
 -- The chat module: restyles Blizzard's chat windows (panel, font, tabs, edit box, button column). Everything is a
--- post-hook installed once at enable; no chat function is replaced, no message is read, no filter is added. ZenialChat
--- and the other chat addons own the windows themselves: the registry keeps this module off while one of them is loaded,
--- and ZenialUI.ModuleEnabled("chat") (which ZenialChat asks) is then false. There is no OnDisable: switching the module
--- off takes a reload, because the client's windows were restyled.
+-- post-hook installed once at enable; no chat function is replaced, no message is read, no filter is added. This module
+-- owns the look (panel, fonts, tab art and text, button column); ZenialChat owns which tabs exist, their message groups
+-- and channels, and asks ZenialUI.ModuleEnabled("chat"): while it is true ZenialChat makes no look changes. The other chat
+-- addons own the windows themselves: the registry keeps this module off while one of them is loaded. There is no
+-- OnDisable: switching the module off takes a reload, because the client's windows were restyled.
 local M = ns.Modules.New("chat", {
     title = L("Chat", "Chat"),
     desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
         "Background, font, tabs and edit box in the ZENIAL style."),
     group = "interface",
     default = true,
-    conflicts = { "ZenialChat", "Prat-3.0", "Chattynator", "Chatter", "ElvUI" },
+    conflicts = { "Prat-3.0", "Chattynator", "Chatter", "ElvUI" },
 })
 ns.ChatMod = M
 
