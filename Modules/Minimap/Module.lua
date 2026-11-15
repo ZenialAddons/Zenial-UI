@@ -3,9 +3,12 @@ local ADDON, ns = ...
 local C, E, L = ns.C, ns.E, ns.L
 local MM = ns.MM
 
--- The minimap module: restyles Blizzard's minimap (mask, frame, zone text, buttons). It never moves, scales or
--- re-parents MinimapCluster or Minimap: their position and size stay what Edit Mode says. There is no OnDisable: switching
--- the module off takes a reload, because the client's frames were restyled.
+-- The minimap module: restyles Blizzard's minimap (mask, frame, zone text, buttons). It never re-parents MinimapCluster
+-- or Minimap. While the setting "moveInLayout" is on, MinimapCluster (an Edit Mode system: Minimap.xml,
+-- EditModeMinimapSystemTemplate) is a layout item of ZenialUI: anchored to its holder and scaled by it with the Base
+-- methods of Edit Mode (Layout/Systems.lua); everything inside the cluster (header, tracking, zone text, the map) follows
+-- the cluster. The size Edit Mode gives the map (its container's scale) stays Blizzard's. There is no OnDisable:
+-- switching the module off takes a reload, because the client's frames were restyled.
 local M = ns.Modules.New("minimap", {
     title = L("Minimap", "Minimap"),
     desc = L("Quadratische oder runde Karte, Rahmen, Zonentext und Schaltflächen im ZENIAL-Stil.",
@@ -15,6 +18,20 @@ local M = ns.Modules.New("minimap", {
     conflicts = { "SexyMap", "ElvUI" },
 })
 ns.MinimapMod = M
+
+-- MinimapCluster as a layout item (the item "minimap"). Edit Mode anchors it in ApplySystemAnchor (no managed frame: the
+-- right action bars follow it, it does not follow them); a post-hook of that puts the own anchor back. The cluster is
+-- scaled itself (SetScaleBase): Edit Mode's own minimap size scales the container inside it (SetEditModeScale), never the
+-- cluster, and the own frames follow the effective scale of the map (MM.Rescale).
+MM.system = ns.Systems.New({
+    id = "minimap", title = L("Minimap", "Minimap"), group = "interface",
+    place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = 0 }, -- where Blizzard's layouts put it
+    size = { 256, 256 }, measure = { w = true, h = true }, scalable = true, corner = "TOPRIGHT",
+    path = "modules.minimap.moveInLayout",
+    find = function() return _G.MinimapCluster end,
+    hooks = { { target = function() return _G.MinimapCluster end, name = "ApplySystemAnchor" } },
+    after = function() MM.Rescale() end,
+})
 
 local ZONE_EVENTS = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }
 
@@ -110,13 +127,16 @@ function M:OnEnable()
     end)
     self:On("ZUI_SCALE_CHANGED", MM.Rescale)
     self:On("UI_SCALE_CHANGED", MM.Rescale)
+    MM.system.Enable()
 end
 
 -- The zone text mode only moves the zone bar; every other setting goes through the Blizzard part, which touches only the
 -- frames whose state changes.
 function M:OnSettings(path)
     local ok, err
-    if path == "modules.minimap.zoneText" then
+    if path == "modules.minimap.moveInLayout" then
+        return -- the layout system follows it (Layout/Systems.lua)
+    elseif path == "modules.minimap.zoneText" then
         ok, err = pcall(MM.LayoutZone)
     else
         ok, err = pcall(MM.Apply)

@@ -22,6 +22,8 @@ ns.SkinsMod = M
 
 function M:OnEnable()
     SK.SetupAll()
+    SK.trackerSystem.Enable()
+    SK.meterSystem.Enable()
     self:On("ZUI_SCALE_CHANGED", Kit.Rescale)
     self:On("UI_SCALE_CHANGED", Kit.Rescale)
 end
@@ -34,6 +36,8 @@ function M:OnSettings(path)
             for _, area in ipairs(SK.AREAS) do
                 SK.Refresh(area)
             end
+        elseif key == "trackerLayout" or key == "damagemeterLayout" then
+            return -- the layout systems follow them (Layout/Systems.lua)
         elseif key == "trackerBackground" then
             SK.TrackerBackground()
         elseif key == "micromenuPanel" then

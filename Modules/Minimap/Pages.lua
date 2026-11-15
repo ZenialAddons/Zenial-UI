@@ -12,9 +12,13 @@ Schema.Page({ id = "minimap", order = 100, icon = "minimap", module = "minimap",
 Schema.Add("minimap", {
     { type = "text",
         text = function()
-            return L("Position und Größe der Minimap stellst du im Bearbeitungsmodus von WoW ein.",
-                "Set the position and size of the minimap in WoW's Edit Mode.")
+            return L("Position und Skalierung der Minimap stellst du im Layout-Editor von ZENIAL UI ein.",
+                "Set the position and scale of the minimap in ZENIAL UI's layout editor.")
         end },
+    { type = "toggle", path = "modules.minimap.moveInLayout", protected = true,
+        label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
+        desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+            "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     { type = "header", label = L("Form und Rahmen", "Shape and frame") },
     { type = "select", path = "modules.minimap.shape", values = MM.SHAPES,
         label = L("Form", "Shape") },

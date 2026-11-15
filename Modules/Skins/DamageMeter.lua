@@ -11,8 +11,9 @@ local type, pairs, ipairs, tostring = type, pairs, ipairs, tostring
 -- restyled where it is: the bars get the bar texture of the theme (Blizzard keeps the bar colour, the area never sets one),
 -- the entry texts the design font, the window a ZenialUI panel behind it with the client's art transparent and a hairline
 -- under the header. The values of the entries are secret in combat: the area never reads, compares or formats them, it only
--- changes how the regions look after the client has filled them. Position, size, visibility and the number format stay
--- the client's (Edit Mode).
+-- changes how the regions look after the client has filled them. Size, visibility and the number format stay the
+-- client's (Edit Mode). The position and the scale of the meter (window 1 fills it) are a layout item of their own
+-- ("damagemeter"), independent of the skin (see the end of this file); the windows 2 and 3 float free and stay Blizzard's.
 --
 -- Hook points: the window resolves self:InitEntry at call time for every entry it fills (also its LocalPlayerEntry), so a
 -- post-hook on the window sees every entry after Blizzard filled it; the entries of the source window are filled by an
@@ -367,4 +368,19 @@ SK.Register(AREA, {
     Install = install,
     Apply = defer,
     Restore = restore,
+})
+
+-- Position -----------------------------------------------------------------------------------------------------------------
+
+-- DamageMeter (the Edit Mode system, window 1 fills it: DamageMeterMixin:SetupSessionWindow anchors it to the meter) is a
+-- layout item of its own: position and scale only. Edit Mode anchors the meter in ApplySystemAnchor only; a post-hook of
+-- it puts the own anchor back (Layout/Systems.lua). Width, height and the other options stay in Edit Mode's settings; the
+-- windows 2 and 3 are free-floating windows of Blizzard. The meter's addon loads on demand: the system tries again then.
+SK.meterSystem = ns.Systems.New({
+    id = "damagemeter", title = SK.TITLES.damagemeter, group = "interface",
+    place = { point = "BOTTOMRIGHT", anchor = "screen", x = -264, y = 125 }, -- above the bag bar, left of the tooltip
+    size = { 400, 200 }, measure = { w = true, h = true }, scalable = true, corner = "TOPLEFT",
+    path = "modules.skins.damagemeterLayout",
+    find = function() return _G.DamageMeter end,
+    hooks = { { target = function() return _G.DamageMeter end, name = "ApplySystemAnchor" } },
 })

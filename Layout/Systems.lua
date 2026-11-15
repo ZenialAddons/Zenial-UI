@@ -1,0 +1,353 @@
+local ADDON, ns = ...
+
+local C, E, DB = ns.C, ns.E, ns.DB
+
+-- A Blizzard Edit Mode system as a layout item of ZenialUI (the minimap, the quest tracker, the damage meter). The
+-- frame stays Blizzard's own; ZenialUI only positions it, and scales it where the system allows it: a layout item with
+-- a holder, and the frame anchored to that holder, out of combat. The totem bar (Modules/ActionBars/TotemBar.lua) is the
+-- pattern. The rules, all of them mandatory:
+--  - A system frame has SetPoint, ClearAllPoints and SetScale as Edit Mode's overrides (they write Edit Mode's state and
+--    would taint it from addon code). Only the originals it keeps are used: SetPointBase, ClearAllPointsBase and
+--    SetScaleBase (Blizzard_EditMode/Shared/EditModeSystemTemplates.lua, EditModeSystemMixin:OnSystemLoad). A frame that
+--    lacks one of them is left alone, and the reason is logged once.
+--  - ApplySystemAnchor and every Layout method of Blizzard are NEVER called from here, and nothing is written on a
+--    Blizzard frame (no field, no parent, no show or hide).
+--  - Blizzard anchors the frame again in its own functions (ApplySystemAnchor of Edit Mode, and for a managed frame the
+--    functions of its container). A post-hook of each (`spec.hooks`) only puts the own anchor back, after combat when it
+--    happens in one, and first remembers the points Blizzard gave the frame.
+--  - The points (and the scale) the frame had before ZenialUI took it, or the latest ones Blizzard gave it since, are
+--    put back with the Base methods when the element goes off.
+--  - Everything is guarded with its own breaker key per system.
+-- A system is described by
+--   id        the layout item id and the name of the system
+--   key       the prefix of the breaker keys (default "systems.<id>")
+--   title     the name in the layout editor
+--   group     the group of the layout item (default "interface")
+--   place     the default place { point, anchor, x, y }
+--   size      the placeholder size { w, h } while the frame is hidden, missing or has no size
+--   measure   { w = true, h = true }: which sides of the placeholder follow the frame (the others stay as in `size`)
+--   scalable  the item can be scaled (the frame then gets SetScaleBase)
+--   corner    the point of the frame that hangs on the same point of the holder (default "TOPLEFT")
+--   find      function() -> the frame (the frame may appear later: a load on demand addon, the first show)
+--   path      the setting that switches the system on (modules.<module>.<option>, a boolean)
+--   hooks     { { target = function() -> table, name = "Function" }, ... }: post-hooks that put the anchor back
+--   after     function(frame, owned): after the frame was anchored or given back (optional)
+-- The module that owns the setting calls system.Enable() from its OnEnable; the system follows the setting after that.
+
+local Systems = { list = {}, byId = {} }
+ns.Systems = Systems
+
+local function plain(v)
+    return type(v) == "number" and not C.secret(v)
+end
+
+local function readPoints(frame)
+    local points = {}
+    for i = 1, frame:GetNumPoints() do
+        local point, relativeTo, relativePoint, x, y = frame:GetPoint(i)
+        points[i] = { point, relativeTo, relativePoint, x, y }
+    end
+    return points
+end
+
+local function restore(frame, points, scale, scalable)
+    if scalable and scale then
+        frame:SetScaleBase(scale)
+    end
+    frame:ClearAllPointsBase()
+    for i = 1, #points do
+        local p = points[i]
+        frame:SetPointBase(p[1], p[2], p[3], p[4], p[5])
+    end
+    return true
+end
+
+function Systems.New(spec)
+    assert(type(spec) == "table" and type(spec.id) == "string" and spec.id ~= "", "invalid system")
+    assert(Systems.byId[spec.id] == nil, "system registered twice: " .. spec.id)
+    local id = spec.id
+    local key = spec.key or ("systems." .. id)
+    local corner = spec.corner or "TOPLEFT"
+    local scalable = spec.scalable == true
+    local measureSides = spec.measure or {}
+    local defaultW, defaultH = spec.size[1], spec.size[2]
+    local taskKey = "zui_sys_" .. id
+
+    local s = { id = id, spec = spec, on = false, active = false, complete = false }
+    local hooked = {}
+    local savedScale  -- the scale the frame had before ZenialUI set one (only for a scalable system)
+    local savedPoints -- its points then, or the latest Blizzard gave it since
+    local noted = false
+    local w, h = defaultW, defaultH
+
+    local function frame()
+        local f = C.guard(key .. ".find", spec.find)
+        return type(f) == "table" and f or nil
+    end
+
+    local function wanted()
+        if not s.on or not DB.profile then
+            return false
+        end
+        return DB.Get(spec.path) == true
+    end
+
+    local function hasBase(f)
+        return type(f.ClearAllPointsBase) == "function" and type(f.SetPointBase) == "function"
+            and (not scalable or type(f.SetScaleBase) == "function")
+    end
+
+    -- The size the holder reports to the layout: the frame's own where it follows the frame, else the placeholder size.
+    local function measure(f)
+        local mw, mh = defaultW, defaultH
+        if f then
+            if measureSides.w then
+                local v = f:GetWidth()
+                if plain(v) and v > 1 then
+                    mw = v
+                end
+            end
+            if measureSides.h then
+                local v = f:GetHeight()
+                if plain(v) and v > 1 then
+                    mh = v
+                end
+            end
+        end
+        return mw, mh
+    end
+
+    local function layoutSpec(lw, lh)
+        local place = spec.place
+        return {
+            title = spec.title, group = spec.group or "interface", size = { lw, lh },
+            default = { point = place.point, anchor = place.anchor, x = place.x, y = place.y },
+            scalable = scalable, protected = true,
+        }
+    end
+
+    -- The scale that gives the frame the size of its holder on the screen.
+    local function targetScale(f)
+        local own, base = s.holder:GetEffectiveScale(), (f:GetParent() or UIParent):GetEffectiveScale()
+        if plain(own) and plain(base) and own > 0 and base > 0 then
+            return own / base
+        end
+        local scale = select(7, ns.Layout.Get(id))
+        return plain(scale) and scale or 1
+    end
+
+    local function ours(points)
+        return points[1] ~= nil and points[1][2] == s.holder
+    end
+
+    local function done(f, owned)
+        if spec.after then
+            C.guard(key .. ".after", spec.after, f, owned)
+        end
+    end
+
+    -- Anchors the frame to the holder with the originals of Edit Mode's overrides. Out of combat only.
+    local function anchor()
+        local f = frame()
+        if not f or not s.holder then
+            return false
+        end
+        if not hasBase(f) then
+            if not noted then
+                noted = true
+                C.LogFailure(key .. ".base", id .. " has no SetPointBase, ClearAllPointsBase or SetScaleBase")
+            end
+            return false
+        end
+        if savedPoints == nil then
+            savedPoints = readPoints(f)
+            savedScale = scalable and f:GetScale() or false
+        end
+        if scalable then
+            f:SetScaleBase(targetScale(f))
+        end
+        f:ClearAllPointsBase()
+        f:SetPointBase(corner, s.holder, corner, 0, 0)
+        done(f, true)
+        return true
+    end
+
+    local function reapply()
+        if s.active then
+            C.guard(key .. ".anchor", anchor)
+        end
+    end
+
+    -- Blizzard put the frame somewhere: back to the holder, after combat when it happens in one. Where Blizzard put it is
+    -- remembered first (reading is allowed in combat). A frame that still hangs on the holder is left as it is.
+    local function moved()
+        if not s.active then
+            return
+        end
+        if savedPoints == nil then
+            -- not taken yet (the frame was missing, or Blizzard acted before the first anchor): try again
+            if not s.complete then
+                s.Refresh()
+            end
+            return
+        end
+        local f = frame()
+        if f then
+            local points = C.guard(key .. ".read", readPoints, f)
+            if points and #points > 0 then
+                if ours(points) then
+                    return
+                end
+                savedPoints = points
+            end
+        end
+        E.AfterCombat(taskKey .. "_moved", reapply)
+    end
+
+    local function install()
+        local all = true
+        if type(_G.hooksecurefunc) ~= "function" then
+            return false
+        end
+        for i, entry in ipairs(spec.hooks or {}) do
+            if not hooked[i] then
+                local target = C.guard(key .. ".target." .. i, entry.target)
+                if type(target) == "table" and type(target[entry.name]) == "function" then
+                    hooked[i] = C.guard(key .. ".hook." .. i, function()
+                        _G.hooksecurefunc(target, entry.name, moved)
+                        return true
+                    end) == true
+                end
+            end
+            if not hooked[i] then
+                all = false
+            end
+        end
+        return all
+    end
+
+    -- Takes the frame back to Blizzard's points (and scale). Out of combat only.
+    local function release()
+        if not s.active then
+            return
+        end
+        s.active, s.complete = false, false
+        local f = frame()
+        if f and savedPoints ~= nil and type(f.ClearAllPointsBase) == "function" and type(f.SetPointBase) == "function"
+            and (not scalable or type(f.SetScaleBase) == "function") then
+            C.guard(key .. ".restore", restore, f, savedPoints, savedScale, scalable)
+            done(f, false)
+        end
+        savedScale, savedPoints = nil, nil
+    end
+
+    -- Brings the frame in line with the setting. Out of combat only.
+    local function refresh()
+        if not wanted() then
+            release()
+            return
+        end
+        local f = frame()
+        if not s.holder then
+            w, h = measure(f)
+            s.holder = ns.Layout.Register(id, layoutSpec(w, h))
+        end
+        s.active = true
+        local hooksOk = install()
+        local placed = f ~= nil and C.guard(key .. ".anchor", anchor) == true
+        s.complete = placed and hooksOk
+    end
+
+    -- Out of combat only: the holder or the frame changed its size or its place.
+    local function relayout()
+        if not s.active then
+            return
+        end
+        local f = frame()
+        if not f then
+            return
+        end
+        local mw, mh = measure(f)
+        if mw ~= w or mh ~= h then
+            w, h = mw, mh
+            ns.Layout.Register(id, layoutSpec(w, h))
+        end
+        if s.complete then
+            reapply()
+        else
+            C.guard(key .. ".refresh", refresh)
+        end
+    end
+
+    function s.Refresh()
+        E.AfterCombat(taskKey, function()
+            C.guard(key .. ".refresh", refresh)
+        end)
+    end
+
+    function s.Relayout()
+        if s.active then
+            E.AfterCombat(taskKey .. "_layout", function()
+                C.guard(key .. ".relayout", relayout)
+            end)
+        end
+    end
+
+    -- The owning module runs: the system follows its setting from now on.
+    function s.Enable()
+        s.on = true
+        s.Refresh()
+    end
+
+    s.wanted = wanted
+
+    Systems.list[#Systems.list + 1] = s
+    Systems.byId[id] = s
+    return s
+end
+
+function Systems.Get(id)
+    return Systems.byId[id]
+end
+
+-- Events ---------------------------------------------------------------------------------------------------------------------------
+
+-- A frame that loads on demand or shows up late: every system that has not finished tries again.
+local function retry()
+    for i = 1, #Systems.list do
+        local s = Systems.list[i]
+        if s.on and not s.complete then
+            s.Refresh()
+        end
+    end
+end
+
+local function refreshAll()
+    for i = 1, #Systems.list do
+        if Systems.list[i].on then
+            Systems.list[i].Refresh()
+        end
+    end
+end
+
+local function relayoutAll()
+    for i = 1, #Systems.list do
+        Systems.list[i].Relayout()
+    end
+end
+
+E.On("ADDON_LOADED", retry, "systems")
+E.On("PLAYER_ENTERING_WORLD", retry, "systems")
+E.On("PLAYER_ENTERING_WORLD", relayoutAll, "systems")
+E.On("ZUI_PROFILE_CHANGED", refreshAll, "systems")
+E.On("ZUI_LAYOUT_CHANGED", relayoutAll, "systems")
+E.On("ZUI_SCALE_CHANGED", relayoutAll, "systems")
+E.On("UI_SCALE_CHANGED", relayoutAll, "systems")
+E.On("ZUI_SETTING_CHANGED", function(_, path)
+    for i = 1, #Systems.list do
+        local s = Systems.list[i]
+        if s.on and s.spec.path == path then
+            s.Refresh()
+        end
+    end
+end, "systems")

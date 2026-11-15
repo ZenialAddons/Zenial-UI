@@ -12,6 +12,25 @@ local type, pairs, ipairs = type, pairs, ipairs
 -- never read or touched: only the block's header text, its lines and the progress bars are.
 local AREA = "tracker"
 
+-- The position of the tracker is a layout item of its own ("tracker"), independent of the skin: ObjectiveTrackerFrame
+-- is an Edit Mode system and a right managed frame (Blizzard_ObjectiveTracker.xml: RightManagedFrameTemplate,
+-- EditModeObjectiveTrackerSystemTemplate). In the default position the managed container puts it below the minimap
+-- (ManagedFrameContainerMixin:UpdateFrame, and the Layout of the container); Edit Mode anchors it in ApplySystemAnchor.
+-- A post-hook of each puts the own anchor back (Layout/Systems.lua). The parent stays the container, the height stays
+-- Blizzard's (ObjectiveTrackerContainerMixin:UpdateHeight), the scale stays 1: position only.
+SK.trackerSystem = ns.Systems.New({
+    id = "tracker", title = SK.TITLES.tracker, group = "interface",
+    place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = -260 }, -- below the minimap, at the right edge
+    size = { 260, 320 }, measure = { w = true }, scalable = false, corner = "TOPRIGHT",
+    path = "modules.skins.trackerLayout",
+    find = function() return _G.ObjectiveTrackerFrame end,
+    hooks = {
+        { target = function() return _G.ObjectiveTrackerFrame end, name = "ApplySystemAnchor" },
+        { target = function() return _G.RightManagedFrameContainer end, name = "UpdateFrame" },
+        { target = function() return _G.RightManagedFrameContainer end, name = "Layout" },
+    },
+})
+
 -- Manager.lua (ObjectiveTrackerManager:Init): the modules of the tracker, global frames
 local MODULES = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker", "CampaignQuestObjectiveTracker",
     "QuestObjectiveTracker", "AdventureObjectiveTracker", "AchievementObjectiveTracker",

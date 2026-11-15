@@ -3,8 +3,9 @@ local ADDON, ns = ...
 local DB, D, L = ns.DB, ns.D, ns.L
 
 -- Shared base of the minimap module (modules.minimap): defaults and the state the other files share. The module
--- restyles Blizzard's minimap; it never moves, scales or re-parents MinimapCluster or Minimap, so the position and the
--- size stay what the client's Edit Mode says.
+-- restyles Blizzard's minimap in place and never re-parents MinimapCluster or Minimap. The cluster's position (and its
+-- scale) is a layout item of ZenialUI while moveInLayout is on (Module.lua, Layout/Systems.lua); the size the client's
+-- Edit Mode gives the map stays Blizzard's.
 local MM = {
     -- the client's own round mask, set by its camelot skin (Blizzard_Minimap/Camelot/Skin.lua, "generic-mask" atlas);
     -- the square map uses the plain white texture
@@ -22,6 +23,7 @@ MM.defaults = {
     hideZoom = true,
     hideCalendar = false,
     hideTracking = false,
+    moveInLayout = true,
 }
 
 DB.RegisterDefaults("modules.minimap", MM.defaults)

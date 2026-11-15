@@ -7,7 +7,9 @@ local ipairs = ipairs
 -- Shared base of the skins module (modules.skins): defaults, the registry of its areas and the helpers every area
 -- uses. The module restyles Blizzard's quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and
 -- bag window. Rules for all
--- of them: restyle, never rebuild or move; post-hooks only; no Blizzard function is called to change state; every
+-- of them: restyle, never rebuild or move; post-hooks only (the one exception is the position of the quest tracker and
+-- the damage meter: two layout items of Layout/Systems.lua, switched by trackerLayout and damagemeterLayout, independent
+-- of the switches of the areas); no Blizzard function is called to change state; every
 -- step is guarded. Each area has its own switch and its own circuit breaker (the guard key "skins.<area>"): when it
 -- trips, only that area stops, and the failure log of the diagnostics page names it.
 local SK = {
@@ -19,6 +21,8 @@ ns.Skins = SK
 SK.defaults = {
     tracker = true,
     trackerBackground = false,
+    trackerLayout = true,
+    damagemeterLayout = true,
     micromenu = true,
     micromenuPanel = true,
     loot = true,

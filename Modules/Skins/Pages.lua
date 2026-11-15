@@ -17,13 +17,19 @@ end
 Schema.Add("skins", {
     { type = "text",
         text = function()
-            return L("Position und Größe dieser Fenster stellst du im Bearbeitungsmodus von WoW ein.",
-                "Set the position and size of these windows in WoW's Edit Mode.")
+            return L("Die Größe dieser Fenster stellst du im Bearbeitungsmodus von WoW ein, die Position von Questtracker "
+                .. "und Schadensmesser im Layout-Editor von ZENIAL UI.",
+                "Set the size of these windows in WoW's Edit Mode, the position of the quest tracker and the damage meter "
+                .. "in ZENIAL UI's layout editor.")
         end },
     { type = "header", label = SK.TITLES.tracker },
     { type = "toggle", path = "modules.skins.tracker",
         label = L("Questtracker gestalten", "Restyle the quest tracker"),
         desc = L("Die Gegenstandsschaltflächen bleiben unverändert.", "The item buttons stay as they are.") },
+    { type = "toggle", path = "modules.skins.trackerLayout", protected = true,
+        label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
+        desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+            "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     { type = "toggle", path = "modules.skins.trackerBackground",
         label = L("Hintergrundfläche", "Background panel"),
         desc = L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.") },
@@ -58,8 +64,12 @@ Schema.Add("skins", {
     { type = "header", label = SK.TITLES.damagemeter },
     { type = "toggle", path = "modules.skins.damagemeter",
         label = L("Schadensmesser gestalten", "Restyle the damage meter"),
-        desc = L("Zahlen, Farben, Position und Größe bleiben bei Blizzard.",
-            "Numbers, colours, position and size stay with Blizzard.") },
+        desc = L("Zahlen, Farben und Größe bleiben bei Blizzard.",
+            "Numbers, colours and size stay with Blizzard.") },
+    { type = "toggle", path = "modules.skins.damagemeterLayout", protected = true,
+        label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
+        desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+            "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     { type = "toggle", path = "modules.skins.damagemeterBars",
         label = L("Leistenstil des Themes", "Theme bar style"),
         desc = L("Die Farben der Leisten bleiben bei Blizzard.", "The bar colours stay with Blizzard.") },

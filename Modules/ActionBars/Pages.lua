@@ -181,8 +181,8 @@ local function totemControls()
         { type = "header", label = L("Totemleiste", "Totem bar") },
         { type = "toggle", path = "modules.actionbars.totembar.enabled", protected = true,
             label = L("Totemleiste im Layout verschieben", "Move the totem bar in the layout"),
-            desc = L("Ist die Option aus, bleibt die Totemleiste an Blizzards Position.",
-                "While it is off, the totem bar stays at Blizzard's position.") },
+            desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+                "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     }
 end
 
