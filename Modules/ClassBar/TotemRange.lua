@@ -326,7 +326,8 @@ local function learnOnce(slot)
     run.tries[slot] = run.tries[slot] - 1
     local name = run.name[slot]
     local have, current, icon, spell = readSlot(slot)
-    if have ~= true or current ~= name then
+    -- a totem slot can be secret on its own (the documentation allows "always secret" slots): test before comparing
+    if secret(have) or have ~= true or not plainString(current) or current ~= name then
         return
     end
     for i = 1, #auras do
