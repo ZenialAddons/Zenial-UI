@@ -323,6 +323,9 @@ function CD.ProcsReconcile()
         end
     end
     local step = cfg.size + cfg.spacing
+    -- while the tracked boosts hold the middle (CD.Tracked, the client's own container), the icons grow to the left of it
+    local tracked = CD.Tracked
+    local left = type(tracked) == "table" and tracked.Place(cfg) == true
     for i = 1, n do
         local id = want[i]
         local icon = P.byId[id] or acquire(id, cfg)
@@ -340,7 +343,7 @@ function CD.ProcsReconcile()
             Anim.fade(icon, target, target == 0 and HINT_FADE or APPEAR_SECONDS)
         end
         icon:ClearAllPoints()
-        icon:SetPoint("CENTER", P.content, "CENTER", (i - (n + 1) / 2) * step, 0)
+        icon:SetPoint("CENTER", P.content, "CENTER", left and -i * step or (i - (n + 1) / 2) * step, 0)
         showName(icon, id, isLit)
         -- a held icon plays the recipe of its kind once, the first time it shows
         if target == HELD_ALPHA then
@@ -607,10 +610,16 @@ function CD.ProcsStart()
     if P.content then
         P.content:Show()
     end
+    if CD.Tracked then
+        CD.Tracked.Start()
+    end
 end
 
 function CD.ProcsStop()
     P.on = false
+    if CD.Tracked then
+        CD.Tracked.Stop()
+    end
     wipe(P.ids)
     wipe(P.hints)
     if P.content then

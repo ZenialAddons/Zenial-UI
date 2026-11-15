@@ -82,6 +82,9 @@ local function setFont(fs, size)
     end
 end
 
+-- Shared with the tracked boosts of the alert row (Cooldowns/Tracked.lua), which style their buttons the same way.
+Auras.ContainerText, Auras.ContainerFont = newText, setFont
+
 local function flowDirection(name, fallback)
     local util = _G.AnchorUtil
     local enum = type(util) == "table" and util.FlowDirection

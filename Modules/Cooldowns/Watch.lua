@@ -24,6 +24,12 @@ local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
 --                                           at = running number }          (at most MAX_RECORDS per tree)
 --   DB.Char().notify.seq              = the last number handed out
 -- A confirmed duration needs three observations that agree; without one there is no reset notification (Alerts.lua).
+--
+-- Tracked stat boosts (N-05b): the entries of the cooldown manager's categories TrackedBuff and TrackedBar the player knows
+-- (W.Tracked). Whether one is a short-lived boost (a proc) or a lasting one (a shield, a totem or weapon boost) is learned
+-- from the player's own auras, out of combat only (W.ScanTracked), and stored account-wide:
+--   tracked[CLASS][spellID] = "short" (shorter than LONG_SECONDS) | "long" (permanent or at least that long)
+-- "short" is final once seen; "long" turns "short" when a short one is seen later. Unknown entries count as procs.
 
 local W = {}
 CD.Watch = W
@@ -34,12 +40,18 @@ W.MAX_RECORDS = 60
 local MAX_SECONDS = 86400
 
 local VIEWER_CATEGORIES = { "Essential", "Utility" }
-local VIEWER_FALLBACK = { Essential = 0, Utility = 1 }
+local VIEWER_FALLBACK = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3 }
+local TRACKED_CATEGORIES = { "TrackedBuff", "TrackedBar" }
+local LONG_SECONDS = 60       -- an aura at least this long (or permanent) is not a proc
+local MAX_TRACKED_KINDS = 80  -- stored kinds per class
 
 local set = {}          -- spell id -> source; the override and base ids of one entry both answer
 local entries = {}      -- { id =, source = } once per ability
 local ids = {}          -- the same ids as a plain array
 local built = false
+local tracked = {}          -- { { spellID =, ids = {}, name =, icon = }, ... } tracked boosts of the class, by name
+local trackedSig = ""       -- what `tracked` is made of; a change goes out as ZUI_WATCH_CHANGED
+local trackedBuilt = false
 
 -- Learned durations ---------------------------------------------------------------------------------------------------------
 
@@ -375,15 +387,28 @@ function W.RecordProc(id)
     return isNew
 end
 
--- { { spellID =, name =, icon = }, ... } sorted by name: the spells a proc was seen for, that the player still knows.
+-- { { spellID =, name =, icon = }, ... } sorted by name: the spells a proc was seen for, that the player still knows, and
+-- the tracked boosts that are not known to be lasting (W.Tracked).
 function W.Procs()
     local class = CD.Class()
     local procs = class and classTable("procs", class, false)
     local out = {}
-    if procs and running() then
-        for id, v in pairs(procs) do
-            if validProc(id, v) and CD.Known(id) then
-                out[#out + 1] = { spellID = id, name = nameOf(id), icon = iconOf(id) }
+    if running() then
+        local seen = {}
+        if procs then
+            for id, v in pairs(procs) do
+                if validProc(id, v) and CD.Known(id) then
+                    seen[id] = true
+                    out[#out + 1] = { spellID = id, name = nameOf(id), icon = iconOf(id) }
+                end
+            end
+        end
+        local list = W.Tracked()
+        for i = 1, #list do
+            local e = list[i]
+            if not seen[e.spellID] and W.TrackedKind(e.spellID) ~= "long" then
+                seen[e.spellID] = true
+                out[#out + 1] = { spellID = e.spellID, name = e.name, icon = e.icon }
             end
         end
     end
@@ -466,6 +491,54 @@ local function collectClient(newSet, newEntries)
     end
 end
 
+-- The tracked boosts of the client (categories TrackedBuff and TrackedBar): known, visible entries with every spell id they
+-- answer to (the entry's own, its override and the linked ones). Returns the list and its signature.
+local function collectTracked()
+    local out, sigs, byId = {}, {}, {}
+    local viewer = C_CooldownViewer
+    if type(viewer) ~= "table" or type(viewer.GetCooldownViewerCategorySet) ~= "function"
+        or type(viewer.GetCooldownViewerCooldownInfo) ~= "function" or not viewerAvailable(viewer) then
+        return out, ""
+    end
+    for _, name in ipairs(TRACKED_CATEGORIES) do
+        local okSet, list = pcall(viewer.GetCooldownViewerCategorySet, categoryValue(name), false)
+        if okSet and type(list) == "table" then
+            for i = 1, #list do
+                local okInfo, info = pcall(viewer.GetCooldownViewerCooldownInfo, list[i])
+                if okInfo and type(info) == "table" and info.isKnown == true and info.isInvisible ~= true then
+                    local base, override = info.spellID, info.overrideSpellID
+                    local shown = plainId(base) and base or (plainId(override) and override or nil)
+                    if shown and not byId[shown] then
+                        local ids, have = {}, {}
+                        local function take(id)
+                            if plainId(id) and not have[id] then
+                                have[id] = true
+                                ids[#ids + 1] = id
+                            end
+                        end
+                        take(base)
+                        take(override)
+                        local linked = info.linkedSpellIDs
+                        if type(linked) == "table" and not C.secret(linked) then
+                            for j = 1, #linked do
+                                take(linked[j])
+                            end
+                        end
+                        table.sort(ids)
+                        local entry = { spellID = shown, ids = ids, name = nameOf(shown), icon = iconOf(shown) }
+                        byId[shown] = entry
+                        out[#out + 1] = entry
+                        sigs[#sigs + 1] = shown .. ":" .. table.concat(ids, ",")
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, byName)
+    table.sort(sigs)
+    return out, table.concat(sigs, ";")
+end
+
 local function collectLearned(newSet, newEntries, class)
     local learned = classTable("learned", class, false)
     if not learned then
@@ -497,11 +570,13 @@ end
 function W.Refresh()
     local newSet, newEntries = {}, {}
     local class = CD.Class()
+    local newTracked, newSig = {}, ""
     if class then
         local ok, err = pcall(function()
             collectGroups(newSet, newEntries, class)
             collectClient(newSet, newEntries)
             collectLearned(newSet, newEntries, class)
+            newTracked, newSig = collectTracked()
         end)
         if not ok then
             C.LogFailure(CD.KEY_WATCH, err)
@@ -509,7 +584,15 @@ function W.Refresh()
         end
     end
     built = true
+    trackedBuilt = true
+    local trackedChanged = newSig ~= trackedSig
+    if trackedChanged then
+        tracked, trackedSig = newTracked, newSig
+    end
     if not differs(set, newSet) then
+        if trackedChanged then
+            E.Fire("ZUI_WATCH_CHANGED")
+        end
         return false
     end
     for id in pairs(set) do
@@ -564,4 +647,133 @@ function W.Clear()
         set[id] = nil
     end
     entries, ids, built = {}, {}, false
+    tracked, trackedSig, trackedBuilt = {}, "", false
+end
+
+-- Tracked boosts (N-05b) ---------------------------------------------------------------------------------------------------
+
+-- { { spellID =, ids = { ... }, name =, icon = }, ... } sorted by name, cached; renewed by W.Refresh (read only).
+function W.Tracked()
+    if not trackedBuilt then
+        W.Refresh()
+    end
+    return tracked
+end
+
+-- "short", "long" or nil (not seen yet) for a tracked boost.
+function W.TrackedKind(spellID)
+    local class = CD.Class()
+    local store = class and classTable("tracked", class, false)
+    local kind = store and store[spellID]
+    if kind == "short" or kind == "long" then
+        return kind
+    end
+    return nil
+end
+
+-- Counts of the tracked boosts for the probe: total, long, short, unknown.
+function W.TrackedStats()
+    local total, long, short = 0, 0, 0
+    for i = 1, #tracked do
+        total = total + 1
+        local kind = W.TrackedKind(tracked[i].spellID)
+        if kind == "long" then
+            long = long + 1
+        elseif kind == "short" then
+            short = short + 1
+        end
+    end
+    return total, long, short, total - long - short
+end
+
+-- Auras are secret right now (or cannot be told): nothing about them may be read.
+local function aurasRestricted()
+    local A = ns.Auras
+    if type(A) == "table" and type(A.Restricted) == "function" then
+        local ok, value = pcall(A.Restricted)
+        if ok then
+            return value == true
+        end
+    end
+    return C.inCombat()
+end
+
+local function pruneKinds(store, keep)
+    local count = 0
+    for _ in pairs(store) do
+        count = count + 1
+    end
+    if count <= MAX_TRACKED_KINDS then
+        return
+    end
+    for id in pairs(store) do
+        if not keep[id] then
+            store[id] = nil
+        end
+    end
+end
+
+-- Learns from the player's own auras whether tracked boosts are short or lasting. Out of combat and only while auras
+-- are readable; nothing else reads an aura. Returns true when a kind was stored (ZUI_WATCH_CHANGED goes out).
+function W.ScanTracked()
+    local class = CD.Class()
+    if not class or #tracked == 0 or C.fighting() or aurasRestricted() then
+        return false
+    end
+    local store = classTable("tracked", class, false)
+    local open = false
+    for i = 1, #tracked do
+        if not store or store[tracked[i].spellID] ~= "short" then
+            open = true
+            break
+        end
+    end
+    if not open then
+        return false
+    end
+    local api = C_UnitAuras
+    if type(api) ~= "table" or type(api.GetUnitAuras) ~= "function" then
+        return false
+    end
+    local okAuras, auras = pcall(api.GetUnitAuras, "player", "HELPFUL")
+    if not okAuras or type(auras) ~= "table" or C.secret(auras) then
+        return false
+    end
+    local byId = {}
+    for i = 1, #tracked do
+        local e = tracked[i]
+        for j = 1, #e.ids do
+            byId[e.ids[j]] = e
+        end
+    end
+    local found = {}
+    for i = 1, #auras do
+        local aura = auras[i]
+        if type(aura) == "table" and not C.secret(aura) then
+            local id, duration = aura.spellId, aura.duration
+            local entry = not C.secret(id) and type(id) == "number" and byId[id] or nil
+            if entry and found[entry.spellID] == nil and not C.secret(duration) and type(duration) == "number"
+                and duration == duration and duration >= 0 then
+                found[entry.spellID] = (duration == 0 or duration >= LONG_SECONDS) and "long" or "short"
+            end
+        end
+    end
+    local changed = false
+    for spellID, kind in pairs(found) do
+        local old = store and store[spellID]
+        if old ~= "short" and old ~= kind then
+            store = store or classTable("tracked", class, true)
+            store[spellID] = kind
+            changed = true
+        end
+    end
+    if changed then
+        local keep = {}
+        for i = 1, #tracked do
+            keep[tracked[i].spellID] = true
+        end
+        pruneKinds(store, keep)
+        E.Fire("ZUI_WATCH_CHANGED")
+    end
+    return changed
 end

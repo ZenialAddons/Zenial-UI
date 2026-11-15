@@ -1398,6 +1398,29 @@ local function ctxResetCounters(r)
     r:put("P-35.fewObservations", capped(few))
 end
 
+-- Group P-36: the tracked boosts of the alert row (kinds by the cooldown manager's lists, the client's container, the hook)
+local function ctxTracked(r)
+    local CD = ns.CD
+    local W = CD and CD.Watch
+    local T = CD and CD.Tracked
+    if type(W) ~= "table" or type(W.TrackedStats) ~= "function" or type(T) ~= "table" then
+        return r:put("P-36.state", "nomodule")
+    end
+    local ok, total, long, short, unknown = pcall(W.TrackedStats)
+    if not ok then
+        return r:put("P-36.entries", errValue(total))
+    end
+    r:put("P-36.entries", capped(total))
+    r:put("P-36.long", capped(long))
+    r:put("P-36.short", capped(short))
+    r:put("P-36.unknown", capped(unknown))
+    r:put("P-36.container", T.container ~= nil)
+    local stats = type(T.stats) == "table" and T.stats or {}
+    r:put("P-36.hookOk", capped(stats.hookOk))
+    r:put("P-36.hookFailed", capped(stats.hookFailed))
+    r:put("P-36.shown", capped(stats.shown))
+end
+
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }
 
 function Checks.NotifyContext(r)
@@ -1422,6 +1445,7 @@ function Checks.NotifyContext(r)
     r:group("P-33", ctxRangeEvents)
     r:group("P-34", ctxHitCounters)
     r:group("P-35", ctxResetCounters)
+    r:group("P-36", ctxTracked)
 end
 
 function Checks.Context(r)
