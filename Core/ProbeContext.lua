@@ -1398,7 +1398,7 @@ local function ctxResetCounters(r)
     r:put("P-35.fewObservations", capped(few))
 end
 
--- Group P-36: the tracked boosts of the alert row (kinds by the cooldown manager's lists, the client's container, the hook)
+-- Group P-36: the tracked boosts of the alert row (kinds by the cooldown manager's lists, the client's container)
 local function ctxTracked(r)
     local CD = ns.CD
     local W = CD and CD.Watch
@@ -1415,10 +1415,7 @@ local function ctxTracked(r)
     r:put("P-36.short", capped(short))
     r:put("P-36.unknown", capped(unknown))
     r:put("P-36.container", T.container ~= nil)
-    local stats = type(T.stats) == "table" and T.stats or {}
-    r:put("P-36.hookOk", capped(stats.hookOk))
-    r:put("P-36.hookFailed", capped(stats.hookFailed))
-    r:put("P-36.shown", capped(stats.shown))
+    r:put("P-36.failed", T.failed == true)
 end
 
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }

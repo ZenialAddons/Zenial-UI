@@ -20,10 +20,12 @@ local type, pairs, pcall = type, pairs, pcall
 --                the client flags a button as forbidden for addon code while auras are secret (see Auras/Container.lua), so
 --                later restyling waits until Auras.Restricted() is false. No shared breaker key: a refusal concerns one
 --                button.
---   Sound        an OnShow hook on every button plays the "proc" sound without a spell id (an attempt: whether the client
---                lets addons hook these buttons and shows them through Show/Hide is unconfirmed; T.stats counts it).
+--   Sound        none. Seen in the game: a script hooked on such a button (HookScript "OnShow") makes the client's own
+--                Button:SetShown fail ("Cannot be called with secrets due to existing script handlers"), which broke
+--                the whole container. So no script is ever set or hooked on these buttons, and a tracked boost shows
+--                without a sound: nothing in Lua learns that it appeared.
 
-local T = { stats = { hookOk = 0, hookFailed = 0, shown = 0 }, buttons = setmetatable({}, { __mode = "k" }),
+local T = { buttons = setmetatable({}, { __mode = "k" }),
     on = false, sig = "", dirty = false }
 CD.Tracked = T
 
@@ -216,22 +218,10 @@ local function styleOne(parts)
     return not parts.dirty
 end
 
-local function onShow()
-    local stats = T.stats
-    stats.shown = stats.shown + 1
-    CD.NotifyFire("proc", nil, nil, false)
-end
-
 -- initializeFrame callback: runs for every button the client creates, before it is flagged forbidden.
 local function buildButton(btn)
     local parts = { btn = btn, lines = {} }
     T.buttons[btn] = parts
-    local stats = T.stats
-    if pcall(btn.HookScript, btn, "OnShow", onShow) then
-        stats.hookOk = stats.hookOk + 1
-    else
-        stats.hookFailed = stats.hookFailed + 1
-    end
     styleOne(parts)
 end
 
