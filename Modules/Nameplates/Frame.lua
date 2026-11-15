@@ -149,9 +149,9 @@ end
 
 local BADGE = 14
 
--- The name sits centred above the bar. An elite, rare or boss unit puts its badge directly before the name: the name
--- then starts after the badge, left-aligned (the width of a name is never measured, so it cannot be centred around
--- the badge).
+-- The name sits centred above the bar. With the level shown it starts after the level, left-aligned. An elite, rare or
+-- boss unit puts its badge directly before the name: the name then starts after the badge, left-aligned (the width of
+-- a name is never measured, so it cannot be centred around the badge).
 function NP.PlaceName(P, w)
     w = w or clamp(NP.M.db.width, 120, 40, 400)
     local name = P.nameText
@@ -171,9 +171,15 @@ function NP.PlaceName(P, w)
         name:SetPoint("BOTTOMLEFT", badge, "BOTTOMRIGHT", px(2), 0)
         name:SetWidth(math.max(w - lead - BADGE - px(2), 20))
         name:SetJustifyH("LEFT")
+    elseif P.showLevel then
+        -- after the level, left-aligned, up to the right end of the bar: centred between two level widths the name
+        -- had room for a handful of letters
+        name:SetPoint("BOTTOMLEFT", P, "TOPLEFT", LEVEL_W, px(2))
+        name:SetWidth(math.max(w - LEVEL_W, 20))
+        name:SetJustifyH("LEFT")
     else
         name:SetPoint("BOTTOM", P, "TOP", 0, px(2))
-        name:SetWidth(P.showLevel and (w - 2 * LEVEL_W) or w)
+        name:SetWidth(w)
         name:SetJustifyH("CENTER")
     end
 end
