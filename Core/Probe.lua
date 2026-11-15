@@ -17,7 +17,7 @@ local REST_DELAY = 1
 local OWNER = "probe"
 
 local type, pairs, pcall = type, pairs, pcall
-local lower, match, format = string.lower, string.match, string.format
+local lower, match, format, sub = string.lower, string.match, string.format, string.sub
 
 local doneKeys = {} -- contexts already probed automatically in this session
 local pendingCombat, pendingRest = false, false
@@ -58,7 +58,8 @@ local function store()
     end
     if p.v ~= VERSION or type(p.contexts) ~= "table" then
         for key in pairs(p) do
-            if key ~= "ui" then -- measurements of the settings window (Config/WindowScroll.lua) are kept
+            if key ~= "ui" and key ~= "failures" and key ~= "broken" then
+                -- kept: measurements of the settings window (Config/WindowScroll.lua) and the saved failure log
                 p[key] = nil
             end
         end
@@ -139,6 +140,52 @@ function Probe.Clear()
         doneKeys[key] = nil
     end
 end
+
+-- Failure log -------------------------------------------------------------------------------------------------
+
+local MAX_SAVED_FAILURES = 40
+local MAX_ERR = 200
+
+-- The session's failure log (C.failures) and the keys the guard switched off, written into the saved data on logout
+-- and /reload so they can be sent. Deduplicated by key and message, newest last.
+local function saveFailures()
+    local p = store()
+    if not p then
+        return
+    end
+    local counts, last = {}, {}
+    local list = C.failures
+    for i = 1, #list do
+        local f = list[i]
+        local id = tostring(f.key) .. "|" .. sub(tostring(f.err), 1, MAX_ERR)
+        counts[id] = (counts[id] or 0) + 1
+        last[id] = i
+    end
+    local out = {}
+    for i = 1, #list do
+        local f = list[i]
+        local err = sub(tostring(f.err), 1, MAX_ERR)
+        local id = tostring(f.key) .. "|" .. err
+        if last[id] == i then
+            out[#out + 1] = { key = tostring(f.key), err = err, n = counts[id] }
+        end
+    end
+    while #out > MAX_SAVED_FAILURES do
+        table.remove(out, 1)
+    end
+    local broken = {}
+    for key, off in pairs(C.broken) do
+        if off == true then
+            broken[#broken + 1] = tostring(key)
+        end
+    end
+    table.sort(broken)
+    p.failures, p.broken = out, broken
+end
+
+E.On("PLAYER_LOGOUT", function()
+    pcall(saveFailures)
+end, "probeLogout")
 
 -- Automatic probing: events exist only while it is on --------------------------------------------------------
 

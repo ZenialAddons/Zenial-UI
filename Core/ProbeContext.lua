@@ -215,6 +215,19 @@ local function ctxAuras(r)
         auraCount(r, unit)
         auraDuration(r, unit, helpful)
     end
+    local secrets = _G.C_Secrets
+    if type(secrets) ~= "table" or type(secrets.ShouldAurasBeSecret) ~= "function" then
+        r:put("P-03.shouldAurasBeSecret", "missing")
+    else
+        local ok, value = pcall(secrets.ShouldAurasBeSecret)
+        if ok and isSecret(value) then
+            r:put("P-03.shouldAurasBeSecret", value)
+        elseif ok then
+            r:put("P-03.shouldAurasBeSecret", value == true)
+        else
+            r:put("P-03.shouldAurasBeSecret", errValue(value))
+        end
+    end
     local c = Checks.counters
     r:put("P-03.unitAuraCount", c.unitAura)
     r:put("P-03.lastAddedAurasSecret", c.lastAdded)

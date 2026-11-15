@@ -125,13 +125,25 @@ function D.bar(parent, opts)
     return bar
 end
 
--- Colours the fill, the background and the trail together. Secret colours (curve results) only reach the
--- fill; the derived colours need plain numbers.
+local function tintFill(bar, r, g, b)
+    local fill = bar:GetStatusBarTexture()
+    if fill then
+        fill:SetVertexColor(r, g, b, 1)
+    end
+    return fill ~= nil
+end
+
+-- Colours the fill, the background and the trail together. Secret colours (curve results) only reach the fill,
+-- through its texture: StatusBar:SetStatusBarColor refuses secret numbers, Texture:SetVertexColor takes them. The
+-- derived colours need plain numbers. Returns false when a secret colour could not be applied.
 function D.barColor(bar, r, g, b)
     if C.secret(r) or C.secret(g) or C.secret(b) then
         bar.zuiSecretColor = true
-        bar:SetStatusBarColor(r, g, b, 1)
-        return
+        return C.guard("bars.fillcolor", tintFill, bar, r, g, b) == true
+    end
+    if bar.zuiSecretColor then
+        -- no stale tint from a curve colour
+        C.guard("bars.fillcolor", tintFill, bar, 1, 1, 1)
     end
     bar.zuiSecretColor = nil
     local c = bar.zuiColor

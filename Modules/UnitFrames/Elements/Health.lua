@@ -61,8 +61,9 @@ local function paint(frame, r, g, b)
     end
 end
 
--- Gradient: a colour curve evaluated by the client from the health percentage. Unverified in game (P-06):
--- the result may be an opaque value that cannot be unpacked; then the guard trips and the class colour is used.
+-- Gradient: a colour curve evaluated by the client from the health percentage (P-06): the result is a readable
+-- table whose GetRGB components are secret in combat; D.barColor tints the fill texture with them. Should the
+-- result be opaque or the tint fail, the guard trips and the class colour is used.
 local curve
 
 local function healthCurve()
@@ -83,7 +84,9 @@ local function gradient(frame, unit)
     if not color or secret(color) then
         error("uf.healthcurve: the colour result cannot be unpacked")
     end
-    D.barColor(frame.zuiHealth, color:GetRGB())
+    if D.barColor(frame.zuiHealth, color:GetRGB()) == false then
+        error("uf.healthcurve: the colour cannot be applied")
+    end
     frame.zuiHr = nil
     return true
 end

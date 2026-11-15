@@ -20,7 +20,8 @@ Schema.Add("auras", {
         values = {
             { "auto", L("Automatisch", "Automatic") },
             { "container", L("Symbole des Spiels", "Game icons") },
-            { "icons", L("Eigene Symbole", "Own icons") },
+            { "icons", L("Eigene Symbole", "Own icons"),
+                L("Zeigt im Kampf nichts.", "Shows nothing in combat.") },
         } },
     { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.auras.pvpEmphasis",

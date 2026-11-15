@@ -8,7 +8,8 @@ local UnitExists = UnitExists
 -- The reusable aura display (ARCHITECTURE: later packages build group frame indicators and nameplate auras on
 -- it). One display shows the auras of one unit in one or more groups. Two paths run behind the same interface:
 --   A "container": the client's CustomAuraContainerTemplate (Container.lua); the client does everything.
---   B "icons":     a pool of D.icon frames filled from C_UnitAuras.GetUnitAuras; every aura field is secret.
+--   B "icons":     a pool of D.icon frames filled from C_UnitAuras.GetUnitAuras. While auras are restricted (in
+--                  combat) the getters raise for addon code (P-03): the rows stay hidden and nothing is read.
 -- Path A is taken when the client lets the addon create the container and the engine setting allows it.
 
 local Display = {}
@@ -127,19 +128,26 @@ local function fillGroups(d)
     return true
 end
 
--- A guard trip hides everything and keeps it hidden until a refresh outside the restrictions succeeds; nothing
--- stale is ever shown and nothing is remembered between refreshes.
+-- While auras are restricted the rows are hidden and the getters are not called (they raise for addon code, P-03);
+-- the refresh after the restriction ends (PLAYER_REGEN_ENABLED, ADDON_RESTRICTION_STATE_CHANGED) fills them again. A
+-- guard trip hides everything and keeps it hidden until a refresh outside the restrictions succeeds; nothing stale is
+-- ever shown and nothing is remembered between refreshes.
+local sawRestriction = false
+
 local function updateIcons(d)
     if not UnitExists(d.unit) then
         clearAll(d)
         return
     end
-    local limited = restricted()
-    if C.broken[READ] and not limited then
-        C.ResetGuard(READ)
-    end
-    if d.tripped and limited then
+    if restricted() then
+        sawRestriction = true
+        clearAll(d)
         return
+    end
+    if sawRestriction then
+        -- a restriction has ended: the reader gets another chance
+        sawRestriction = false
+        C.ResetGuard(READ)
     end
     if C.guard(READ, fillGroups, d) == true then
         d.tripped = false

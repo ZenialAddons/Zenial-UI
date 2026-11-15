@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, Pixel = ns.C, ns.D, ns.Pixel
+local C, D, E, Pixel = ns.C, ns.D, ns.E, ns.Pixel
 local MM = ns.MM
 
 local max, type = math.max, type
@@ -128,7 +128,14 @@ end
 function MM.ShowZone(shown)
     local zone = frames.zone
     if zone then
-        zone:SetShown(shown == true and MM.state.maskOk == true)
+        local on = shown == true and MM.state.maskOk == true
+        zone:SetShown(on)
+        if on then
+            -- Blizzard's zone text never stays next to the own bar
+            E.AfterCombat("zui_minimap_art", function()
+                MM.SyncArt(true)
+            end)
+        end
     end
 end
 

@@ -54,7 +54,12 @@ local function install()
         _G.hooksecurefunc(map, "SetMaskTexture", function(_, asset)
             if M.active and not MM.state.applying and asset ~= MM.Mask() then
                 E.AfterCombat("zui_minimap_mask", function()
-                    MM.state.maskOk = MM.ApplyMask()
+                    local ok = MM.ApplyMask()
+                    local changed = MM.state.maskOk ~= ok
+                    MM.state.maskOk = ok
+                    if changed then
+                        MM.SetOwn(ok)
+                    end
                 end)
             end
         end)

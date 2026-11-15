@@ -13,22 +13,29 @@ local type, ipairs = type, ipairs
 -- (the mask) works.
 local saved = setmetatable({}, { __mode = "k" })
 
+-- Reads never raise: a frame whose reads fail is remembered with what could be read (nothing to restore for the rest).
 local function remember(object)
     local rec = saved[object]
     if rec then
         return rec
     end
     rec = { alpha = 1, points = {} }
-    if type(object.GetAlpha) == "function" then
-        rec.alpha = object:GetAlpha()
-    end
-    if type(object.IsMouseEnabled) == "function" then
-        rec.mouse = object:IsMouseEnabled()
-    end
-    for i = 1, object:GetNumPoints() do
-        rec.points[i] = { object:GetPoint(i) }
-    end
     saved[object] = rec
+    pcall(function()
+        if type(object.GetAlpha) == "function" then
+            rec.alpha = object:GetAlpha()
+        end
+        if type(object.IsMouseEnabled) == "function" then
+            rec.mouse = object:IsMouseEnabled()
+        end
+    end)
+    pcall(function()
+        local points = {}
+        for i = 1, object:GetNumPoints() do
+            points[i] = { object:GetPoint(i) }
+        end
+        rec.points = points
+    end)
     return rec
 end
 
@@ -43,7 +50,7 @@ local function setMouse(object, on)
 end
 
 -- Hides (alpha 0, no mouse) or brings back (the saved alpha and mouse state) one frame; a frame already in the wanted
--- state is not touched. `name` is the circuit breaker group.
+-- state is not touched. `name` is the circuit breaker key of this one frame.
 local function hide(object, hidden, name)
     local rec = remember(object)
     if (rec.hidden == true) == hidden then
@@ -56,9 +63,19 @@ local function hide(object, hidden, name)
     end
 end
 
-local function hideAll(list, hidden, name)
-    for _, object in ipairs(list) do
+-- Every frame of a list has its own breaker key (`prefix.frameName`), so one bad frame never stops the others.
+local function hideOne(object, hidden, name)
+    if type(object) == "table" then
         hide(object, hidden, name)
+    end
+end
+
+local function hideAll(f, names, hidden, prefix)
+    for _, key in ipairs(names) do
+        local object = f[key]
+        if type(object) == "table" then
+            hide(object, hidden, prefix .. "." .. key)
+        end
     end
 end
 
@@ -93,16 +110,6 @@ local function frames()
         compass = _G.MinimapCompassTexture, underlay = _G.MinimapCompassTextureUnderlay,
         zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut,
     }
-end
-
-local function present(list)
-    local out = {}
-    for _, object in ipairs(list) do
-        if type(object) == "table" then
-            out[#out + 1] = object
-        end
-    end
-    return out
 end
 
 -- Mask --------------------------------------------------------------------------------------------------------------
@@ -165,8 +172,44 @@ end
 
 -- Blizzard's frame art: the compass ring and its underlay, the top border and the old zone text button (the own bar
 -- replaces it, including the click that opens the world map).
-local function artList(f)
-    return present({ f.compass, f.underlay, f.borderTop, f.zoneButton })
+local ART = { "compass", "underlay", "borderTop", "zoneButton" }
+
+-- The client sets the alpha of the zone text button again (zone changes, skin refreshes): while the module wants it
+-- hidden, the alpha goes back to 0. Installed once; the passed value is not read.
+local zoneHooked, zoneBusy = false, false
+
+local function watchZone(button)
+    if zoneHooked or type(button) ~= "table" or type(_G.hooksecurefunc) ~= "function" then
+        return
+    end
+    zoneHooked = true
+    C.guard("minimap.art.zoneHook", function()
+        _G.hooksecurefunc(button, "SetAlpha", function(self)
+            local rec = saved[self]
+            if zoneBusy or not rec or rec.hidden ~= true then
+                return
+            end
+            zoneBusy = true
+            pcall(self.SetAlpha, self, 0)
+            zoneBusy = false
+        end)
+        return true
+    end)
+end
+
+-- Blizzard's art follows the own frames in one place: hidden while they are in use, restored otherwise.
+function MM.SyncArt(own)
+    local f = frames()
+    if own then
+        watchZone(f.zoneButton)
+    end
+    hideAll(f, ART, own, "minimap.art")
+end
+
+-- The own frames and Blizzard's art in one step (every path that shows or removes the own frames comes here).
+function MM.SetOwn(ok)
+    MM.SetOwnShown(ok)
+    MM.ApplyBlizzard(ok)
 end
 
 -- A corner of the map keeps the indicator inside the round map as well: 14.6 % of the width is where a circle
@@ -212,11 +255,11 @@ end
 function MM.ApplyBlizzard(own)
     local f = frames()
     local cfg = MM.Cfg()
-    hideAll(artList(f), own, "minimap.art")
-    hideAll(present({ f.dial }), own and cfg.hideDial, "minimap.dial")
-    hideAll(present({ f.zoomIn, f.zoomOut }), own and cfg.hideZoom, "minimap.zoom")
-    hideAll(present({ f.calendar }), own and cfg.hideCalendar, "minimap.calendar")
-    hideAll(present({ f.tracking, f.trackingButton }), own and cfg.hideTracking, "minimap.tracking")
+    MM.SyncArt(own)
+    hideOne(f.dial, own and cfg.hideDial, "minimap.dial")
+    hideAll(f, { "zoomIn", "zoomOut" }, own and cfg.hideZoom, "minimap.zoom")
+    hideOne(f.calendar, own and cfg.hideCalendar, "minimap.calendar")
+    hideAll(f, { "tracking", "trackingButton" }, own and cfg.hideTracking, "minimap.tracking")
     indicators(f, own)
 end
 
@@ -232,7 +275,6 @@ function MM.Apply()
     E.AfterCombat("zui_minimap_apply", function()
         local ok = MM.ApplyMask()
         MM.state.maskOk = ok
-        MM.SetOwnShown(ok)
-        MM.ApplyBlizzard(ok)
+        MM.SetOwn(ok)
     end)
 end
