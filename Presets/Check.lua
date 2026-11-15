@@ -118,7 +118,7 @@ function Presets.Check(key, width, height, hudAspect, sizeStep, preset)
     if not style then
         return false, { "key:" .. tostring(key) }
     end
-    preset = preset or Presets.Get(key)
+    preset = preset or Presets.Get(key, width, height, hudAspect, sizeStep)
     local problems = {}
     local W, H, CW = Presets.Space(width, height, hudAspect, sizeStep)
     local hasRaid = preset.raid ~= nil and not preset.raid.hidden
@@ -143,7 +143,7 @@ end
 -- the left and right edge of the HUD canvas (0..1).
 function Presets.Schematic(key, width, height, hudAspect, sizeStep)
     local _, _, role = Presets.Parse(key)
-    local preset = Presets.Get(key)
+    local preset = Presets.Get(key, width, height, hudAspect, sizeStep)
     local out = {}
     local W, H, CW = Presets.Space(width, height, hudAspect, sizeStep)
     if not preset then

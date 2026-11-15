@@ -34,19 +34,11 @@ end
 local SPACES = { { 1920, 1200, 4 }, { 1920, 1200, 1 }, { 3840, 2160, 2 } }
 local EDGE, GAP = 660, 4 -- limit of the HUD half (the narrowest is 664) and the clearance to other items
 
--- The items at the screen edge (micro menu, bag bar) are placed from the screen's right edge, so how close they come
--- to the items around the centre depends on the width of the root in between the extremes, and the HUD aspect moves
--- the items at the HUD's edge: they are searched at every root shape (four screen shapes at the four size steps, with
--- every HUD aspect: the items at the HUD's edge move with it).
-local CORNER_SPACES = {}
-for _, shape in ipairs({ { 1920, 1080, { "full" } }, { 1920, 1200, { "16:9", "full" } },
-    { 3440, 1440, { "16:9", "21:9", "full" } }, { 5120, 1440, { "16:9", "21:9", "full" } } }) do
-    for step = 1, 4 do
-        for _, aspect in ipairs(shape[3]) do
-            CORNER_SPACES[#CORNER_SPACES + 1] = { shape[1], shape[2], step, aspect }
-        end
-    end
-end
+-- The items at the screen edge (bag bar, micro menu, damage meter) are placed from the screen's right edge, so how close
+-- they come to the items around the centre depends on the root: its width (the screen's aspect ratio and the size step)
+-- and the HUD aspect, which moves the items at the HUD's edge. So these three items are placed for ONE screen, the one
+-- in use (o.screen = { width, height, sizeStep, hudAspect }), and again when it changes (Presets.Refresh); everything
+-- else is the same on every screen.
 
 local function obstacles(L, o, shapes)
     local spaces = {}
@@ -122,10 +114,10 @@ end
 
 -- Micro menu and bag bar: bars of Blizzard's own buttons in the bottom right corner of the screen (anchor "screen", point
 -- BOTTOMRIGHT, so the place does not depend on the HUD). The first free spot from the corner: the lowest, then the one
--- nearest to the right edge, at the largest scale from `hi` down to `lo` (tenths) for which one exists within `rise` units
--- above the bottom (not below `y0`) and `xmax` units from the right edge. Free means inside the screen, clear of the reserved area, the minimap and
--- every visible item at the extreme root shapes. The candidates are the corner and the edges of what is already there.
--- Returns the entry (and records its rectangle) or nil.
+-- nearest to the right edge (not nearer than `xmin`, 8 by default), at the largest scale from `hi` down to `lo` (tenths) for
+-- which one exists within `rise` units above the bottom (not below `y0`) and `xmax` units from the right edge. Free means
+-- inside the screen, clear of the reserved area, the minimap and every visible item on the screen in use.
+-- The candidates are the corner and the edges of what is already there. Returns the entry (and records its rectangle) or nil.
 local function sortedUnique(list)
     table.sort(list)
     local out, last = {}, nil
@@ -200,7 +192,7 @@ local function nearestFree(rects, y, w, h, xmin, xmax)
     end
 end
 
-local function findCorner(corner, id, y0, rise, xmax, hi, lo)
+local function findCorner(corner, id, y0, rise, xmax, hi, lo, xmin)
     local w0, h0 = Presets.Size(id)
     local rects, narrowest = corner.rects, corner.narrowest
     local ys = { y0 }
@@ -214,10 +206,10 @@ local function findCorner(corner, id, y0, rise, xmax, hi, lo)
         for step = hi, lo, -1 do
             local scale = step / 10
             local w, h = w0 * scale, h0 * scale
-            local x = y + h <= corner.lowest and nearestFree(rects, y, w, h, 8, min(xmax, narrowest - w))
+            local x = y + h <= corner.lowest and nearestFree(rects, y, w, h, xmin or 8, min(xmax, narrowest - w))
             if x then
                 corner.add(x - GAP, x + w + GAP, y - GAP, y + h + GAP)
-                return { point = "BOTTOMRIGHT", anchor = "screen", x = -x, y = y, scale = scale }
+                return { point = "BOTTOMRIGHT", anchor = "screen", x = x == 0 and 0 or -x, y = y, scale = scale }
             end
         end
     end
@@ -480,34 +472,54 @@ local function place(o)
     L.totembar = findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 50)
         or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400)
         or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400, true)
-    -- micro menu and bag bar in the bottom right corner of the screen, the bag bar above the menu or left of it
-    local corner = newCorner(obstacles(L, o, CORNER_SPACES), o)
-    L.micromenu = findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 10, 8)
-        or findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 7, 5)
-        or findCorner(corner, "micromenu", 0, 1000, 4 * EDGE, 10, 5)
-    local menuY = L.micromenu and L.micromenu.y or 0
-    L.bagbar = findCorner(corner, "bagbar", menuY, 400, 480, 10, 8) or findCorner(corner, "bagbar", menuY, 400, 480, 7, 5)
-        or findCorner(corner, "bagbar", menuY, 400, 4 * EDGE, 10, 5)
-        or findCorner(corner, "bagbar", 0, 1000, 4 * EDGE, 10, 5)
+    -- The bag bar in the very bottom right corner of the screen and the micro menu directly above it, both at the screen
+    -- edge. Where the items around the centre reach into the corner on this screen: the first free spots from the
+    -- corner, the micro menu first and the bag bar above it or left of it.
+    local shapes = { o.screen }
+    local function cornerStack()
+        local c = newCorner(obstacles(L, o, shapes), o)
+        local bag = findCorner(c, "bagbar", 0, 0, 0, 10, 8, 0)
+        if bag then
+            local _, h = Presets.Size("bagbar")
+            local y = bag.y + h * bag.scale + GAP
+            local menu = findCorner(c, "micromenu", y, y, 0, 10, 8, 0)
+            if menu then
+                return bag, menu
+            end
+        end
+    end
+    L.bagbar, L.micromenu = cornerStack()
+    if not L.bagbar then
+        local corner = newCorner(obstacles(L, o, shapes), o)
+        L.micromenu = findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 10, 8)
+            or findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 7, 5)
+            or findCorner(corner, "micromenu", 0, 1000, 4 * EDGE, 10, 5)
+        local menuY = L.micromenu and L.micromenu.y or 0
+        L.bagbar = findCorner(corner, "bagbar", menuY, 400, 480, 10, 8) or findCorner(corner, "bagbar", menuY, 400, 480, 7, 5)
+            or findCorner(corner, "bagbar", menuY, 400, 4 * EDGE, 10, 5)
+            or findCorner(corner, "bagbar", 0, 1000, 4 * EDGE, 10, 5)
+    end
     -- the damage meter above them, at the bottom right: the first free spot (the largest scale from 1 down to 0.5 that
-    -- fits). The tooltip place (Modules/Tooltip/Anchor.lua, the fixed position of the tooltip, 240 x 100 at 16 / 120)
-    -- stays free where there is room for that; the tooltip only shows while it is pointed at, so at the tightest
-    -- screens the meter may lie under it.
+    -- fits), in the column at the screen edge (beside the right-hand bars) before anywhere else. The tooltip place
+    -- (Modules/Tooltip/Anchor.lua, the fixed position of the tooltip, 240 x 100 at 16 / 120) stays free where there is
+    -- room for that; the tooltip only shows while it is pointed at, so at the tightest screens the meter may lie under it.
     local function top(e, id)
         local _, h = Presets.Size(id)
         return e and (e.y + h * (e.scale or 1) + GAP) or 0
     end
     local meterY = max(top(L.micromenu, "micromenu"), top(L.bagbar, "bagbar"))
-    local function meter(withTooltip)
-        local c = newCorner(obstacles(L, o, CORNER_SPACES), o)
+    local column = (o.sideBars and 81 + 8 or 0) + 8
+    local function meter(withTooltip, xmax, rise)
+        local c = newCorner(obstacles(L, o, shapes), o)
         if withTooltip then
             local t = Presets.ITEMS.tooltip
             c.add(16 - GAP, 16 + t[2] + GAP, 120 - GAP, 120 + t[3] + GAP)
         end
-        return findCorner(c, "damagemeter", meterY, 1000, 4 * EDGE, 10, 5)
-            or findCorner(c, "damagemeter", 0, 1000, 4 * EDGE, 10, 5)
+        return findCorner(c, "damagemeter", meterY, rise, xmax, 10, 5, 0)
+            or (xmax > column and findCorner(c, "damagemeter", 0, rise, xmax, 10, 5))
     end
-    L.damagemeter = meter(true) or meter(false)
+    L.damagemeter = meter(true, column, 400) or meter(false, column, 400) or meter(true, 4 * EDGE, 1000)
+        or meter(false, 4 * EDGE, 1000)
     return L
 end
 
@@ -567,19 +579,54 @@ function Presets.Keys()
     return keys
 end
 
--- Generates the table of a key without registering it; nil for an invalid key.
-function Presets.Generate(key)
+-- The screen in use: { physical width, physical height, size step (general.sizeStep), HUD aspect (general.hudAspect) },
+-- the arguments of Presets.Space; and a text that names it.
+local function screenInUse()
+    local state = ns.Pixel and ns.Pixel.state or {}
+    local profile = ns.DB and ns.DB.profile
+    local general = profile and profile.general or {}
+    local step, aspect = general.sizeStep, general.hudAspect
+    if type(step) ~= "number" or not Presets.SIZE_FACTOR[step] then
+        step = 2
+    end
+    if aspect ~= "21:9" and aspect ~= "full" then
+        aspect = "16:9"
+    end
+    return { state.physicalW or 1920, state.physicalH or 1080, step, aspect }
+end
+
+local function screenOf(width, height, hudAspect, sizeStep)
+    if type(width) ~= "number" or type(height) ~= "number" then
+        return screenInUse()
+    end
+    return { width, height, Presets.SIZE_FACTOR[sizeStep] and sizeStep or 2, hudAspect or "16:9" }
+end
+
+local function screenName(screen)
+    return screen[1] .. "x" .. screen[2] .. ":" .. screen[3] .. ":" .. screen[4]
+end
+
+-- Generates the table of a key for a screen (default: the one in use) without registering it; nil for an invalid key.
+function Presets.Generate(key, width, height, hudAspect, sizeStep)
     local style, situation, role = Presets.Parse(key)
     if not style then
         return nil
     end
-    return finish(place(Presets.Options(style, situation, role)))
+    local o = Presets.Options(style, situation, role)
+    o.screen = screenOf(width, height, hudAspect, sizeStep)
+    return finish(place(o))
 end
 
--- The table of a key for reading (checks, previews): the registered one, else a generated copy that is not
--- registered, so looking at a preset does not add it to the layout system.
-function Presets.Get(key)
-    return rawget(Layout.presets, key) or Presets.Generate(key)
+-- The table of a key for reading (checks, previews) on a screen (default: the one in use): the registered one when it
+-- was built for that screen, else a generated copy that is not registered, so looking at a preset does not add it to
+-- the layout system.
+function Presets.Get(key, width, height, hudAspect, sizeStep)
+    local screen = screenOf(width, height, hudAspect, sizeStep)
+    local registered = rawget(Layout.presets, key)
+    if registered and (Presets.built[key] == nil or Presets.built[key] == screenName(screen)) then
+        return registered
+    end
+    return Presets.Generate(key, screen[1], screen[2], screen[4], screen[3])
 end
 
 -- Builds and registers one key on first need.
@@ -593,9 +640,26 @@ function Presets.Ensure(key)
         return nil
     end
     Layout.RegisterPreset(key, tbl)
-    Presets.built[key] = true
+    Presets.built[key] = screenName(screenInUse())
     Presets.builtCount = Presets.builtCount + 1
     return tbl
+end
+
+-- The screen changed (resolution, size step, HUD aspect): the built keys are generated again for it (the items in the
+-- corner of the screen depend on it). True when a key was rebuilt.
+function Presets.Refresh()
+    local name, changed = screenName(screenInUse()), false
+    for key, builtFor in pairs(Presets.built) do
+        if builtFor ~= name then
+            local tbl = Presets.Generate(key)
+            if tbl then
+                Layout.RegisterPreset(key, tbl)
+                Presets.built[key] = name
+                changed = true
+            end
+        end
+    end
+    return changed
 end
 
 -- Builds the bases of the layouts of the active profile (only those that are preset keys).
@@ -651,5 +715,13 @@ rawset(Layout.presets, "default", setmetatable({}, { __index = function(_, id)
 end }))
 
 ns.E.On("ZUI_PROFILE_CHANGED", function()
+    Presets.Refresh()
     Presets.EnsureProfile()
+end, "presets")
+
+-- The layout system follows the scale as well and may have applied the old tables already: it applies again.
+ns.E.On("ZUI_SCALE_CHANGED", function()
+    if Presets.Refresh() then
+        Layout.Apply()
+    end
 end, "presets")

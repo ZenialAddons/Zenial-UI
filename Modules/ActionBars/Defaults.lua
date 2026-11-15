@@ -62,12 +62,12 @@ function AB.SpecialTitle(key)
 end
 
 -- The micro menu, the bag bar and the totem bar (MicroMenu.lua, BagBar.lua, TotemBar.lua): Blizzard's own frames,
--- gathered or moved by the layout system. The default places are root units like AB.PLACE: the micro menu in the
--- bottom right corner of the screen, the bag bar above it, the totem bar above the pet bar.
+-- gathered or moved by the layout system. The default places are root units like AB.PLACE: the bag bar in the
+-- bottom right corner of the screen, the micro menu directly above it, the totem bar above the pet bar.
 AB.EXTRA_KEYS = { "micromenu", "bagbar", "totembar" }
 AB.EXTRA_PLACE = {
-    micromenu = { point = "BOTTOMRIGHT", anchor = "screen", x = -8, y = 8 },
-    bagbar = { point = "BOTTOMRIGHT", anchor = "screen", x = -8, y = 56 },
+    micromenu = { point = "BOTTOMRIGHT", anchor = "screen", x = 0, y = 65 }, -- directly above the bag bar (61 high)
+    bagbar = { point = "BOTTOMRIGHT", anchor = "screen", x = 0, y = 0 },
     totembar = { point = "BOTTOM", anchor = "hud", x = -300, y = 192 },
 }
 
