@@ -237,13 +237,14 @@ end
 
 -- Totem slots --------------------------------------------------------------------------------------------------------
 
--- true (plain values), false (no totem) or "secret".
+-- true (a totem stands, plain values), false (no totem) or "secret".
 local function readSlot(slot)
-    local have, name, _, _, icon, _, spell = guard("classbar.totemrange.info", _G.GetTotemInfo, slot)
-    if secret(have) then
+    local have, name, _, duration, icon, _, spell = guard("classbar.totemrange.info", _G.GetTotemInfo, slot)
+    local stands = CBar.TotemStands(have, duration)
+    if stands == nil then
         return "secret"
     end
-    if have then
+    if stands then
         return true, name, icon, spell
     end
     return false

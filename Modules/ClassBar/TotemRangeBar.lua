@@ -1,16 +1,16 @@
 local ADDON, ns = ...
 
-local C, E, TR = ns.C, ns.E, ns.TotemRange
+local C, E, CBar, TR = ns.C, ns.E, ns.CBar, ns.TotemRange
 
-local guard, secret = C.guard, C.secret
+local guard = C.guard
 
 -- The out-of-range outline on Blizzard's totem bar (MultiCastActionBarFrame, positioned by ActionBars/TotemBar.lua).
 -- Per slot an own frame without mouse input, parented to UIParent and anchored over MultiCastSlotButtonN (the buttons
 -- are protected: nothing is ever written on them). Slot button i shows the totem slot SHAMAN_TOTEM_PRIORITIES[i]
 -- (MultiCastActionBarFrame.lua, TotemActionBarMixin:Update). The frames are created and anchored out of combat; in
--- combat only their alpha changes: it is the client's own secret boolean of the totem slot (SetAlphaFromBoolean), so a
--- slot without a totem shows nothing, and 0 while the bar or the button is hidden. Show and Hide of the frames are
--- never used.
+-- combat only their alpha changes: it follows "a totem stands in the slot" (CBar.TotemAlpha, the client's own secret
+-- boolean while the slot is secret), so a slot without a totem shows nothing, and 0 while the bar or the button is
+-- hidden. Show and Hide of the frames are never used.
 local OWNER = "classbar.totemrange.bar"
 local Bar = {}
 TR.Bar = Bar
@@ -43,12 +43,8 @@ local function refreshOne(o)
         o.frame:SetAlpha(0)
         return
     end
-    local have = guard("classbar.totemrange.bar.info", _G.GetTotemInfo, o.slot)
-    if secret(have) then
-        o.frame:SetAlphaFromBoolean(have, C.ALPHA_ON, C.ALPHA_OFF)
-    else
-        o.frame:SetAlpha(have and C.ALPHA_ON or C.ALPHA_OFF)
-    end
+    local have, _, _, duration = guard("classbar.totemrange.bar.info", _G.GetTotemInfo, o.slot)
+    CBar.TotemAlpha(o.frame, o.slot, have, duration)
 end
 
 function Bar.Refresh()

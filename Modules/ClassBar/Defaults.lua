@@ -102,6 +102,52 @@ function CBar.Number(v)
     return type(v) == "number"
 end
 
+-- Totem slots: the first value of GetTotemInfo says that the slot can hold a totem, not that one stands. Blizzard's
+-- own display (TotemFrame.lua, TotemButtonMixin:Update) shows a totem while its duration is above zero.
+
+-- true or false for readable values, nil while the slot is secret.
+function CBar.TotemStands(have, duration)
+    if C.secret(have) or C.secret(duration) then
+        return nil
+    end
+    return have and type(duration) == "number" and duration > 0 or false
+end
+
+local function isZero(object)
+    return object:IsZero()
+end
+
+-- Sets the alpha of `region` to "a totem stands in the slot"; have and duration as GetTotemInfo returned them. While
+-- the slot is secret the client's duration object says whether it measures nothing, and its answer goes into the
+-- region unread. Returns whether a totem may stand (a secret slot counts as standing).
+function CBar.TotemAlpha(region, slot, have, duration)
+    local stands = CBar.TotemStands(have, duration)
+    if stands ~= nil then
+        region:SetAlpha(stands and C.ALPHA_ON or C.ALPHA_OFF)
+        return stands
+    end
+    local get = _G.GetTotemDuration
+    if type(get) == "function" then
+        local ok, object = pcall(get, slot)
+        if ok and object ~= nil then
+            local read, zero = pcall(isZero, object)
+            if read and C.secret(zero) then
+                region:SetAlphaFromBoolean(zero, C.ALPHA_OFF, C.ALPHA_ON)
+                return true
+            elseif read and type(zero) == "boolean" then
+                region:SetAlpha(zero and C.ALPHA_OFF or C.ALPHA_ON)
+                return not zero
+            end
+        end
+    end
+    if C.secret(have) then
+        region:SetAlphaFromBoolean(have, C.ALPHA_ON, C.ALPHA_OFF)
+    else
+        region:SetAlpha(have and C.ALPHA_ON or C.ALPHA_OFF)
+    end
+    return true
+end
+
 function CBar.Title(id)
     if id == "combo" then
         return L("Combopunkte", "Combo points")

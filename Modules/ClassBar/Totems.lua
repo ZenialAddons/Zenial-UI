@@ -2,7 +2,8 @@ local ADDON, ns = ...
 
 local C, E, D, CBar = ns.C, ns.E, ns.D, ns.CBar
 
-local guard, secret = C.guard, C.secret
+local guard = C.guard
+local floor = math.floor
 local GetTotemInfo, GetTotemDuration, GetTime = GetTotemInfo, GetTotemDuration, GetTime
 
 -- Shaman totems: one icon per slot with a swipe from the client's duration object. Visibility goes through
@@ -73,33 +74,24 @@ local function clearSlot(slot)
     slot.icon.cd:Clear()
 end
 
--- Returns true while the slot may hold a totem (a secret slot counts as active).
+-- Returns true while a totem may stand in the slot (a secret slot counts as active). Whether one stands is not the
+-- first value of GetTotemInfo (that only says the slot can be used): see CBar.TotemAlpha.
 local function updateSlot(slot)
     local icon = slot.icon
     local have, _, start, duration, tex = guard("classbar.totem.info", GetTotemInfo, slot.index)
-    if secret(have) then
-        icon:SetAlphaFromBoolean(have, C.ALPHA_ON, C.ALPHA_OFF)
-        icon.tex:SetTexture(tex)
-        local object = type(GetTotemDuration) == "function" and guard("classbar.totem.duration", GetTotemDuration,
-            slot.index)
-        if object then
-            icon.cd:SetCooldownFromDurationObject(object)
-        end
-        return true
-    elseif have then
-        icon:SetAlpha(1)
-        icon.tex:SetTexture(tex)
-        local object = type(GetTotemDuration) == "function" and guard("classbar.totem.duration", GetTotemDuration,
-            slot.index)
-        if object then
-            icon.cd:SetCooldownFromDurationObject(object)
-        elseif CBar.Number(start) and CBar.Number(duration) then
-            icon.cd:SetCooldown(start, duration)
-        end
-        return true
+    if not CBar.TotemAlpha(icon, slot.index, have, duration) then
+        clearSlot(slot)
+        return false
     end
-    clearSlot(slot)
-    return false
+    icon.tex:SetTexture(tex)
+    local object = type(GetTotemDuration) == "function" and guard("classbar.totem.duration", GetTotemDuration,
+        slot.index)
+    if object then
+        icon.cd:SetCooldownFromDurationObject(object)
+    elseif CBar.Number(start) and CBar.Number(duration) then
+        icon.cd:SetCooldown(start, duration)
+    end
+    return true
 end
 
 -- changed: the client slot of PLAYER_TOTEM_UPDATE (a plain number); without it every slot is read.
@@ -132,11 +124,26 @@ end
 
 local function makeButton(slot)
     local btn = CreateFrame("Button", "ZenialUIClassBarTotem" .. slot.index, comp.frame, "SecureActionButtonTemplate")
-    btn:RegisterForClicks("RightButtonUp")
+    -- both directions: SecureActionButton_OnClick (SecureTemplates.lua:802) acts on the press when the CVar
+    -- ActionButtonUseKeyDown is set and on the release otherwise, so exactly one of the two destroys the totem
+    btn:RegisterForClicks("RightButtonUp", "RightButtonDown")
     btn:SetAttribute("type2", "destroytotem")
     btn:SetAttribute("totem-slot2", slot.index)
     slot.btn = btn
     return btn
+end
+
+-- The client's countdown number is made for action buttons: on a small totem icon "5 m" is wider than the icon.
+local function timerFont(icon, size)
+    local cd = icon.cd
+    if type(cd.GetCountdownFontString) ~= "function" then
+        return
+    end
+    local ok, fs = pcall(cd.GetCountdownFontString, cd)
+    if ok and fs then
+        local points = floor(size * 0.4 + 0.5)
+        D.font(fs, "number", points < 9 and 9 or points, "theme")
+    end
 end
 
 -- Sizes and positions everything; the caller makes sure the player is out of combat.
@@ -150,6 +157,7 @@ function comp.applyLayout()
         local slot = comp.slots[i]
         local x = (i - 1) * (cfg.size + cfg.spacing)
         slot.icon:SetSize2(cfg.size)
+        timerFont(slot.icon, cfg.size)
         slot.icon:ClearAllPoints()
         slot.icon:SetPoint("TOPLEFT", row, "TOPLEFT", x, 0)
         slot.back:ClearAllPoints()
