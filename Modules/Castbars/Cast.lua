@@ -69,6 +69,7 @@ end
 -- True once an own SetTimerDuration worked: only then Blizzard's player castbar is silenced (until then both bars may
 -- show; the player would otherwise see no cast at all).
 Cast.ownTimerWorked = false
+Cast.petTimerWorked = false
 
 -- Guarded client calls: plain functions, so a call allocates no closure ---------------------------------------------
 
@@ -231,11 +232,20 @@ local function present(bar, kind, duration)
                 return
             end
             duration = nil -- own units keep a bar without progress
-        elseif keys == KEY_OWN and not Cast.ownTimerWorked then
-            Cast.ownTimerWorked = true
-            local blizzard = ns.CB and ns.CB.DisableBlizzardPlayer
-            if blizzard then
-                blizzard()
+        elseif keys == KEY_OWN then
+            if not Cast.ownTimerWorked then
+                Cast.ownTimerWorked = true
+                local blizzard = ns.CB and ns.CB.DisableBlizzardPlayer
+                if blizzard then
+                    blizzard()
+                end
+            end
+            if unit == "pet" and not Cast.petTimerWorked then
+                Cast.petTimerWorked = true
+                local blizzard = ns.CB and ns.CB.DisableBlizzardPet
+                if blizzard then
+                    blizzard()
+                end
             end
         end
     end

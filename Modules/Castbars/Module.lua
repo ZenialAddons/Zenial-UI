@@ -107,6 +107,9 @@ local function onIdle(bar)
     if bar.unit then
         syncBar(bar)
     end
+    if bar.unit == "player" or bar.unit == "pet" then
+        CB.RetryBlizzard()
+    end
 end
 
 local function onCombatStart()

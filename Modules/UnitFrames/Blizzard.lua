@@ -26,6 +26,21 @@ local function children(frame)
     return list
 end
 
+-- Options per frame (Core/Blizzard.lua). Frames that sit in a layout container inherit a managed-frame template
+-- (Blizzard_ManagedFrameSystem/Shared/ManagedFrameSystem.xml) and are never hidden from addon code:
+--   PetFrame                   PlayerBottomManagedFrameTemplate (Blizzard_UnitFrame/Mainline/PetFrame.xml:11)
+--   BossTargetFrameContainer   RightManagedFrameTemplate, always shown (TargetFrame.xml:614): soft silence for good
+--   Boss1..5TargetFrame        no managed template, but their OnHide lays out the container
+--                              (BossTargetFrameMixin:BossTarget_OnHide): completed once they are hidden
+-- PlayerFrame, TargetFrame and FocusFrame are Edit Mode systems without a layout container.
+local OPTIONS = {
+    PetFrame = { managed = true },
+    BossTargetFrameContainer = { managed = true, keepParent = true },
+}
+for i = 1, 5 do
+    OPTIONS["Boss" .. i .. "TargetFrame"] = { defer = true }
+end
+
 -- The frame itself goes through ns.Blizz (events, hidden parent, HideBase); the target-of-target child stays under
 -- its parent and loses its events and visibility.
 local function silence(name)
@@ -37,7 +52,14 @@ local function silence(name)
     for i = 2, #list do
         ns.Blizz.Silence(list[i], "uf.blizzard", { keepParent = true, name = name })
     end
-    ns.Blizz.Silence(frame, "uf.blizzard", { name = name })
+    local opts = { name = name }
+    local own = OPTIONS[name]
+    if own then
+        for k, v in pairs(own) do
+            opts[k] = v
+        end
+    end
+    ns.Blizz.Silence(frame, "uf.blizzard", opts)
     return true
 end
 
@@ -54,6 +76,10 @@ function UF.DisableBlizzard(unitKey)
             return
         end
         done[unitKey] = true
+        if unitKey == "player" and _G.PetFrame and type(_G.PetFrame.IsShown) == "function" and _G.PetFrame:IsShown() then
+            -- the pet frame hangs below the player frame: it goes first, softly, and is completed after the pet is gone
+            silence("PetFrame")
+        end
         for i = 1, #FRAMES[unitKey] do
             silence(FRAMES[unitKey][i])
         end

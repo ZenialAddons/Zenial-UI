@@ -296,6 +296,12 @@ local function requireClient()
     end
 end
 
+-- The pet came or went: a soft-silenced Blizzard pet frame is hidden by now and can be re-parented.
+local function onPetChange(...)
+    onUnitChange(...)
+    ns.Blizz.Retry()
+end
+
 function M:OnEnable()
     requireClient()
     for _, unit in ipairs(ORDER) do
@@ -312,7 +318,7 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
     self:On("PLAYER_TARGET_CHANGED", onUnitChange)
     self:On("PLAYER_FOCUS_CHANGED", onUnitChange)
-    self:On("UNIT_PET", onUnitChange)
+    self:On("UNIT_PET", onPetChange)
     self:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", onUnitChange)
     -- the editor or a preview may already be up when the module starts
     UF.PreviewMode.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false

@@ -24,16 +24,60 @@ end
 
 -- frame -> { key = prefix } for every silenced frame; `moved` lists the frames that were put under the hidden frame.
 local silenced, moved = {}, {}
+-- Frames that were silenced softly (events off, alpha 0, mouse off) because they were shown. `soft` holds all of them,
+-- `waiting` the ones that still have to be re-parented once they are hidden.
+local soft, waiting = {}, {}
 
 function Blizz.IsSilenced(frame)
     return silenced[frame] ~= nil
 end
 
+local function markMoved(frame)
+    if not moved[frame] then
+        moved[frame] = true
+        moved[#moved + 1] = frame
+    end
+end
+
+-- Hiding a frame that sits in a layout container runs its OnHide in the caller's context: for Edit Mode systems
+-- OnSystemHide -> ManagedFrameMixin.OnHide -> container:RemoveManagedFrame (Blizzard_ManagedFrameSystem/Shared/
+-- ManagedFrameSystem.lua), which edits the container's showingFrames and lays it out, tainted. A frame that is shown
+-- is therefore only silenced softly: events off, alpha 0, mouse off. It is neither re-parented nor hidden; the
+-- re-parenting follows in Blizz.Retry once Blizzard has hidden it. A hidden frame fires no OnHide when it is moved.
+local function softSilence(frame, key, tail, opts)
+    if not opts.keepEvents and type(frame.UnregisterAllEvents) == "function" then
+        C.guard(key .. ".events" .. tail, frame.UnregisterAllEvents, frame)
+    end
+    if type(frame.SetAlpha) == "function" then
+        C.guard(key .. ".alpha" .. tail, frame.SetAlpha, frame, 0)
+    end
+    if type(frame.EnableMouse) == "function" then
+        C.guard(key .. ".mouse" .. tail, frame.EnableMouse, frame, false)
+    end
+    if not soft[frame] then
+        soft[frame] = true
+        soft[#soft + 1] = frame
+    end
+    if not opts.keepParent and not waiting[frame] then
+        waiting[frame] = true
+        waiting[#waiting + 1] = frame
+    end
+end
+
+local function shown(frame)
+    return type(frame.IsShown) == "function" and frame:IsShown() == true
+end
+
 -- opts.name        appended to every guard key, so one prefix serves several frames
 -- opts.keepEvents  leave the frame's events alone
 -- opts.keepParent  do not re-parent (the status tracking manager: Edit Mode anchors hang on it); the frame is hidden
---                  with `Hide` (or `HideBase`)
--- Returns true when the frame was silenced now.
+--                  with `Hide` (or `HideBase`). With opts.managed the frame is silenced softly for good.
+-- opts.managed     the frame sits in a managed layout container (inherits a ManagedFrameTemplate). `HideBase` and
+--                  `Hide` are never called: a shown frame is silenced softly and completed by Blizz.Retry, a hidden
+--                  one is re-parented at once.
+-- opts.defer       like managed for a frame that is no layout system but whose OnHide runs Blizzard layout code
+--                  (children of a managed container): a shown frame is silenced softly and completed later.
+-- Returns true when the frame was silenced now (softly or completely).
 function Blizz.Silence(frame, key, opts)
     if type(frame) ~= "table" then
         return false
@@ -44,6 +88,12 @@ function Blizz.Silence(frame, key, opts)
         C.LogFailure(key .. ".combat" .. tail, "Blizz.Silence refused in combat")
         return false
     end
+    local deferred = opts.managed or opts.defer
+    if deferred and (shown(frame) or (opts.managed and opts.keepParent)) then
+        softSilence(frame, key, tail, opts)
+        silenced[frame] = { key = key, tail = tail }
+        return true
+    end
     if not opts.keepEvents and type(frame.UnregisterAllEvents) == "function" then
         C.guard(key .. ".events" .. tail, frame.UnregisterAllEvents, frame)
     end
@@ -51,12 +101,11 @@ function Blizz.Silence(frame, key, opts)
     if not opts.keepParent and type(frame.SetParent) == "function" then
         C.guard(key .. ".parent" .. tail, frame.SetParent, frame, hiddenParent())
         reparented = true
-        if not moved[frame] then
-            moved[frame] = true
-            moved[#moved + 1] = frame
-        end
+        markMoved(frame)
     end
-    if type(frame.HideBase) == "function" then
+    if opts.managed then
+        -- hidden already: no hide call, a managed frame never gets one from here
+    elseif type(frame.HideBase) == "function" then
         C.guard(key .. ".hide" .. tail, frame.HideBase, frame)
     elseif not reparented and type(frame.Hide) == "function" then
         -- no Edit Mode override and still visible through its parent: the plain widget method
@@ -64,6 +113,52 @@ function Blizz.Silence(frame, key, opts)
     end
     silenced[frame] = { key = key, tail = tail }
     return true
+end
+
+-- Completes the soft silence: frames that Blizzard hid in the meantime are re-parented, the others stay invisible
+-- (Blizzard code resets the alpha of managed frames: ManagedFrameContainerMixin:AnimInManagedFrames,
+-- UpdateFrameAlphaState). Out of combat only.
+local function retry()
+    if #soft == 0 then
+        return
+    end
+    for i = #waiting, 1, -1 do
+        local frame = waiting[i]
+        local rec = silenced[frame]
+        if rec and not shown(frame) and type(frame.SetParent) == "function" then
+            C.guard(rec.key .. ".parent" .. rec.tail, frame.SetParent, frame, hiddenParent())
+            markMoved(frame)
+            waiting[frame] = nil
+            table.remove(waiting, i)
+            soft[frame] = nil
+            for j = #soft, 1, -1 do
+                if soft[j] == frame then
+                    table.remove(soft, j)
+                    break
+                end
+            end
+        end
+    end
+    for i = 1, #soft do
+        local frame = soft[i]
+        local rec = silenced[frame]
+        if rec then
+            if type(frame.GetAlpha) == "function" and frame:GetAlpha() ~= 0 then
+                C.guard(rec.key .. ".alpha" .. rec.tail, frame.SetAlpha, frame, 0)
+            end
+            if type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() then
+                C.guard(rec.key .. ".mouse" .. rec.tail, frame.EnableMouse, frame, false)
+            end
+        end
+    end
+end
+
+-- Modules call this at suitable moments (a cast ended, the pet changed); the plain triggers are wired below.
+function Blizz.Retry()
+    if #soft == 0 then
+        return
+    end
+    E.AfterCombat("zui_blizz_retry", retry)
 end
 
 -- Edit Mode can put a silenced frame back under UIParent (ApplySystemAnchor / BreakFromFrameManager). The parent is
@@ -94,7 +189,10 @@ local function register()
         return
     end
     registered = C.guard("blizz.editmode", function()
-        EventRegistry:RegisterCallback("EditMode.Exit", Blizz.Reapply, "ZenialUIBlizzard")
+        EventRegistry:RegisterCallback("EditMode.Exit", function()
+            Blizz.Reapply()
+            Blizz.Retry()
+        end, "ZenialUIBlizzard")
         return true
     end) == true
 end
@@ -103,5 +201,7 @@ Blizz.Register = register
 E.On("PLAYER_ENTERING_WORLD", function()
     register()
     Blizz.Reapply()
+    Blizz.Retry()
 end, "blizzard")
+E.On("PLAYER_REGEN_ENABLED", Blizz.Retry, "blizzard")
 register()

@@ -10,12 +10,20 @@ local type, pairs, ipairs, pcall, tostring = type, pairs, ipairs, pcall, tostrin
 --       action = "target" | "menu" | "focus" | "assist" | "spell" | "macro", spell = <id or name>, macro = <text> }, ... }
 -- and translated into the attributes SecureUnitButtonTemplate reads (SecureTemplates.lua):
 --   <mods>-type<button>      the action; mods are written in the order alt-ctrl-shift (SecureButton_GetModifierPrefix)
---   <mods>-spell<button>     the spell, by name (a spell stored by id is resolved here)
---   <mods>-macrotext<button> the macro text; the button supplies the unit, so no @mouseover is needed
+--   <mods>-spell<button>     the spell: the id as a number when the binding stores one (SECURE_ACTIONS.spell casts
+--                            numbers through CastSpellByID, so the rank of the stored spell is kept; a name always means
+--                            the highest rank), the name as a string when the binding stores a name
+--   <mods>-macrotext<button> the macro text. SECURE_ACTIONS.macro (SecureTemplates.lua:450-464) ignores the button's
+--                            unit: a macro acts on the current target unless it names the unit itself, for example
+--                            /cast [@mouseover] <spell>
 -- The attribute lookup tries the exact name first and then `*type<button>`; every button keeps the wildcard
--- defaults `*type1 = target`, `*type2 = togglemenu`, so an unlisted click always has its default meaning and a frame
--- can never become unclickable. Blizzard's own click bindings (C_ClickBindings) are checked by the template first and
--- win on the same button and modifier; nothing here can change that.
+-- defaults `*type1 = target`, `*type2 = togglemenu`, so an unlisted plain left or right click always has its default
+-- meaning. Blizzard's own click bindings (C_ClickBindings) are checked by the template first and win on the same
+-- button and modifier. SecureUnitButton_OnClick (SecureTemplates.lua:841-871) also returns without acting when the
+-- resolved type is target, menu or togglemenu and C_ClickBindings.GetBindingType(button, modifiers) is None, which
+-- is the case for every combination without an interaction binding. By default only the plain left and right click
+-- have one, so "target" and "menu" are only valid there (GF.ClickActionAllowed); the wildcard defaults do not help on
+-- other buttons or with modifiers.
 --
 -- Protected frames: the attributes go onto the existing buttons out of combat (ns.E.AfterCombat) and into numbered
 -- attributes of every header (zuiClickCount, zuiClickName<i>, zuiClickValue<i>) that the header's configuration
@@ -51,6 +59,15 @@ local function validSpell(v)
     return type(v) == "string" and v ~= "" and #v <= MAX_SPELL_NAME
 end
 
+-- "target" and "menu" only work on a plain left or a plain right click (see the header comment); every other action works
+-- on any button and modifier.
+function GF.ClickActionAllowed(button, mods, action)
+    if action == "target" or action == "menu" then
+        return mods == "" and (button == 1 or button == 2)
+    end
+    return true
+end
+
 -- One entry as a clean table (only the fields its action uses), or nil.
 local function cleanEntry(e)
     if type(e) ~= "table" then
@@ -61,6 +78,9 @@ local function cleanEntry(e)
         return nil
     end
     if type(mods) ~= "string" or not isMods[mods] or type(action) ~= "string" or not isAction[action] then
+        return nil
+    end
+    if not GF.ClickActionAllowed(button, mods, action) then
         return nil
     end
     if action == "spell" then
@@ -135,22 +155,15 @@ local function known(id)
     return false
 end
 
-local function nameOf(id)
-    return C_Spell.GetSpellName(id)
-end
-
--- The spell attribute of a binding, or nil when the character does not know the spell. A spell stored by id is
--- resolved to its name now (names change with the client language and renames; the id does not).
+-- The spell attribute of a binding, or nil when the character does not know the spell. A spell stored by id stays the
+-- id (a number: SECURE_ACTIONS.spell then calls CastSpellByID, which casts exactly that rank and does not depend on the
+-- client language); a name stays a name.
 function GF.ResolveSpell(spell)
     if type(spell) == "number" then
         if not C.guard("groupframes.spellknown", known, spell) then
             return nil
         end
-        local name = C.guard("groupframes.spellname", nameOf, spell)
-        if type(name) == "string" and not C.secret(name) and name ~= "" then
-            return name
-        end
-        return nil
+        return spell
     end
     if type(C_Spell) == "table" and type(C_Spell.GetSpellInfo) == "function" then
         -- a name: the client only answers for spells the character has

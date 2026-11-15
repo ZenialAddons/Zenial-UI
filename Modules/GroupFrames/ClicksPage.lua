@@ -67,6 +67,30 @@ local function spellName(id)
     return string.format(L("Zauber %d", "Spell %d"), id)
 end
 
+-- The rank text of a spell ("Rank 3"), when the client has one; empty otherwise.
+local function spellRank(id)
+    if type(C_Spell) ~= "table" or type(C_Spell.GetSpellSubtext) ~= "function" then
+        return ""
+    end
+    local rank = C.guard("groupframes.spellrank", C_Spell.GetSpellSubtext, id)
+    if type(rank) == "string" and not C.secret(rank) then
+        return rank
+    end
+    return ""
+end
+
+-- The name, followed by the rank in parentheses when there is one.
+local function withRank(name, rank)
+    if type(rank) == "string" and rank ~= "" and not C.secret(rank) then
+        return name .. " (" .. rank .. ")"
+    end
+    return name
+end
+
+local function spellLabel(id)
+    return withRank(spellName(id), spellRank(id))
+end
+
 local function spellIcon(id)
     if ns.CD and ns.CD.Texture then
         return ns.CD.Texture(id)
@@ -117,7 +141,7 @@ local function walkBook(search)
                             name = spellName(id)
                         end
                         if needle == "" or string.find(string.lower(name), needle, 1, true) then
-                            out[#out + 1] = { id = id, name = name, texture = item.iconID or UNKNOWN_ICON }
+                            out[#out + 1] = { id = id, name = name, rank = item.subName, texture = item.iconID or UNKNOWN_ICON }
                         end
                     end
                 end
@@ -349,7 +373,7 @@ local function build(content)
     local function describe(entry, known)
         local names = actionNames()
         if entry.action == "spell" then
-            local name = type(entry.spell) == "number" and spellName(entry.spell) or tostring(entry.spell)
+            local name = type(entry.spell) == "number" and spellLabel(entry.spell) or tostring(entry.spell)
             local text = names.spell .. ": " .. name
             if not known then
                 text = text .. " – " .. L("nicht bekannt", "not known")
@@ -432,19 +456,33 @@ local function build(content)
         for i, m in ipairs(GF.CLICK_MODS) do
             modValues[i] = { m, mods[m] }
         end
-        for i, a in ipairs(GF.CLICK_ACTIONS) do
-            actionValues[i] = { a, actions[a] }
+        -- target and menu only work on a plain left or right click (GF.ClickActionAllowed)
+        local restricted = false
+        for _, a in ipairs(GF.CLICK_ACTIONS) do
+            if GF.ClickActionAllowed(S.button, S.mods, a) then
+                actionValues[#actionValues + 1] = { a, actions[a] }
+            else
+                restricted = true
+            end
+        end
+        if not GF.ClickActionAllowed(S.button, S.mods, S.action) then
+            S.action = "spell"
         end
         fields.selects[1]:Configure(selectDef(mouseValues, S.button, function(v) S.button = v; refresh() end))
         fields.selects[2]:Configure(selectDef(modValues, S.mods, function(v) S.mods = v; refresh() end))
         fields.selects[3]:Configure(selectDef(actionValues, S.action, function(v) S.action = v; refresh() end))
         flow:Row(fields.frame, 50)
         flow:Gap(8)
+        if restricted then
+            note(L("Ziel wählen und Menü öffnen sind nur beim einfachen Links- und Rechtsklick ohne Umschalttaste möglich, weil Blizzards Klickbelegung sie für andere Tasten und Umschalter nicht ausführt.",
+                "Select target and Open the menu are only available for a plain left or right click without a modifier, because Blizzard's click binding does not run them for other buttons and modifiers."),
+                "muted")
+        end
 
         search.frame:Hide()
         area.frame:Hide()
         if S.action == "spell" then
-            note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellName(S.spell))
+            note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellLabel(S.spell))
                 or L("Noch kein Zauber gewählt. Suche unten einen Zauber aus deinem Zauberbuch.",
                     "No spell chosen yet. Search your spell book below."), S.spell and "accent" or "muted")
             search.frame:Show()
@@ -460,7 +498,7 @@ local function build(content)
             for i = 1, math.min(#found, MAX_SPELL_ROWS) do
                 local spell = found[i]
                 local row = spellRows:Next()
-                row:Set({ texture = spell.texture, title = spell.name,
+                row:Set({ texture = spell.texture, title = withRank(spell.name, spell.rank),
                     status = spell.id == S.spell and L("gewählt", "chosen") or "", statusColor = "accent",
                     buttons = { { label = L("Wählen", "Choose"), enabled = spell.id ~= S.spell, run = function()
                         S.spell = spell.id
@@ -474,8 +512,8 @@ local function build(content)
                     "There are %d matches; the first %d are shown. Narrow the search."), #found, MAX_SPELL_ROWS), "muted")
             end
         elseif S.action == "macro" then
-            note(string.format(L("Makrotext (höchstens %d Zeichen). Das Frame liefert die Einheit; @mouseover ist nicht nötig. Beispiel: /cast Blitzheilung",
-                "Macro text (at most %d characters). The frame supplies the unit; @mouseover is not needed. Example: /cast Flash Heal"),
+            note(string.format(L("Makrotext (höchstens %d Zeichen). Ein Makro erhält vom Frame keine Einheit und wirkt sonst auf dein aktuelles Ziel: Nenne die Einheit unter der Maus selbst, zum Beispiel /cast [@mouseover] <Zaubername>",
+                "Macro text (at most %d characters). A macro gets no unit from the frame and otherwise acts on your current target: name the unit under the mouse yourself, for example /cast [@mouseover] <spell name>"),
                 GF.MAX_MACRO), "muted")
             area.frame:Show()
             flow:Row(area.frame, 96)

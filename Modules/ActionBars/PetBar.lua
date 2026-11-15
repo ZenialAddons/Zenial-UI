@@ -17,7 +17,6 @@ local KEY_BUTTON = "actionbars.petbar.button"
 local KEY_STATE = "actionbars.petbar.state"
 local KEY_COOLDOWN = "actionbars.petbar.cooldown"
 local KEY_AUTOCAST = "actionbars.petbar.autocast"
-local KEY_AUTOCAST_FIGHT = "actionbars.petbar.autocast.combat"
 spec.tipKey = "actionbars.petbar.tooltip"
 
 -- Interface/Icons paths of the pet commands (PetActionBar.lua:5-14); they stand in for the real actions in the editor.
@@ -34,7 +33,10 @@ local SAMPLE = {
 -- Secure button ------------------------------------------------------------------------------------------------------------------
 
 -- Left click: the secure type "pet" calls CastPetAction(action) (SecureTemplates.lua:370), the same call Blizzard's
--- bindings make (BONUSACTIONBUTTONn). The right click has no secure counterpart (see postClick below). Out of combat.
+-- bindings make (BONUSACTIONBUTTONn). The right click toggles the autocast through the secure attributes of
+-- refreshAutocast below (TogglePetAutocast is protected and is never called from addon code). A button without
+-- those attributes does nothing on a right click: SecureButton_GetModifiedAttribute finds neither "*type2" nor a
+-- plain "type", only "*type1". Out of combat.
 function spec.secure(button, index)
     button:SetAttribute("*type1", "pet")
     button:SetAttribute("action", index)
@@ -47,19 +49,62 @@ function spec.secureOk(button, index)
     return button:GetAttribute("*type1") == "pet" and button:GetAttribute("action") == index
 end
 
--- Right click toggles the autocast of the action, as Blizzard's PetActionButtonMixin_OnClick does. No secure action
--- type does that, so it is an unprotected call after the click (a drag-less replica of Blizzard's behaviour). It acts
--- on the release only: the button also registers the press of the left button.
-local function toggleAutocast(index)
-    TogglePetAutocast(index)
-    return true
+-- Right click: the macro "/petautocasttoggle <action name>" (Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua:
+-- PET_AUTOCASTTOGGLE, a secure slash command that calls C_Spell.ToggleSpellAutoCast). Only for actions that allow
+-- autocast and whose name is a readable plain string; GetPetActionInfo returns a global token name instead of a spell
+-- name when isToken is set (PetActionButtonMixin:UpdateButtonState), and such an action has no autocast. Everything
+-- else keeps no right-click attributes.
+local function autocastMacro(i)
+    local name, _, isToken, _, allowed = GetPetActionInfo(i)
+    if secret(name) or secret(isToken) or secret(allowed) or type(name) ~= "string" or name == ""
+        or isToken or not (allowed == true or allowed == 1) then
+        return nil
+    end
+    -- a macro line is parsed for options and conditions: names that could be read as such stay without an action
+    if name:find("[%[%];\n\r]") then
+        return nil
+    end
+    return "/petautocasttoggle " .. name
 end
 
-local function postClick(self, button, down)
-    if button == "RightButton" and not down and type(TogglePetAutocast) == "function" then
-        C.guard(C.inCombat() and KEY_AUTOCAST_FIGHT or KEY_AUTOCAST, toggleAutocast, self.zuiIndex)
-        E.NextFrame("zui_ab_pet", AB.PetPass)
+local function applyAutocast(b)
+    local text = autocastMacro(b.zuiIndex)
+    if b.zuiAutoMacro == text then
+        return
     end
+    b.zuiAutoMacro = text
+    if text then
+        b:SetAttribute("*type2", "macro")
+        b:SetAttribute("*macrotext2", text)
+    else
+        b:SetAttribute("*type2", nil)
+        b:SetAttribute("*macrotext2", nil)
+    end
+end
+
+local autocastQueued = false
+
+local function refreshAutocast()
+    autocastQueued = false
+    local bar = AB.SpecialBar("petbar")
+    if not (bar and bar.active) or bar.preview then
+        return
+    end
+    for i = 1, bar.count do
+        local b = bar.buttons[i]
+        if b and b.zuiActive then
+            C.guard(KEY_AUTOCAST, applyAutocast, b)
+        end
+    end
+end
+
+-- Coalesced under one key; attributes of a secure button change out of combat only.
+function AB.PetAutocastRefresh()
+    if autocastQueued then
+        return
+    end
+    autocastQueued = true
+    E.AfterCombat("zui_ab_petauto", refreshAutocast)
 end
 
 -- Drawn parts: four corner markers for "autocast possible", one filled marker for "autocast on".
@@ -81,7 +126,6 @@ function spec.decorate(b)
     on:SetPoint("BOTTOM", ov, "BOTTOM", 0, px(3))
     on:Hide()
     ov.autoOn = on
-    b:HookScript("PostClick", postClick)
 end
 
 local function paintMarks(b)
@@ -272,6 +316,12 @@ end
 
 local function onPetUnit()
     E.NextFrame("zui_ab_pet", AB.PetPass)
+    AB.PetAutocastRefresh()
+end
+
+local function onPetBar()
+    E.NextFrame("zui_ab_pet", AB.PetPass)
+    AB.PetAutocastRefresh()
 end
 
 -- The events of PetActionBarMixin:OnLoad that matter to the display (PET_BAR_SHOWGRID and the drag events belong to
@@ -282,7 +332,7 @@ local EVENTS = { "PET_BAR_UPDATE", "PET_BAR_UPDATE_USABLE", "PET_UI_UPDATE", "UP
 
 function AB.RegisterPetEvents(module)
     for i = 1, #EVENTS do
-        module:On(EVENTS[i], onPet)
+        module:On(EVENTS[i], EVENTS[i] == "PET_BAR_UPDATE" and onPetBar or onPet)
     end
     module:On("PET_BAR_UPDATE_COOLDOWN", onPetCooldown)
 end
@@ -291,10 +341,11 @@ end
 -- first time the bar becomes active.
 local unitFrames
 function spec.activated()
+    AB.PetAutocastRefresh()
     if unitFrames then
         return
     end
     unitFrames = { CreateFrame("Frame"), CreateFrame("Frame") }
     E.UnitEvents(unitFrames[1], "actionbars", "player", { "UNIT_PET" }, onPetUnit)
-    E.UnitEvents(unitFrames[2], "actionbars", "pet", { "UNIT_FLAGS", "UNIT_AURA" }, onPetUnit)
+    E.UnitEvents(unitFrames[2], "actionbars", "pet", { "UNIT_FLAGS", "UNIT_AURA" }, onPet)
 end

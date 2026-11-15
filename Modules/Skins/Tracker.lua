@@ -172,8 +172,9 @@ local function styleBar(progress)
         if C.inCombat() then
             return defer()
         end
+        -- the bar keeps Blizzard's size (frames of the client are never resized); the look comes from the texture, the
+        -- colours and the panel behind it
         bars[progress] = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
-        bar:SetHeight(10)
     end
 end
 
