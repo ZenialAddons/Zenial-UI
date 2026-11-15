@@ -9,6 +9,9 @@ local EPS = 0.01
 -- group and boss frames and Blizzard's own systems may use the middle (minimal)
 local EXEMPT_MIDDLE = { party = true, raid = true, boss = true, minimap = true, tracker = true, damagemeter = true, tooltip = true }
 
+-- A shaman has no stance bar and no other class has a totem bar: the two share one place (Layouts.lua).
+local SHARED = { stancebar = "totembar", totembar = "stancebar" }
+
 local function inside(l, b, r, t, W, H, left, right)
     return l >= left - EPS and r <= right + EPS and b >= -EPS and t <= H + EPS
 end
@@ -105,7 +108,7 @@ local function checkOne(style, list, W, H, CW, problems, tag)
             problems[#problems + 1] = "middle:" .. a.id .. tag
         end
         for j = i + 1, #list do
-            if overlap(a, list[j]) then
+            if overlap(a, list[j]) and SHARED[a.id] ~= list[j].id then
                 problems[#problems + 1] = "overlap:" .. a.id .. "/" .. list[j].id .. tag
             end
         end

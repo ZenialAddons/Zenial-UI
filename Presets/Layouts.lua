@@ -90,9 +90,10 @@ local function freeSpot(spaces, o, w, h, cx, y)
 end
 
 -- Right edge `edge` (root units from the centre), lowest y from `y0` up to `y0 + rise`, then further left; returns
--- the entry (and records its rectangle) or nil.
-local function findSpot(spaces, o, id, edge, y0, rise, anywhere)
+-- the entry (and records its rectangle) or nil. `minH`: the spot is at least this high (an item that shares it).
+local function findSpot(spaces, o, id, edge, y0, rise, anywhere, minH)
     local w0, h0 = Presets.Size(id)
+    h0 = max(h0, minH or 0)
     for step = floor(o.barScale * 20 + 0.5), 10, -1 do
         local scale = step / 20
         local w, h = w0 * scale, h0 * scale
@@ -446,18 +447,25 @@ local function place(o)
     -- the tracker column stands left of the right-hand bars (two bars, 81 units from the edge), below the minimap
     put("tracker", "TOPRIGHT", "screen", -sideW, -(Presets.MINIMAP_H + 4))
 
-    -- stance bar and pet bar left of the main bars (the bars of the healer raid stand side by side: 478 to the left)
+    -- stance bar and pet bar left of the main bars (the bars of the healer raid stand side by side: 478 to the left).
+    -- The totem bar takes the place of the stance bar, at its left end: a shaman has no stance bar and no other class
+    -- has a totem bar, so the two never show together (Presets.Check knows the pair). The spot is as high as the higher
+    -- of the two, so the pet bar stands above both.
     local spaces = obstacles(L, o)
     local edge = (healerRaid and -478 or -238) - 8
-    local stance, top = findSpot(spaces, o, "stancebar", edge, 28, 100)
+    local stanceW = Presets.Size("stancebar")
+    local totemW, totemH = Presets.Size("totembar")
+    local stance, top = findSpot(spaces, o, "stancebar", edge, 28, 100, false, totemH)
     if not stance then
-        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400)
+        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400, false, totemH)
     end
     if not stance then
-        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400, true)
+        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400, true, totemH)
     end
     if stance then
         L.stancebar = stance
+        L.totembar = { point = "BOTTOM", anchor = "hud", x = floor(stance.x - (stanceW - totemW) * stance.scale / 2 + 0.5),
+            y = stance.y, scale = stance.scale }
         local pet, petTop = findSpot(spaces, o, "petbar", edge, top + GAP, 50)
         if not pet then
             pet, petTop = findSpot(spaces, o, "petbar", edge, top + GAP, 400)
@@ -468,10 +476,10 @@ local function place(o)
         L.petbar = pet
         top = petTop or top
     end
-    -- the totem bar above them (a shaman's; the layout holds its place for every class)
-    L.totembar = findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 50)
-        or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400)
-        or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400, true)
+    -- without a place for the stance bar the totem bar is searched on its own
+    L.totembar = L.totembar or findSpot(spaces, o, "totembar", edge, 28 + GAP, 50)
+        or findSpot(spaces, o, "totembar", edge, 28 + GAP, 400)
+        or findSpot(spaces, o, "totembar", edge, 28 + GAP, 400, true)
     -- The bag bar in the very bottom right corner of the screen and the micro menu directly above it, both at the screen
     -- edge. Where the items around the centre reach into the corner on this screen: the first free spots from the
     -- corner, the micro menu first and the bag bar above it or left of it.
