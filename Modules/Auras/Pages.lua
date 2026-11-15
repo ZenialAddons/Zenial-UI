@@ -114,9 +114,9 @@ local PAGES = {
     { "target", 30, L("Ziel: Debuffs", "Target: debuffs"),
         L("Debuffs über dem Zielframe, deine eigenen zuerst.", "Debuffs above the target frame, yours first."), true },
     { "targetBuffs", 40, L("Ziel: Buffs", "Target: buffs"),
-        L("Buffs in einer Reihe unter dem Zielframe.", "Buffs in a row below the target frame.") },
+        L("Buffs in Reihen über den Debuffs des Zielframes.", "Buffs in rows above the debuffs of the target frame.") },
     { "focus", 50, L("Fokus", "Focus"),
-        L("Debuffs am Fokusframe.", "Debuffs on the focus frame.") },
+        L("Debuffs über dem Fokusframe.", "Debuffs above the focus frame.") },
     { "boss", 60, L("Bosse", "Bosses"),
         L("Deine eigenen Debuffs an den Bossframes, klein.", "Your own debuffs on the boss frames, small.") },
 }

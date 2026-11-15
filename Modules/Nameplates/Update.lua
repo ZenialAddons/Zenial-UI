@@ -92,11 +92,11 @@ function NP.UpdateColor(P)
     if P.classColors and UnitIsPlayer(unit) then
         local _, class = UnitClass(unit)
         if not secret(class) and class then
-            paint(P, D.classColor(class))
+            paint(P, D.barClassColor(class))
             return
         end
     end
-    paint(P, reactionColor(unit))
+    paint(P, D.tint(reactionColor(unit)))
 end
 
 -- Health, name, level -------------------------------------------------------------------------------------------------------

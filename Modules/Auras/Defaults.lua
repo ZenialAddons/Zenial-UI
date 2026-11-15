@@ -8,6 +8,11 @@ local DB = ns.DB
 local Auras = {}
 ns.Auras = Auras
 
+-- Distance of the player's buff and debuff displays from the right screen edge (root units). Blizzard puts the
+-- buffs to the left of the minimap, independent of its height; the minimap is not a layout item, so the width
+-- it needs is stated here (Presets.MINIMAP_W in the presets catalog is the same number).
+Auras.MINIMAP_CLEAR = 280
+
 local function display(over)
     local out = {
         enabled = true, size = 28, spacing = 4, perRow = 10, max = 16, growth = "RIGHT_DOWN",
@@ -26,10 +31,11 @@ Auras.defaults = {
     pvpEmphasis = false,
     buffs = display({ size = 28, perRow = 10, max = 20, growth = "LEFT_DOWN" }),
     debuffs = display({ size = 36, perRow = 8, max = 16, growth = "LEFT_DOWN", dispelBorder = true }),
+    -- target and focus: everything above the frame (own debuffs first, then the other debuffs, then the buffs)
     target = display({ size = 22, spacing = 3, perRow = 8, max = 16, growth = "RIGHT_UP", dispelBorder = true,
         ownFirst = true, ownSize = 28 }),
-    targetBuffs = display({ size = 18, spacing = 3, perRow = 8, max = 8, growth = "RIGHT_DOWN", showTime = false }),
-    focus = display({ size = 22, spacing = 3, perRow = 6, max = 8, growth = "RIGHT_DOWN", dispelBorder = true }),
+    targetBuffs = display({ size = 18, spacing = 3, perRow = 8, max = 8, growth = "RIGHT_UP", showTime = false }),
+    focus = display({ size = 22, spacing = 3, perRow = 6, max = 8, growth = "RIGHT_UP", dispelBorder = true }),
     boss = display({ size = 18, spacing = 2, perRow = 6, max = 6, growth = "LEFT_DOWN", showTime = false }),
 }
 

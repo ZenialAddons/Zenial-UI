@@ -173,6 +173,31 @@ function D.classColor(classFile)
     return fallback[1], fallback[2], fallback[3]
 end
 
+-- Class and reaction colours as bar fills are blended toward the panel colour by theme.classTint (0..0.6), so a
+-- white or yellow class does not turn a frame into a glaring slab. Text, edges and icons use the pure colours.
+-- Plain arithmetic, no allocation: it returns three numbers.
+local TINT_DEFAULT, TINT_MAX = 0.3, 0.6
+
+function D.tint(r, g, b)
+    local theme = ns.Theme
+    local t = theme and theme.classTint
+    if type(t) ~= "number" or t ~= t then
+        t = TINT_DEFAULT
+    end
+    if t <= 0 then
+        return r, g, b
+    end
+    if t > TINT_MAX then
+        t = TINT_MAX
+    end
+    local p = palette.panel
+    return r + (p[1] - r) * t, g + (p[2] - g) * t, b + (p[3] - b) * t
+end
+
+function D.barClassColor(classFile)
+    return D.tint(D.classColor(classFile))
+end
+
 local POWER = { MANA = true, RAGE = true, ENERGY = true, FOCUS = true, COMBO_POINTS = true }
 
 function D.powerColor(powerToken)

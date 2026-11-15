@@ -21,9 +21,13 @@ M.editorOpen = false
 
 local HOLDERS = { "buffs", "debuffs" }
 local TITLE = { buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs") }
+-- Top right, left of the minimap (Auras.MINIMAP_CLEAR), growing left and down: the buffs at the top, the debuffs
+-- below the largest height the buffs take (two rows of 28 and the gap, 60 units) and a gap of 8.
+local BUFFS_TOP, BUFFS_MAX_HEIGHT, BLOCK_GAP = 24, 60, 8
 local PLACE = {
-    buffs = { point = "TOPRIGHT", anchor = "screen", x = -16, y = -236 },
-    debuffs = { point = "TOPRIGHT", anchor = "screen", x = -16, y = -316 },
+    buffs = { point = "TOPRIGHT", anchor = "screen", x = -Auras.MINIMAP_CLEAR, y = -BUFFS_TOP },
+    debuffs = { point = "TOPRIGHT", anchor = "screen", x = -Auras.MINIMAP_CLEAR,
+        y = -(BUFFS_TOP + BUFFS_MAX_HEIGHT + BLOCK_GAP) },
 }
 local GAP = 4
 
@@ -110,7 +114,8 @@ end
 
 -- Anchoring ------------------------------------------------------------------------------------------------------------------
 
--- Where the display sits on its unit frame: above (target debuffs), below (buffs, focus) or beside (bosses).
+-- Where the display sits on its unit frame: above (target and focus: nothing is placed below the frame, that is
+-- where the cast bars hang) or beside (bosses). "below" is still understood for a mode a caller asks for.
 local function anchorFor(mode, growth)
     local corner = Auras.Corner(growth)
     local left = string.find(corner, "LEFT", 1, true) ~= nil
@@ -123,10 +128,12 @@ local function anchorFor(mode, growth)
     return (top and "TOP" or "BOTTOM") .. (left and "RIGHT" or "LEFT"), left and GAP or -GAP, 0
 end
 
+-- `stack` names the display this one sits on top of: the target's buffs stack above its debuffs (own debuffs
+-- directly above the frame, the other debuffs above them, then the buffs).
 local ATTACH = {
     { id = "target", cfg = "target", unit = "target", mode = "above" },
-    { id = "targetBuffs", cfg = "targetBuffs", unit = "target", mode = "below" },
-    { id = "focus", cfg = "focus", unit = "focus", mode = "below" },
+    { id = "targetBuffs", cfg = "targetBuffs", unit = "target", mode = "above", stack = "target" },
+    { id = "focus", cfg = "focus", unit = "focus", mode = "above" },
     { id = "boss", cfg = "boss", unit = "boss", mode = "side", multi = true },
 }
 
@@ -175,7 +182,18 @@ end
 local function placeAttached(id, def, frame)
     local d = M.displays[id]
     local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth)
-    d:SetAnchor(frame, rel, x, y)
+    local below = def.stack and M.displays[def.stack]
+    d:SetAnchor(below and below.frame or frame, rel, x, y)
+end
+
+-- The displays that stack on another one follow it when it appears or goes away.
+local function placeStacked()
+    for _, def in ipairs(ATTACH) do
+        local d = def.stack and M.displays[def.id]
+        if d and M.attachedFrame[def.id] then
+            placeAttached(def.id, def, M.attachedFrame[def.id])
+        end
+    end
 end
 
 local function createAttached(id, def, frame)
@@ -210,6 +228,7 @@ local function syncAttached()
             end
         end
     end
+    placeStacked()
 end
 
 local function defFor(cfgName)
@@ -234,6 +253,7 @@ local function restyleOne(id, d)
     d:Restyle(specFor(cfgName))
     if M.attachedFrame[id] then
         placeAttached(id, defFor(cfgName), M.attachedFrame[id])
+        placeStacked()
     else
         registerHolder(id, d.engine == "container")
         placeHolderDisplay(id)
@@ -284,6 +304,7 @@ local function applyEnabled(cfgName)
                 d:Release()
                 M.displays[id], M.cfgOf[id], M.attachedFrame[id] = nil, nil, nil
             end)
+            placeStacked()
         end
     end)
 end

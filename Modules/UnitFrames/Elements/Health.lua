@@ -38,10 +38,10 @@ end
 
 local MODES = {
     class = function(_, unit)
-        return classColor(unit)
+        return D.tint(classColor(unit))
     end,
     reaction = function(_, unit)
-        return reactionColor(unit)
+        return D.tint(reactionColor(unit))
     end,
     static = function(frame)
         local h = frame.zuiCfg.health
@@ -178,9 +178,9 @@ UF.Element("health", {
         elseif cfg.color == "static" then
             paint(frame, MODES.static(frame))
         elseif cfg.color == "reaction" or fake.hostile or not fake.class then
-            paint(frame, D.color(fake.hostile and "danger" or "success"))
+            paint(frame, D.tint(D.color(fake.hostile and "danger" or "success")))
         else
-            paint(frame, D.classColor(fake.class))
+            paint(frame, D.barClassColor(fake.class))
         end
         if frame.zuiHealthShowText then
             local fs = frame.zuiHealthText

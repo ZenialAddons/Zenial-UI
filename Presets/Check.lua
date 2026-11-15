@@ -36,6 +36,8 @@ local function checkOne(style, list, W, H, CW, problems, tag)
     local rb = H / 2 + Presets.RESERVE.lift - Presets.RESERVE.h / 2
     local rt = rb + Presets.RESERVE.h
     local reserve = { rl, rb, rr, rt }
+    -- the minimap (not a layout item): top right of the screen
+    local minimap = { W - Presets.MINIMAP.w, H - Presets.MINIMAP.h, W, H }
     for i = 1, #list do
         local a = list[i]
         if not inside(a[1], a[2], a[3], a[4], W, H, 0, W) then
@@ -46,6 +48,9 @@ local function checkOne(style, list, W, H, CW, problems, tag)
         end
         if overlap(a, reserve) then
             problems[#problems + 1] = "reserve:" .. a.id .. tag
+        end
+        if overlap(a, minimap) then
+            problems[#problems + 1] = "minimap:" .. a.id .. tag
         end
         if style == "minimal" and not EXEMPT_MIDDLE[a.id] and a[2] < 2 * H / 3 - EPS and a[4] > H / 3 + EPS then
             problems[#problems + 1] = "middle:" .. a.id .. tag

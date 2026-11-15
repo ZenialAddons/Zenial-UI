@@ -129,8 +129,11 @@ local function place(o)
         end
         bottom("actionbar" .. i, x, y, { hidden = flag(i > o.bars or (healerRaid and i == 3)) })
     end
-    put("actionbar4", "RIGHT", "screen", -12, 0, { hidden = flag(not o.sideBars) })
-    put("actionbar5", "RIGHT", "screen", -52, 0, { hidden = flag(not o.sideBars) })
+    -- the right-edge bars: at 0.8 (381 high) and 90 below the vertical centre their top stays under the minimap
+    -- rectangle (300 high) even at the smallest root (831 high) and their bottom clear of the target of target
+    local side = { hidden = flag(not o.sideBars), scale = 0.8 }
+    put("actionbar4", "RIGHT", "screen", -12, -90, side)
+    put("actionbar5", "RIGHT", "screen", -52, -90, side)
 
     -- rows of the central block: bars, castbars, frames
     local barTop = healerRaid and 64 or 28 + (o.bars - 1) * 38 + 36
@@ -141,7 +144,7 @@ local function place(o)
     local partyW = Presets.Size("party", o.role) * o.partyScale
     if healerRaid then
         local half = Presets.Size("raid", o.role, 3) * o.raidScale / 2
-        fy = 70
+        fy = 70 + max(22, o.tch) + 2 -- the castbars sit between the action bars and the frames: nothing may hang below a frame's auras
         px, tx = -(half + 8 + o.pw / 2), half + 8 + o.tw / 2
     elseif o.partyMode == "centre" then
         px, tx = -(160 + partyW + 10 + o.pw / 2), 160 + o.tw / 2
@@ -167,8 +170,8 @@ local function place(o)
         put("targettarget", "BOTTOM", "hud", tx + o.tw / 2 + 8 + o.totW / 2, fy, { w = o.totW, h = o.totH,
             hidden = flag(not o.totShow) })
         if healerRaid then
-            bottom("castbar_player", px, fy + o.ph + 2, { w = o.pw })
-            bottom("castbar_target", tx, fy + o.th + 2, { w = o.tw, h = o.tch })
+            bottom("castbar_player", px, 66, { w = o.pw })
+            bottom("castbar_target", tx, 66, { w = o.tw, h = o.tch })
         elseif tactical then
             local half = o.partyMode == "centre" and 150 or o.half
             bottom("castbar_target", 0, castY, { w = min(o.tcw, 2 * half), h = o.tch })

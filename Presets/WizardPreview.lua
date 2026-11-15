@@ -33,9 +33,11 @@ local LABEL_ORDER = { "player", "target", "party", "raid", "actionbar1" }
 local Object = {}
 Object.__index = Object
 
--- parent: frame; w, h: the largest drawing size. Returns an object with .frame (the container) and :Set(key, o).
-function Preview.New(parent, w, h)
-    local self = setmetatable({ w = w, h = h, used = 0, rects = {}, labels = {} }, Object)
+-- parent: frame; w, h: the largest drawing size. With `fill` the drawing takes the whole w x h (a schematic: the
+-- screen is stretched to the box, so a narrow card gets a tall drawing); without it the screen keeps its aspect
+-- ratio inside the box. Returns an object with .frame (the container) and :Set(key, o).
+function Preview.New(parent, w, h, fill)
+    local self = setmetatable({ w = w, h = h, fill = fill == true, used = 0, rects = {}, labels = {} }, Object)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(w, h)
     self.frame = box
@@ -63,7 +65,9 @@ end
 function Object:Set(key, o)
     local rects, aspect, canvasL, canvasR = Presets.Schematic(key, o.width, o.height, o.hudAspect, o.sizeStep)
     local dw, dh = self.w, self.w / aspect
-    if dh > self.h then
+    if self.fill then
+        dh = self.h
+    elseif dh > self.h then
         dw, dh = self.h * aspect, self.h
     end
     self.drawW, self.drawH = dw, dh

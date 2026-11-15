@@ -25,6 +25,12 @@ Presets.SIZE_FACTOR = { 0.85, 1.0, 1.15, 1.3 }
 -- The area around the character that stays free: 300 x 340 root units, centred 30 units above the screen centre.
 Presets.RESERVE = { w = 300, h = 340, lift = 30 }
 
+-- The minimap is not a layout item (it sits at the top right of the screen, Blizzard's own place), so presets keep
+-- this rectangle free: top right of the screen, 280 root units wide and 300 high. The width is also the distance
+-- the player's buff and debuff displays keep from the right edge (Blizzard puts the buffs left of the minimap).
+Presets.MINIMAP_W, Presets.MINIMAP_H = 280, 300
+Presets.MINIMAP = { w = Presets.MINIMAP_W, h = Presets.MINIMAP_H }
+
 -- Which layout item belongs to which module (the preset omits the items of a module that does not exist), the
 -- default size, and whether the layout may change the size (w/h overrides reach the module through onSize).
 -- Sizes are the largest the item takes with the defaults: a cooldown group with 16 spells in two rows, the boss

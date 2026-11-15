@@ -130,6 +130,10 @@ Schema.Add("appearance", {
         label = L("Balken in Klassenfarbe", "Class-coloured bars"),
         desc = L("Färbt die Lebensbalken von Spielern nach ihrer Klasse.",
             "Colours the health bars of players by their class.") },
+    { type = "slider", path = "theme.classTint", min = 0, max = 0.6, step = 0.01, format = "%.2f",
+        label = L("Klassenfarben abdunkeln", "Soften class colours"),
+        desc = L("Wie weit Klassen- und Reaktionsfarben auf Balken zur Flächenfarbe hin gemischt werden; Text behält seine reine Farbe.",
+            "How far class and reaction colours on bars are blended toward the panel colour; text stays unchanged.") },
 
     { type = "header", label = L("Flächen", "Surfaces") },
     { type = "select", path = "theme.corner",

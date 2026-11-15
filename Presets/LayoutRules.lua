@@ -36,7 +36,7 @@ local BASE = {
     partyHide = false, raidHide = true,
     partyX = 16,         -- distance of the left party column from the HUD edge
     classic = false,     -- player and target at the top left
-    buffsX = -100, buffsY = -232, debuffsY = -296,
+    buffsX = -Presets.MINIMAP_W, buffsY = -24, debuffsY = -92, -- left of the minimap, buffs on top (60 high), debuffs below
     bossScale = 1,
     noMiddle = false,    -- nothing between a third and two thirds of the height (minimal)
 }
@@ -45,7 +45,7 @@ local STYLE = {
     modern = {},
     minimal = { bars = 2, sideBars = false, half = 100, pw = 200, ph = 44, tw = 200, th = 44, totShow = false,
         focusTargetShow = false, focusTop = true, focusW = 160, focusH = 36, castW = 160, tcw = 200, petXp = false,
-        dbW = 600, cdScale = 0.8, barScale = 0.85, partyScale = 0.85, raidScale = 0.75, buffsX = -230, buffsY = -16, debuffsY = -84,
+        dbW = 600, cdScale = 0.8, barScale = 0.85, partyScale = 0.85, raidScale = 0.75,
         noMiddle = true },
     tactical = { half = 150, tw = 270, th = 60, focusW = 240, focusH = 52, castW = 240, tcw = 300, tch = 26,
         castMode = "tactical", partyX = 150, partyScale = 0.95 },

@@ -35,7 +35,7 @@ local function unit(over)
         width = 240, height = 52, powerHeight = 10,
         health = { color = "class", staticAccent = true, staticColor = { 0.95, 0.74, 0.26 }, text = "current-percent" },
         power = { enabled = true, text = "current" },
-        name = { enabled = true, color = "class" },
+        name = { enabled = true, color = "white" },
         level = true,
         portrait = "theme",
         threat = false,

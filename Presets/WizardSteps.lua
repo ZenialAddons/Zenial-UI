@@ -48,7 +48,7 @@ local function styleStep(parent)
             "The preview shows the arrangement for your role and play mode."))
     local step = { frame = parent, cards = {} }
     for i, id in ipairs(Presets.STYLES) do
-        local card = Cards.New(parent, { id = id, w = 152, h = 232, preview = { w = 132, h = 78 },
+        local card = Cards.New(parent, { id = id, w = 152, h = 232, preview = { w = 140, h = 128, fill = true },
             onClick = pick("style", id) })
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 165, -64)
         step.cards[id] = card
