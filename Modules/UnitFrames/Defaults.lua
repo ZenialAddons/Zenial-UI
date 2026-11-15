@@ -41,7 +41,8 @@ local function unit(over)
         threat = false,
         raidTarget = true,
         role = false,
-        status = { combat = false, resting = false, leader = false, assist = false, state = true, pvp = false },
+        -- the PvP flag is on by default: whether a unit is flagged matters before attacking or helping it
+        status = { combat = false, resting = false, leader = false, assist = false, state = true, pvp = true },
         healPrediction = false,
         lowHealth = { enabled = false, threshold = 0.35 },
         mirror = false,
@@ -55,7 +56,7 @@ local function compact(over)
         power = { enabled = false, text = "none" },
         level = false,
         raidTarget = true,
-        status = { state = false },
+        status = { state = false, pvp = false },
     }, over or {}))
 end
 
