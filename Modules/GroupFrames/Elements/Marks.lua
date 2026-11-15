@@ -74,8 +74,29 @@ UF.Element("grouppower", {
 
 local ICON_GAP = 2
 
+-- Large enough to read at a glance: 11 in the smallest raid cell, up to 18 in a party frame.
 local function iconSize(frame)
-    return math.min(12, math.max(9, math.floor(frame.zuiH * 0.28)))
+    return math.min(18, math.max(11, math.floor(frame.zuiH * 0.36)))
+end
+
+local PLATE_PAD = 1
+
+-- A dark plate behind an icon: the icons are drawn in role or accent colour on a bar in class colour.
+local function plate(frame)
+    local tex = UF.TextLayer(frame):CreateTexture(nil, "ARTWORK", nil, 2)
+    tex:Hide()
+    return tex
+end
+
+local function paintPlate(tex)
+    local r, g, b = D.color("bg")
+    tex:SetColorTexture(r, g, b, 0.78)
+end
+
+local function placePlate(tex, icon, size)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", icon, "CENTER", 0, 0)
+    tex:SetSize(size + 2 * PLATE_PAD, size + 2 * PLATE_PAD)
 end
 
 local function readableTrue(value)
@@ -95,6 +116,7 @@ local function showLeader(frame, which)
     else
         tex:Hide()
     end
+    frame.zuiLeaderPlate:SetShown(which ~= nil)
 end
 
 local function updateLeader(frame)
@@ -120,6 +142,8 @@ UF.Element("groupmarks", {
         local tex = UF.TextLayer(frame):CreateTexture(nil, "OVERLAY")
         tex:Hide()
         frame.zuiLeader = tex
+        frame.zuiLeaderPlate = plate(frame)
+        frame.zuiRolePlate = plate(frame)
     end,
 
     -- the width the text area gives up on the left for the icons that may show there
@@ -127,37 +151,46 @@ UF.Element("groupmarks", {
         local gs, size = frame.zuiGS, iconSize(frame)
         local inset = 0
         if gs.role then
-            inset = inset + size + ICON_GAP
+            inset = inset + size + ICON_GAP + 2 * PLATE_PAD
         end
         if gs.leader then
-            inset = inset + size + ICON_GAP
+            inset = inset + size + ICON_GAP + 2 * PLATE_PAD
         end
         frame.zuiMarkInset = inset > 0 and inset + ICON_GAP or 0
         frame.zuiLeader:SetSize(size, size)
+        paintPlate(frame.zuiLeaderPlate)
+        paintPlate(frame.zuiRolePlate)
         -- the next update shows them again when they apply; the library's role element resets its own cache on a
         -- restyle but not its texture, which would stay up when the role turns unreadable
         frame.zuiLeaderShown = nil
         frame.zuiLeader:Hide()
+        frame.zuiLeaderPlate:Hide()
         if frame.zuiRole and frame.zuiRoleShown == nil then
             frame.zuiRole:Hide()
+            frame.zuiRolePlate:Hide()
+        end
+        if not gs.role then
+            frame.zuiRolePlate:Hide()
         end
     end,
 
     -- role icon and leader marker side by side in the top left corner; the raid marker straddles the top edge
     Layout = function(frame)
         local gs, hb, size = frame.zuiGS, frame.zuiHealth, iconSize(frame)
-        local x = 2
+        local x = 2 + PLATE_PAD
         local role = frame.zuiRole
         if role then
             role:ClearAllPoints()
             role:SetSize(size, size)
-            role:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2)
+            role:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2 - PLATE_PAD)
+            placePlate(frame.zuiRolePlate, role, size)
         end
         if gs.role then
-            x = x + size + ICON_GAP
+            x = x + size + ICON_GAP + 2 * PLATE_PAD
         end
         frame.zuiLeader:ClearAllPoints()
-        frame.zuiLeader:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2)
+        frame.zuiLeader:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2 - PLATE_PAD)
+        placePlate(frame.zuiLeaderPlate, frame.zuiLeader, size)
         local raid = frame.zuiRaid
         if raid then
             local rs = math.min(14, math.max(10, math.floor(frame.zuiH * 0.34)))

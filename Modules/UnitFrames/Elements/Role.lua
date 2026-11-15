@@ -23,6 +23,11 @@ local function show(frame, role)
     else
         tex:Hide()
     end
+    -- group frames put a dark plate behind the icon (the icon sits on a bar in class colour there)
+    local plate = frame.zuiRolePlate
+    if plate then
+        plate:SetShown(role ~= nil)
+    end
 end
 
 local function update(frame)
