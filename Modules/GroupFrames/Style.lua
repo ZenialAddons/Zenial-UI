@@ -102,6 +102,9 @@ local function onAttribute(frame, name, value)
         if frame.zuiMT then
             GF.MemberTarget.SetUnit(frame.zuiMT, value)
         end
+        if frame.zuiMC then
+            GF.MemberCast.SetUnit(frame.zuiMC, value)
+        end
     end
 end
 

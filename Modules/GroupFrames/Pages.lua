@@ -126,6 +126,15 @@ local function arrangement(kind)
             return ns.DB.Get(base .. "memberTarget.enabled") ~= true
         end
         out[#out + 1] = width
+        out[#out + 1] = { type = "toggle", path = base .. "memberCast.enabled", protected = true,
+            label = L("Zauber der Mitglieder", "Member casts"),
+            desc = L("Zeigt unter jedem Mitglied, was es gerade wirkt.", "Shows below each member what they are casting.") }
+        local height = size(base .. "memberCast.height", { L("Höhe der Castbar", "Cast bar height") }, GF.MEMBER_CAST_MIN,
+            GF.MEMBER_CAST_MAX)
+        height.disabled = function()
+            return ns.DB.Get(base .. "memberCast.enabled") ~= true
+        end
+        out[#out + 1] = height
     end
     return out
 end

@@ -90,12 +90,29 @@ function GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
     return w, h >= 2 and floor(h / 2) or 1, gap
 end
 
+-- The cast bar under each party member (settings: memberCast): its height and its distance to the member, or nil
+-- when it is off or the kind is not the party. The members move apart by both, so the bar never covers the next one.
+GF.MEMBER_CAST_MIN, GF.MEMBER_CAST_MAX, GF.MEMBER_CAST_HEIGHT, GF.MEMBER_CAST_GAP = 4, 16, 8, 2
+
+function GF.MemberCastSize(kind, gs)
+    local mc = kind == "party" and gs.memberCast
+    if type(mc) ~= "table" or mc.enabled ~= true then
+        return nil
+    end
+    local h = type(mc.height) == "number" and mc.height or GF.MEMBER_CAST_HEIGHT
+    h = h < GF.MEMBER_CAST_MIN and GF.MEMBER_CAST_MIN or (h > GF.MEMBER_CAST_MAX and GF.MEMBER_CAST_MAX or h)
+    return h, GF.MEMBER_CAST_GAP
+end
+
 -- Fills `out` (a table the caller keeps; nothing is allocated when it is reused) with the arrangement:
 --   w, h              frame size
 --   capacity, perColumn, columns   (columns: the room of the holder; with "groups" and hideEmptyGroups off all eight)
 --   mode             raid only: "groups" or "flow" (GF.RaidMode)
 --   holderW, holderH  the room the holder reserves: every frame of the bracket (and the member targets, party only)
 --   targetW, targetH, targetGap   party only, with memberTarget on: the target frame and its distance to the member (else nil)
+--   castH, castGap, castExtra     party only, with memberCast on: the cast bar, its distance to the member and both together
+--                    (else nil). The bar sits below the member, above it when the members grow upwards. Stacked
+--                    members move apart by castExtra; side by side the holder grows by it (the target frame follows below).
 --   corner            the corner of the holder the frames grow away from
 --   mdx, mdy, gdx, gdy  sign of the member and group direction; mstep, gstep: distance of two members / groups
 --   attrs for the header: point, xOffset, yOffset, columnAnchorPoint (raid), columnSpacing, unitsPerColumn, maxColumns
@@ -123,14 +140,17 @@ function GF.Spec(kind, gs, bracket, out)
     out.w, out.h, out.spacing = w, h, spacing
     out.capacity, out.perColumn, out.columns = capacity, perColumn, columns
     local vertical = member[3] == "vertical"
-    out.mstep = (vertical and h or w) + spacing
+    out.castH, out.castGap = GF.MemberCastSize(kind, gs)
+    local cast = out.castH and out.castH + out.castGap or 0
+    out.castExtra = out.castH and cast or nil
+    out.mstep = (vertical and h + cast or w) + spacing
     out.gstep = (vertical and w or h) + spacing
     if vertical then
         out.holderW = columns * w + (columns - 1) * spacing
-        out.holderH = perColumn * h + (perColumn - 1) * spacing
+        out.holderH = perColumn * (h + cast) + (perColumn - 1) * spacing
     else
         out.holderW = perColumn * w + (perColumn - 1) * spacing
-        out.holderH = columns * h + (columns - 1) * spacing
+        out.holderH = columns * h + (columns - 1) * spacing + cast
     end
     out.targetW, out.targetH, out.targetGap = GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
     if out.targetW then
@@ -146,7 +166,7 @@ function GF.Spec(kind, gs, bracket, out)
     out.corner = (vy < 0 and "TOP" or "BOTTOM") .. (hx > 0 and "LEFT" or "RIGHT")
 
     out.point = member[4]
-    out.xOffset, out.yOffset = member[1] * spacing, member[2] * spacing
+    out.xOffset, out.yOffset = member[1] * spacing, member[2] * (spacing + cast)
     out.columnSpacing = spacing
     if kind == "raid" then
         out.columnAnchorPoint = group[3]

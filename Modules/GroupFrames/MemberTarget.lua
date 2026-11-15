@@ -161,6 +161,9 @@ end
 -- Places and sizes the frame by the arrangement (GF.Spec). Out of combat.
 local function arrange(frame, member, spec)
     local w, h, gap, vertical = spec.targetW, spec.targetH, spec.targetGap, spec.orientation == "vertical"
+    if not vertical and spec.castExtra then
+        gap = gap + spec.castExtra -- below the cast bar of the member (MemberCast.lua)
+    end
     if frame.zuiAW == w and frame.zuiAH == h and frame.zuiAG == gap and frame.zuiAV == vertical then
         return
     end

@@ -131,6 +131,7 @@ end
 -- the columns of the group headers; both after combat when need be.
 local function onRoster()
     GF.MemberTarget.UpdateTicker()
+    GF.MemberCast.Update(true)
     local slots = GF.UpdateSlots()
     if GF.UpdateBracket() then
         E.AfterCombat("zui_gf_bracket", function()
@@ -167,16 +168,19 @@ function M:OnEnable()
     GF.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
     GF.MemberTarget.UpdateTicker()
+    GF.MemberCast.Update()
 end
 
 -- Settings that change a protected property (attributes, sizes, anchors, drivers, the room of the holder).
 local PROTECTED = { width = true, height = true, spacing = true, orientation = true, growth = true,
-    groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true, memberTarget = true }
+    groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true, memberTarget = true,
+    memberCast = true }
 local PARTY_WIDE = { showPlayer = true, showSolo = true, useRaidStyle = true }
 
 function M:OnSettings(path)
     -- the clock of the member targets follows the settings at once, in combat too (it touches nothing protected)
     GF.MemberTarget.UpdateTicker()
+    GF.MemberCast.Update()
     if not path or path == "modules.groupframes" then
         for _, kind in ipairs(GF.KINDS) do
             applyEnabled(kind)
@@ -225,6 +229,7 @@ function M:OnSettings(path)
 end
 
 function M:OnTheme()
+    GF.MemberCast.Restyle()
     restyle("party")
     restyle("raid")
 end

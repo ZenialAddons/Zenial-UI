@@ -54,6 +54,8 @@ GF.defaults = {
         showPlayer = true, showSolo = false, useRaidStyle = false,
         -- the target of each member in a small frame beside (vertical) or below (horizontal) them; width 40..160
         memberTarget = { enabled = false, width = 70 },
+        -- a thin cast bar under each member showing what they cast; height 4..16
+        memberCast = { enabled = false, height = 8 },
     }),
     raid = kind({
         sort = "group", groupGrowth = "RIGHT",

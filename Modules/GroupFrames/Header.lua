@@ -155,6 +155,7 @@ local function adopt(header, child)
     list[#list + 1] = child
     if header.zuiKind == "party" and GF.MemberTarget then
         GF.MemberTarget.ChildAdded()
+        GF.MemberCast.ChildAdded()
     end
 end
 
@@ -335,6 +336,7 @@ function GF.CreateHeader(kind)
     GF.ApplyDriver(kind)
     if kind == "party" and GF.MemberTarget then
         GF.MemberTarget.Sync()
+        GF.MemberCast.Sync()
     end
     return GF.AnyHeader(kind)
 end
@@ -418,6 +420,7 @@ function GF.ConfigureHeader(kind)
     GF.ApplyDriver(kind)
     if kind == "party" and GF.MemberTarget then
         GF.MemberTarget.Sync()
+        GF.MemberCast.Sync()
     end
 end
 

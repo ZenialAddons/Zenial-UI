@@ -91,6 +91,7 @@ end
 
 function GF.EndPreviewFrame(frame)
     GF.MemberTarget.HidePreview(frame)
+    GF.MemberCast.HidePreview(frame)
     if frame.zuiPreview then
         GF.EndAuraPreview(frame)
         frame.zuiPreview = nil
@@ -183,6 +184,7 @@ local function show(kind, keys)
         ns.UF.SetPreview(frame, ns.Preview.Unit(keys[i]))
         if kind == "party" then
             GF.MemberTarget.ShowPreview(frame, spec)
+            GF.MemberCast.ShowPreview(frame, spec)
         end
     end
     for i = #keys + 1, #frames do
