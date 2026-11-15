@@ -90,6 +90,7 @@ local function ensureFrame(kind, i)
 end
 
 function GF.EndPreviewFrame(frame)
+    GF.MemberTarget.HidePreview(frame)
     if frame.zuiPreview then
         GF.EndAuraPreview(frame)
         frame.zuiPreview = nil
@@ -180,6 +181,9 @@ local function show(kind, keys)
         frame.zuiPrevExtra = kind == "raid" and EXTRA[i] or nil
         GF.Restyle(frame)
         ns.UF.SetPreview(frame, ns.Preview.Unit(keys[i]))
+        if kind == "party" then
+            GF.MemberTarget.ShowPreview(frame, spec)
+        end
     end
     for i = #keys + 1, #frames do
         GF.EndPreviewFrame(frames[i])

@@ -71,11 +71,31 @@ function GF.RaidMode(gs)
     return "groups"
 end
 
+-- The frame that shows the target of a party member (settings: memberTarget): its size and its distance to the member,
+-- or nil when it is off or the kind is not the party. Beside the member (vertical stack) it is `width` wide and as high
+-- as the member; below it (horizontal stack) it is as wide as the member and half as high.
+GF.MEMBER_TARGET_MIN, GF.MEMBER_TARGET_MAX, GF.MEMBER_TARGET_WIDTH = 40, 160, 70
+
+function GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
+    local mt = kind == "party" and gs.memberTarget
+    if type(mt) ~= "table" or mt.enabled ~= true then
+        return nil
+    end
+    local gap = spacing > 2 and spacing or 2
+    if vertical then
+        local tw = type(mt.width) == "number" and mt.width or GF.MEMBER_TARGET_WIDTH
+        tw = tw < GF.MEMBER_TARGET_MIN and GF.MEMBER_TARGET_MIN or (tw > GF.MEMBER_TARGET_MAX and GF.MEMBER_TARGET_MAX or tw)
+        return tw, h, gap
+    end
+    return w, h >= 2 and floor(h / 2) or 1, gap
+end
+
 -- Fills `out` (a table the caller keeps; nothing is allocated when it is reused) with the arrangement:
 --   w, h              frame size
 --   capacity, perColumn, columns   (columns: the room of the holder; with "groups" and hideEmptyGroups off all eight)
 --   mode             raid only: "groups" or "flow" (GF.RaidMode)
---   holderW, holderH  the room the holder reserves: every frame of the bracket
+--   holderW, holderH  the room the holder reserves: every frame of the bracket (and the member targets, party only)
+--   targetW, targetH, targetGap   party only, with memberTarget on: the target frame and its distance to the member (else nil)
 --   corner            the corner of the holder the frames grow away from
 --   mdx, mdy, gdx, gdy  sign of the member and group direction; mstep, gstep: distance of two members / groups
 --   attrs for the header: point, xOffset, yOffset, columnAnchorPoint (raid), columnSpacing, unitsPerColumn, maxColumns
@@ -111,6 +131,14 @@ function GF.Spec(kind, gs, bracket, out)
     else
         out.holderW = perColumn * w + (perColumn - 1) * spacing
         out.holderH = columns * h + (columns - 1) * spacing
+    end
+    out.targetW, out.targetH, out.targetGap = GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
+    if out.targetW then
+        if vertical then
+            out.holderW = out.holderW + out.targetGap + out.targetW
+        else
+            out.holderH = out.holderH + out.targetGap + out.targetH
+        end
     end
     out.mdx, out.mdy, out.gdx, out.gdy = member[1], member[2], group[1], group[2]
     local hx = vertical and group[1] or member[1]

@@ -153,6 +153,9 @@ local function adopt(header, child)
     end
     local list = GF.children[header.zuiKind]
     list[#list + 1] = child
+    if header.zuiKind == "party" and GF.MemberTarget then
+        GF.MemberTarget.ChildAdded()
+    end
 end
 
 -- Calls fn(header) for every header that exists of `kind` (nil: all): the party header, the flowing raid header and
@@ -330,6 +333,9 @@ function GF.CreateHeader(kind)
         report(err)
     end
     GF.ApplyDriver(kind)
+    if kind == "party" and GF.MemberTarget then
+        GF.MemberTarget.Sync()
+    end
     return GF.AnyHeader(kind)
 end
 
@@ -410,6 +416,9 @@ function GF.ConfigureHeader(kind)
         prefill(header)
     end)
     GF.ApplyDriver(kind)
+    if kind == "party" and GF.MemberTarget then
+        GF.MemberTarget.Sync()
+    end
 end
 
 -- Restyles the buttons of one header without touching a protected property: safe in combat.

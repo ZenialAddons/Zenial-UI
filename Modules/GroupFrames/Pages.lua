@@ -117,6 +117,15 @@ local function arrangement(kind)
             label = L("Raid-Darstellung nutzen", "Use the raid style"),
             desc = L("Gruppen mit fünf Spielern nutzen Größen und Sortierung des Raids.",
                 "Groups of five players use the sizes and sorting of the raid.") }
+        out[#out + 1] = { type = "toggle", path = base .. "memberTarget.enabled", protected = true,
+            label = L("Ziele der Mitglieder", "Member targets"),
+            desc = L("Zeigt neben jedem Mitglied dessen Ziel.", "Shows each member's target next to them.") }
+        local width = size(base .. "memberTarget.width", { L("Breite der Ziele", "Target width") }, GF.MEMBER_TARGET_MIN,
+            GF.MEMBER_TARGET_MAX)
+        width.disabled = function()
+            return ns.DB.Get(base .. "memberTarget.enabled") ~= true
+        end
+        out[#out + 1] = width
     end
     return out
 end

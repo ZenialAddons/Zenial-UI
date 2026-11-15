@@ -52,6 +52,8 @@ GF.defaults = {
     party = kind({
         width = 150, height = 44,
         showPlayer = true, showSolo = false, useRaidStyle = false,
+        -- the target of each member in a small frame beside (vertical) or below (horizontal) them; width 40..160
+        memberTarget = { enabled = false, width = 70 },
     }),
     raid = kind({
         sort = "group", groupGrowth = "RIGHT",

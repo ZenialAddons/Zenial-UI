@@ -130,6 +130,7 @@ end
 -- The group changed: another bracket changes the size of the raid frames, and another set of populated raid groups
 -- the columns of the group headers; both after combat when need be.
 local function onRoster()
+    GF.MemberTarget.UpdateTicker()
     local slots = GF.UpdateSlots()
     if GF.UpdateBracket() then
         E.AfterCombat("zui_gf_bracket", function()
@@ -165,14 +166,17 @@ function M:OnEnable()
     -- the editor or a preview may already be up when the module starts
     GF.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
+    GF.MemberTarget.UpdateTicker()
 end
 
 -- Settings that change a protected property (attributes, sizes, anchors, drivers, the room of the holder).
 local PROTECTED = { width = true, height = true, spacing = true, orientation = true, growth = true,
-    groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true }
+    groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true, memberTarget = true }
 local PARTY_WIDE = { showPlayer = true, showSolo = true, useRaidStyle = true }
 
 function M:OnSettings(path)
+    -- the clock of the member targets follows the settings at once, in combat too (it touches nothing protected)
+    GF.MemberTarget.UpdateTicker()
     if not path or path == "modules.groupframes" then
         for _, kind in ipairs(GF.KINDS) do
             applyEnabled(kind)

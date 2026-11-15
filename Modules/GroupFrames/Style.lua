@@ -99,6 +99,9 @@ end
 local function onAttribute(frame, name, value)
     if name == "unit" then
         UF.Retarget(frame, type(value) == "string" and value or nil)
+        if frame.zuiMT then
+            GF.MemberTarget.SetUnit(frame.zuiMT, value)
+        end
     end
 end
 
