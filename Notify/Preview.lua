@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: the preview stage of the settings page (N-04).

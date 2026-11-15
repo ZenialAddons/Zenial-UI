@@ -64,6 +64,12 @@ Config\PageLayouts.lua
 Config\PagePerformance.lua
 Config\PageDiagnostics.lua
 
+# Notify (effects, sounds, alerts: shared by the modules)
+Notify\Defaults.lua
+Notify\Effects.lua
+Notify\Sounds.lua
+Notify\Alert.lua
+
 # Modules
 Modules\UnitFrames\Library.lua
 Modules\UnitFrames\Format.lua
@@ -114,6 +120,7 @@ Modules\Auras\Flow.lua
 Modules\Auras\Icons.lua
 Modules\Auras\Container.lua
 Modules\Auras\Display.lua
+Modules\Auras\Warn.lua
 Modules\Auras\Blizzard.lua
 Modules\Auras\Module.lua
 Modules\Auras\Pages.lua
@@ -171,7 +178,9 @@ Modules\Tooltip\Module.lua
 Modules\Cooldowns\Defaults.lua
 Modules\Cooldowns\Spells.lua
 Modules\Cooldowns\Templates.lua
+Modules\Cooldowns\Watch.lua
 Modules\Cooldowns\Icon.lua
+Modules\Cooldowns\Alerts.lua
 Modules\Cooldowns\Group.lua
 Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Pages.lua
@@ -192,6 +201,10 @@ Modules\Skins\DamageMeter.lua
 Modules\Skins\Bags.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
+
+# Notify: preview and settings page (after the modules)
+Notify\Preview.lua
+Notify\Pages.lua
 
 # Presets
 Presets\Catalog.lua

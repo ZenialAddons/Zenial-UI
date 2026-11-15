@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: kinds, defaults and the question whether a notification applies (NOTIFICATIONS-PLAN.md, N-01).

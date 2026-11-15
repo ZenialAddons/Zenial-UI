@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Cooldowns: early reset, ready and charge notifications (N-02).

@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: the sound selection, throttling and test (N-01).

@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: Notify.Fire, flood protection and quiet times (N-01).

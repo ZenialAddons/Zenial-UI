@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: the effect building blocks and the recipes per event (N-01).

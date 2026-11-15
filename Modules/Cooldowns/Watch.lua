@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Cooldowns: the watched abilities (groups, the client's cooldown manager, learned ones) (N-02).

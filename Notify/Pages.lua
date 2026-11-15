@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Notifications: the settings page (N-04).

@@ -1,0 +1,3 @@
+local ADDON, ns = ...
+
+-- Auras: expiry warning and missing buffs (N-05).
