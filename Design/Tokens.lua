@@ -20,7 +20,7 @@ local BASE_HEX = {
     bg = "#101217", panel = "#171a21", raised = "#1f232d", line = "#272c37", lineStrong = "#343a47",
     text = "#eceef4", muted = "#9aa1b2", accent = "#f2bd42",
     danger = "#e5484d", warning = "#f5a524", success = "#3ecf8e", info = "#5aa9ff",
-    MANA = "#4a8dff", RAGE = "#e0473e", ENERGY = "#f5d142", FOCUS = "#d98a4e", COMBO_POINTS = "#f2bd42",
+    MANA = "#4a8dff", RAGE = "#e0473e", ENERGY = "#f5d142", FOCUS = "#d98a4e", COMBO_POINTS = "#e8643c",
     TANK = "#5aa9ff", HEALER = "#3ecf8e", DAMAGER = "#e5484d",
     threatHigh = "#f5d142", threatUnsafe = "#ff8a3d", threatAggro = "#e5484d",
     Magic = "#4a8dff", Curse = "#a66bff", Disease = "#c98a3c", Poison = "#3ecf8e",
