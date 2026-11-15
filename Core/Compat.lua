@@ -55,7 +55,8 @@ local function setPlain(fs, name)
 end
 
 local function readName(unit)
-    return C.guard("name.read", UnitName, unit)
+    -- no circuit breaker: three failures for one odd unit must not blank every name for the session
+    return C.call(UnitName, unit)
 end
 
 -- Writes the full name of the unit into a font string. A secret part is never concatenated or measured: it goes to
