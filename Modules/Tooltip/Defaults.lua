@@ -21,6 +21,11 @@ TT.defaults = {
     fontScale = 1.0,
     healthBar = "styled",
     anchor = "default",
+    -- placement at the cursor (anchor = "cursor"): side of the cursor, direction the tooltip extends in, offsets in pixels
+    cursorSide = "below",
+    cursorDir = "right",
+    cursorX = 16,
+    cursorY = 16,
     hideInCombat = false,
     combatModifier = "shift",
     showTarget = true,
@@ -35,6 +40,8 @@ TT.ANCHORS = {
     { "cursor", L("Am Mauszeiger", "At the cursor") },
     { "fixed", L("Feste Position", "Fixed position") },
 }
+TT.CURSOR_SIDES = { { "below", L("Unter der Maus", "Below the cursor") }, { "above", L("Über der Maus", "Above the cursor") } }
+TT.CURSOR_DIRS = { { "right", L("Nach rechts", "To the right") }, { "left", L("Nach links", "To the left") } }
 TT.MODIFIERS = { { "none", L("Keine", "None") }, { "shift", L("Umschalt", "Shift") }, { "ctrl", L("Strg", "Ctrl") },
     { "alt", L("Alt", "Alt") } }
 
