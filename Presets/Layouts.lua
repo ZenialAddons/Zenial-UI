@@ -27,6 +27,77 @@ local function scaled(v)
     end
 end
 
+-- Pet bar and stance bar: bars of their own (ten buttons at most) that stand left of the main action bars, the stance
+-- bar first, the pet bar above it. The spot is searched among the items already placed (everything else keeps its
+-- place): the first free one from the preferred corner upwards, at the style's bar scale and, when it does not fit,
+-- smaller. Free means inside the narrowest HUD, outside the reserved area and clear of every visible item at the
+-- extreme root shapes; in the minimal style also outside the middle third.
+local SPACES = { { 1920, 1200, 4 }, { 1920, 1200, 1 }, { 3840, 2160, 2 } }
+local EDGE, GAP = 660, 4 -- limit of the HUD half (the narrowest is 664) and the clearance to other items
+
+local function obstacles(L, o)
+    local spaces = {}
+    for i, s in ipairs(SPACES) do
+        local W, H, CW = Presets.Space(s[1], s[2], "16:9", s[3])
+        local list = {}
+        for id, e in pairs(L) do
+            if not e.hidden and Presets.HasModule(Presets.ITEMS[id][1]) then
+                local w, h = Presets.Size(id, o.role, 3)
+                local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
+                list[#list + 1] = { l - GAP, b - GAP, r + GAP, t + GAP }
+            end
+        end
+        spaces[i] = { W = W, H = H, hudL = (W - CW) / 2 + 4, hudR = (W + CW) / 2 - 4, list = list }
+    end
+    return spaces
+end
+
+local function freeSpot(spaces, o, w, h, cx, y)
+    for _, sp in ipairs(spaces) do
+        local l = sp.W / 2 + cx - w / 2
+        local r, t = l + w, y + h
+        if l < sp.hudL or r > sp.hudR or math.abs(cx) + w / 2 > EDGE then
+            return false
+        end
+        local rl, rb = sp.W / 2 - Presets.RESERVE.w / 2, sp.H / 2 + Presets.RESERVE.lift - Presets.RESERVE.h / 2
+        if l < rl + Presets.RESERVE.w and r > rl and y < rb + Presets.RESERVE.h and t > rb then
+            return false
+        end
+        if o.noMiddle and y < 2 * sp.H / 3 and t > sp.H / 3 then
+            return false
+        end
+        for _, a in ipairs(sp.list) do
+            if l < a[3] and a[1] < r and y < a[4] and a[2] < t then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- Right edge `edge` (root units from the centre), lowest y from `y0` up to `y0 + rise`, then further left; returns
+-- the entry (and records its rectangle) or nil.
+local function findSpot(spaces, o, id, edge, y0, rise, anywhere)
+    local w0, h0 = Presets.Size(id)
+    for step = floor(o.barScale * 20 + 0.5), 10, -1 do
+        local scale = step / 20
+        local w, h = w0 * scale, h0 * scale
+        for y = y0, y0 + rise, 2 do
+            for k = 0, 4 * EDGE / 12 do
+                local d = (k % 2 == 1 and k + 1 or -k) * 6 -- 0, 12, -12, 24, ...: left of the edge first
+                local cx = floor(edge - d - w / 2 + 0.5)
+                if (anywhere or d >= -36) and freeSpot(spaces, o, w, h, cx, y) then
+                    for _, sp in ipairs(spaces) do
+                        local l = sp.W / 2 + cx - w / 2
+                        sp.list[#sp.list + 1] = { l - GAP, y - GAP, l + w + GAP, y + h + GAP }
+                    end
+                    return { point = "BOTTOM", anchor = "hud", x = cx, y = y, scale = scale }, y + h
+                end
+            end
+        end
+    end
+end
+
 -- Builds the item table of one option set.
 local function place(o)
     local L = {}
@@ -198,6 +269,22 @@ local function place(o)
     put("boss", "BOTTOMRIGHT", "hud", -100, 240, { scale = scaled(o.bossScale) })
     put("buffs", "TOPRIGHT", "screen", o.buffsX, o.buffsY)
     put("debuffs", "TOPRIGHT", "screen", o.buffsX, o.debuffsY)
+
+    -- stance bar and pet bar left of the main bars (the bars of the healer raid stand side by side: 478 to the left)
+    local spaces = obstacles(L, o)
+    local edge = (healerRaid and -478 or -238) - 8
+    local stance, top = findSpot(spaces, o, "stancebar", edge, 28, 100)
+    if not stance then
+        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400)
+    end
+    if not stance then
+        stance, top = findSpot(spaces, o, "stancebar", edge, 28, 400, true)
+    end
+    if stance then
+        L.stancebar = stance
+        L.petbar = findSpot(spaces, o, "petbar", edge, top + GAP, 50) or findSpot(spaces, o, "petbar", edge, top + GAP, 400)
+            or findSpot(spaces, o, "petbar", edge, top + GAP, 400, true)
+    end
     return L
 end
 

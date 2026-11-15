@@ -84,6 +84,23 @@ local function roleValues()
     }
 end
 
+-- Which step of the detection order (Situation.Explain) decided the role, as one short phrase.
+local function roleSource()
+    local source = ns.Situation.Explain().source
+    if source == "pinned" then
+        return L("Fest eingestellt", "Pinned")
+    elseif source == "group" then
+        return L("Aus der Gruppenrolle", "From the group role")
+    elseif source == "spec" then
+        return L("Aus der Spezialisierung", "From the specialization")
+    elseif source == "talents" then
+        return L("Aus den Talentpunkten", "From the talent points")
+    elseif source == "heuristic" then
+        return L("Aus der aktuellen Gestalt", "From the current form")
+    end
+    return L("Standardannahme", "Default assumption")
+end
+
 local function settingValues(path)
     local _, def = Schema.Find(path)
     return def and def.values or {}
@@ -273,8 +290,7 @@ local function build(content)
         local controls = {}
         card = cards:Next()
         local roleSelect = card:Select(150)
-        card:Set(L("Rolle", "Role"), Kit.RoleName(role),
-            char.role and L("Fest eingestellt", "Pinned") or L("Automatisch erkannt", "Detected automatically"), role)
+        card:Set(L("Rolle", "Role"), Kit.RoleName(role), roleSource(), role)
         roleSelect:Configure({ values = roleValues(), current = char.role or "AUTO", onPick = function(value)
             ns.Situation.SetRole(value ~= "AUTO" and value or nil)
             p:Refresh()

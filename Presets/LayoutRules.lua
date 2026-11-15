@@ -17,6 +17,7 @@ end
 -- Options of the neutral arrangement (ZENIAL Modern, damage dealer, solo).
 local BASE = {
     bars = 3,            -- stacked action bars at the bottom centre (the rest is hidden)
+    barScale = 1,        -- scale of the pet bar and the stance bar (they stand left of the main bars)
     sideBars = true,     -- bars 4 and 5 at the right screen edge
     half = 110,          -- half the width of the central column between player and target
     pw = 240, ph = 52, tw = 240, th = 52,
@@ -44,7 +45,7 @@ local STYLE = {
     modern = {},
     minimal = { bars = 2, sideBars = false, half = 100, pw = 200, ph = 44, tw = 200, th = 44, totShow = false,
         focusTargetShow = false, focusTop = true, focusW = 160, focusH = 36, castW = 160, tcw = 200, petXp = false,
-        dbW = 600, cdScale = 0.8, partyScale = 0.85, raidScale = 0.75, buffsX = -230, buffsY = -16, debuffsY = -84,
+        dbW = 600, cdScale = 0.8, barScale = 0.85, partyScale = 0.85, raidScale = 0.75, buffsX = -230, buffsY = -16, debuffsY = -84,
         noMiddle = true },
     tactical = { half = 150, tw = 270, th = 60, focusW = 240, focusH = 52, castW = 240, tcw = 300, tch = 26,
         castMode = "tactical", partyX = 150, partyScale = 0.95 },

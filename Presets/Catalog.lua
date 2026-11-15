@@ -28,7 +28,8 @@ Presets.RESERVE = { w = 300, h = 340, lift = 30 }
 -- Which layout item belongs to which module (the preset omits the items of a module that does not exist), the
 -- default size, and whether the layout may change the size (w/h overrides reach the module through onSize).
 -- Sizes are the largest the item takes with the defaults: a cooldown group with 16 spells in two rows, the boss
--- holder with five bosses, the class bar with all three components, the aura displays full.
+-- holder with five bosses, the class bar with all three components, the aura displays full, the pet bar and the
+-- stance bar with ten buttons of 32 units, 4 apart (AB.SPECIAL.<bar>.max, the defaults of modules.actionbars).
 local ITEMS = {
     player = { "unitframes", 240, 52, true }, target = { "unitframes", 240, 52, true },
     targettarget = { "unitframes", 120, 28, true }, pet = { "unitframes", 120, 28, true },
@@ -38,6 +39,7 @@ local ITEMS = {
     actionbar1 = { "actionbars", 476, 36 }, actionbar2 = { "actionbars", 476, 36 },
     actionbar3 = { "actionbars", 476, 36 }, actionbar4 = { "actionbars", 36, 476 },
     actionbar5 = { "actionbars", 36, 476 },
+    petbar = { "actionbars", 356, 32 }, stancebar = { "actionbars", 356, 32 },
     castbar_player = { "castbars", 260, 22, true }, castbar_target = { "castbars", 240, 16, true },
     castbar_focus = { "castbars", 180, 16, true }, castbar_pet = { "castbars", 120, 10, true },
     buffs = { "auras", 316, 60 }, debuffs = { "auras", 316, 76 },
@@ -54,6 +56,7 @@ Presets.LIMITS = LIMITS
 
 -- Drawing order and the "must not overlap" set (everything of the brief; tooltip and bars 6 to 8 are not placed).
 Presets.ORDER = { "xpbar", "repbar", "petxpbar", "actionbar1", "actionbar2", "actionbar3", "actionbar4", "actionbar5",
+    "petbar", "stancebar",
     "castbar_player", "castbar_target", "castbar_focus", "castbar_pet", "player", "target", "targettarget", "pet",
     "focus", "focustarget", "boss", "party", "raid", "classbar", "procs", "cooldowns1", "cooldowns2", "buffs",
     "debuffs" }

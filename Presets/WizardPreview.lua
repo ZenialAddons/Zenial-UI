@@ -17,7 +17,7 @@ local COLOR = {
     target = "danger", targettarget = "danger", focus = "warning", focustarget = "warning", boss = "danger",
     party = "success", raid = "success",
     actionbar1 = "lineStrong", actionbar2 = "lineStrong", actionbar3 = "lineStrong", actionbar4 = "lineStrong",
-    actionbar5 = "lineStrong",
+    actionbar5 = "lineStrong", petbar = "lineStrong", stancebar = "lineStrong",
     castbar_player = "warning", castbar_target = "warning", castbar_focus = "warning", castbar_pet = "warning",
     classbar = "info", procs = "info", cooldowns1 = "info", cooldowns2 = "info",
     buffs = "muted", debuffs = "muted", xpbar = "line", repbar = "line", petxpbar = "line",
