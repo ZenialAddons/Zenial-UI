@@ -49,7 +49,7 @@ UF.Element("power", {
     end,
 
     Create = function(frame)
-        local bar = D.bar(frame, {})
+        local bar = D.bar(frame, { kind = "power", motion = frame.zuiOwner == nil })
         frame.zuiPower = bar
         frame.zuiPowerText = D.text(UF.TextLayer(frame), "number", "tiny", "theme")
     end,

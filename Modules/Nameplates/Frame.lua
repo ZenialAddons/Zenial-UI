@@ -54,7 +54,7 @@ function NP.NewPlate()
     P.ignoreScale = type(P.SetIgnoreParentScale) == "function" and C.guard("plates.scale", setIgnoreScale, P) == true
     P:Hide()
 
-    local bar = D.bar(P, {})
+    local bar = D.bar(P, { kind = "health" })
     bar:SetAllPoints(P)
     P.bar = bar
 

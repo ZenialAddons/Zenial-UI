@@ -215,10 +215,15 @@ D.space = { xxs = 2, xs = 4, sm = 6, md = 8, lg = 12, xl = 16, xxl = 24, xxxl = 
 D.type = { tiny = 10, small = 11, body = 12, label = 13, title = 16, display = 20 }
 
 local TEXTURES = "Interface\\AddOns\\ZenialUI\\Media\\Textures\\"
+local BARS = "Interface\\AddOns\\ZenialUI\\Media\\Bars\\"
 D.tex = {
     BarSoft = TEXTURES .. "BarSoft.tga",
     BarGloss = TEXTURES .. "BarGloss.tga",
     BarMatte = TEXTURES .. "BarMatte.tga",
+    HealthFill = BARS .. "HealthFill.tga", -- bar style "structured": neutral fills, tinted like the plain ones
+    PowerFill = BARS .. "PowerFill.tga",
+    FlowStrip = BARS .. "FlowStrip.tga", -- bar style "animated": drift overlay (tiles horizontally) and highlight sweep
+    Sweep = BARS .. "Sweep.tga",
     Flat = "Interface\\Buttons\\WHITE8X8",
     white = "Interface\\Buttons\\WHITE8X8",
     Shadow = TEXTURES .. "Shadow.tga",

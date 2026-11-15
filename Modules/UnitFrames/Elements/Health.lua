@@ -147,7 +147,8 @@ UF.Element("health", {
 
     Create = function(frame)
         local key = frame.zuiKey
-        local bar = D.bar(frame, { trail = true, focus = key == "player" or key == "target" })
+        local bar = D.bar(frame, { trail = true, focus = key == "player" or key == "target", kind = "health",
+            motion = frame.zuiOwner == nil })
         frame.zuiHealth = bar
         frame.zuiHealthText = D.text(UF.TextLayer(frame), "number", "small", "theme")
     end,

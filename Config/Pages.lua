@@ -110,8 +110,18 @@ Schema.Add("appearance", {
         end },
 
     { type = "header", label = L("Balken", "Bars") },
+    { type = "select", path = "theme.barStyle",
+        label = L("Balkenstil", "Bar style"),
+        values = {
+            { "plain", L("Einfarbig", "Plain") }, { "structured", L("Struktur", "Structured") },
+            { "animated", L("Animiert", "Animated"), L("Bewegung nur an Einheitenframes.", "Motion on unit frames only.") },
+        } },
     { type = "select", path = "theme.barTexture",
         label = L("Balkentextur", "Bar texture"),
+        desc = L("Nur im Balkenstil Einfarbig.", "Only with the plain bar style."),
+        disabled = function()
+            return ns.DB.Get("theme.barStyle") ~= "plain"
+        end,
         values = {
             { "BarSoft", L("Weich", "Soft") }, { "BarGloss", L("Glänzend", "Glossy") },
             { "BarMatte", L("Matt", "Matte") }, { "Flat", L("Flach", "Flat") },

@@ -57,12 +57,219 @@ local function createTrail(bar)
     return trail
 end
 
-local function restyleBar(bar)
-    local path = barTexture(ns.Theme.barTexture)
-    if bar.zuiPath ~= path then
-        bar.zuiPath = path
-        bar:SetStatusBarTexture(path)
+-- Bar style (theme.barStyle) ------------------------------------------------------------------------------------------
+-- "plain" is the theme's bar texture. "structured" swaps the fill texture for a neutral textured one (HealthFill or
+-- PowerFill, stretched over the bar and cropped by the status bar like every fill), so the colour paths stay as they
+-- are: SetStatusBarColor, or the vertex colour of the fill for secret colours. "animated" adds a clip frame over the
+-- filled part with a drifting overlay and a highlight sweep, both engine-driven translation animations (no OnUpdate).
+-- Only bars created with a kind ("health" / "power") take part; the animation additionally needs opts.motion.
+local TILE_ASPECT, SWEEP_ASPECT = 8, 4 -- tile and sweep width as multiples of the bar height (see zui_bar_art.py)
+local FLOW_ALPHA, SWEEP_ALPHA = 0.30, 0.22
+local DRIFT_SECONDS, SWEEP_SECONDS, SWEEP_PAUSE = 10, 1.6, 5
+
+-- The style this bar wears now.
+local function styleOf(bar)
+    if not bar.zuiKind or Perf.profile == "performance" then
+        return "plain"
     end
+    local style = ns.Theme.barStyle
+    if style == "animated" then
+        if bar.zuiMotion and k.animLevel >= 2 then
+            return "animated"
+        end
+        return "structured"
+    end
+    if style == "structured" then
+        return "structured"
+    end
+    return "plain"
+end
+
+local function setFill(bar, path)
+    bar.zuiPath = path
+    bar:SetStatusBarTexture(path)
+    return true
+end
+
+local function wrapRepeat(texture, path)
+    texture:SetTexture(path, "REPEAT", "CLAMP")
+    return true
+end
+
+local function additive(texture)
+    texture:SetBlendMode("ADD")
+    return true
+end
+
+local function stopGroups(m)
+    if m.drift:IsPlaying() then
+        m.drift:Stop()
+    end
+    if m.sweep:IsPlaying() then
+        m.sweep:Stop()
+    end
+end
+
+local function playGroups(m)
+    if not m.drift:IsPlaying() then
+        m.drift:Play()
+    end
+    if not m.sweep:IsPlaying() then
+        m.sweep:Play()
+    end
+end
+
+-- Sizes follow the bar: the flow region is N whole tiles (N tile widths cover the bar plus one tile), the drift moves
+-- it by exactly one tile, so the loop is seamless whatever the engine does with tiling. Runs when the size changes.
+local function layoutMotion(bar, w, h)
+    local m = bar.zuiMotionObj
+    if not m or type(w) ~= "number" or type(h) ~= "number" or w <= 0 or h <= 0 then
+        return
+    end
+    if m.w == w and m.h == h then
+        return
+    end
+    m.w, m.h = w, h
+    local tile = h * TILE_ASPECT
+    local count = math.ceil(w / tile) + 1
+    local flow, sweep = m.flow, m.band
+    flow:ClearAllPoints()
+    flow:SetPoint("TOPLEFT", bar, "TOPLEFT", -tile, 0)
+    flow:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -tile, 0)
+    flow:SetWidth(count * tile)
+    flow:SetTexCoord(0, count, 0, 1)
+    m.driftMove:SetOffset(tile, 0)
+    local sw = h * SWEEP_ASPECT
+    sweep:ClearAllPoints()
+    sweep:SetPoint("TOPLEFT", bar, "TOPLEFT", -sw, 0)
+    sweep:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", -sw, 0)
+    sweep:SetWidth(sw)
+    m.sweepMove:SetOffset(w + sw, 0)
+    -- a changed offset takes effect with the next start
+    if m.drift:IsPlaying() then
+        stopGroups(m)
+        playGroups(m)
+    end
+end
+
+local function onSize(bar, w, h)
+    C.guard("bars.motion", layoutMotion, bar, w, h)
+end
+
+local function onHide(bar)
+    local m = bar.zuiMotionObj
+    if m then
+        stopGroups(m)
+    end
+end
+
+local function onShow(bar)
+    local m = bar.zuiMotionObj
+    if m and bar.zuiMotionOn then
+        playGroups(m)
+    end
+end
+
+-- The clip frame, its two textures and their animations. Created once, the first time a bar animates.
+local function createMotion(bar)
+    local clip = CreateFrame("Frame", nil, bar)
+    clip:SetClipsChildren(true)
+    local flow = clip:CreateTexture(nil, "ARTWORK", nil, 0)
+    wrapRepeat(flow, D.tex.FlowStrip)
+    additive(flow)
+    flow:SetAlpha(FLOW_ALPHA)
+    local band = clip:CreateTexture(nil, "ARTWORK", nil, 1)
+    band:SetTexture(D.tex.Sweep)
+    additive(band)
+    band:SetAlpha(SWEEP_ALPHA)
+
+    local drift = flow:CreateAnimationGroup()
+    drift:SetLooping("REPEAT")
+    local driftMove = drift:CreateAnimation("Translation")
+    driftMove:SetOffset(1, 0)
+    driftMove:SetDuration(DRIFT_SECONDS)
+
+    local sweepGroup = band:CreateAnimationGroup()
+    sweepGroup:SetLooping("REPEAT")
+    local sweepMove = sweepGroup:CreateAnimation("Translation")
+    sweepMove:SetOffset(1, 0)
+    sweepMove:SetDuration(SWEEP_SECONDS)
+    sweepMove:SetSmoothing("IN_OUT")
+    -- the pause: the band rests behind the right edge of the clip frame, where nothing shows
+    sweepMove:SetEndDelay(SWEEP_PAUSE)
+
+    local m = { clip = clip, flow = flow, band = band, drift = drift, driftMove = driftMove, sweep = sweepGroup,
+        sweepMove = sweepMove }
+    bar.zuiMotionObj = m
+    bar:HookScript("OnHide", onHide)
+    bar:HookScript("OnShow", onShow)
+    bar:HookScript("OnSizeChanged", onSize)
+    return m
+end
+
+-- Puts the clip frame on the filled part and starts the animations (or stops and hides everything).
+local function applyMotion(bar, fill, on)
+    local m = bar.zuiMotionObj
+    if not on then
+        bar.zuiMotionOn = false
+        if m then
+            stopGroups(m)
+            m.clip:Hide()
+        end
+        return true
+    end
+    m = m or createMotion(bar)
+    bar.zuiMotionOn = true
+    m.clip:ClearAllPoints()
+    m.clip:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
+    m.clip:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    m.clip:SetFrameLevel(bar:GetFrameLevel() + 1)
+    m.clip:Show()
+    m.w = nil
+    layoutMotion(bar, bar:GetWidth(), bar:GetHeight())
+    if bar:IsVisible() then
+        playGroups(m)
+    else
+        stopGroups(m)
+    end
+    return true
+end
+
+-- Fill texture and animation for the current style. Returns the style that is in effect.
+local function applyStyle(bar)
+    local style = styleOf(bar)
+    local plain = barTexture(ns.Theme.barTexture)
+    if style ~= "plain" then
+        local path = bar.zuiKind == "health" and D.tex.HealthFill or D.tex.PowerFill
+        local fill
+        if bar.zuiPath == path or C.guard("bars.style", setFill, bar, path) then
+            fill = bar:GetStatusBarTexture()
+        end
+        if fill then
+            bar.zuiPath = path
+            if C.guard("bars.motion", applyMotion, bar, fill, style == "animated") then
+                return style
+            end
+            -- the structured look stays when only the motion failed
+            C.guard("bars.motion", applyMotion, bar, fill, false)
+            return "structured"
+        end
+        style = "plain"
+    end
+    if bar.zuiMotionObj then
+        C.guard("bars.motion", applyMotion, bar, nil, false)
+    end
+    if bar.zuiPath ~= plain then
+        bar.zuiPath = plain
+        bar:SetStatusBarTexture(plain)
+    end
+    return style
+end
+
+local function restyleBar(bar)
+    local style = applyStyle(bar)
+    bar.zuiStyle = style
+    local path = barTexture(ns.Theme.barTexture) -- the trail keeps the theme's plain texture
     local trail = bar.zuiTrailFrame
     if trailAllowed(bar) then
         trail = trail or createTrail(bar)
@@ -80,7 +287,7 @@ local function restyleBar(bar)
     end
     -- the gloss line only costs when the performance profile is not selected
     local fill = bar:GetStatusBarTexture()
-    if Perf.profile ~= "performance" and fill then
+    if Perf.profile ~= "performance" and style == "plain" and fill then
         local line = bar.highlight
         if not line then
             line = bar:CreateTexture(nil, "ARTWORK", nil, 2)
@@ -98,12 +305,15 @@ local function restyleBar(bar)
     paintBar(bar)
 end
 
--- opts: trail (bool), focus (bool; with the "focus" trail knob only focus bars get a trail).
+-- opts: trail (bool), focus (bool; with the "focus" trail knob only focus bars get a trail), kind ("health" | "power":
+-- the bar takes part in the bar style), motion (bool: the style "animated" may move it).
 function D.bar(parent, opts)
     opts = opts or {}
     local bar = CreateFrame("StatusBar", nil, parent)
     bar.zuiTrailWanted = opts.trail == true
     bar.zuiFocus = opts.focus == true
+    bar.zuiKind = opts.kind == "health" and "health" or (opts.kind == "power" and "power" or nil)
+    bar.zuiMotion = opts.motion == true
     bar.zuiColor = { 0.6, 0.63, 0.7 }
     if bar.zuiTrailWanted then
         -- background and trail sit in a frame below the fill: parent + 1 (under), + 2 (trail), + 3 (bar)
