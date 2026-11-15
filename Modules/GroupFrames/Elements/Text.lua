@@ -15,7 +15,10 @@ local byte, sub, floor = string.byte, string.sub, math.floor
 -- raid cell shows "Thessa" and not the client's "Th...". Dead, ghost and offline units show their word
 -- (Elements/Status.lua) and a dimmed name.
 
-local MODES = { name = true, ["name-deficit"] = true, deficit = true, percent = true, none = true }
+local MODES = { name = true, ["name-deficit"] = true, ["name-percent"] = true, deficit = true, percent = true,
+    none = true }
+-- the modes with a second line under the name, and what that line shows
+local SUB = { ["name-deficit"] = "deficit", ["name-percent"] = "percent" }
 local NAME_ONLY = { "UNIT_NAME_UPDATE" }
 local WITH_HEALTH = { "UNIT_NAME_UPDATE", "UNIT_HEALTH", "UNIT_MAXHEALTH" }
 local NO_EVENTS = {}
@@ -58,7 +61,7 @@ local function mainKind(frame)
     if m == "none" then
         return nil
     end
-    if frame.zuiState or m == "name" or m == "name-deficit" then
+    if frame.zuiState or m == "name" or SUB[m] then
         return "name"
     end
     return m
@@ -90,10 +93,11 @@ end
 
 local function renderSub(frame)
     local fs, fake = frame.zuiSub, frame.zuiPreview
+    local kind = SUB[frame.zuiTextMode] or "deficit"
     if fake then
-        fs:SetText(Text.Plain("deficit", fake.health, 50000))
+        fs:SetText(Text.Plain(kind, fake.health, 50000))
     else
-        Text.Health("deficit")(fs, frame.unit)
+        Text.Health(kind)(fs, frame.unit)
     end
 end
 
@@ -108,7 +112,7 @@ function GF.SyncText(frame)
     local twoLine = frame.zuiTwoLine
     local state, icon = frame.zuiState, frame.zuiCentreOn
     local showMain = kind ~= nil and not (not twoLine and (icon or state))
-    local showSub = frame.zuiTextMode == "name-deficit" and twoLine and not state and not icon
+    local showSub = SUB[frame.zuiTextMode] ~= nil and twoLine and not state and not icon
     if kind ~= frame.zuiMainKind then
         frame.zuiMainKind = kind
         main:SetAlpha(1)
