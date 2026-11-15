@@ -86,6 +86,9 @@ Modules\ActionBars\Button.lua
 Modules\ActionBars\Display.lua
 Modules\ActionBars\Bindings.lua
 Modules\ActionBars\Bars.lua
+Modules\ActionBars\Special.lua
+Modules\ActionBars\PetBar.lua
+Modules\ActionBars\StanceBar.lua
 Modules\ActionBars\Blizzard.lua
 Modules\ActionBars\Pages.lua
 Modules\ActionBars\Module.lua
@@ -158,6 +161,19 @@ Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Pages.lua
 Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
+Modules\Skins\Kit.lua
+Modules\Chat\Defaults.lua
+Modules\Chat\Style.lua
+Modules\Chat\Pages.lua
+Modules\Chat\Module.lua
+Modules\Skins\Defaults.lua
+Modules\Skins\Tracker.lua
+Modules\Skins\MicroMenu.lua
+Modules\Skins\Loot.lua
+Modules\Skins\Alerts.lua
+Modules\Skins\Mirror.lua
+Modules\Skins\Pages.lua
+Modules\Skins\Module.lua
 
 # Presets
 Presets\Catalog.lua

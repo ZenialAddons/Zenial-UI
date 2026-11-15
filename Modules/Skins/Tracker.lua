@@ -1,0 +1,357 @@
+local ADDON, ns = ...
+
+local C, E, D = ns.C, ns.E, ns.D
+local Kit, SK = ns.Kit, ns.Skins
+
+local type, pairs, ipairs = type, pairs, ipairs
+
+-- Area "tracker": the quest tracker (Blizzard_ObjectiveTracker). Restyle only: fonts, colours, the header art, the
+-- progress bars and an optional background panel. The tracker keeps its blocks and lays them out itself; the blocks
+-- are reused, so everything here is idempotent and styles a block when the client hands it out (GetBlock) and again
+-- when a layout ends (EndLayout). The quest item buttons, the find-group buttons and every other child of a block are
+-- never read or touched: only the block's header text, its lines and the progress bars are.
+local AREA = "tracker"
+
+-- Manager.lua (ObjectiveTrackerManager:Init): the modules of the tracker, global frames
+local MODULES = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker", "CampaignQuestObjectiveTracker",
+    "QuestObjectiveTracker", "AdventureObjectiveTracker", "AchievementObjectiveTracker",
+    "MonthlyActivitiesObjectiveTracker", "InitiativeTasksObjectiveTracker", "ProfessionsRecipeTracker",
+    "BonusObjectiveTracker", "WorldQuestObjectiveTracker" }
+-- ObjectiveTrackerProgressBarTemplate (Blizzard_ObjectiveTrackerShared.xml): the plain progress bar; the bonus and scenario
+-- bars have their own templates and animations and are left as they are
+local BAR_TEMPLATE = "ObjectiveTrackerProgressBarTemplate"
+local BAR_ART = { "BorderLeft", "BorderRight", "BorderMid" }
+
+local hooked = setmetatable({}, { __mode = "k" })  -- hooked frames
+local blocks = setmetatable({}, { __mode = "k" })  -- styled blocks
+local headers = setmetatable({}, { __mode = "k" }) -- module and container headers -> own record
+local bars = setmetatable({}, { __mode = "k" })    -- progress bars -> own record
+local own = {}
+
+-- Own frames and lines are made out of combat; what is missing in combat is made after it.
+local apply
+local function defer()
+    E.AfterCombat("zui_skins_tracker", function()
+        SK.Run(AREA, apply)
+    end)
+end
+
+-- Colours ------------------------------------------------------------------------------------------------------------
+
+-- A line's colour follows the style the client gave it (OBJECTIVE_TRACKER_COLOR, ObjectiveTrackerShared.lua): finished
+-- objectives green, failed ones and timers red, everything else the text colour.
+local function lineColor(style)
+    local colors = _G.OBJECTIVE_TRACKER_COLOR
+    if type(colors) == "table" and type(style) == "table" then
+        if style == colors.Complete then
+            return D.color("success")
+        elseif style == colors.Failed or style == colors.FailedHighlight or style == colors.TimeLeft
+            or style == colors.TimeLeftHighlight then
+            return D.color("danger")
+        end
+    end
+    return D.color("text")
+end
+
+local function paint(fontString, r, g, b)
+    fontString:SetTextColor(r, g, b)
+end
+
+local function paintLine(line)
+    local text = line.Text
+    if type(text) == "table" then
+        paint(text, lineColor(text.colorStyle))
+    end
+    if type(line.Dash) == "table" then
+        paint(line.Dash, D.color("muted"))
+    end
+end
+
+-- Titles in the accent colour (the text colour while the mouse is over the title), objectives in the text colour,
+-- finished ones in the success colour.
+local function paintBlock(block)
+    local title = block.HeaderText
+    if type(title) == "table" then
+        paint(title, D.color(block.isHighlighted == true and "text" or "accent"))
+    end
+    if type(block.usedLines) == "table" then
+        for _, line in pairs(block.usedLines) do
+            if type(line) == "table" then
+                paintLine(line)
+            end
+        end
+    end
+end
+
+-- Fonts ---------------------------------------------------------------------------------------------------------------
+
+-- The two shared font objects of the tracker (ObjectiveTrackerFonts.xml): lines and dashes use the line font, module and
+-- container headers the header font. The size stays the player's choice (ObjectiveTrackerManager:SetTextSize).
+local function fonts()
+    Kit.SetFont(_G.ObjectiveTrackerLineFont, "body")
+    Kit.SetFont(_G.ObjectiveTrackerHeaderFont, "strong")
+end
+
+-- The title is a font string of its own (a bold font), at the size of the line font: it follows the player's choice.
+local function blockFont(block)
+    local title, line = block.HeaderText, _G.ObjectiveTrackerLineFont
+    if type(title) == "table" then
+        local size = type(line) == "table" and type(line.GetFont) == "function" and select(2, line:GetFont())
+        Kit.SetFont(title, "strong", type(size) == "number" and size or nil)
+    end
+end
+
+-- Headers ---------------------------------------------------------------------------------------------------------------
+
+-- A module or container header: its art (also the glow and the shine, which the client animates through alpha) is
+-- transparent, the text takes the text colour and a hairline closes the header.
+local function styleHeader(header)
+    if type(header) ~= "table" then
+        return
+    end
+    for _, key in ipairs({ "Background", "Shine", "Glow" }) do
+        Kit.HideArt(header[key], true)
+    end
+    if type(header.Text) == "table" then
+        paint(header.Text, D.color("text"))
+    end
+    if not headers[header] then
+        if C.inCombat() then
+            return defer()
+        end
+        headers[header] = Kit.Line(header, "ARTWORK", 1, function(texture, px)
+            texture:ClearAllPoints()
+            texture:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 2)
+            texture:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 2)
+            texture:SetHeight(px)
+        end, "line")
+    end
+end
+
+-- Progress bars --------------------------------------------------------------------------------------------------------
+
+local function regionsOf(bar)
+    if type(bar.GetRegions) ~= "function" then
+        return {}
+    end
+    return { bar:GetRegions() }
+end
+
+-- The unnamed background of the bar (a dark blue colour texture) is the one texture that is neither the fill nor one of
+-- the keyed border parts.
+local function hideBarBackground(bar)
+    local fill = type(bar.GetStatusBarTexture) == "function" and bar:GetStatusBarTexture()
+    local keyed = {}
+    for _, key in ipairs(BAR_ART) do
+        keyed[bar[key] or false] = true
+    end
+    for _, region in ipairs(regionsOf(bar)) do
+        if region ~= fill and not keyed[region] and type(region.GetObjectType) == "function"
+            and region:GetObjectType() == "Texture" then
+            Kit.HideArt(region)
+        end
+    end
+end
+
+local function styleBar(progress)
+    local bar = progress.Bar
+    if type(bar) ~= "table" or progress.template ~= BAR_TEMPLATE then
+        return
+    end
+    local theme = ns.Theme
+    for _, key in ipairs(BAR_ART) do
+        Kit.HideArt(bar[key])
+    end
+    hideBarBackground(bar)
+    bar:SetStatusBarTexture(D.tex[theme.barTexture] or D.tex.BarSoft)
+    bar:SetStatusBarColor(D.color("accent"))
+    if type(bar.Label) == "table" then
+        Kit.SetFont(bar.Label, "strong")
+    end
+    if not bars[progress] then
+        if C.inCombat() then
+            return defer()
+        end
+        bars[progress] = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
+        bar:SetHeight(10)
+    end
+end
+
+-- Modules ------------------------------------------------------------------------------------------------------------------
+
+local function hookBlock(block)
+    if SK.Once(hooked, block) and type(block.UpdateHighlight) == "function" then
+        SK.Hook(AREA, block, "UpdateHighlight", function(self)
+            paintBlock(self)
+        end)
+    end
+end
+
+local function styleBlock(block)
+    if type(block) ~= "table" then
+        return
+    end
+    hookBlock(block)
+    blockFont(block)
+    blocks[block] = true
+    paintBlock(block)
+end
+
+local function eachBlock(module, fn)
+    if type(module.usedBlocks) ~= "table" then
+        return
+    end
+    for _, list in pairs(module.usedBlocks) do
+        if type(list) == "table" then
+            for _, block in pairs(list) do
+                fn(block)
+            end
+        end
+    end
+end
+
+local function eachBar(module, fn)
+    if type(module.usedProgressBars) ~= "table" then
+        return
+    end
+    for _, progress in pairs(module.usedProgressBars) do
+        if type(progress) == "table" then
+            fn(progress)
+        end
+    end
+end
+
+local function modules()
+    local list = {}
+    for _, name in ipairs(MODULES) do
+        local module = _G[name]
+        if type(module) == "table" then
+            list[#list + 1] = module
+        end
+    end
+    return list
+end
+
+-- Post-hook of ObjectiveTrackerManager:SetTextSize: the shared font objects have a new size, so do the titles.
+local function refreshFonts()
+    fonts()
+    for _, module in ipairs(modules()) do
+        eachBlock(module, blockFont)
+    end
+end
+
+-- Post-hook of EndLayout: the layout is done, text and colours are final.
+local function onLayout(module)
+    styleHeader(module.Header)
+    eachBlock(module, styleBlock)
+    eachBar(module, styleBar)
+end
+
+-- Post-hook of GetBlock: before the client puts text into the block, so it is measured with the design font.
+local function onGetBlock(module, id, template)
+    if type(module.GetExistingBlock) ~= "function" then
+        return
+    end
+    local block = module:GetExistingBlock(id, template)
+    if type(block) == "table" then
+        styleBlock(block)
+    end
+end
+
+-- Background ---------------------------------------------------------------------------------------------------------
+
+-- With the option on, a ZenialUI panel replaces the client's background (its nine-slice, whose opacity the player sets
+-- in the tracker options); with it off the client's background is back with that opacity.
+local function background(container)
+    local nine = container.NineSlice
+    if type(nine) ~= "table" then
+        return
+    end
+    local cfg = SK.Cfg()
+    if cfg and cfg.trackerBackground == true and SK.Switch(AREA) then
+        if not own.container then
+            own.container = Kit.Host(container, { relative = nine, surface = "bg", level = 0 })
+        end
+        own.container:Show()
+        Kit.HideArt(nine)
+    else
+        if own.container then
+            own.container:Hide()
+        end
+        if Kit.RestoreArt(nine) then
+            local manager = _G.ObjectiveTrackerManager
+            if type(manager) == "table" and type(manager.backgroundAlpha) == "number" then
+                nine:SetAlpha(manager.backgroundAlpha)
+            end
+        end
+    end
+end
+
+local function onBackgroundAlpha(container)
+    local cfg = SK.Cfg()
+    if cfg and cfg.trackerBackground == true and type(container.NineSlice) == "table" then
+        Kit.HideArt(container.NineSlice)
+    end
+end
+
+-- Area --------------------------------------------------------------------------------------------------------------------
+
+local function install()
+    local container = _G.ObjectiveTrackerFrame
+    if type(container) ~= "table" or type(_G.ObjectiveTrackerManager) ~= "table" then
+        error(ns.L("Dem Client fehlt der Questtracker.", "The client lacks the quest tracker."))
+    end
+    for _, module in ipairs(modules()) do
+        if SK.Once(hooked, module) then
+            SK.Hook(AREA, module, "EndLayout", onLayout)
+            SK.Hook(AREA, module, "GetBlock", onGetBlock)
+        end
+    end
+    if SK.Once(hooked, container) then
+        SK.Hook(AREA, container, "SetBackgroundAlpha", onBackgroundAlpha)
+    end
+    if SK.Once(hooked, _G.ObjectiveTrackerManager) then
+        SK.Hook(AREA, _G.ObjectiveTrackerManager, "SetTextSize", refreshFonts)
+    end
+end
+
+-- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
+function apply()
+    local container = _G.ObjectiveTrackerFrame
+    fonts()
+    styleHeader(container.Header)
+    for _, module in ipairs(modules()) do
+        onLayout(module)
+    end
+    background(container)
+end
+
+local function restore()
+    local container = _G.ObjectiveTrackerFrame
+    if type(container) == "table" then
+        background(container)
+        for header in pairs(headers) do
+            for _, key in ipairs({ "Background", "Shine", "Glow" }) do
+                Kit.RestoreArt(header[key])
+            end
+        end
+    end
+    Kit.RestoreFont(_G.ObjectiveTrackerLineFont)
+    Kit.RestoreFont(_G.ObjectiveTrackerHeaderFont)
+end
+
+SK.Register(AREA, {
+    Install = install,
+    Apply = defer,
+    Restore = restore,
+})
+
+-- The background option: only the background follows it.
+function SK.TrackerBackground()
+    local container = _G.ObjectiveTrackerFrame
+    if type(container) == "table" then
+        E.AfterCombat("zui_skins_tracker_bg", function()
+            SK.Run(AREA, background, container)
+        end)
+    end
+end
