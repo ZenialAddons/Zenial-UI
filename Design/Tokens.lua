@@ -240,6 +240,7 @@ D.tex = {
     RoundBorder6 = TEXTURES .. "RoundBorder6.tga",
     Icons = TEXTURES .. "Icons.tga",
     MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
+    BagIcons = TEXTURES .. "BagIcons.tga", -- the pictograms of the bag bar buttons (skins area "bags")
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 
@@ -299,6 +300,29 @@ function D.setMicroIcon(texture, name)
         return false
     end
     texture:SetTexture(D.tex.MicroIcons)
+    texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+    return true
+end
+
+-- Cell order of BagIcons.tga (_dev/tools/zui_micro_icons.py): 2 x 2 cells, index = position - 1, row 0 on top.
+local BAG_ICON_NAMES = { "backpack", "bag", "reagent", "key" }
+
+D.bagIcons = {}
+local bagCoords = {}
+for i = 1, #BAG_ICON_NAMES do
+    local index = i - 1
+    local col, row = index % 2, floor(index / 2)
+    D.bagIcons[BAG_ICON_NAMES[i]] = index
+    bagCoords[BAG_ICON_NAMES[i]] = { col / 2, (col + 1) / 2, row / 2, (row + 1) / 2 }
+end
+
+-- Returns false for an unknown icon name.
+function D.setBagIcon(texture, name)
+    local coords = bagCoords[name]
+    if not coords then
+        return false
+    end
+    texture:SetTexture(D.tex.BagIcons)
     texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
     return true
 end

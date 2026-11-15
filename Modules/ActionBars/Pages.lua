@@ -175,6 +175,23 @@ local function bagControls()
         { type = "header", label = L("Taschenleiste", "Bag bar") },
         { type = "toggle", path = base .. "enabled", protected = true, reload = true,
             label = L("Eigene Taschenleiste verwenden", "Use own bag bar") },
+        { type = "select", path = base .. "buttons", protected = true,
+            label = L("Aufbau", "Layout"),
+            desc = L("Kompakt zeigt nur Rucksack, Reagenzienbeutel und Schlüsselbund.",
+                "Compact shows only the backpack, the reagent bag and the key ring."),
+            values = {
+                { "all", L("Alle Taschen", "All bags") },
+                { "compact", L("Kompakt", "Compact") },
+            } },
+        -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
+        { type = "toggle", path = "modules.skins.bagbarButtons",
+            label = L("Eigene Symbole", "Own icons"),
+            desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
+                "Flat buttons with own icons instead of Blizzard's art."),
+            hidden = function()
+                local DB = ns.DB
+                return not (DB.Get("modules.skins.enabled") == true and DB.Get("modules.skins.bags") == true)
+            end },
         orientation(base),
         spacing(base),
         mouseover(base),

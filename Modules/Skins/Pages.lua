@@ -85,4 +85,8 @@ Schema.Add("skins", {
         label = L("Taschen gestalten", "Restyle the bags"),
         desc = L("Aufbau, Größe und Position der Taschen bleiben bei Blizzard.",
             "Layout, size and position of the bags stay with Blizzard.") },
+    { type = "toggle", path = "modules.skins.bagbarButtons",
+        label = L("Eigene Symbole", "Own icons"),
+        desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
+            "Flat buttons with own icons instead of Blizzard's art.") },
 })

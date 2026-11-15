@@ -24,6 +24,10 @@ local secret = C.secret
 -- holder and everything keeps working (the setting carries the "needs a /reload" note). When the buttons have to go
 -- back at once (the gamepad interface, a failed self-check, no BagsBar), only SetParent is used: they stay where the
 -- holder had put them, anchored to it, until the next layout of BagsBar anchors them again (the next pick-up of an item).
+-- The setting "buttons" = "compact" keeps only the backpack, the reagent bag and the key ring: the four bag slots are
+-- hidden (Hide, out of combat only, and shown again by the way back or by release; the ones the client hides itself are
+-- never shown from here) and left out of the arrangement, so the holder shrinks. A slot the client shows again in the
+-- meantime is hidden again after combat. No field is written on a button: what was hidden from here is kept in a table.
 
 local KEY = "actionbars.bagbar"
 local el = AB.RegisterExtra("bagbar", { w = 315, h = 61 }) -- the largest size: six buttons and the key ring, the line above
@@ -36,6 +40,9 @@ local BAG_ID = { CharacterBag0Slot = 1, CharacterBag1Slot = 2, CharacterBag2Slot
     CharacterReagentBag0Slot = 5 }
 local BAGS = { "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot",
     "CharacterReagentBag0Slot" }
+-- The slots the compact build hides.
+local COMPACT = { "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot", "CharacterBag3Slot" }
+local COMPACT_SET = { CharacterBag0Slot = true, CharacterBag1Slot = true, CharacterBag2Slot = true, CharacterBag3Slot = true }
 local DEFAULT_SIZE = 45
 local LINE_H, LINE_GAP = 16, 4
 local MONEY_W, AMMO_W, LINE_SPACE = 120, 44, 8
@@ -43,6 +50,7 @@ local ICON = "Interface\\MoneyFrame\\"
 local GOLD, SILVER, COPPER = ICON .. "UI-GoldIcon", ICON .. "UI-SilverIcon", ICON .. "UI-CopperIcon"
 
 local origin = {}         -- button -> the frame it hung below before
+local hiddenByUs = {}    -- button -> true while the compact build hides it
 local shownHooked = setmetatable({}, { __mode = "k" })
 local layoutHooked, managerHooked = false, false
 local noAmmoSlot = false  -- the client has no ammunition slot: asked once
@@ -270,13 +278,14 @@ local function place()
     local gap = ns.Pixel.snap(cfg.spacing)
     local holder = el.holder
     local hasLine = cfg.ammo == true or cfg.money == true
+    local compact = cfg.buttons == "compact"
     local lineW = (cfg.money and MONEY_W or 0) + (cfg.ammo and AMMO_W or 0)
         + (cfg.money and cfg.ammo and LINE_SPACE or 0)
     local top = (horizontal and hasLine) and LINE_H + LINE_GAP or 0
     local prev, along, across = nil, 0, 0
     for i = 1, #NAMES do
         local button = _G[NAMES[i]]
-        if type(button) == "table" and origin[button] and button:IsShown() then
+        if type(button) == "table" and origin[button] and button:IsShown() and not (compact and COMPACT_SET[NAMES[i]]) then
             local w, h = measure(button)
             button:ClearAllPoints()
             if not prev then
@@ -325,11 +334,41 @@ local function place()
     return across + (hasLine and LINE_GAP + lineW or 0), max(along, hasLine and LINE_H or 0)
 end
 
+local function hide(button)
+    button:Hide()
+    return true
+end
+
+local function show(button)
+    button:Show()
+    return true
+end
+
+-- The four bag slots follow the setting: hidden in the compact build, shown again (only the ones hidden from here) in the
+-- other. Out of combat only.
+local function compactPass(compact)
+    for i = 1, #COMPACT do
+        local button = _G[COMPACT[i]]
+        if type(button) == "table" then
+            if compact then
+                if button:IsShown() == true and C.guard(KEY .. ".compact", hide, button) == true then
+                    hiddenByUs[button] = true
+                end
+            elseif hiddenByUs[button] then
+                hiddenByUs[button] = nil
+                C.guard(KEY .. ".compact", show, button)
+            end
+        end
+    end
+end
+
 -- Out of combat only.
 local function relayout()
     if not el.active then
         return
     end
+    local cfg = AB.Cfg("bagbar")
+    compactPass(cfg ~= nil and cfg.buttons == "compact")
     for i = 1, #NAMES do
         local button = _G[NAMES[i]]
         if type(button) == "table" and not origin[button] and button:IsShown() then
@@ -426,6 +465,7 @@ function el.release()
         return
     end
     el.active, el.hovered = false, false
+    compactPass(false)
     for i = 1, #NAMES do
         local button = _G[NAMES[i]]
         if type(button) == "table" and origin[button] then

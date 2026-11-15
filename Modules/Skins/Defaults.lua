@@ -33,6 +33,7 @@ SK.defaults = {
     damagemeterBars = true,
     damagemeterPanel = true,
     bags = true,
+    bagbarButtons = false,
 }
 
 DB.RegisterDefaults("modules.skins", SK.defaults)
@@ -41,7 +42,7 @@ DB.RegisterDefaults("modules.skins", SK.defaults)
 SK.SETTING_AREA = {
     tracker = "tracker", trackerBackground = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
     micromenuButtons = "micromenu", loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
-    damagemeterPanel = "damagemeter", bags = "bags",
+    damagemeterPanel = "damagemeter", bags = "bags", bagbarButtons = "bags",
 }
 
 SK.TITLES = {

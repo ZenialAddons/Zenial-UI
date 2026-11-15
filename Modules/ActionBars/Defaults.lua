@@ -105,7 +105,7 @@ DB.RegisterDefaults("modules.actionbars", {
     petbar = special(10), stancebar = special(10),
     micromenu = { enabled = true, orientation = "horizontal", spacing = -5, mouseover = false },
     bagbar = { enabled = true, orientation = "horizontal", spacing = 2, freeSlots = true, ammo = true, money = true,
-        mouseover = false },
+        mouseover = false, buttons = "all" },
     totembar = { enabled = true },
 })
 
