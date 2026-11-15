@@ -42,13 +42,16 @@ local STYLE_TEXT = {
     classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
 }
 
+-- The situation in which the five arrangements differ most (the same one for every card).
+local STYLE_SITUATION = "party"
+
 local function styleStep(parent)
     Cards.Heading(parent, L("Wähle einen Stil", "Choose a style"),
-        L("Die Vorschau zeigt, wie Rahmen, Castbar und Aktionsleisten aussehen.",
-            "The preview shows how frames, cast bar and action bars look."))
+        L("Die Vorschau zeigt die Anordnung in der Gruppe und darunter Rahmen und Castbar.",
+            "The preview shows the group arrangement and, below it, frame and cast bar."))
     local step = { frame = parent, cards = {} }
     for i, id in ipairs(Presets.STYLES) do
-        local card = Cards.New(parent, { id = id, w = 152, h = 232, preview = { w = 140, h = 128, sample = true },
+        local card = Cards.New(parent, { id = id, w = 152, h = 254, preview = { w = 140, h = 150, style = true },
             onClick = pick("style", id) })
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 165, -64)
         step.cards[id] = card
@@ -59,7 +62,7 @@ local function styleStep(parent)
             local card = self.cards[id]
             card:SetText(ns.Themes.presets[id].title, STYLE_TEXT[id])
             card:SetSelected(c.style == id)
-            card.preview:Set(id)
+            card.preview:Set(id, key(c, id, STYLE_SITUATION, c.role or "DAMAGER"), options(c))
         end
     end
     return step

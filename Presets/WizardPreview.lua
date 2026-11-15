@@ -11,13 +11,17 @@ local D, L, Presets = ns.D, ns.L, ns.Presets
 --                                     flat block, one that does not fit at all is left out.
 --   Preview.NewSample(parent, w, h)   the LOOK of a style (ns.Themes.presets): a player frame, a cast bar and a row of
 --                                     action buttons with the theme values of that style. At most MAX_SAMPLE textures.
+--   Preview.NewStyle(parent, w, h)    a style card: the arrangement of the style on top (at most MAX_STYLE_ARRANGEMENT
+--                                     textures) and a compact sample (no action buttons) below it.
 
 local Preview = {}
 ns.SetupPreview = Preview
 
 local MAX_ARRANGEMENT = 224
 local MAX_SAMPLE = 72
+local MAX_STYLE_ARRANGEMENT = 120
 Preview.MAX_ARRANGEMENT, Preview.MAX_SAMPLE = MAX_ARRANGEMENT, MAX_SAMPLE
+Preview.MAX_STYLE_ARRANGEMENT = MAX_STYLE_ARRANGEMENT
 
 local MIN_SIDE = 3 -- an item is never drawn smaller than this in one direction (screen units of the drawing)
 local LABELED = 5
@@ -112,74 +116,6 @@ function Canvas:finish()
         self.pool[i]:Hide()
     end
     self.used = self.n
-end
-
--- Measurement ---------------------------------------------------------------------------------------------------------
--- TEMPORARY: until the previews are confirmed in the game (they drew no colour there while every texture shared one
--- sublevel). The first drawing of each kind per session is measured when it is set; the result goes to
--- ZenialUIDB.probe.ui (one record per kind, `wiz` marks it). Never raises.
-
-local PROBE_SAMPLED = 6
-
-local function num(object, name, ...)
-    local fn = object and object[name]
-    if type(fn) ~= "function" then
-        return nil
-    end
-    local value = fn(object, ...)
-    return type(value) == "number" and floor(value * 100 + 0.5) / 100 or nil
-end
-
-local function textureFacts(t, i)
-    local layer, sub = t:GetDrawLayer()
-    local path = t:GetTexture()
-    local r, g, b, a = t:GetVertexColor()
-    return { i = i, layer = layer, sub = sub, shown = t:IsShown() and true or false, w = num(t, "GetWidth"),
-        h = num(t, "GetHeight"), tex = type(path) == "string" and path:sub(-24) or path,
-        vr = r, vg = g, vb = b, va = a, alpha = num(t, "GetAlpha") }
-end
-
-local function snapshot(object, kind)
-    local holder, canvas = object.frame, object.canvas
-    local snap = { w = num(holder, "GetWidth"), h = num(holder, "GetHeight"),
-        shown = holder:IsShown() and true or false, visible = holder:IsVisible() and true or false,
-        level = holder:GetFrameLevel(), strata = holder:GetFrameStrata(), scale = num(holder, "GetEffectiveScale"),
-        n = canvas.n, pool = #canvas.pool, tex = {} }
-    local parent = holder:GetParent()
-    snap.parentLevel = parent and parent:GetFrameLevel() or nil
-    local n = canvas.n
-    for i = 1, n do
-        if i <= PROBE_SAMPLED or i > n - PROBE_SAMPLED then
-            snap.tex[#snap.tex + 1] = textureFacts(canvas.pool[i], i)
-        end
-    end
-    return snap
-end
-
-local probed = {}
-
-local function measure(object, kind)
-    if probed[kind] or type(ZenialUIDB) ~= "table" then
-        return
-    end
-    probed[kind] = true
-    pcall(function()
-        local record = { wiz = kind, key = object.key, first = snapshot(object, kind) }
-        local db = ZenialUIDB
-        if type(db.probe) ~= "table" then
-            db.probe = {}
-        end
-        if type(db.probe.ui) ~= "table" then
-            db.probe.ui = {}
-        end
-        local list = db.probe.ui
-        for i = #list, 1, -1 do
-            if list[i].wiz == kind then
-                table.remove(list, i)
-            end
-        end
-        list[#list + 1] = record
-    end)
 end
 
 -- Colours ---------------------------------------------------------------------------------------------------------------
@@ -414,8 +350,8 @@ Object.__index = Object
 
 -- parent: frame; w, h: the largest drawing size. With `fill` the drawing takes the whole w x h (a schematic: the
 -- screen is stretched to the box, so a narrow card gets a tall drawing); without it the screen keeps its aspect
--- ratio inside the box. Returns an object with .frame (the container) and :Set(key, o).
-function Preview.New(parent, w, h, fill)
+-- ratio inside the box. `limit` lowers the texture bound. Returns an object with .frame (the container) and :Set(key, o).
+function Preview.New(parent, w, h, fill, limit)
     local self = setmetatable({ w = w, h = h, fill = fill == true, used = 0, labels = {} }, Object)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(w, h)
@@ -425,7 +361,7 @@ function Preview.New(parent, w, h, fill)
     D.panel(screen, { surface = "bg", shadow = false })
     self.screen = screen
     self.canvasTex = screen:CreateTexture(nil, "BACKGROUND", nil, 1)
-    self.canvas = newCanvas(screen, MAX_ARRANGEMENT)
+    self.canvas = newCanvas(screen, limit or MAX_ARRANGEMENT)
     self.rects = self.canvas.pool
     for i = 1, LABELED do
         local fs = screen:CreateFontString(nil, "OVERLAY")
@@ -501,7 +437,6 @@ function Object:Set(key, o)
         self.labels[i]:SetText("")
         self.labels[i]:Hide()
     end
-    measure(self, "arrangement")
 end
 
 -- The rectangles drawn: { { id, x, y, w, h } } in 0..1 of the screen (for tests).
@@ -513,6 +448,7 @@ end
 
 -- Design size of the sample in screen units; it is centred in the box it is given.
 local S_W, S_H = 124, 118
+local S_H_COMPACT = 68 -- player frame and cast bar only
 local PAD = 3
 local BUTTONS = 5
 local BUTTON = 20
@@ -521,8 +457,8 @@ local ICON_COLORS = { "info", "warning", "success", "Curse", "danger" }
 local Sample = {}
 Sample.__index = Sample
 
-function Preview.NewSample(parent, w, h)
-    local self = setmetatable({ w = w, h = h, drawW = w, drawH = h, used = 0 }, Sample)
+function Preview.NewSample(parent, w, h, compact)
+    local self = setmetatable({ w = w, h = h, drawW = w, drawH = h, used = 0, compact = compact == true }, Sample)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(w, h)
     self.frame = box
@@ -592,7 +528,7 @@ function Sample:Set(style)
         return
     end
     local st = preset.style
-    local ox, oy = floor((self.w - S_W) / 2), floor((self.h - S_H) / 2)
+    local ox, oy = floor((self.w - S_W) / 2), floor((self.h - (self.compact and S_H_COMPACT or S_H)) / 2)
 
     -- the world behind the frames: transparent surfaces show it
     cv:rect(0, 0, self.w, self.h, col("bg"))
@@ -649,6 +585,12 @@ function Sample:Set(style)
     cv:rect(fx, cy + 3, fw, ch - 6, scaled(wc, keep))
     cv:bar(fx, cy + 3, fw * 0.55, ch - 6, path, wc)
 
+    if self.compact then
+        cv:finish()
+        self.used = cv.n
+        return
+    end
+
     -- action buttons: spacing, surface, border and corners of the theme
     local gap = type(st.gap) == "number" and st.gap or 4
     local by = cy + ch + 12
@@ -662,9 +604,36 @@ function Sample:Set(style)
     end
     cv:finish()
     self.used = cv.n
-    measure(self, "sample")
 end
 
 function Sample:Rects()
     return {}
+end
+
+-- Style card -------------------------------------------------------------------------------------------------------------
+
+local Style = {}
+Style.__index = Style
+
+local STYLE_GAP = 3
+
+-- w x h: the whole drawing; the sample takes its compact height at the bottom, the arrangement the rest.
+function Preview.NewStyle(parent, w, h)
+    local self = setmetatable({ w = w, h = h, drawW = w, drawH = h, used = 0 }, Style)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(w, h)
+    self.frame = box
+    self.arrangement = Preview.New(box, w, h - S_H_COMPACT - STYLE_GAP, false, MAX_STYLE_ARRANGEMENT)
+    self.arrangement.frame:SetPoint("TOP", box, "TOP", 0, 0)
+    self.sample = Preview.NewSample(box, w, S_H_COMPACT, true)
+    self.sample.frame:SetPoint("BOTTOM", box, "BOTTOM", 0, 0)
+    return self
+end
+
+-- style: preset style id; key: the arrangement to show ("<style>:<situation>:<ROLE>"); o: options of Object:Set.
+function Style:Set(style, key, o)
+    self.key = style
+    self.arrangement:Set(key, o)
+    self.sample:Set(style)
+    self.used = self.arrangement.used + self.sample.used
 end

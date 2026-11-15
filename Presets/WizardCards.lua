@@ -24,7 +24,7 @@ local function paint(card)
     card.frame:SetAlpha(card.enabled and 1 or 0.45)
 end
 
--- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style), icon (a design icon name), onClick(card), id.
+-- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style; `style`: arrangement and look of a style), icon (a design icon name), onClick(card), id.
 function Cards.New(parent, def)
     local card = setmetatable({ id = def.id, enabled = true, selected = false, onClick = def.onClick }, Card)
     local f = CreateFrame("Button", nil, parent)
@@ -33,7 +33,9 @@ function Cards.New(parent, def)
     card.frame = f
     local y = -12
     if def.preview then
-        if def.preview.sample then
+        if def.preview.style then
+            card.preview = ns.SetupPreview.NewStyle(f, def.preview.w, def.preview.h)
+        elseif def.preview.sample then
             card.preview = ns.SetupPreview.NewSample(f, def.preview.w, def.preview.h)
         else
             card.preview = ns.SetupPreview.New(f, def.preview.w, def.preview.h, def.preview.fill)
