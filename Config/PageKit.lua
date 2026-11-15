@@ -228,11 +228,31 @@ function Page:OnHide()
     end
 end
 
+-- One layout pass at a time. Measured in the game: reading the scroll area's size inside a pass makes the client
+-- resolve the size of a page that is shown for the first time, OnSizeChanged fires and asks for a refresh while the
+-- pass is still running. The nested pass reset the flow and the pools, and the outer one went on below it, so the
+-- page opened with its first row far down. A request during a pass now runs after it.
 function Page:Refresh()
-    self.refreshCount = self.refreshCount + 1
-    self.flow:Begin()
-    self.build(self)
-    self.flow:End()
+    if self.refreshing then
+        self.refreshAgain = true
+        return
+    end
+    self.refreshing = true
+    local ok, err
+    repeat
+        self.refreshAgain = false
+        self.refreshCount = self.refreshCount + 1
+        ok, err = pcall(function()
+            self.flow:Begin()
+            self.build(self)
+            self.flow:End()
+        end)
+    until not ok or not self.refreshAgain
+    self.refreshing = false
+    self.refreshAgain = false
+    if not ok then
+        error(err, 0)
+    end
 end
 
 -- A scrolling page below `content`. build(page) lays the page out (called by Refresh); every ticker key is
