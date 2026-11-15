@@ -14,6 +14,7 @@ Core\Compat.lua
 Core\Events.lua
 Core\Blizzard.lua
 Core\Perf.lua
+Core\PerfStress.lua
 Core\DB.lua
 Core\Modules.lua
 Core\Situation.lua

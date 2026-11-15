@@ -17,6 +17,7 @@ local MAX_OWNERS = 12
 local GROWTH_AFTER = 10 -- seconds before the memory change per minute is shown
 local TICK_KEY = "config.page.performance"
 local LABEL_WITH, LABEL_WITHOUT = "with", "without"
+local STRESS_SECONDS = 10
 local LIMITS = { cpuSolo = 0.30, cpuRaid = 0.80, peak = 3, memory = 8 * 1024, growth = 100, fpsLoss = 2 }
 
 local function labelName(label)
@@ -103,7 +104,12 @@ local function build(content)
     local recordBar = Kit.Bar(child)
     local runTable = Kit.Table(child, { {}, { width = 78 }, { width = 52 }, { width = 52 }, { width = 62 },
         { width = 62 }, { width = 66 } })
+    local stressRow = Kit.ListRow(child)
+    local stressBar = Kit.Bar(child)
+    local stressTable = Kit.Table(child, { {}, { width = 64 }, { width = 70 }, { width = 70 }, { width = 78 },
+        { width = 92 } })
     S.label = LABEL_WITH
+    S.rate = "combat"
 
     local function header(text)
         local h = headers:Next()
@@ -234,7 +240,8 @@ local function build(content)
             L("höchstens 0,30 ms/Bild im Mittel", "at most 0.30 ms/frame on average"), cpuText,
             mark(soloOk) }
         local raidOk
-        if S.cpu and situation == "raid" and C.inCombat() then
+        -- the page refreshes inside the combat-start handler, where InCombatLockdown() is not true yet: the flag is
+        if S.cpu and situation == "raid" and C.fighting() then
             raidOk = S.cpu <= LIMITS.cpuRaid and S.peak <= LIMITS.peak
         end
         rows[2] = { L("CPU, Raid im Kampf", "CPU, raid in combat"),
@@ -274,7 +281,7 @@ local function build(content)
             S.recording, S.recordDone = false, true
         end
         recordBar:Set({ { label = string.format(L("Messung starten (%d s)", "Start measurement (%d s)"), RECORD_SECONDS),
-            primary = true, enabled = not Perf.recording, run = startRecording } })
+            primary = true, enabled = not Perf.recording and not Perf.Stress.running, run = startRecording } })
         flow:Row(recordBar.frame, Kit.BUTTON_H)
         flow:Gap(6)
         if Perf.recording then
@@ -316,6 +323,86 @@ local function build(content)
         elseif #cells > 0 then
             note(L("Für den Vergleich fehlt noch ein Lauf: je einer mit und ohne ZenialUI-Module.",
                 "The comparison still needs a run: one with and one without ZenialUI modules."), "muted")
+        end
+    end
+
+    -- Verdict of a stored stress run as one table cell.
+    local function stressMark(r)
+        if r.aborted then
+            return { L("abgebrochen", "aborted"), "warning" }
+        end
+        local v = r.verdict or {}
+        if v.cpuAvg == false or v.cpuPeak == false or v.growth == false then
+            return { L("darüber", "above target"), "danger" }
+        end
+        if v.cpuAvg == nil and v.cpuPeak == nil and v.growth == nil then
+            return { "–", "muted" }
+        end
+        return { L("im Ziel", "within target"), "success" }
+    end
+
+    local function startStress()
+        local ok, text = Perf.Stress.Run({ seconds = STRESS_SECONDS, rate = S.rate })
+        S.stressError = (not ok) and text or nil
+        page:Refresh()
+    end
+
+    local function stressSection(flow)
+        local Stress = Perf.Stress
+        local can, code, why = Stress.CanRun()
+        note(L("Der Belastungstest simuliert einen Raid mit 40 Spielern: Er führt den eigenen Aktualisierungscode von ZENIAL UI auf simulierten Rahmen aus und misst die Rechenzeit je Bild. Er prüft nicht das Zeichnen des Clients.",
+            "The stress test simulates a 40-player raid: it runs ZENIAL UI's own update code on simulated frames and measures the time per frame. It does not test the client's rendering."), "muted")
+        stressRow:Set({ title = L("Belastungsrate", "Stress rate"),
+            sub = L("Kampf entspricht etwa 400 Lebens-, 100 Ressourcen-, 80 Reichweiten- und 20 Aura-Aktualisierungen pro Sekunde; Schwer das Doppelte.",
+                "Combat is about 400 health, 100 power, 80 range and 20 aura updates per second; Heavy doubles it."),
+            select = { values = { { "combat", Stress.RateLabel("combat") }, { "heavy", Stress.RateLabel("heavy") } },
+                current = S.rate, onPick = function(value)
+                    S.rate = value
+                    page:Refresh()
+                end } })
+        flow:Row(stressRow.frame, Kit.ROW_H)
+        flow:Gap(8)
+        local busy = Perf.recording
+        stressBar:Set({ { label = string.format(L("Belastungstest starten (%d s)", "Start stress test (%d s)"), STRESS_SECONDS),
+            primary = true, enabled = can and not busy, run = startStress } })
+        flow:Row(stressBar.frame, Kit.BUTTON_H)
+        flow:Gap(6)
+        local elapsed, total = Stress.Progress()
+        if elapsed then
+            note(string.format(L("Belastungstest läuft: %d von %d Sekunden. Bleib außerhalb des Kampfes.",
+                "Stress test running: %d of %d seconds. Stay out of combat."), math.min(total, math.floor(elapsed)), total),
+                "warning")
+        elseif code == "combat" or code == "editor" then
+            note(why, "warning")
+        elseif busy then
+            note(L("Eine Vergleichsmessung läuft; der Belastungstest wartet darauf.",
+                "A comparison measurement is running; the stress test waits for it."), "warning")
+        elseif S.stressError then
+            note(S.stressError, "warning")
+        end
+        local results = Stress.Results()
+        local last = results[#results]
+        if last and not elapsed then
+            local lines = Stress.Lines(last)
+            for i = 1, #lines do
+                note(lines[i], i == 1 and "text" or "muted")
+            end
+        end
+        local cells = {}
+        for i = #results, 1, -1 do
+            local r = results[i]
+            cells[#cells + 1] = { timeText(r.time), Stress.RateLabel(r.rate), Kit.Num(r.cpuAvg or 0, 3),
+                Kit.Num(r.cpuPeak or 0, 2), r.growth and (Kit.Num(r.growth, 0, true) .. " KB/min") or "–", stressMark(r) }
+        end
+        if #cells > 0 then
+            local height = stressTable:Set({ L("Zeit", "Time"), L("Rate", "Rate"), L("ms Ø", "ms avg"), L("Spitze ms", "Peak ms"),
+                L("Speicher", "Memory"), L("Stand", "Status") }, cells)
+            stressTable.frame:Show()
+            flow:Row(stressTable.frame, height)
+            flow:Gap(8)
+        else
+            stressTable.frame:Hide()
+            note(L("Noch kein Belastungstest gespeichert.", "No stress test stored yet."), "muted")
         end
     end
 
@@ -364,6 +451,10 @@ local function build(content)
 
         header(L("Vergleichsmessung", "Comparison measurement"))
         recordSection(flow, compare)
+        flow:Gap(12)
+
+        header(L("Belastungstest", "Stress test"))
+        stressSection(flow)
     end
 
     local function tick()
@@ -382,7 +473,7 @@ local function build(content)
         read()
         E.Every(TICK_KEY, 1, tick)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
-        p:Listen({ "ZUI_SITUATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }, function()
+        p:Listen({ "ZUI_SITUATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZUI_STRESS_DONE" }, function()
             p:Refresh()
         end)
     end
@@ -390,7 +481,8 @@ local function build(content)
         S.baseMem = nil
     end
     page.ui = { settings = settings, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
-        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, runTable = runTable, state = S }
+        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, runTable = runTable,
+        stressRow = stressRow, stressBar = stressBar, stressTable = stressTable, state = S }
     return page
 end
 
