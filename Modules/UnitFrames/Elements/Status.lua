@@ -5,7 +5,9 @@ local C, D, UF = ns.C, ns.D, ns.UF
 local UnitAffectingCombat, IsResting, IsInGroup = UnitAffectingCombat, IsResting, IsInGroup
 local UnitIsGroupLeader, UnitIsGroupAssistant, UnitIsPVP = UnitIsGroupLeader, UnitIsGroupAssistant, UnitIsPVP
 local UnitIsDeadOrGhost, UnitIsConnected = UnitIsDeadOrGhost, UnitIsConnected
+local UnitFactionGroup, UnitIsPVPFreeForAll = UnitFactionGroup, UnitIsPVPFreeForAll
 local secret = C.secret
+local type, pcall = type, pcall
 
 -- Small status icons from the ZenialUI icon sheet. Values that are secret for foreign units (leader, assistant,
 -- PvP flag) hide their icon; the plain ones (combat, resting, dead, offline) are read directly.
@@ -14,6 +16,64 @@ local ORDER = { "combat", "resting", "leader", "assist", "dead", "offline", "pvp
 local ICON = { combat = "combat", resting = "resting", leader = "leader", assist = "assist", dead = "dead",
     offline = "offline", pvp = "pvp" }
 local SIZE, GAP = 12, 2
+
+-- The PvP flag is the faction badge the client shows on its own unit frames (Blizzard_UnitFrame/Camelot/
+-- UnitFramePvPIndicatorStyle.lua): a small round emblem of the Horde or the Alliance, and the free-for-all icon. A unit
+-- without a readable faction, or a client without the atlas, keeps the flag glyph of the icon sheet.
+local PVP_ATLAS = { Horde = "UI-HUD-UnitFrame-SmallCircle-Horde", Alliance = "UI-HUD-UnitFrame-SmallCircle-Alliance",
+    FFA = "UI-HUD-UnitFrame-Player-PVP-FFAIcon" }
+local PVP_SIZE = 18
+local atlasKnown = {}
+
+local function hasAtlas(atlas)
+    local known = atlasKnown[atlas]
+    if known == nil then
+        local get = type(C_Texture) == "table" and C_Texture.GetAtlasInfo
+        known = false
+        if type(get) == "function" then
+            local ok, info = pcall(get, atlas)
+            known = ok and info ~= nil
+        end
+        atlasKnown[atlas] = known
+    end
+    return known
+end
+
+-- The atlas of the unit's badge, or nil for the glyph.
+local function pvpAtlas(unit)
+    local kind
+    local ffa = type(UnitIsPVPFreeForAll) == "function" and UnitIsPVPFreeForAll(unit)
+    if not secret(ffa) and ffa == true then
+        kind = "FFA"
+    elseif type(UnitFactionGroup) == "function" then
+        local faction = UnitFactionGroup(unit)
+        if not secret(faction) and (faction == "Horde" or faction == "Alliance") then
+            kind = faction
+        end
+    end
+    local atlas = kind and PVP_ATLAS[kind]
+    if atlas and hasAtlas(atlas) then
+        return atlas
+    end
+end
+
+-- Only when the badge changes: the texture of the PvP icon and its size.
+local function paintPvp(frame, unit)
+    local atlas = pvpAtlas(unit) or false
+    if frame.zuiPvpAtlas == atlas then
+        return
+    end
+    frame.zuiPvpAtlas = atlas
+    local tex = frame.zuiStatus.pvp
+    if atlas then
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas(atlas)
+        tex:SetSize(PVP_SIZE, PVP_SIZE)
+    else
+        D.setIcon(tex, ICON.pvp)
+        tex:SetSize(SIZE, SIZE)
+    end
+end
 
 -- A boolean that may be a secret: only a readable true counts.
 local function readableTrue(value)
@@ -30,6 +90,9 @@ local function compute(frame, unit, s, wanted)
     wanted.dead = s.state and UnitIsDeadOrGhost(unit) == true
     wanted.offline = s.state and UnitIsConnected(unit) == false
     wanted.pvp = s.pvp and readableTrue(UnitIsPVP(unit))
+    if wanted.pvp then
+        paintPvp(frame, unit)
+    end
 end
 
 -- Icons keep their order; hidden ones leave no gap. Anchors move only when the set changes.
@@ -105,6 +168,7 @@ UF.Element("status", {
 
     Style = function(frame)
         frame.zuiStatusMask = nil
+        frame.zuiPvpAtlas = nil
         for i = 1, #ORDER do
             frame.zuiStatus[ORDER[i]]:Hide()
         end
