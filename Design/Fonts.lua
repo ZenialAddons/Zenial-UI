@@ -48,6 +48,9 @@ local function sizeFor(size)
     return Pixel.snap(size * scale)
 end
 
+local LOG_LIMIT = 3
+local logged = 0
+
 local function style(fs, spec)
     local size = sizeFor(spec.size)
     local flags = flagsFor(spec.outline)
@@ -55,10 +58,21 @@ local function style(fs, spec)
     if NO_NOTO[GetLocale()] then
         file = standardFont()
     end
-    local ok = C.guard("fonts.set", fs.SetFont, fs, file, size, flags)
-    if ok ~= true then
-        pcall(fs.SetFont, fs, standardFont(), size, flags)
+    -- No circuit breaker here. Measured in the game: font strings on aura buttons are forbidden objects for addon
+    -- code while auras are restricted, SetFont on them raises, and three such errors switched the font off for
+    -- every other text of the session. A failure concerns this one font string only.
+    local ok, set = pcall(fs.SetFont, fs, file, size, flags)
+    if ok and set == true then
+        return
     end
+    if not ok then
+        if logged < LOG_LIMIT then
+            logged = logged + 1
+            C.LogFailure("fonts.set", set)
+        end
+        return -- the object refuses calls now; a fallback font would be refused as well
+    end
+    pcall(fs.SetFont, fs, standardFont(), size, flags)
 end
 
 -- role: "body" | "strong" | "number"; size: root units or a key of D.type;
