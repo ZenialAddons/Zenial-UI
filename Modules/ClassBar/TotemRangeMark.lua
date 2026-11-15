@@ -56,9 +56,13 @@ end
 local function restyle(mark)
     placeEdges(mark.frame, mark.edges)
     paint(mark.edges, "danger")
-    if mark.cover then
-        placeEdges(mark.btn, mark.cover)
-        paint(mark.cover, "line")
+    -- the cover sits on a button of the client's aura container: while auras are restricted its regions refuse
+    -- addon calls, so it is restyled only when they are not (pcall: a refusal must not stop the restyle of others)
+    if mark.cover and not (ns.Auras and ns.Auras.Restricted and ns.Auras.Restricted()) then
+        pcall(function()
+            placeEdges(mark.btn, mark.cover)
+            paint(mark.cover, "line")
+        end)
     end
 end
 

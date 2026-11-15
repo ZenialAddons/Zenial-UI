@@ -18,6 +18,70 @@ Auras.Container = A
 
 local KEY, STYLE, UPDATE = "auras.container", "auras.container.style", "auras.container.update"
 
+-- Access restriction (Blizzard_AuraContainerFrameProviders.lua:56-86, Blizzard_AuraContainerShared.lua:105-108): the client
+-- creates a button (a batch of ten at AddAuraGroup, then another batch whenever a group runs out of buttons), calls the
+-- initializeFrame callback through securecallfunction and only AFTER that flags the button, and with it its regions, as
+-- DenyTaintedAccessWhenAurasAreSecret. From then on every call of addon code on the button or one of its regions raises
+-- "Attempt to access forbidden object" for as long as auras are secret: in combat, but also out of combat in an
+-- encounter or a challenge mode. Owner's game test: font strings of aura buttons refused SetFont, and three refusals
+-- switched the style of every button off for the session.
+--   * The callback is the one moment a button can be built whatever the state: it builds everything, step by step, and a
+--     step that raises leaves the rest for later (a plain but complete icon comes first: icon, then the stack count and the
+--     time, then the clock, then the borders).
+--   * After that nothing touches a button while auras are secret. A restyle, a new setting or the theme only marks it;
+--     the work is done when the restriction ends (ADDON_RESTRICTION_STATE_CHANGED, PLAYER_REGEN_ENABLED and a slow check
+--     in between), including buttons the callback could not finish.
+--   * A refused call concerns one button: it is logged (three times per key) and the button stays dirty, but no guard key
+--     ever breaks.
+
+-- Auras are secret now (ADDON_RESTRICTION_STATE_CHANGED covers encounters and challenge modes, not only combat).
+function Auras.Restricted()
+    local secrets = _G.C_Secrets
+    if type(secrets) == "table" and type(secrets.ShouldAurasBeSecret) == "function" then
+        local value = C.guard("auras.restricted", secrets.ShouldAurasBeSecret)
+        if value ~= nil then
+            return value == true
+        end
+    end
+    return C.inCombat()
+end
+
+local logged = {}
+
+-- Runs fn; an error is logged (at most three times per key) and answers nil. Never a breaker: it is one object that refused.
+local function try(key, fn, ...)
+    local ok, result = pcall(fn, ...)
+    if ok then
+        return result
+    end
+    logged[key] = (logged[key] or 0) + 1
+    if logged[key] <= 3 then
+        C.LogFailure(key, result)
+    end
+    return nil
+end
+
+-- A font string of an aura button, set up once and never put in the font registry: a theme or scale change in combat
+-- would restyle it through the registry and be refused (D.font registers; the entry goes again).
+local function newText(parent, justify)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    pcall(fs.SetFontObject, fs, "GameFontHighlightSmall")
+    D.font(fs, "number", "small", "theme")
+    if D._fonts then
+        D._fonts[fs] = nil
+    end
+    fs:SetTextColor(D.color("text"))
+    fs:SetJustifyH(justify)
+    return fs
+end
+
+local function setFont(fs, size)
+    D.font(fs, "number", size, "theme")
+    if D._fonts then
+        D._fonts[fs] = nil
+    end
+end
+
 local function flowDirection(name, fallback)
     local util = _G.AnchorUtil
     local enum = type(util) == "table" and util.FlowDirection
@@ -132,8 +196,8 @@ local function layoutButton(d, parts, size, def)
         btn:SetPoint(place.point, d.parent, place.relPoint, place.x, place.y)
     end
     local font = Auras.TimeFont(size)
-    D.font(parts.time, "number", font, "theme")
-    D.font(parts.count, "number", font, "theme")
+    setFont(parts.time, font)
+    setFont(parts.count, font)
     -- time: centred below the icon or inside at its bottom edge; count: bottom right, top right when the time is inside
     local inside = showTime and not timeBelow
     parts.time:ClearAllPoints()
@@ -209,41 +273,83 @@ local function styleButton(d, parts)
     return true
 end
 
-local function buildButton(d, key, btn, isSlot)
-    local parts = { btn = btn, key = key, lines = {} }
-    parts.tex = btn:CreateTexture(nil, "ARTWORK")
-    parts.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+-- Creates what a button is still missing, in the order that matters for a plain but complete icon. Every piece is kept as
+-- soon as it exists, so a call that raises halfway is continued by the next one.
+local function ensureParts(d, parts)
+    local btn = parts.btn
+    if not parts.tex then
+        local tex = btn:CreateTexture(nil, "ARTWORK")
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        parts.tex = tex
+    end
+    if not parts.iconSet then
+        btn:SetIcon(parts.tex)
+        parts.iconSet = true
+    end
+    if not parts.count then
+        local fs = newText(btn, "RIGHT")
+        parts.count = fs
+    end
+    if not parts.time then
+        local fs = newText(btn, "CENTER")
+        parts.time = fs
+    end
+    if not parts.cd then
+        local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+        -- same level as the button: its texts (regions of the button) stay above the swipe
+        cd:SetFrameLevel(btn:GetFrameLevel())
+        if cd.SetDrawEdge then
+            cd:SetDrawEdge(false)
+        end
+        if cd.SetHideCountdownNumbers then
+            cd:SetHideCountdownNumbers(true)
+        end
+        parts.cd = cd
+    end
+    if not parts.bar then
+        parts.bar = Auras.NewExpiryBar(btn)
+    end
     for i = 1, #LINES do
-        parts.lines[LINES[i]] = btn:CreateTexture(nil, "BORDER")
+        if not parts.lines[LINES[i]] then
+            parts.lines[LINES[i]] = btn:CreateTexture(nil, "BORDER")
+        end
     end
-    parts.ring = btn:CreateTexture(nil, "BORDER", nil, 1)
-    parts.ring:SetColorTexture(1, 1, 1, 1)
-    parts.slot = isSlot == true
-    parts.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
-    -- same level as the button: its texts (regions of the button) stay above the swipe
-    parts.cd:SetFrameLevel(btn:GetFrameLevel())
-    if parts.cd.SetDrawEdge then
-        parts.cd:SetDrawEdge(false)
+    if not parts.ring then
+        local ring = btn:CreateTexture(nil, "BORDER", nil, 1)
+        ring:SetColorTexture(1, 1, 1, 1)
+        parts.ring = ring
     end
-    if parts.cd.SetHideCountdownNumbers then
-        parts.cd:SetHideCountdownNumbers(true)
-    end
-    parts.bar = Auras.NewExpiryBar(btn)
-    parts.count = D.text(btn, "number", "small", "theme")
-    parts.count:SetJustifyH("RIGHT")
-    parts.time = D.text(btn, "number", "small", "theme")
-    parts.time:SetJustifyH("CENTER")
-    btn:SetIcon(parts.tex)
-    styleButton(d, parts)
-    d.buttons[btn] = parts
-    d.styled = d.styled + 1
+    parts.complete = true
     return true
 end
 
--- initializeFrame callback of the container: runs inside securecallfunction for every button the client
--- creates, so an error must not leave it.
+-- Builds and styles one button as far as the state allows. A button that is not done stays dirty; the next time auras are
+-- not secret it is completed (Complete).
+local function styleOne(d, parts)
+    if not parts.complete then
+        try(STYLE, ensureParts, d, parts)
+    end
+    -- the layout needs every piece; without them the icon alone is what there is
+    if parts.complete and try(STYLE, styleButton, d, parts) == true then
+        parts.dirty = false
+        return true
+    end
+    parts.dirty = true
+    return false
+end
+
+local function buildButton(d, key, btn, isSlot)
+    local parts = { btn = btn, key = key, lines = {}, slot = isSlot == true }
+    d.buttons[btn] = parts
+    d.styled = d.styled + 1
+    styleOne(d, parts)
+    return true
+end
+
+-- initializeFrame callback of the container: runs inside securecallfunction for every button the client creates, before
+-- the button is flagged, so an error must not leave it.
 local function initButton(d, key, btn, isSlot)
-    C.guard(STYLE, buildButton, d, key, btn, isSlot)
+    try(STYLE, buildButton, d, key, btn, isSlot)
 end
 
 -- Container ---------------------------------------------------------------------------------------------------------------
@@ -371,8 +477,17 @@ local function configure(d)
     end
     frame:ClearAllPoints()
     frame:SetPoint(corner, d.frame, corner, 0, 0)
+    -- the buttons carry the old settings until they can be touched: while auras are secret they only get marked
+    local restricted = Auras.Restricted()
     for _, parts in pairs(d.buttons) do
-        C.guard(STYLE, styleButton, d, parts)
+        if restricted then
+            parts.dirty = true
+        else
+            styleOne(d, parts)
+        end
+    end
+    if restricted then
+        A.Pending(d)
     end
     return true
 end
@@ -428,14 +543,63 @@ function A.Create(d)
     return true
 end
 
--- spec changed: out of combat the container is reconfigured at once, in combat as soon as it ends.
-function A.Restyle(d)
-    local key = "zui_aura_cfg_" .. d.id
-    ns.E.AfterCombat(key, function()
-        if d.container then
-            C.guard(KEY .. ".configure", configure, d)
+-- Pending work ---------------------------------------------------------------------------------------------------------------
+
+local pending, ticking = {}, false
+local TICK = "zui_aura_pending"
+
+-- Does what could not be done while auras were secret: the new configuration, and every button that is not styled yet.
+local function complete()
+    if next(pending) == nil then
+        if ticking then
+            ticking = false
+            ns.E.Cancel(TICK)
         end
-    end)
+        return
+    end
+    if Auras.Restricted() then
+        return
+    end
+    for d in pairs(pending) do
+        pending[d] = nil
+        if d.container and not d.released then
+            if d.cfgDirty then
+                d.cfgDirty = nil
+                C.guard(KEY .. ".configure", configure, d)
+            end
+            for _, parts in pairs(d.buttons) do
+                if parts.dirty or not parts.complete then
+                    styleOne(d, parts)
+                end
+            end
+        end
+    end
+end
+A.Complete = complete
+
+-- The state may change without an event reaching us in time: a slow check runs while something waits.
+function A.Pending(d)
+    pending[d] = true
+    if not ticking then
+        ticking = true
+        ns.E.Every(TICK, 0.5, complete)
+    end
+end
+
+ns.E.On("ADDON_RESTRICTION_STATE_CHANGED", complete, "auras.container")
+ns.E.On("PLAYER_REGEN_ENABLED", complete, "auras.container")
+
+-- spec changed: out of restrictions the container is reconfigured at once, otherwise as soon as they end.
+function A.Restyle(d)
+    d.cfgDirty = true
+    if Auras.Restricted() then
+        A.Pending(d)
+        return
+    end
+    d.cfgDirty = nil
+    if d.container then
+        C.guard(KEY .. ".configure", configure, d)
+    end
 end
 
 function A.SetUnit(d, unit)
