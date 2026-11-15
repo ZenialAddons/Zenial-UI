@@ -81,20 +81,14 @@ local function layoutNames()
 end
 Presets.LayoutNames = layoutNames
 
--- True while the addon is a pre-release (the version contains "alpha" or "beta").
-local function isPreRelease()
-    local version = string.lower(tostring(ns.version or ""))
-    return string.find(version, "alpha", 1, true) ~= nil or string.find(version, "beta", 1, true) ~= nil
-end
-
--- The choice from the detected role, class, situation and screen.
+-- The choice from the detected role, class, situation and screen. The cautious start is off: every module is active.
 function Presets.Suggest()
     local S, P = ns.Situation, ns.Pixel
     local state = P and P.state or {}
     local pw, ph = state.physicalW or 1920, state.physicalH or 1080
     local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.current or "solo",
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
-        target = "current", cautious = isPreRelease(), detectedRole = S.role or "DAMAGER", width = pw, height = ph }
+        target = "current", cautious = false, detectedRole = S.role or "DAMAGER", width = pw, height = ph }
     -- never propose a size at which one of the four layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
