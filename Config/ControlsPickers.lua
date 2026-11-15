@@ -58,11 +58,16 @@ local function getItem(i)
     return item
 end
 
+-- Items 1..visible are shown, the rest hidden; an item that stays visible is never hidden and shown again (the
+-- client ends the pressed state of a button that is hidden under the cursor) and is only re-anchored when its
+-- position or height changed.
 local function layout()
     local frame, values = Popup.frame, Popup.values
     local n, visible = #values, Popup.visible
-    for i = 1, #Popup.items do
-        Popup.items[i]:Hide()
+    for i = visible + 1, #Popup.items do
+        if Popup.items[i]:IsShown() then
+            Popup.items[i]:Hide()
+        end
     end
     local inset = n > visible and 10 or 4
     for i = 1, visible do
@@ -70,29 +75,38 @@ local function layout()
         local index = Popup.offset + i
         local entry = values[index]
         item.index = index
-        item:SetHeight(Popup.itemH)
-        item:ClearAllPoints()
-        item:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4 - (i - 1) * Popup.itemH)
-        item:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -inset, -4 - (i - 1) * Popup.itemH)
-        item.label:ClearAllPoints()
-        item.hint:ClearAllPoints()
-        if entry[3] then
-            item.label:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -5)
-            item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
-            item.hint:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -21)
-            item.hint:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+        local hint = entry[3] ~= nil
+        if item.laidH ~= Popup.itemH or item.laidInset ~= inset or item.laidHint ~= hint then
+            item.laidH, item.laidInset, item.laidHint = Popup.itemH, inset, hint
+            item:SetHeight(Popup.itemH)
+            item:ClearAllPoints()
+            item:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4 - (i - 1) * Popup.itemH)
+            item:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -inset, -4 - (i - 1) * Popup.itemH)
+            item.label:ClearAllPoints()
+            item.hint:ClearAllPoints()
+            if hint then
+                item.label:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -5)
+                item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+                item.hint:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -21)
+                item.hint:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+            else
+                item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
+                item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+            end
+        end
+        if hint then
             item.hint:SetText(entry[3])
             item.hint:Show()
         else
-            item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-            item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
             item.hint:SetText("")
             item.hint:Hide()
         end
         item.label:SetText(entry[2])
         item.check:SetShown(Controls.Same(entry[1], Popup.current))
         item.active:SetShown(index == Popup.active)
-        item:Show()
+        if not item:IsShown() then
+            item:Show()
+        end
     end
     if n > visible then
         local travel = Popup.height - 8
@@ -109,13 +123,27 @@ end
 function Popup.SetActive(index)
     local n, visible = #Popup.values, Popup.visible
     index = max(1, min(n, index))
+    if index == Popup.active then
+        return
+    end
+    local before = Popup.offset
     Popup.active = index
     if index <= Popup.offset then
         Popup.offset = index - 1
     elseif index > Popup.offset + visible then
         Popup.offset = index - visible
     end
-    layout()
+    if Popup.offset ~= before then
+        layout()
+        return
+    end
+    -- only the highlight moves
+    for i = 1, visible do
+        local item = Popup.items[i]
+        if item then
+            item.active:SetShown(item.index == index)
+        end
+    end
 end
 
 function Popup.Close()

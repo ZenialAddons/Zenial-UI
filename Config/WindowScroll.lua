@@ -134,9 +134,20 @@ function Scroll:Travel()
     return max(0, self.bar:GetHeight() - self.thumb:GetHeight())
 end
 
+-- The child is as wide as the scroll frame whenever its height changes (before OnSizeChanged has run, rows
+-- anchored to the child would be 1 wide), and the client is told about the new child rectangle.
 function Scroll:SetContentHeight(h)
     self.content = h
+    local frame = self.frame
     self.child:SetHeight(max(1, h))
+    local width = frame:GetWidth()
+    if type(width) == "number" and width > 1 then
+        self.child:SetWidth(width)
+    end
+    if frame.UpdateScrollChildRect then
+        frame:UpdateScrollChildRect()
+    end
+    frame:SetVerticalScroll(self.offset)
     self:Update()
 end
 
@@ -169,4 +180,73 @@ function Scroll:Update()
     self.thumb:ClearAllPoints()
     self.thumb:SetPoint("TOPRIGHT", self.bar, "TOPRIGHT", 0, -(track - size) * self.offset / range)
     self.bar:Show()
+end
+
+-- Measurement ---------------------------------------------------------------------------------------------------------
+-- TEMPORARY: until the cause of the pages that open empty is confirmed in the game. A page takes one snapshot when
+-- it is shown and one on the next frame; when they differ, or the first row is still not at the top, both are kept
+-- in ZenialUIDB.probe.ui (20 records at most).
+
+local MEASURE_KEYS = { "fw", "fh", "cw", "ch", "vs", "vr", "top" }
+local MAX_RECORDS = 20
+
+local function call(object, name)
+    local fn = object and object[name]
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local value = fn(object)
+    return type(value) == "number" and value or nil
+end
+
+-- Scroll frame size, child size, scroll position and range, and the distance from the top of the scroll frame to
+-- the top of `firstFrame` (the first shown row). Never raises.
+function Config.MeasureScroll(scroll, pageId, firstFrame)
+    local ok, snap = pcall(function()
+        local frame, child = scroll.frame, scroll.child
+        local snap = { id = pageId, fw = call(frame, "GetWidth"), fh = call(frame, "GetHeight"),
+            cw = call(child, "GetWidth"), ch = call(child, "GetHeight"), vs = call(frame, "GetVerticalScroll"),
+            vr = call(frame, "GetVerticalScrollRange") }
+        local top, rowTop = call(frame, "GetTop"), call(firstFrame, "GetTop")
+        snap.top = top and rowTop and top - rowTop or nil
+        return snap
+    end)
+    return ok and snap or nil
+end
+
+local function differs(a, b)
+    for i = 1, #MEASURE_KEYS do
+        local key = MEASURE_KEYS[i]
+        local x, y = a[key], b[key]
+        if (x == nil) ~= (y == nil) or (x and math.abs(x - y) > 0.5) then
+            return true
+        end
+    end
+    return false
+end
+
+-- An unscrolled page whose first row does not sit at the top of the scroll area (rows start 6 below it).
+local function displaced(snap)
+    return (snap.vs or 0) == 0 and snap.top ~= nil and (snap.top > 40 or snap.top < -1)
+end
+
+function Config.RecordScrollPasses(first, second)
+    pcall(function()
+        local db = ZenialUIDB
+        if type(db) ~= "table" or not first or not second or not (differs(first, second) or displaced(second)) then
+            return
+        end
+        if type(db.probe) ~= "table" then
+            db.probe = {}
+        end
+        local list = db.probe.ui
+        if type(list) ~= "table" then
+            list = {}
+            db.probe.ui = list
+        end
+        list[#list + 1] = { first = first, second = second }
+        while #list > MAX_RECORDS do
+            table.remove(list, 1)
+        end
+    end)
 end

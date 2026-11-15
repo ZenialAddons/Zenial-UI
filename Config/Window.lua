@@ -191,6 +191,17 @@ local function build()
 
     Config.BuildNav(W, side)
     Config.BuildSearch(W, header)
+
+    -- "Edit layout" left of the search field, on every page
+    local editor = Config.Kit.Button(header)
+    editor.frame:SetPoint("RIGHT", W.searchBox, "LEFT", -10, 0)
+    W.editor = editor
+    -- crumb and title stop before the button; the subtitle sits below it
+    W.crumb:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 8)
+    W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, -8)
+    W.crumb:SetWordWrap(false)
+    W.title:SetWordWrap(false)
+    Config.UpdateEditorButton()
     Config.BuildPage(W, frame)
 
     -- resize grip
@@ -238,8 +249,19 @@ local function build()
     return W
 end
 
+-- Enabled while the layout editor can be opened (not in combat, editor loaded).
+function Config.UpdateEditorButton()
+    local button = W and W.editor
+    if not button then
+        return
+    end
+    local ok = Config.Kit.EditorState()
+    button:Configure({ label = L("Layout bearbeiten", "Edit layout"), enabled = ok, run = Config.Kit.OpenEditor })
+end
+
 function Config.OnShow()
     listen(true)
+    Config.UpdateEditorButton()
     -- ZUI_SCALE_CHANGED is only heard while open; a resolution change while closed is caught here.
     local rw, rh = rootSize()
     if rw ~= W.rootW or rh ~= W.rootH then

@@ -193,7 +193,7 @@ end
 
 function Config.BuildSearch(W, header)
     local box = CreateFrame("Frame", nil, header)
-    box:SetSize(250, 30)
+    box:SetSize(210, 30)
     box:SetPoint("TOPRIGHT", header, "TOPRIGHT", -52, -20)
     Controls.Field(box)
     local icon = box:CreateTexture(nil, "OVERLAY")

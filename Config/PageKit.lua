@@ -105,7 +105,7 @@ function Kit.Flow(scroll)
 end
 
 function Flow:Begin()
-    self.y, self.gap = Kit.TOP, 0
+    self.y, self.gap, self.first = Kit.TOP, 0, nil
     local w = self.scroll.frame:GetWidth()
     if type(w) ~= "number" or w < 200 then
         w = 700
@@ -117,6 +117,7 @@ end
 -- like on the schema pages: edge to edge, they inset their own content; a header takes back the gap that was
 -- added before it, because the headers of the schema pages carry their own space above.
 function Flow:Row(frame, height, inset)
+    self.first = self.first or frame
     frame:ClearAllPoints()
     local flat = frame.zuiFlat
     if flat then
@@ -142,6 +143,7 @@ function Flow:Cols(items, height, minWidth, gap)
     if n == 0 then
         return self.inner
     end
+    self.first = self.first or items[1]
     local cols = max(1, min(n, floor((self.inner + gap) / (minWidth + gap))))
     local cw = floor((self.inner - (cols - 1) * gap) / cols)
     for i = 1, n do

@@ -268,6 +268,26 @@ local function showCustom(W, pageId, custom)
     end
 end
 
+-- One more layout pass on the next frame for the page that was just shown (the client may not have sized the scroll
+-- area yet). The token makes a pass of a page that was left in the meantime do nothing.
+local function deferPass(W, pageId, run)
+    W.passToken = (W.passToken or 0) + 1
+    local token = W.passToken
+    C_Timer.After(0, function()
+        if W.passToken == token and W.frame:IsShown() and not W.searching and Config.GetPage() == pageId then
+            run()
+        end
+    end)
+end
+
+local function firstShownRow(W)
+    for i = 1, #W.rows do
+        if not W.rows[i].hiddenNow then
+            return W.rows[i].frame
+        end
+    end
+end
+
 -- Render ----------------------------------------------------------------------------------------------------------------------------
 
 -- Shows the selected page (or the search results). keepScroll keeps the scroll position.
@@ -277,6 +297,7 @@ function Config.Render(keepScroll)
         return
     end
     local offset = keepScroll and W.scroll:GetScroll() or 0
+    W.passToken = (W.passToken or 0) + 1
     Config.HideCustom()
     releaseRows(W)
     Config.ReleaseResults()
@@ -294,6 +315,18 @@ function Config.Render(keepScroll)
     local custom = Config.custom[pageId]
     if custom then
         showCustom(W, pageId, custom)
+        local entry = W.active
+        local obj = entry and entry.obj
+        local first = obj and obj.scroll and Config.MeasureScroll(obj.scroll, pageId, obj.flow and obj.flow.first)
+        deferPass(W, pageId, function()
+            if W.active ~= entry or not obj.Refresh then
+                return
+            end
+            obj:Refresh()
+            if first then
+                Config.RecordScrollPasses(first, Config.MeasureScroll(obj.scroll, pageId, obj.flow and obj.flow.first))
+            end
+        end)
         return
     end
     W.host:Hide()
@@ -309,6 +342,12 @@ function Config.Render(keepScroll)
     W.scroll:SetScroll(offset)
     W.resetConfirming = false
     Config.UpdateFooter()
+    local first = Config.MeasureScroll(W.scroll, pageId, firstShownRow(W))
+    deferPass(W, pageId, function()
+        Config.Layout()
+        W.scroll:SetScroll(W.scroll:GetScroll())
+        Config.RecordScrollPasses(first, Config.MeasureScroll(W.scroll, pageId, firstShownRow(W)))
+    end)
 end
 
 function Config.ScrollToControl(def)
@@ -391,6 +430,7 @@ function Config.OnCombat()
         return
     end
     Config.stats.combat = Config.stats.combat + 1
+    Config.UpdateEditorButton()
     for i = 1, #W.rows do
         local c = W.rows[i]
         if c.def and (c.def.protected or c.def.reload) then

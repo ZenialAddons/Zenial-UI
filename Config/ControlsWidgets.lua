@@ -33,10 +33,14 @@ local SW_W, SW_H, KNOB, KNOB_GAP = 44, 24, 18, 3
 local KNOB_ON = SW_W - KNOB - KNOB_GAP
 Switch.W, Switch.H = SW_W, SW_H
 
--- Builds track and knob on `h`: h.input (the 44x24 frame the caller anchors), h.track, h.trackBorder, h.knob.
-function Switch.Build(h, parent)
-    local sw = CreateFrame("Frame", nil, parent)
+-- Builds track and knob on `h`: h.input (the 44x24 button the caller anchors, it calls `onClick` itself: a frame
+-- with hover hooks takes the mouse in the client and the click would not reach the row), h.track, h.trackBorder,
+-- h.knob (a child frame without scripts and without mouse).
+function Switch.Build(h, parent, onClick)
+    local sw = CreateFrame("Button", nil, parent)
     sw:SetSize(SW_W, SW_H)
+    sw:RegisterForClicks("LeftButtonUp")
+    sw:SetScript("OnClick", onClick)
     h.input = sw
     h.trackBorder = D.Slice(sw, "ARTWORK", 0)
     h.trackBorder:Configure(D.tex.RoundBorder6, 12, 32, 0)
@@ -44,6 +48,7 @@ function Switch.Build(h, parent)
     h.track:Configure(D.tex.Round6, 12, 32, 0)
     h.knob = CreateFrame("Frame", nil, sw)
     h.knob:SetSize(KNOB, KNOB)
+    h.knob:EnableMouse(false)
     h.knobSlice = D.Slice(h.knob, "OVERLAY", 0)
     h.knobSlice:Configure(D.tex.Round3, 8, 32, 0)
     return sw
@@ -81,15 +86,16 @@ Controls.Class("toggle", {
     frameType = "Button",
     inputWidth = SW_W,
     create = function(c)
-        Switch.Build(c, c.frame)
-        c.input:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
-        c.frame:RegisterForClicks("LeftButtonUp")
-        c.frame:SetScript("OnClick", function()
+        local function click()
             if c.def and not c.disabled then
                 c.animate = true
                 c:Commit(not (Controls.Read(c.def) == true))
             end
-        end)
+        end
+        Switch.Build(c, c.frame, click)
+        c.input:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
+        c.frame:RegisterForClicks("LeftButtonUp")
+        c.frame:SetScript("OnClick", click)
     end,
     refresh = function(c)
         local on = Controls.Read(c.def) == true

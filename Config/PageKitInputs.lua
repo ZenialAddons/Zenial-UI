@@ -99,15 +99,16 @@ function Kit.Switch(parent)
     local f = CreateFrame("Button", nil, parent)
     f:SetSize(Switch.W, Switch.H)
     t.frame = f
-    Switch.Build(t, f)
-    t.input:SetAllPoints(f)
-    f:RegisterForClicks("LeftButtonUp")
-    f:SetScript("OnClick", function()
+    local function click()
         local def = t.def
         if def and t.enabled and def.onChange then
             def.onChange(not t.on)
         end
-    end)
+    end
+    Switch.Build(t, f, click)
+    t.input:SetAllPoints(f)
+    f:RegisterForClicks("LeftButtonUp")
+    f:SetScript("OnClick", click)
     D.register(t, Switch.Paint)
     return t
 end

@@ -58,7 +58,9 @@ local function store()
     end
     if p.v ~= VERSION or type(p.contexts) ~= "table" then
         for key in pairs(p) do
-            p[key] = nil
+            if key ~= "ui" then -- measurements of the settings window (Config/WindowScroll.lua) are kept
+                p[key] = nil
+            end
         end
         p.v, p.contexts = VERSION, {}
     end
