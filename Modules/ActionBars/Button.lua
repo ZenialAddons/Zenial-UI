@@ -174,15 +174,9 @@ local function onUp(self)
     self.zuiOv.press:Hide()
 end
 
--- Out of combat only. `bar` is the bar record (header, n).
-function AB.NewButton(bar, index)
-    local name = "ZenialUIBar" .. bar.n .. "Button" .. index
-    local b = CreateFrame("CheckButton", name, bar.header, "SecureActionButtonTemplate")
-    b.zuiBar, b.zuiIndex = bar, index
-    b.zuiPage = AB.BARS[bar.n].page
-    AB.SecureButton(b, index, b.zuiPage)
-    b.slot = AB.SlotOf(b, b.zuiPage)
-
+-- The drawn parts of a button: background and icon, cooldown, text and hover layer, state border, glow host. Shared
+-- with the pet and stance buttons (Special.lua). Out of combat only.
+function AB.BuildLook(b)
     local base = b:GetFrameLevel()
 
     -- background, hairline border and icon: one child frame that can be made invisible for an empty slot
@@ -241,6 +235,18 @@ function AB.NewButton(bar, index)
     gf:SetAllPoints(b)
     gf:SetFrameLevel(base + 5)
     b.zuiGlowHost = gf
+end
+
+-- Out of combat only. `bar` is the bar record (header, n).
+function AB.NewButton(bar, index)
+    local name = "ZenialUIBar" .. bar.n .. "Button" .. index
+    local b = CreateFrame("CheckButton", name, bar.header, "SecureActionButtonTemplate")
+    b.zuiBar, b.zuiIndex = bar, index
+    b.zuiPage = AB.BARS[bar.n].page
+    AB.SecureButton(b, index, b.zuiPage)
+    b.slot = AB.SlotOf(b, b.zuiPage)
+
+    AB.BuildLook(b)
 
     b:HookScript("OnAttributeChanged", onAttribute)
     b:HookScript("OnEnter", onEnter)

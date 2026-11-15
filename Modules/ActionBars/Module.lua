@@ -68,6 +68,7 @@ end
 
 local function onBindings()
     AB.UpdateHotkeys()
+    AB.SpecialHotkeys()
     E.AfterCombat("zui_ab_bindings", AB.MirrorBindings)
 end
 
@@ -110,6 +111,7 @@ local function relayout()
         end
     end
     AB.RestyleAll()
+    AB.RelayoutSpecial()
 end
 
 local function onScale()
@@ -183,6 +185,8 @@ local function register(self)
     self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
     self:On("ZUI_EDITOR", onEditor)
     self:On("ZUI_SCALE_CHANGED", onScale)
+    AB.RegisterPetEvents(self)
+    AB.RegisterStanceEvents(self)
 end
 
 -- Builds the bars, checks them, and only then silences Blizzard's. Returns true, or false and the reason.
@@ -197,6 +201,9 @@ local function build()
     if enabled > 0 then
         E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard)
     end
+    -- the pet and stance bars passed the same check (AB.SelfCheck): Blizzard's own go, each when its replacement exists
+    AB.specialsChecked = true
+    E.AfterCombat("zui_ab_blizzard_special", AB.HideBlizzardSpecial)
     return true
 end
 
@@ -340,6 +347,7 @@ function M:OnSettings(path)
         for n = 1, AB.NUM_BARS do
             request(n, nil)
         end
+        AB.SpecialSettingAll()
         return
     end
     local rest = string.match(path, "^modules%.actionbars%.(.+)$")
@@ -355,6 +363,15 @@ function M:OnSettings(path)
         if n >= 1 and n <= AB.NUM_BARS then
             barSetting(n, key)
         end
+        return
+    end
+    -- modules.actionbars.petbar.<option> and .stancebar.<option>: only that bar is touched
+    local special, option = string.match(rest, "^(%l+bar)%.(.+)$")
+    if not special then
+        special = string.match(rest, "^(%l+bar)$")
+    end
+    if special and AB.SPECIAL[special] then
+        AB.SpecialSetting(special, option)
         return
     end
     AB.ApplyShared()

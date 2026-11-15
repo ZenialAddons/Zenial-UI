@@ -367,18 +367,22 @@ function AB.RangeChanged(slot, inRange, checksRange)
 end
 
 -- The glow knob or the theme changed: border colours and glow are recomputed.
+local function restyle(b)
+    b.zuiTint = nil
+    AB.StyleButton(b)
+    AB.PaintIcon(b)
+    if b.zuiGlow then
+        b.zuiGlow:SetColor(D.color("accent"))
+    end
+    AB.PaintState(b)
+end
+
 function AB.RestyleAll()
     AB.colorRev = AB.colorRev + 1
     for i = 1, #list do
-        local b = list[i]
-        b.zuiTint = nil
-        AB.StyleButton(b)
-        AB.PaintIcon(b)
-        if b.zuiGlow then
-            b.zuiGlow:SetColor(D.color("accent"))
-        end
-        AB.PaintState(b)
+        restyle(list[i])
     end
+    AB.RestyleSpecial(restyle)
 end
 
 -- Cursor and tooltip ---------------------------------------------------------------------------------------------------

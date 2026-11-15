@@ -39,6 +39,35 @@ function AB.Title(n)
     return string.format(L("Aktionsleiste %d", "Action bar %d"), n)
 end
 
+-- The pet bar and the stance bar (Special.lua, PetBar.lua, StanceBar.lua): bars of their own with their own settings
+-- under modules.actionbars.<key>. Blizzard names and binding prefixes: Blizzard_ActionBar/Mainline/PetActionBar.xml
+-- and StanceBar.xml (commandNamePrefix BONUSACTION and SHAPESHIFT, ten buttons), Bindings_Camelot.xml
+-- (BONUSACTIONBUTTONn, SHAPESHIFTBUTTONn). The default places are root units like AB.PLACE: the pet bar above the
+-- main bars and left of the centre, the stance bar left of the main bar.
+AB.SPECIAL = {
+    petbar = { key = "petbar", max = 10, binding = "BONUSACTIONBUTTON", blizzard = "PetActionBar",
+        header = "ZenialUIPetBar", button = "ZenialUIPetButton",
+        place = { point = "BOTTOM", anchor = "hud", x = -320, y = 152 } },
+    stancebar = { key = "stancebar", max = 10, binding = "SHAPESHIFTBUTTON", blizzard = "StanceBar",
+        header = "ZenialUIStanceBar", button = "ZenialUIStanceButton",
+        place = { point = "BOTTOM", anchor = "hud", x = -300, y = 28 } },
+}
+AB.SPECIAL_KEYS = { "petbar", "stancebar" }
+
+function AB.SpecialTitle(key)
+    if key == "petbar" then
+        return L("Begleiterleiste", "Pet bar")
+    end
+    return L("Haltungsleiste", "Stance bar")
+end
+
+local function special(perRow)
+    return {
+        enabled = true, buttonSize = 32, spacing = 4, perRow = perRow,
+        visibility = "always", alpha = 1, fadeOutOfCombat = 0, showHotkeys = true,
+    }
+end
+
 local function bar(enabled, perRow)
     return {
         enabled = enabled, buttons = 12, perRow = perRow, buttonSize = 36, spacing = 4,
@@ -52,14 +81,19 @@ DB.RegisterDefaults("modules.actionbars", {
     bar1 = bar(true, 12), bar2 = bar(true, 12), bar3 = bar(true, 12),
     bar4 = bar(true, 1), bar5 = bar(true, 1),
     bar6 = bar(false, 1), bar7 = bar(false, 1), bar8 = bar(false, 1),
+    petbar = special(10), stancebar = special(10),
 })
 
 AB.VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }
+AB.SPECIAL_VISIBILITY = { "always", "combat", "mouseover", "hidden" }
 
 -- The settings of one bar; always the current profile's table.
 function AB.Cfg(n)
     local modules = DB.profile and DB.profile.modules
     local db = modules and modules.actionbars
+    if type(n) == "string" then
+        return db and db[n] -- "petbar", "stancebar"
+    end
     return db and db["bar" .. n]
 end
 

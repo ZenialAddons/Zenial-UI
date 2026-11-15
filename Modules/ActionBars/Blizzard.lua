@@ -6,7 +6,8 @@ local C, AB, L = ns.C, ns.AB, ns.L
 -- bar's own events, re-parent it to a hidden frame, hide it through HideBase). Protected frames are involved, so out
 -- of combat only.
 --
--- Left alone on purpose: stance, pet, totem, possess, extra action, override and vehicle bars, the micro menu, the
+-- The pet and stance bars have their own file (Special.lua: AB.HideBlizzardSpecial).
+-- Left alone on purpose: totem, possess, extra action, override and vehicle bars, the micro menu, the
 -- bags bar, the status tracking bars and everything of Edit Mode. No Blizzard function is called and no field is
 -- written on a Blizzard frame. The buttons inside the hidden bars are not touched either: Blizzard's shared event
 -- frames keep updating them while the bars are hidden (their range registration ends with OnHide).
@@ -43,6 +44,10 @@ function AB.SelfCheck()
                     "The paging driver of bar 1 is not registered.")
             end
         end
+    end
+    local ok, why = AB.SpecialSelfCheck()
+    if not ok then
+        return false, why
     end
     return true, nil, enabled
 end

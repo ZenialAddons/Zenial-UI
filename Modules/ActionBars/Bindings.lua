@@ -90,7 +90,8 @@ function AB.ShortKey(key)
 end
 
 local function command(b)
-    return AB.BARS[b.zuiBar.n].binding .. b.zuiIndex
+    local spec = b.zuiBar.spec -- the pet and stance bars carry their own binding prefix
+    return (spec and spec.binding or AB.BARS[b.zuiBar.n].binding) .. b.zuiIndex
 end
 
 local function firstKey(b)
@@ -153,6 +154,10 @@ end
 function AB.MirrorBindings()
     for n = 1, AB.NUM_BARS do
         AB.MirrorBar(AB.bars[n])
+    end
+    local specials = AB.specials
+    for i = 1, #specials do
+        AB.MirrorBar(specials[i])
     end
 end
 

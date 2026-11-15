@@ -7,6 +7,7 @@ local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 -- Bars: the secure header, the buttons, the geometry and the layout holder of each of the eight bars.
 
 AB.bars = {}
+AB.specials = {} -- the pet bar and the stance bar once created (Special.lua)
 AB.passive = false -- the client uses the gamepad interface: nothing is created, hidden or bound
 
 local PER_BAR = AB.PER_BAR
@@ -30,8 +31,8 @@ end
 
 -- size and gap are snapped to whole physical pixels, so the holder size reported to the layout is exactly what
 -- the buttons occupy.
-function AB.Geometry(cfg)
-    local count = max(1, min(PER_BAR, floor(cfg.buttons)))
+function AB.Geometry(cfg, number)
+    local count = number or max(1, min(PER_BAR, floor(cfg.buttons)))
     local size = Pixel.snap(cfg.buttonSize)
     local gap = cfg.spacing > 0 and Pixel.snap(cfg.spacing) or 0
     local cols = max(1, min(floor(cfg.perRow), count))
@@ -83,6 +84,9 @@ function AB.TargetAlpha(bar)
     if AB.preview then
         return 1
     end
+    if bar.suppressed then
+        return 0 -- the pet bar while the client would not show it
+    end
     if not bar.hovered then
         if cfg.visibility == "mouseover" then
             return 0
@@ -106,6 +110,12 @@ function AB.ApplyAlphaAll()
         local bar = AB.bars[n]
         if bar and bar.active then
             AB.ApplyAlpha(bar)
+        end
+    end
+    local specials = AB.specials
+    for i = 1, #specials do
+        if specials[i].active then
+            AB.ApplyAlpha(specials[i])
         end
     end
 end
@@ -132,6 +142,14 @@ local function leavePass()
     for n = 1, AB.NUM_BARS do
         local bar = AB.bars[n]
         if bar and bar.hovered and not C.guard("actionbars.mouse", mouseOver, bar.header) then
+            bar.hovered = false
+            AB.ApplyAlpha(bar)
+        end
+    end
+    local specials = AB.specials
+    for i = 1, #specials do
+        local bar = specials[i]
+        if bar.hovered and not C.guard("actionbars.mouse", mouseOver, bar.header) then
             bar.hovered = false
             AB.ApplyAlpha(bar)
         end
@@ -262,6 +280,7 @@ function AB.Teardown()
             AB.ClearBindings(bar)
         end
     end
+    AB.TeardownSpecial()
 end
 
 function AB.ApplyAll()
@@ -269,6 +288,7 @@ function AB.ApplyAll()
         AB.ApplyBar(n)
     end
     AB.ApplyLock()
+    AB.ApplySpecialAll()
 end
 
 -- Passive: the gamepad interface is active. Nothing is torn down that was never built.
@@ -291,6 +311,7 @@ function AB.SetPreview(on)
     for i = 1, #list do
         AB.UpdateEmpty(list[i])
     end
+    AB.SpecialPreview()
     AB.ApplyAlphaAll()
 end
 
