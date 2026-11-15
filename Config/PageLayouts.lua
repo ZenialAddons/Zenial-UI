@@ -19,21 +19,37 @@ local function trim(text)
     return string.match(text or "", "^%s*(.-)%s*$")
 end
 
+-- "<style>:<situation>:<ROLE>" as "ZENIAL Modern, Solo, Schaden" with the names the setup wizard uses; any other key as is.
 local function presetLabel(key)
     if key == "default" then
         return L("Standard", "Default")
     end
-    return tostring(key)
+    local Presets = ns.Presets
+    local style, situation, role
+    if Presets and Presets.Parse then
+        style, situation, role = Presets.Parse(key)
+    end
+    if not style then
+        return tostring(key)
+    end
+    local theme = ns.Themes and ns.Themes.presets and ns.Themes.presets[style]
+    local roleText = ns.Setup and ns.Setup.ROLE_TEXT and ns.Setup.ROLE_TEXT[role]
+    local situationName = Presets.LayoutNames and Presets.LayoutNames()[situation]
+    return (theme and theme.title or style) .. ", " .. (situationName or situation) .. ", " .. (roleText and roleText[1] or role)
 end
 
 local function presetValues()
     local keys = {}
-    for key in pairs(ns.Layout.presets) do
-        if key ~= "default" then
-            keys[#keys + 1] = key
+    if ns.Presets and ns.Presets.Keys then
+        keys = ns.Presets.Keys() -- the layouts are built when first needed, so Layout.presets lists only some of them
+    else
+        for key in pairs(ns.Layout.presets) do
+            if key ~= "default" then
+                keys[#keys + 1] = key
+            end
         end
+        table.sort(keys)
     end
-    table.sort(keys)
     table.insert(keys, 1, "default")
     local values = {}
     for i = 1, #keys do

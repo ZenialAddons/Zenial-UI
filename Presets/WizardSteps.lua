@@ -273,12 +273,12 @@ local function summaryStep(parent)
         L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt dein Interface unverändert.",
             "“Finish” creates everything. Until then your interface stays as it is."))
     local step = { frame = parent, lines = {}, cards = {}, previews = {}, captions = {} }
-    for i = 1, 7 do
+    for i = 1, 8 do
         step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 20, 330, "body", "body", "text")
     end
     for i, id in ipairs({ "current", "newProfile" }) do
         local card = Cards.New(parent, { id = id, w = 330, h = 76, onClick = pick("target", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -214 - (i - 1) * 86)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -240 - (i - 1) * 86)
         step.cards[id] = card
     end
     for i, situation in ipairs(Presets.SITUATIONS) do
@@ -289,9 +289,20 @@ local function summaryStep(parent)
         local cap = Cards.Line(parent, 356 + col * 246, -62 - row * 156 - 130, 236, "body", "tiny", "muted")
         step.captions[situation] = cap
     end
+    step.cautious = Kit.Switch(parent)
+    step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -372)
+    step.cautiousTitle = Cards.Line(parent, 412, -372, 400, "strong", "label", "text")
+    step.cautiousTitle:SetText(L("Vorsichtiger Start", "Cautious start"))
+    step.cautiousDesc = Cards.Line(parent, 412, -394, 400, "body", "small", "muted")
+    step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben vorerst bei der Blizzard-Oberfläche; im Dashboard schaltest du sie jederzeit ein.",
+        "Action bars, group frames, nameplates and buffs/debuffs stay with the Blizzard interface for now; you can switch them on at any time on the dashboard."))
     function step:Refresh()
         local c = choice()
         local names = Presets.LayoutNames()
+        local titles = {}
+        for _, id in ipairs(Presets.CautiousModules()) do
+            titles[#titles + 1] = ns.Modules.Get(id).title
+        end
         local mode = MODE_TEXT[c.mode][1]
         local hud = c.hudAspect == "full" and HUD_TEXT.full[1] or c.hudAspect
         local rows = {
@@ -303,10 +314,15 @@ local function summaryStep(parent)
             string.format(L("HUD-Breite: %s", "HUD width: %s"), hud),
             c.autoSwitch and L("Automatischer Layoutwechsel: an", "Automatic layout switch: on")
                 or L("Automatischer Layoutwechsel: aus", "Automatic layout switch: off"),
+            c.cautious and string.format(L("Bleibt bei Blizzard: %s", "Stays with Blizzard: %s"), table.concat(titles, ", "))
+                or L("Vorsichtiger Start: aus", "Cautious start: off"),
         }
         for i = 1, #rows do
             self.lines[i]:SetText(rows[i])
         end
+        self.cautious:Configure({ on = c.cautious == true, onChange = function(value)
+            Setup.Choose("cautious", value)
+        end })
         self.cards.current:SetText(string.format(L("Aktuelles Profil „%s“", "Current profile “%s”"), ns.DB.profileName),
             L("Einstellungen und neue Layouts kommen in dieses Profil. Vorhandene Layouts bleiben unverändert.",
                 "Settings and new layouts go into this profile. Existing layouts stay as they are."),

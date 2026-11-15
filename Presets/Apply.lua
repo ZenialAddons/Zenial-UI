@@ -58,10 +58,31 @@ Presets.PVP_SETTINGS = {
     { "modules.nameplates.pvpAuras", true },
 }
 
+-- The cautious start: these modules stay with the Blizzard interface until they are switched on at the dashboard.
+-- Only modules that are registered count.
+Presets.CAUTIOUS_OFF = { "actionbars", "groupframes", "nameplates", "auras" }
+
+-- The registered modules of CAUTIOUS_OFF, in that order.
+function Presets.CautiousModules()
+    local out = {}
+    for _, id in ipairs(Presets.CAUTIOUS_OFF) do
+        if ns.Modules.Get(id) then
+            out[#out + 1] = id
+        end
+    end
+    return out
+end
+
 local function layoutNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
 end
 Presets.LayoutNames = layoutNames
+
+-- True while the addon is a pre-release (the version contains "alpha" or "beta").
+local function isPreRelease()
+    local version = string.lower(tostring(ns.version or ""))
+    return string.find(version, "alpha", 1, true) ~= nil or string.find(version, "beta", 1, true) ~= nil
+end
 
 -- The choice from the detected role, class, situation and screen.
 function Presets.Suggest()
@@ -70,7 +91,7 @@ function Presets.Suggest()
     local pw, ph = state.physicalW or 1920, state.physicalH or 1080
     local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.current or "solo",
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
-        target = "current", detectedRole = S.role or "DAMAGER", width = pw, height = ph }
+        target = "current", cautious = isPreRelease(), detectedRole = S.role or "DAMAGER", width = pw, height = ph }
     -- never propose a size at which one of the four layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
@@ -198,8 +219,24 @@ local function newProfile(report, c)
     return true
 end
 
+-- The enabled flags of the registered modules: the modules of CAUTIOUS_OFF off when `cautious`, every other one (and
+-- all of them without cautious) at its default. Only the flags are written; running modules are left to the caller.
+-- Returns the ids that stay off, in the order of CAUTIOUS_OFF.
+local function applyModules(report, cautious)
+    local isOff = {}
+    local off = cautious and Presets.CautiousModules() or {}
+    for _, id in ipairs(off) do
+        isOff[id] = true
+    end
+    for _, m in ipairs(ns.Modules.List()) do
+        write(report, "modules." .. m.id .. ".enabled", not isOff[m.id] and m.default)
+    end
+    return off
+end
+
 -- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
--- created } }, activeLayout, set = { paths }, skipped = { paths }, rolePinned }.
+-- created } }, activeLayout, set = { paths }, skipped = { paths }, rolePinned, modulesOff = { module ids left off } }.
+-- `choice.cautious` (boolean) also sets the enabled flags of the modules; without it they are not touched.
 function Presets.Apply(choice)
     local report = { ok = true, set = {}, skipped = {} }
     local valid, why = validate(choice)
@@ -231,6 +268,10 @@ function Presets.Apply(choice)
     writeList(report, Presets.CLASS_SETTINGS[choice.class or ns.Situation.class] or {})
     if choice.style == "tactical" or choice.mode == "pvp" then
         writeList(report, Presets.PVP_SETTINGS)
+    end
+    report.modulesOff = {}
+    if type(choice.cautious) == "boolean" then
+        report.modulesOff = applyModules(report, choice.cautious)
     end
     -- the pinned role is stored only when the player chose another role than the detected one
     if choice.role ~= (choice.detectedRole or ns.Situation.role) then

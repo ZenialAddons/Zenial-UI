@@ -115,8 +115,14 @@ local function createCast(P)
     return ns.Cast.Create(P, NP.castCfg, { owner = NP.OWNER })
 end
 
+-- A display needs a unit token to be created with; a plate without a unit suspends it at once (IDLE_UNIT is only that
+-- placeholder, a suspended display listens to nothing).
 local function createAuras(P)
-    return ns.Auras.Attach(P, P.unit or NP.IDLE_UNIT, NP.AuraSpec(P))
+    local d = ns.Auras.Attach(P, P.unit or NP.IDLE_UNIT, NP.AuraSpec(P))
+    if d and not P.unit then
+        d:Suspend()
+    end
+    return d
 end
 
 local function castAvailable()
@@ -186,9 +192,11 @@ local function restyleAuras(d, spec)
     return true
 end
 
--- SetUnit does nothing for the unit the display already has (a display created for this plate's unit): update it.
-local function setAuraUnit(d, unit)
-    if d.unit == unit then
+-- A suspended display resumes on the unit; a running one (created for this plate's unit) follows it or updates.
+local function resumeAuras(d, unit)
+    if d.suspended then
+        d:Resume(unit)
+    elseif d.unit == unit then
         d:Update()
     else
         d:SetUnit(unit)
@@ -208,8 +216,7 @@ function NP.SyncAuras(P)
     end
 end
 
--- Binds the cast bar and the aura display to the plate's unit, or parks them when the plate does not use them.
--- A display cannot be released and used again, so a parked one listens to an unused unit token.
+-- Binds the cast bar and the aura display to the plate's unit, or suspends them when the plate does not use them.
 function NP.BindExtras(P)
     local unit = P.unit
     local cast = P.cast
@@ -218,11 +225,11 @@ function NP.BindExtras(P)
     end
     local d = P.auras
     if d then
-        if P.aurasOn then
+        if P.aurasOn and unit then
             NP.SyncAuras(P)
-            C.guard("plates.auras", setAuraUnit, d, unit)
+            C.guard("plates.auras", resumeAuras, d, unit)
         else
-            C.guard("plates.auras", setAuraUnit, d, NP.IDLE_UNIT)
+            d:Suspend()
         end
     end
 end
@@ -234,7 +241,7 @@ function NP.UnbindExtras(P)
     end
     local d = P.auras
     if d then
-        C.guard("plates.auras", setAuraUnit, d, NP.IDLE_UNIT)
+        d:Suspend()
     end
 end
 

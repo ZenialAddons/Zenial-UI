@@ -58,7 +58,7 @@ Presets.ORDER = { "xpbar", "repbar", "petxpbar", "actionbar1", "actionbar2", "ac
     "focus", "focustarget", "boss", "party", "raid", "classbar", "procs", "cooldowns1", "cooldowns2", "buffs",
     "debuffs" }
 
--- Group frame sizes of the role styles (GroupFrames/Roles.lua): party { w, h }, raid by bracket small, medium, large.
+-- Fallback group frame sizes of the role styles (the source is GroupFrames/Roles.lua): party { w, h }, raid by bracket small, medium, large.
 local GROUP = {
     HEALER = { party = { 170, 52 }, raid = { { 92, 46 }, { 84, 42 }, { 72, 34 } } },
     TANK = { party = { 150, 42 }, raid = { { 82, 38 }, { 74, 34 }, { 64, 28 } } },
@@ -68,8 +68,11 @@ local COLUMNS = { 2, 5, 8 } -- groups of five in the brackets 10, 25 and 40 play
 local SPACING = 3
 Presets.BRACKETS = 3
 
+-- The sizes come from the group frames module (GroupFrames/Roles.lua) when it is loaded; GROUP is the fallback.
 function Presets.GroupSizes(role)
-    return GROUP[role] or GROUP.DAMAGER
+    local GF = ns.GroupFrames
+    local sizes = GF and GF.RoleSizes and (GF.RoleSizes(role) or GF.RoleSizes("DAMAGER"))
+    return sizes or GROUP[role] or GROUP.DAMAGER
 end
 
 -- Unscaled holder size of an item: party and raid depend on the role style (and the raid on the bracket 1..3).

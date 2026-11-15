@@ -26,6 +26,13 @@ local STYLES = {
     },
 }
 
+-- The frame sizes of a role as { party = { w, h }, raid = { { w, h } x 3 } } (the live tables, so the layout presets
+-- in Presets/Catalog.lua read the one source). nil for an unknown role.
+function GF.RoleSizes(role)
+    local style = STYLES[role]
+    return style and { party = style.party, raid = style.raid } or nil
+end
+
 -- role: "HEALER" | "TANK" | "DAMAGER". Returns false for another value; nothing is written then.
 function GF.ApplyRoleStyle(role)
     local style = STYLES[role]

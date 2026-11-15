@@ -26,6 +26,7 @@ end, "boot")
 local function start()
     DB.Char().setupDone = true
     Modules.EnableAll()
+    E.Fire("ZUI_SETUP_DONE") -- an open setup wizard closes itself
     Print(L("Die Oberfläche ist aktiviert.", "The interface is now active."))
 end
 

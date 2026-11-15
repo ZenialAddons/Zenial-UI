@@ -339,6 +339,19 @@ function A.SetShown(d, shown)
     end
 end
 
+-- Suspend: the client stops updating the container and it is hidden. Resume enables it again (the caller binds the unit).
+function A.Suspend(d)
+    local frame = d.container
+    C.guard(KEY .. ".suspend", frame.SetEnabled, frame, false)
+    frame:Hide()
+end
+
+function A.Resume(d)
+    local frame = d.container
+    C.guard(KEY .. ".resume", frame.SetEnabled, frame, true)
+    frame:Show()
+end
+
 function A.Release(d)
     local frame = d.container
     if frame then

@@ -254,8 +254,15 @@ function Setup.Begin()
     ui.frame:Show()
     E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
     E.On("PLAYER_REGEN_ENABLED", Setup.RefreshNote, "setup")
+    E.On("ZUI_SETUP_DONE", Setup.Started, "setup")
     Setup.Refresh()
     return true
+end
+
+-- The interface was activated another way (/zui start, the dashboard): nothing is left to set up here.
+function Setup.Started()
+    Setup.choice = nil
+    Setup.Close()
 end
 
 -- "Später": the Blizzard interface stays, nothing is written.
@@ -278,12 +285,22 @@ function Setup.Finish()
     end
     local combat = C.inCombat()
     DB.Char().setupDone = true
+    -- modules that run already and now stay off (a later run with the cautious start) are switched off like on the dashboard
+    for _, id in ipairs(report.modulesOff) do
+        if ns.Modules.IsActive(id) then
+            ns.Modules.SetEnabled(id, false)
+        end
+    end
     ns.Modules.EnableAll()
     Setup.report = report
     Setup.choice = nil
     Setup.Close()
     ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen, den Layout-Editor findest du dort unter „Layouts“.",
         "Done. Type /zui for the settings; the layout editor is on the “Layouts” page there."))
+    if #report.modulesOff > 0 then
+        ns.Print(L("Vorsichtiger Start: Die übrigen Module schaltest du in den Einstellungen (Dashboard) ein.",
+            "Cautious start: you can switch on the remaining modules in the settings (dashboard)."))
+    end
     if combat then
         ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
             "You are in combat: the interface is activated after combat."))

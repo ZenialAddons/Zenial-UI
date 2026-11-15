@@ -180,7 +180,7 @@ function Auras.Attach(parent, unit, spec)
     d.frame = CreateFrame("Frame", nil, parent)
     d.frame.zuiDisplay = d
     d.runner = function()
-        if not d.released then
+        if not d.released and not d.suspended then
             Display.Update(d)
         end
     end
@@ -217,7 +217,7 @@ end
 
 -- Immediate update. The coalesced entry point is Refresh.
 function Display:Update()
-    if self.released or self.preview then
+    if self.released or self.preview or self.suspended then
         return
     end
     if self.engine == "container" then
@@ -229,24 +229,22 @@ end
 
 -- Coalesced: any number of requests in one frame run one update.
 function Display:Refresh()
-    if not self.released then
+    if not self.released and not self.suspended then
         E.NextFrame(self.key, self.runner)
     end
 end
 
-function Display:SetUnit(unit)
-    if self.released or type(unit) ~= "string" or unit == self.unit then
+-- Points the display at `unit`: the container follows it, the icon path listens to the unit's events.
+local function bind(d, unit)
+    d.unit = unit
+    if d.engine == "container" then
+        A.SetUnit(d, unit)
         return
     end
-    self.unit = unit
-    if self.engine == "container" then
-        A.SetUnit(self, unit)
-        return
-    end
-    clearAll(self)
-    if self.engine == "icons" then
-        E.UnitEvents(self.frame, "auras", unit, EVENTS, onUnitAura)
-        local groups = self.spec.groups
+    clearAll(d)
+    if d.engine == "icons" then
+        E.UnitEvents(d.frame, "auras", unit, EVENTS, onUnitAura)
+        local groups = d.spec.groups
         for g = 1, #groups do
             local icons = groups[g].icons
             for i = 1, #icons do
@@ -254,7 +252,58 @@ function Display:SetUnit(unit)
             end
         end
     end
-    self:Update()
+    d:Update()
+end
+
+-- While suspended the new unit is only remembered; Resume binds it.
+function Display:SetUnit(unit)
+    if self.released or type(unit) ~= "string" or unit == self.unit then
+        return
+    end
+    if self.suspended then
+        self.unit = unit
+        return
+    end
+    bind(self, unit)
+end
+
+-- Stops the display: no unit events (icons) or no client updates (container), nothing shown, no work. Resume starts it
+-- again. A display can be suspended and resumed any number of times.
+function Display:Suspend()
+    if self.released or self.suspended then
+        return
+    end
+    self.suspended = true
+    if self.engine == "icons" then
+        E.ReleaseUnitFrame(self.frame)
+    elseif self.engine == "container" then
+        A.Suspend(self)
+    end
+    clearAll(self)
+    self.frame:Hide()
+end
+
+-- Resumes a suspended display, on `unit` (default: the unit it had) and refreshed at once.
+function Display:Resume(unit)
+    if self.released or not self.suspended then
+        return
+    end
+    self.suspended = false
+    if type(unit) ~= "string" then
+        unit = self.unit
+    end
+    self.frame:Show()
+    if self.engine == "container" then
+        A.Resume(self)
+    end
+    bind(self, unit)
+    local list = self.preview
+    if list then
+        if self.engine == "container" then
+            A.SetShown(self, false)
+        end
+        self:SetPreview(list)
+    end
 end
 
 -- Applies a new spec (nil: the same spec again, for a changed performance profile or theme).
