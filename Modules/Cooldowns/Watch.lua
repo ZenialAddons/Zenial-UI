@@ -261,6 +261,30 @@ function W.Record(id, create)
     return rec
 end
 
+-- Read only, for the probe (P-35): records of this character and tree, confirmed ones, variable ones and those with fewer
+-- than three observations. Nothing is created or cleaned; at most MAX_RECORDS entries are looked at.
+function W.RecordStats()
+    local records, confirmed, variable, few = 0, 0, 0, 0
+    local n = charRoot(false)
+    local tree = n and n.dur and n.dur[treeKey()]
+    if type(tree) == "table" then
+        for _, rec in pairs(tree) do
+            if type(rec) == "table" and records < W.MAX_RECORDS then
+                records = records + 1
+                if rec.variable == true then
+                    variable = variable + 1
+                elseif type(rec.conf) == "number" then
+                    confirmed = confirmed + 1
+                end
+                if type(rec.obs) ~= "table" or #rec.obs < 3 then
+                    few = few + 1
+                end
+            end
+        end
+    end
+    return records, confirmed, variable, few
+end
+
 -- The confirmed duration of a spell in seconds; nil while there is none or the spell is variable.
 function W.Duration(id)
     local rec = W.Record(id, false)

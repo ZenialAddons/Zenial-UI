@@ -31,6 +31,12 @@ local RESTORE_KEY, RETRY_KEY = "zui_plates_hit_restore", "zui_plates_hit_retry"
 local state = setmetatable({}, { __mode = "k" })
 local logged, retrying, releasing = 0, false, false
 
+-- Counters for the probe (P-34), plain integers per session: the answers of CanChangeHitTestPoints split by combat, the
+-- results of SetAllHitTestPoints, the points given back through the unit frame, the retries after combat.
+local STATS = { canAllowedCombat = 0, canAllowedRest = 0, canRefusedCombat = 0, canRefusedRest = 0, setOk = 0,
+    setFailed = 0, restored = 0, retries = 0 }
+NP.hitStats = STATS
+
 local function stateOf(plate)
     local st = state[plate]
     if not st then
@@ -56,7 +62,19 @@ end
 
 local function canChange(plate)
     local ok, allowed = try(plate.CanChangeHitTestPoints, plate)
-    return ok and allowed == true
+    local yes = ok and allowed == true
+    if C.inCombat() then
+        if yes then
+            STATS.canAllowedCombat = STATS.canAllowedCombat + 1
+        else
+            STATS.canRefusedCombat = STATS.canRefusedCombat + 1
+        end
+    elseif yes then
+        STATS.canAllowedRest = STATS.canAllowedRest + 1
+    else
+        STATS.canRefusedRest = STATS.canRefusedRest + 1
+    end
+    return yes
 end
 
 local function setBounds(plate, frame)
@@ -77,6 +95,7 @@ local function retry()
     retrying = true
     for _, P in pairs(NP.M.bound) do
         if P.hitWait then
+            STATS.retries = STATS.retries + 1
             NP.ApplyHit(P, true)
         end
     end
@@ -111,8 +130,10 @@ function NP.ApplyHit(P, force)
         st.uf = plate.UnitFrame
     end
     if try(plate.SetAllHitTestPoints, plate, P.hit) then
+        STATS.setOk = STATS.setOk + 1
         st.ours, st.pending, P.hitWait, st.region = true, nil, nil, P.hit
     else
+        STATS.setFailed = STATS.setFailed + 1
         P.hitWait = true
         return
     end
@@ -147,6 +168,7 @@ local function restore(plate, st, strict)
         releasing = true
         try(uf.UpdateHitTestArea, uf, NamePlateSetupOptions)
         releasing = false
+        STATS.restored = STATS.restored + 1
     end
     setBounds(plate, plate)
     st.ours, st.pending, st.uf, st.region = false, nil, nil, nil

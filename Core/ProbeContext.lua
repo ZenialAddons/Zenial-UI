@@ -1355,6 +1355,49 @@ function Notify.Stop()
     stopTicker()
 end
 
+-- Group P-34 and P-35: counters kept by the modules (always on, plain integers); the probe only reads them -------------
+local HIT_KEYS = { "canAllowedCombat", "canAllowedRest", "canRefusedCombat", "canRefusedRest", "setOk", "setFailed",
+    "restored", "retries" }
+local ALERT_KEYS = { "armed", "ends", "unknownEnds", "observations", "shortEnds", "resets", "swallowed" }
+
+local function capped(v)
+    return type(v) == "number" and v == v and math.min(math.max(v, 0), COUNT_CAP) or 0
+end
+
+local function ctxHitCounters(r)
+    local NP = ns.NP
+    local stats = NP and NP.hitStats
+    if type(stats) ~= "table" then
+        return r:put("P-34.state", "nomodule")
+    end
+    for i = 1, #HIT_KEYS do
+        r:put("P-34." .. HIT_KEYS[i], capped(stats[HIT_KEYS[i]]))
+    end
+end
+
+local function ctxResetCounters(r)
+    local CD = ns.CD
+    local stats = CD and CD.Alerts and CD.Alerts.stats
+    if type(stats) ~= "table" then
+        return r:put("P-35.state", "nomodule")
+    end
+    for i = 1, #ALERT_KEYS do
+        r:put("P-35." .. ALERT_KEYS[i], capped(stats[ALERT_KEYS[i]]))
+    end
+    local read = CD.Watch and CD.Watch.RecordStats
+    if type(read) ~= "function" then
+        return r:put("P-35.records", "missing")
+    end
+    local ok, records, confirmed, variable, few = pcall(read)
+    if not ok then
+        return r:put("P-35.records", errValue(records))
+    end
+    r:put("P-35.records", capped(records))
+    r:put("P-35.confirmed", capped(confirmed))
+    r:put("P-35.variable", capped(variable))
+    r:put("P-35.fewObservations", capped(few))
+end
+
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }
 
 function Checks.NotifyContext(r)
@@ -1377,6 +1420,8 @@ function Checks.NotifyContext(r)
     r:group("P-32", ctxRoles)
     r:group("P-21", ctxAuraIds)
     r:group("P-33", ctxRangeEvents)
+    r:group("P-34", ctxHitCounters)
+    r:group("P-35", ctxResetCounters)
 end
 
 function Checks.Context(r)

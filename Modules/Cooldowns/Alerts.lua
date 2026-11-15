@@ -32,6 +32,11 @@ local type, pairs, abs, max = type, pairs, math.abs, math.max
 local A = {}
 CD.Alerts = A
 
+-- Counters for the probe (P-35), plain integers per session, no spell ids: periods armed by an own cast, ends seen, ends
+-- closed as unknown by a recast, observations taken, short ends, reports, short ends taken for a changed duration.
+local STATS = { armed = 0, ends = 0, unknownEnds = 0, observations = 0, shortEnds = 0, resets = 0, swallowed = 0 }
+A.stats = STATS
+
 local MIN_LEARN = CD.Watch.MIN_LEARN
 local ARM_WINDOW = 1.5          -- an own cast arms a cooldown that shows up within this time
 local MAX_CANDIDATES = 8        -- unwatched spells followed at a time to find out whether they have a real cooldown
@@ -85,6 +90,7 @@ local function reportReset(id)
     if not CD.NotifyOn("reset", id) then
         return
     end
+    STATS.resets = STATS.resets + 1
     resetAt[id] = GetTime()
     local icon = (CD.Hint and CD.Hint(id, "reset")) or CD.ShownIcon(id)
     CD.NotifyFire("reset", icon, id, false)
@@ -95,6 +101,7 @@ end
 -- A new observation. isEnd: it comes from the end of a cooldown (that also clears the remembered short end).
 local function observe(id, rec, seconds, isEnd)
     local obs = rec.obs
+    STATS.observations = STATS.observations + 1
     obs[#obs + 1] = seconds
     while #obs > 3 do
         table.remove(obs, 1)
@@ -142,6 +149,7 @@ local function ended(id, st, now)
     if e < MIN_ELAPSED then
         return
     end
+    STATS.ends = STATS.ends + 1
     local rec = CD.Watch.Record(id, e >= MIN_LEARN)
     if not rec or rec.variable then
         return
@@ -149,7 +157,9 @@ local function ended(id, st, now)
     local d = rec.conf
     if d and e < d * SHORT_FACTOR - SHORT_MARGIN then
         local prev = rec.short
+        STATS.shortEnds = STATS.shortEnds + 1
         if prev then
+            STATS.swallowed = STATS.swallowed + 1
             -- two short ends in a row are no resets: the duration itself changed
             rec.changes = rec.changes + 1
             rec.conf, rec.short, rec.obs = nil, nil, {}
@@ -183,6 +193,7 @@ end
 -- A new period starts at the cast `at`.
 local function arm(st, at, now)
     st.t0, st.seenAt, st.plain, st.plainObs = at, now, false, false
+    STATS.armed = STATS.armed + 1
     casts[st.id] = nil
 end
 
@@ -211,6 +222,7 @@ local function poll(id, st, now)
             if st.t0 then
                 if at - st.t0 > MIN_ELAPSED then
                     -- the old cooldown ended unseen and this is the next one: nothing is reported or learned from it
+                    STATS.unknownEnds = STATS.unknownEnds + 1
                     arm(st, at, now)
                 end
             elseif at >= st.seenAt - 0.05 then
