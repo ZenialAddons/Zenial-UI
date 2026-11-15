@@ -116,9 +116,8 @@ end
 
 -- Measurement ---------------------------------------------------------------------------------------------------------
 -- TEMPORARY: until the previews are confirmed in the game (they drew no colour there while every texture shared one
--- sublevel). The first drawing of each
--- kind per session is measured when it is set and on the next frame; the result goes to ZenialUIDB.probe.ui (one
--- record per kind, `wiz` marks it). Never raises.
+-- sublevel). The first drawing of each kind per session is measured when it is set; the result goes to
+-- ZenialUIDB.probe.ui (one record per kind, `wiz` marks it). Never raises.
 
 local PROBE_SAMPLED = 6
 
@@ -180,13 +179,6 @@ local function measure(object, kind)
             end
         end
         list[#list + 1] = record
-        if C_Timer and C_Timer.After then
-            C_Timer.After(0, function()
-                pcall(function()
-                    record.second = snapshot(object, kind)
-                end)
-            end)
-        end
     end)
 end
 
