@@ -18,7 +18,8 @@ local type, pairs, abs, max = type, pairs, math.abs, math.max
 --                               unknown (no observation, no report) and a new period starts at the cast.
 --   observation                 own-clock time from the arming cast to the end of the cooldown (at least 4 s), or a plain
 --                               (not secret) duration reading of at least 4 s. A record keeps the last three. The
---                               duration is CONFIRMED when three exist and lie within max(5 %, 0.75 s) of their median.
+--                               duration is CONFIRMED when three exist and the two longest lie within max(5 %, 0.75 s)
+--                               of each other; it is their mean.
 --   reset                       only with a confirmed duration d: an end e with 2 s <= e < 0.85 d - 1 is short. The first
 --                               short end is a reset. A short end right after another short end (without a normal end in
 --                               between) is no reset: the duration changed (haste, a new talent, cooldown reduction); the
@@ -50,6 +51,7 @@ local states = {}               -- spell id -> state of a tracked spell
 local casts = {}                -- spell id -> own clock of the last own cast
 local rejected = {}             -- spell id -> cast time that is neither watched nor a candidate
 local resetAt = {}              -- spell id -> own clock of the last reported reset
+local shortened = {}            -- spell id -> ends in a row that were shorter than the confirmed duration, but no reset
 local candidates = 0
 local dirty = true
 local on = false
@@ -110,19 +112,47 @@ local function observe(id, rec, seconds, isEnd)
         rec.conf = nil
     end
     if not rec.conf and #obs == 3 then
-        local a, b, c = obs[1], obs[2], obs[3]
-        local sorted = { a, b, c }
-        table.sort(sorted)
-        local median = sorted[2]
-        local tol = tolerance(median)
-        if sorted[1] >= median - tol and sorted[3] <= median + tol then
-            rec.conf = median
+        -- the two longest of the last three have to agree; the third may be shorter. Seen in the game: effects that
+        -- shorten a single run (6.9 s between two of 7.9 s) kept three measurements from ever agreeing, and anything
+        -- that disturbs a run makes it shorter, never longer.
+        local low, mid, high = obs[1], obs[2], obs[3]
+        if low > mid then
+            low, mid = mid, low
+        end
+        if mid > high then
+            mid, high = high, mid
+        end
+        if low > mid then
+            low, mid = mid, low
+        end
+        if high - mid <= tolerance(high) then
+            rec.conf = (mid + high) / 2
         end
     end
     if isEnd then
         rec.short = nil
     end
     CD.Watch.Mark(id)
+end
+
+-- One measured run of `seconds`. A run that something shortened without resetting it is no measurement of the normal
+-- duration: with a confirmed duration, a shorter run leaves the confirmation alone. Three in a row mean the duration
+-- itself is shorter now, and it is learned anew.
+local function measure(id, rec, seconds, isEnd)
+    local d = rec.conf
+    if d and seconds < d - tolerance(d) then
+        local n = (shortened[id] or 0) + 1
+        if n < 3 then
+            shortened[id] = n
+            if isEnd then
+                rec.short = nil
+            end
+            return
+        end
+        rec.conf, rec.obs = nil, {}
+    end
+    shortened[id] = nil
+    observe(id, rec, seconds, isEnd)
 end
 
 -- A plain reading of the running cooldown.
@@ -135,7 +165,7 @@ local function learnPlain(id, info)
     if not rec then
         return false
     end
-    observe(id, rec, d, false)
+    measure(id, rec, d, false)
     return true
 end
 
@@ -176,7 +206,7 @@ local function ended(id, st, now)
     else
         rec.short = nil
         if e >= MIN_LEARN and not st.plainObs then
-            observe(id, rec, e, true)
+            measure(id, rec, e, true)
         end
     end
 end
@@ -383,6 +413,7 @@ end
 function CD.AlertsReset()
     wipe(states)
     wipe(casts)
+    wipe(shortened)
     wipe(rejected)
     candidates, dirty, armed = 0, true, 0
     ticker()
