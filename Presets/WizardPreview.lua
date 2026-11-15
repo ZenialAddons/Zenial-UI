@@ -30,7 +30,7 @@ local Canvas = {}
 Canvas.__index = Canvas
 
 local function newCanvas(holder, limit)
-    return setmetatable({ holder = holder, limit = limit, pool = {}, n = 0, used = 0 }, Canvas)
+    return setmetatable({ holder = holder, limit = limit, pool = {}, order = {}, n = 0, used = 0 }, Canvas)
 end
 
 function Canvas:take()
@@ -47,10 +47,37 @@ function Canvas:take()
     return t
 end
 
-local function place(t, holder, x, y, w, h)
+-- The client draws the textures of one layer and sublevel in no defined order, and the drawings stack (a dark body, a
+-- fill on it, marks on the fill). So every rectangle gets the sublevel after the highest one it lies on: BORDER -8 up to
+-- ARTWORK 7, 32 steps (the labels are font strings in OVERLAY). `self.order[i]` = { x, y, w, h, depth } of texture i.
+local MAX_DEPTH = 31
+
+local function place(self, t, x, y, w, h)
+    w, h = max(w, 0.5), max(h, 0.5)
+    local order, n, depth = self.order, self.n, 0
+    for i = 1, n - 1 do
+        local r = order[i]
+        if r[5] >= depth and x < r[1] + r[3] and r[1] < x + w and y < r[2] + r[4] and r[2] < y + h then
+            depth = r[5] + 1
+        end
+    end
+    if depth > MAX_DEPTH then
+        depth = MAX_DEPTH
+    end
+    local r = order[n]
+    if not r then
+        r = {}
+        order[n] = r
+    end
+    r[1], r[2], r[3], r[4], r[5] = x, y, w, h, depth
+    if depth < 16 then
+        t:SetDrawLayer("BORDER", depth - 8)
+    else
+        t:SetDrawLayer("ARTWORK", depth - 24)
+    end
     t:ClearAllPoints()
-    t:SetPoint("TOPLEFT", holder, "TOPLEFT", x, -y)
-    t:SetSize(max(w, 0.5), max(h, 0.5))
+    t:SetPoint("TOPLEFT", self.holder, "TOPLEFT", x, -y)
+    t:SetSize(w, h)
     t:Show()
 end
 
@@ -63,7 +90,7 @@ function Canvas:rect(x, y, w, h, c)
     t:SetTexture(nil)
     t:SetVertexColor(1, 1, 1, 1)
     t:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
-    place(t, self.holder, x, y, w, h)
+    place(self, t, x, y, w, h)
 end
 
 -- A bar fill: the texture file of the style tinted with c; a flat style is a plain rectangle.
@@ -77,7 +104,7 @@ function Canvas:bar(x, y, w, h, path, c)
     end
     t:SetTexture(path)
     t:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
-    place(t, self.holder, x, y, w, h)
+    place(self, t, x, y, w, h)
 end
 
 function Canvas:finish()
@@ -85,6 +112,82 @@ function Canvas:finish()
         self.pool[i]:Hide()
     end
     self.used = self.n
+end
+
+-- Measurement ---------------------------------------------------------------------------------------------------------
+-- TEMPORARY: until the previews are confirmed in the game (they drew no colour there while every texture shared one
+-- sublevel). The first drawing of each
+-- kind per session is measured when it is set and on the next frame; the result goes to ZenialUIDB.probe.ui (one
+-- record per kind, `wiz` marks it). Never raises.
+
+local PROBE_SAMPLED = 6
+
+local function num(object, name, ...)
+    local fn = object and object[name]
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local value = fn(object, ...)
+    return type(value) == "number" and floor(value * 100 + 0.5) / 100 or nil
+end
+
+local function textureFacts(t, i)
+    local layer, sub = t:GetDrawLayer()
+    local path = t:GetTexture()
+    local r, g, b, a = t:GetVertexColor()
+    return { i = i, layer = layer, sub = sub, shown = t:IsShown() and true or false, w = num(t, "GetWidth"),
+        h = num(t, "GetHeight"), tex = type(path) == "string" and path:sub(-24) or path,
+        vr = r, vg = g, vb = b, va = a, alpha = num(t, "GetAlpha") }
+end
+
+local function snapshot(object, kind)
+    local holder, canvas = object.frame, object.canvas
+    local snap = { w = num(holder, "GetWidth"), h = num(holder, "GetHeight"),
+        shown = holder:IsShown() and true or false, visible = holder:IsVisible() and true or false,
+        level = holder:GetFrameLevel(), strata = holder:GetFrameStrata(), scale = num(holder, "GetEffectiveScale"),
+        n = canvas.n, pool = #canvas.pool, tex = {} }
+    local parent = holder:GetParent()
+    snap.parentLevel = parent and parent:GetFrameLevel() or nil
+    local n = canvas.n
+    for i = 1, n do
+        if i <= PROBE_SAMPLED or i > n - PROBE_SAMPLED then
+            snap.tex[#snap.tex + 1] = textureFacts(canvas.pool[i], i)
+        end
+    end
+    return snap
+end
+
+local probed = {}
+
+local function measure(object, kind)
+    if probed[kind] or type(ZenialUIDB) ~= "table" then
+        return
+    end
+    probed[kind] = true
+    pcall(function()
+        local record = { wiz = kind, key = object.key, first = snapshot(object, kind) }
+        local db = ZenialUIDB
+        if type(db.probe) ~= "table" then
+            db.probe = {}
+        end
+        if type(db.probe.ui) ~= "table" then
+            db.probe.ui = {}
+        end
+        local list = db.probe.ui
+        for i = #list, 1, -1 do
+            if list[i].wiz == kind then
+                table.remove(list, i)
+            end
+        end
+        list[#list + 1] = record
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0, function()
+                pcall(function()
+                    record.second = snapshot(object, kind)
+                end)
+            end)
+        end
+    end)
 end
 
 -- Colours ---------------------------------------------------------------------------------------------------------------
@@ -406,6 +509,7 @@ function Object:Set(key, o)
         self.labels[i]:SetText("")
         self.labels[i]:Hide()
     end
+    measure(self, "arrangement")
 end
 
 -- The rectangles drawn: { { id, x, y, w, h } } in 0..1 of the screen (for tests).
@@ -566,6 +670,7 @@ function Sample:Set(style)
     end
     cv:finish()
     self.used = cv.n
+    measure(self, "sample")
 end
 
 function Sample:Rects()
