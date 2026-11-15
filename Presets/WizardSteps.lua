@@ -44,11 +44,11 @@ local STYLE_TEXT = {
 
 local function styleStep(parent)
     Cards.Heading(parent, L("Wähle einen Stil", "Choose a style"),
-        L("Die Vorschau zeigt die Anordnung für deine Rolle und deinen Spielmodus.",
-            "The preview shows the arrangement for your role and play mode."))
+        L("Die Vorschau zeigt, wie Rahmen, Castbar und Aktionsleisten aussehen.",
+            "The preview shows how frames, cast bar and action bars look."))
     local step = { frame = parent, cards = {} }
     for i, id in ipairs(Presets.STYLES) do
-        local card = Cards.New(parent, { id = id, w = 152, h = 232, preview = { w = 140, h = 128, fill = true },
+        local card = Cards.New(parent, { id = id, w = 152, h = 232, preview = { w = 140, h = 128, sample = true },
             onClick = pick("style", id) })
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 165, -64)
         step.cards[id] = card
@@ -59,7 +59,7 @@ local function styleStep(parent)
             local card = self.cards[id]
             card:SetText(ns.Themes.presets[id].title, STYLE_TEXT[id])
             card:SetSelected(c.style == id)
-            card.preview:Set(key(c, id), options(c, { sizeStep = c.sizeStep }))
+            card.preview:Set(id)
         end
     end
     return step
@@ -277,22 +277,23 @@ local function summaryStep(parent)
     end
     for i, id in ipairs({ "current", "newProfile" }) do
         local card = Cards.New(parent, { id = id, w = 330, h = 76, onClick = pick("target", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -240 - (i - 1) * 86)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -252 - (i - 1) * 84)
         step.cards[id] = card
     end
     for i, situation in ipairs(Presets.SITUATIONS) do
         local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-        local pv = Preview.New(parent, 236, 126)
-        pv.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356 + col * 246, -62 - row * 156)
+        -- the content is 812 wide: two columns of 224 with an 8 gap end at its right edge
+        local pv = Preview.New(parent, 224, 120)
+        pv.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356 + col * 232, -62 - row * 146)
         step.previews[situation] = pv
-        local cap = Cards.Line(parent, 356 + col * 246, -62 - row * 156 - 130, 236, "body", "tiny", "muted")
+        local cap = Cards.Line(parent, 356 + col * 232, -62 - row * 146 - 124, 224, "body", "tiny", "muted")
         step.captions[situation] = cap
     end
     step.cautious = Kit.Switch(parent)
-    step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -372)
-    step.cautiousTitle = Cards.Line(parent, 412, -372, 400, "strong", "label", "text")
+    step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -356)
+    step.cautiousTitle = Cards.Line(parent, 412, -356, 400, "strong", "label", "text")
     step.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
-    step.cautiousDesc = Cards.Line(parent, 412, -394, 400, "body", "small", "muted")
+    step.cautiousDesc = Cards.Line(parent, 412, -378, 400, "body", "small", "muted")
     step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie im Dashboard einschaltest.",
         "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on in the dashboard."))
     function step:Refresh()
