@@ -23,11 +23,6 @@ AB.PAGE_CONDITIONS = {
     { "[bonusbar:1]", 7 }, { "[bonusbar:2]", 8 }, { "[bonusbar:3]", 9 }, { "[bonusbar:4]", 10 },
 }
 
--- The minimal driver used when the full one is refused: only the bonus bars the client itself reports.
-AB.PAGE_CONDITIONS_MINIMAL = {
-    { "[bonusbar:1]", 7 }, { "[bonusbar:2]", 8 }, { "[bonusbar:3]", 9 }, { "[bonusbar:4]", 10 },
-}
-
 function AB.PageDriver(conditions)
     local parts = {}
     for i = 1, #conditions do
@@ -108,21 +103,13 @@ local function drive(header, state, value)
     return true
 end
 
--- The state driver manager resolves a driver at once (SecureStateDriver.lua: setstate -> resolveDriver), so a
--- driver the client cannot parse shows as a missing `state-page` attribute.
-local function resolved(header)
-    return header:GetAttribute("state-page") ~= nil
-end
-
 -- Registers the paging driver of the main bar. Returns true on success.
 function AB.RegisterPaging(header)
     header:SetAttribute("_onstate-page", AB.PAGE_SNIPPET)
     local driver = AB.PageDriver(AB.PAGE_CONDITIONS)
-    local ok = C.guard("actionbars.paging", drive, header, "page", driver) == true and resolved(header)
-    if not ok then
-        driver = AB.PageDriver(AB.PAGE_CONDITIONS_MINIMAL)
-        ok = C.guard("actionbars.paging.minimal", drive, header, "page", driver) == true and resolved(header)
-    end
+    -- The driver always resolves (the trailing "1" is the default), so a wrong condition cannot be seen here; the
+    -- main bar compares itself with the client on UPDATE_BONUS_ACTIONBAR (Module.lua checkPaging).
+    local ok = C.guard("actionbars.paging", drive, header, "page", driver) == true
     header.zuiPageDriver = ok and driver or nil
     return ok == true
 end

@@ -120,7 +120,7 @@ local function applyEnabled(key)
             report(key, b)
             return
         end
-        b.preview = state.editorOpen and not C.inCombat()
+        b.preview = state.editorOpen and not C.fighting()
         refresh(b)
     elseif Bars.byKey[key] then
         local b = Bars.byKey[key]
@@ -147,7 +147,7 @@ end
 
 -- Every enabled bar shows sample values while the editor is open (also at maximum level, without a watched faction).
 local function syncPreview()
-    local on = state.editorOpen and not C.inCombat()
+    local on = state.editorOpen and not C.fighting()
     for i = 1, #Bars.list do
         local b = Bars.list[i]
         if b.preview ~= on then
@@ -208,7 +208,7 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
     state.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     for i = 1, #Bars.list do
-        Bars.list[i].preview = state.editorOpen and not C.inCombat()
+        Bars.list[i].preview = state.editorOpen and not C.fighting()
         refresh(Bars.list[i])
     end
 end

@@ -16,9 +16,9 @@ local setBar, secret = D.setBar, C.secret
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 local RAID_ROWS, RAID_COLUMNS = 4, 4
 
--- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): both numbers live here, like in
--- Modules/Castbars/Cast.lua. Assumption: 0 to 1 like SetAlpha.
-local ALPHA_ON, ALPHA_OFF = 1, 0
+-- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): both numbers live in ns.C (Core/Compat.lua).
+-- Assumption: 0 to 1 like SetAlpha.
+local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
 
 -- Colours ------------------------------------------------------------------------------------------------------------------
 

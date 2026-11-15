@@ -10,6 +10,9 @@ local M = ns.Modules.New("unitframes", {
     group = "combat",
     default = true,
     conflicts = { "ShadowedUnitFrames", "PitBull4", "ElvUI" },
+    hints = { { addon = "ZenialClassFrames",
+        text = L("ZENIAL Class Frames gestaltet die Blizzard-Frames, die ZENIAL UI ersetzt; seine Balkentexte und Klassenfarben wirken dort nicht mehr.",
+            "ZENIAL Class Frames styles the Blizzard frames that ZENIAL UI replaces; its bar texts and class colours no longer take effect there.") } },
 })
 ns.UnitFrames = M
 

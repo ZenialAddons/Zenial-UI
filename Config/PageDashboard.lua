@@ -59,6 +59,10 @@ local function attentionLines()
                 m.title, Kit.Short(m.reason, 70))
         end
     end
+    local hints = ns.Modules.Hints()
+    for i = 1, #hints do
+        out[#out + 1] = hints[i].text
+    end
     local keys = {}
     for key in pairs(C.broken) do
         keys[#keys + 1] = key
@@ -261,7 +265,7 @@ local function build(content)
         card = cards:Next()
         card:HideSelect()
         card:Set(L("Situation", "Situation"), Kit.SituationName(situation),
-            C.inCombat() and L("Im Kampf", "In combat") or L("Außerhalb des Kampfes", "Out of combat"))
+            C.fighting() and L("Im Kampf", "In combat") or L("Außerhalb des Kampfes", "Out of combat"))
         info[#info + 1] = card.frame
         flow:Cols(info, 78, 160)
         flow:Gap(12)

@@ -92,7 +92,7 @@ end
 local function syncBar(bar)
     local active = ns.Preview and ns.Preview.active
     local casts = active ~= nil and active.casts == true
-    local want = bar.unit ~= nil and not C.inCombat() and (casts or (editorOpen and not bar.zuiBoss))
+    local want = bar.unit ~= nil and not C.fighting() and (casts or (editorOpen and not bar.zuiBoss))
     local fake = want and fakeFor(bar) or nil
     Cast.SetPreview(bar, fake)
 end

@@ -34,12 +34,23 @@ local DIR_FILL, DIR_DRAIN = DIRECTION and DIRECTION.ElapsedTime, DIRECTION and D
 local INTERPOLATION = type(Enum) == "table" and Enum.StatusBarInterpolation
 local IMMEDIATE = INTERPOLATION and INTERPOLATION.Immediate or 0
 
--- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): the values are passed explicitly. Assumption:
--- 0 to 1 like SetAlpha. Both numbers live here so a probe result changes one line.
-local ALPHA_ON, ALPHA_OFF = 1, 0
+-- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): the values are passed explicitly (ns.C.ALPHA_ON
+-- and ns.C.ALPHA_OFF, Core/Compat.lua). Assumption: 0 to 1 like SetAlpha.
+local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
 
 local HOLD, FADE = 0.6, 0.25
 local OWN = { player = true, pet = true } -- units whose cast data is never secret
+
+-- Circuit breakers: the own units and every other unit have their own, so three failures on enemy casts never take
+-- the progress away from the player's bar (and with it Blizzard's hidden bar).
+local KEY_OWN = { timer = "cast.timer.own", info = "cast.info.own", shield = "cast.shield.own", time = "cast.timetext.own" }
+local KEY_OTHER = { timer = "cast.timer.other", info = "cast.info.other", shield = "cast.shield.other",
+    time = "cast.timetext.other" }
+Cast.KEYS = { own = KEY_OWN, other = KEY_OTHER }
+
+local function keysFor(unit)
+    return OWN[unit] and KEY_OWN or KEY_OTHER
+end
 local WORD_INTERRUPT = L("Unterbrochen", "Interrupted")
 local WORD_FAILED = L("Fehlgeschlagen", "Failed")
 
@@ -48,11 +59,16 @@ local EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_
     "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }
 Cast.EVENTS = EVENTS
 
--- True while the native timer path can be used.
-function Cast.TimerAvailable()
+-- True while the native timer path can be used for the unit (the breaker of its group: own units or others); without
+-- a unit, for the own units.
+function Cast.TimerAvailable(unit)
     return C.has.timerDuration == true and DIR_FILL ~= nil and DIR_DRAIN ~= nil and UnitCastingDuration ~= nil
-        and UnitChannelDuration ~= nil and not C.broken["cast.timer"]
+        and UnitChannelDuration ~= nil and not C.broken[keysFor(unit or "player").timer]
 end
+
+-- True once an own SetTimerDuration worked: only then Blizzard's player castbar is silenced (until then both bars may
+-- show; the player would otherwise see no cast at all).
+Cast.ownTimerWorked = false
 
 -- Guarded client calls: plain functions, so a call allocates no closure ---------------------------------------------
 
@@ -114,7 +130,7 @@ end
 
 local function stopTime(bar)
     if bar.zuiBinding then
-        C.guard("cast.timetext", unbindTime, bar)
+        C.guard(keysFor(bar.unit).time, unbindTime, bar)
     end
     bar.zuiTime:Hide()
 end
@@ -153,7 +169,7 @@ end
 -- `flag` is true / false / nil for the player and the pet, a secret boolean for everybody else.
 local function applyInterruptible(bar, flag, kind)
     if issecret(flag) then
-        if not C.guard("cast.shield", secretShield, bar, flag, kind) then
+        if not C.guard(keysFor(bar.unit).shield, secretShield, bar, flag, kind) then
             plainShield(bar, false, kind)
         end
     else
@@ -208,23 +224,30 @@ local function present(bar, kind, duration)
     end
     bar.zuiState = kind
     if duration then
-        if not C.guard("cast.timer", setTimer, bar, duration, kind) then
+        local keys = keysFor(unit)
+        if not C.guard(keys.timer, setTimer, bar, duration, kind) then
             if not OWN[unit] then
                 hardHide(bar, true)
                 return
             end
             duration = nil -- own units keep a bar without progress
+        elseif keys == KEY_OWN and not Cast.ownTimerWorked then
+            Cast.ownTimerWorked = true
+            local blizzard = ns.CB and ns.CB.DisableBlizzardPlayer
+            if blizzard then
+                blizzard()
+            end
         end
     end
     if not duration then
         sb:SetMinMaxValues(0, 1)
         sb:SetValue(1)
     end
-    if not C.guard("cast.info", fillInfo, bar, unit, kind) then
+    if not C.guard(keysFor(unit).info, fillInfo, bar, unit, kind) then
         bar.zuiName:SetText("")
         plainShield(bar, false, kind)
     end
-    if duration and bar.zuiCfg.showTime and C.guard("cast.timetext", bindTime, bar, duration) then
+    if duration and bar.zuiCfg.showTime and C.guard(keysFor(unit).time, bindTime, bar, duration) then
         bar.zuiTime:Show()
     else
         stopTime(bar)
@@ -240,19 +263,20 @@ function Cast.Refresh(bar, force)
         return
     end
     local kind, duration
-    if Cast.TimerAvailable() then
-        duration = C.guard("cast.timer", readCasting, unit)
+    local timerKey = keysFor(unit).timer
+    if Cast.TimerAvailable(unit) then
+        duration = C.guard(timerKey, readCasting, unit)
         if duration then
             kind = "cast"
         else
-            duration = C.guard("cast.timer", readChannel, unit)
+            duration = C.guard(timerKey, readChannel, unit)
             if duration then
                 kind = "channel"
             end
         end
     end
-    if not kind and OWN[unit] and not Cast.TimerAvailable() then
-        kind = C.guard("cast.info", ownKind, unit)
+    if not kind and OWN[unit] and not Cast.TimerAvailable(unit) then
+        kind = C.guard(KEY_OWN.info, ownKind, unit)
     end
     if kind then
         present(bar, kind, duration)

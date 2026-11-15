@@ -216,7 +216,7 @@ function CBar.Fade()
     end
     local alpha = 1
     local cfg = sharedCfg()
-    if cfg and cfg.hideOutOfCombat == true and not state.previewing and not C.inCombat() then
+    if cfg and cfg.hideOutOfCombat == true and not state.previewing and not C.fighting() then
         alpha = 0
         for i = 1, #CBar.comps do
             local comp = CBar.comps[i]
@@ -323,7 +323,7 @@ end
 -- Components of the player's class show sample values while the editor or a preview is open (out of combat only).
 function M.SyncPreview()
     local active = ns.Preview and ns.Preview.active
-    local want = (active ~= nil or state.editorOpen) and not C.inCombat()
+    local want = (active ~= nil or state.editorOpen) and not C.fighting()
     state.previewing = want
     for i = 1, #CBar.comps do
         local comp = CBar.comps[i]

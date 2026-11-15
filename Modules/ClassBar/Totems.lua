@@ -78,7 +78,7 @@ local function updateSlot(slot)
     local icon = slot.icon
     local have, _, start, duration, tex = guard("classbar.totem.info", GetTotemInfo, slot.index)
     if secret(have) then
-        icon:SetAlphaFromBoolean(have)
+        icon:SetAlphaFromBoolean(have, C.ALPHA_ON, C.ALPHA_OFF)
         icon.tex:SetTexture(tex)
         local object = type(GetTotemDuration) == "function" and guard("classbar.totem.duration", GetTotemDuration,
             slot.index)

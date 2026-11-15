@@ -41,7 +41,7 @@ end
 
 -- The pulse: player frame only, in combat only, and only when the animation level allows it.
 local function pulse(frame)
-    local on = frame.zuiKey == "player" and frame.zuiCfg.lowHealth.enabled == true and C.inCombat()
+    local on = frame.zuiKey == "player" and frame.zuiCfg.lowHealth.enabled == true and C.fighting()
         and Perf.k.animLevel >= 2
     Anim.pulse(frame.zuiLow, on)
 end

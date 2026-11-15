@@ -10,7 +10,9 @@ local DBars = ns.DBars
 -- are Edit Mode systems anchored to the manager): the manager is therefore NOT re-parented or moved, only stripped of
 -- its events and hidden, so the Edit Mode anchors stay valid. The camelot pet experience bar is a template used by the
 -- pet window and the paper doll only (it has no HUD frame), so there is nothing to silence for it.
--- Out of combat only, every step guarded; Restore brings the manager back when no own bar is left to replace it.
+-- Out of combat only, every step guarded. Nothing here is undone at runtime: Blizzard's manager is never called to
+-- come back (RegisterEvents, UpdateBarsShown and Show are Blizzard's own functions). When no own bar replaces it any
+-- more, the module marks itself as needing a reload and the settings page says so.
 local Blizzard = { silenced = false }
 DBars.Blizzard = Blizzard
 
@@ -29,38 +31,34 @@ local function silence()
         return
     end
     Blizzard.silenced = true
-    C.guard("databars.blizzard.events", frame.UnregisterAllEvents, frame)
-    C.guard("databars.blizzard.hide", frame.Hide, frame)
+    -- not re-parented: the Edit Mode containers of the status bars are anchored to the manager
+    ns.Blizz.Silence(frame, "databars.blizzard", { keepParent = true })
     C.guard("databars.blizzard.alpha", frame.SetAlpha, frame, 0)
 end
 
-local function restore()
-    local frame = manager()
-    if not frame or not Blizzard.silenced then
-        return
+local function markReload(on)
+    local m = ns.Modules.Get("databars")
+    if m and m.active then
+        m.needsReload = on
     end
-    Blizzard.silenced = false
-    -- RegisterEvents and UpdateBarsShown are methods of StatusTrackingManagerMixin (Shared/StatusTrackingManager.lua)
-    if type(frame.RegisterEvents) == "function" then
-        C.guard("databars.blizzard.register", frame.RegisterEvents, frame)
-    end
-    C.guard("databars.blizzard.alpha", frame.SetAlpha, frame, 1)
-    C.guard("databars.blizzard.show", frame.Show, frame)
-    if type(frame.UpdateBarsShown) == "function" then
-        C.guard("databars.blizzard.update", frame.UpdateBarsShown, frame)
-    end
+end
+
+function Blizzard.NeedsReload()
+    local m = ns.Modules.Get("databars")
+    return m ~= nil and m.needsReload == true
 end
 
 local function run()
     if DBars.Replaced and DBars.Replaced() == true then
         silence()
-    else
-        restore()
+        markReload(false) -- an own bar replaces Blizzard's again
+    elseif Blizzard.silenced then
+        markReload(true)
     end
 end
 
--- Brings Blizzard's bars in line with the own ones: silenced while an own experience or reputation bar exists and works,
--- restored otherwise. In combat the step waits for the end of it and decides again then.
+-- Silences Blizzard's bars while an own experience or reputation bar exists and works. When it stops working or is
+-- switched off afterwards, the module needs a reload. In combat the step waits for the end of it.
 function Blizzard.Sync()
     if C.inCombat() then
         E.AfterCombat("zui_databars_blizzard", run)

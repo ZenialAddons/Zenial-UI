@@ -168,7 +168,7 @@ function CD.ProcsAlpha()
         return
     end
     local alpha = 1
-    if cfg.hideOutOfCombat == true and not P.preview and not C.inCombat() then
+    if cfg.hideOutOfCombat == true and not P.preview and not C.fighting() then
         alpha = 0
     end
     if P.alpha ~= alpha then

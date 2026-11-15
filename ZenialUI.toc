@@ -12,6 +12,7 @@
 Core\Init.lua
 Core\Compat.lua
 Core\Events.lua
+Core\Blizzard.lua
 Core\Perf.lua
 Core\DB.lua
 Core\Modules.lua
@@ -122,10 +123,13 @@ Modules\GroupFrames\Elements\Text.lua
 Modules\GroupFrames\Elements\Marks.lua
 Modules\GroupFrames\Elements\Auras.lua
 Modules\GroupFrames\Header.lua
+Modules\GroupFrames\RaidGroups.lua
+Modules\GroupFrames\Clicks.lua
 Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua
 Modules\GroupFrames\Pages.lua
+Modules\GroupFrames\ClicksPage.lua
 Modules\GroupFrames\Module.lua
 Modules\DataBars\Defaults.lua
 Modules\DataBars\Sources.lua
@@ -153,6 +157,17 @@ Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Pages.lua
 Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
+
+# Presets
+Presets\Catalog.lua
+Presets\LayoutRules.lua
+Presets\Layouts.lua
+Presets\Check.lua
+Presets\Apply.lua
+Presets\WizardPreview.lua
+Presets\WizardCards.lua
+Presets\Wizard.lua
+Presets\WizardSteps.lua
 
 # Boot
 Boot.lua

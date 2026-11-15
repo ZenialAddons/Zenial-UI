@@ -11,9 +11,9 @@ local px = Pixel.px
 -- of the target.
 
 -- The scale of SetAlphaFromBoolean is not documented (defaults 255 / 0): the values are passed explicitly. Assumption:
--- 0 to 1 like SetAlpha. The castbar module keeps the same pair in Modules/Castbars/Cast.lua; both numbers live here
--- so a probe result changes one line. A configured fade 0..1 is mapped onto this scale.
-local ALPHA_ON, ALPHA_OFF = 1, 0
+-- 0 to 1 like SetAlpha. The pair lives in ns.C (Core/Compat.lua), so a probe result changes one line. A configured
+-- fade 0..1 is mapped onto this scale.
+local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
 GF.ALPHA_ON, GF.ALPHA_OFF = ALPHA_ON, ALPHA_OFF
 
 local function noop() end

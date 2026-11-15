@@ -18,6 +18,9 @@ local M = ns.Modules.New("nameplates", {
     group = "combat",
     default = true,
     conflicts = { "Plater", "Kui_Nameplates", "TidyPlates", "NeatPlates", "ElvUI" },
+    hints = { { addon = "ZenialClassFrames",
+        text = L("ZENIAL Class Frames gestaltet die Blizzard-Namensplaketten, die ZENIAL UI ersetzt; seine Balkentexte und Klassenfarben wirken dort nicht mehr.",
+            "ZENIAL Class Frames styles the Blizzard nameplates that ZENIAL UI replaces; its bar texts and class colours no longer take effect there.") } },
 })
 ns.Nameplates = M
 NP.M = M

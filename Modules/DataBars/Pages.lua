@@ -57,6 +57,11 @@ local function add(list)
 end
 
 add({
+    { type = "text", hidden = function() return not DBars.Blizzard.NeedsReload() end,
+        text = function()
+            return L("Blizzards Statusleisten sind ausgeblendet und kommen erst nach einem Neustart der Oberfläche zurück (/reload).",
+                "Blizzard's status bars are hidden and only come back after a reload of the interface (/reload).")
+        end },
     { type = "text", hidden = function() return not utilityLoaded() end,
         text = function()
             return L("ZenialUtility ist geladen und kann ebenfalls Erfahrungsangaben anzeigen; beide laufen unabhängig voneinander.",

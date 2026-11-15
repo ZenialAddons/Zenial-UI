@@ -87,7 +87,7 @@ function AB.TargetAlpha(bar)
         if cfg.visibility == "mouseover" then
             return 0
         end
-        if cfg.fadeOutOfCombat > 0 and not C.inCombat() then
+        if cfg.fadeOutOfCombat > 0 and not C.fighting() then
             return cfg.fadeOutOfCombat
         end
     end

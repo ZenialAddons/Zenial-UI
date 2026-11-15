@@ -102,8 +102,22 @@ local function onAttribute(frame, name, value)
     end
 end
 
+-- RegisterForClicks is a protected function on a protected button (no restricted-environment equivalent). The
+-- buttons are created out of combat (Header.lua pre-creates every button a header can need), so it runs right here;
+-- a button that appears in combat anyway gets it after combat, one entry per button.
+local function registerClicks(child)
+    if not ns.C.inCombat() then
+        child:RegisterForClicks("AnyUp")
+        return
+    end
+    ns.E.AfterCombat("zui_gf_clicks_" .. tostring(child:GetName() or child), function()
+        child:RegisterForClicks("AnyUp")
+    end)
+end
+
 -- Styles one button of a secure header. Called from the header's configuration snippet (through CallMethod, so
--- insecure and possibly in combat): only child regions, scripts and plain fields.
+-- insecure; normally out of combat): only child regions, scripts and plain fields, apart from the protected
+-- RegisterForClicks above. Size, anchors, attributes and visibility belong to the secure header and its snippet.
 function GF.AdoptChild(child, kind)
     local gs = GF.settings(kind)
     child.zuiKind, child.zuiGS = kind, gs
@@ -113,7 +127,7 @@ function GF.AdoptChild(child, kind)
     map(child)
     child.zuiIsGroup = true
     UF.Adopt(child, child:GetName() or ("zui_group_" .. tostring(child)), nil, cfg, GF.ELEMENTS, "groupframes")
-    child:RegisterForClicks("AnyUp")
+    registerClicks(child)
     child:SetScript("OnAttributeChanged", onAttribute)
     local unit = child:GetAttribute("unit")
     if type(unit) == "string" then

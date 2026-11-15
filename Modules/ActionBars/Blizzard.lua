@@ -2,24 +2,14 @@ local ADDON, ns = ...
 
 local C, AB, L = ns.C, ns.AB, ns.L
 
--- Silences Blizzard's main and multi action bars once the replacement stands. Technique as in oUF's blizzard.lua
--- and ZenialUI's unit frames: drop the bar's own events, hide it and re-parent it to a hidden frame, so that an
--- unexpected Show() stays invisible. Protected frames are involved, so out of combat only.
+-- Silences Blizzard's main and multi action bars once the replacement stands, through ns.Blizz.Silence (drop the
+-- bar's own events, re-parent it to a hidden frame, hide it through HideBase). Protected frames are involved, so out
+-- of combat only.
 --
 -- Left alone on purpose: stance, pet, totem, possess, extra action, override and vehicle bars, the micro menu, the
 -- bags bar, the status tracking bars and everything of Edit Mode. No Blizzard function is called and no field is
 -- written on a Blizzard frame. The buttons inside the hidden bars are not touched either: Blizzard's shared event
 -- frames keep updating them while the bars are hidden (their range registration ends with OnHide).
-
-local hidden
-
-local function hiddenParent()
-    if not hidden then
-        hidden = CreateFrame("Frame", "ZenialUIActionBarsHidden")
-        hidden:Hide()
-    end
-    return hidden
-end
 
 AB.blizzardHidden = false
 
@@ -62,10 +52,8 @@ local function silence(name)
     if type(frame) ~= "table" or type(frame.SetParent) ~= "function" then
         return false
     end
-    C.guard("actionbars.blizzard.events." .. name, frame.UnregisterAllEvents, frame)
-    C.guard("actionbars.blizzard.hide." .. name, frame.Hide, frame)
-    C.guard("actionbars.blizzard.parent." .. name, frame.SetParent, frame, hiddenParent())
-    return true
+    -- the bars are Edit Mode action bars: they carry HideBase, which ns.Blizz.Silence uses instead of Hide
+    return ns.Blizz.Silence(frame, "actionbars.blizzard", { name = name })
 end
 
 -- Returns the number of bars that were silenced. Never in combat: callers use AB.Defer.

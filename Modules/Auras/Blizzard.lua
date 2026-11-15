@@ -9,25 +9,12 @@ local C, E, Auras = ns.C, ns.E, ns.Auras
 
 local FRAMES = { buffs = "BuffFrame", debuffs = "DebuffFrame" }
 
-local hidden
-
-local function hiddenParent()
-    if not hidden then
-        hidden = CreateFrame("Frame", "ZenialUIAurasHiddenParent")
-        hidden:Hide()
-    end
-    return hidden
-end
-
 local function silence(name)
     local frame = _G[name]
     if type(frame) ~= "table" then
         return false
     end
-    C.guard("auras.blizzard.events." .. name, frame.UnregisterAllEvents, frame)
-    C.guard("auras.blizzard.hide." .. name, frame.Hide, frame)
-    C.guard("auras.blizzard.parent." .. name, frame.SetParent, frame, hiddenParent())
-    return true
+    return ns.Blizz.Silence(frame, "auras.blizzard", { name = name })
 end
 
 local done = {}

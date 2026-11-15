@@ -65,9 +65,38 @@ function C.ResetGuard(key)
     C.counts[key] = nil
 end
 
+-- Lockdown state: the answer for every decision about protected calls.
 function C.inCombat()
     return InCombatLockdown() == true
 end
+
+-- Alpha values for SetAlphaFromBoolean and SetAlpha (the scale is 0 to 1).
+C.ALPHA_ON = 1
+C.ALPHA_OFF = 0
+
+-- "The player is fighting", kept as a flag by Core/Events.lua (the first PLAYER_REGEN_DISABLED handler sets it).
+-- InCombatLockdown() is most likely still false inside the combat-start handler, so visual decisions taken there
+-- (fade, hide out of combat, pulse) use this; decisions about protected calls keep C.inCombat().
+local fightingFlag = false
+
+function C.fighting()
+    return fightingFlag
+end
+
+function C.SetFighting(on)
+    fightingFlag = on == true
+end
+
+-- Re-reads the real state (load, PLAYER_ENTERING_WORLD).
+function C.SyncFighting()
+    local on = InCombatLockdown() == true
+    if not on and type(UnitAffectingCombat) == "function" then
+        local ok, value = pcall(UnitAffectingCombat, "player")
+        on = ok and value == true
+    end
+    fightingFlag = on
+end
+C.SyncFighting()
 
 -- Unknown events throw in this client, so every registration is protected.
 function C.event(frame, event)

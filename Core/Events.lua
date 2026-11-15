@@ -194,6 +194,16 @@ function E.OffAll(owner)
     end
 end
 
+-- Combat flag -----------------------------------------------------------------------------------------------------
+-- Registered before anything else in this file and before every module: the first handler of both regen events.
+E.On("PLAYER_REGEN_DISABLED", function()
+    C.SetFighting(true)
+end, "events")
+E.On("PLAYER_REGEN_ENABLED", function()
+    C.SetFighting(false)
+end, "events")
+E.On("PLAYER_ENTERING_WORLD", C.SyncFighting, "events")
+
 -- Deferred work ---------------------------------------------------------------
 
 local pending, pendingKeys = {}, {}

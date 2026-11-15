@@ -49,6 +49,7 @@ function Modules.New(id, opts)
         group = opts.group or "interface",
         default = opts.default == true,
         conflicts = opts.conflicts or {},
+        hints = opts.hints or {},
         enabled = false,
         active = false,
         failed = false,
@@ -73,6 +74,26 @@ end
 function Modules.IsActive(id)
     local m = byId[id]
     return m ~= nil and m.active
+end
+
+-- Notes about sibling addons whose features act on frames this addon replaces. Definition field
+-- `hints = { { addon = "AddonName", text = ns.L(de, en) }, ... }`. Returns { module, addon, text } for every hint
+-- whose addon is loaded and whose module is active.
+function Modules.Hints()
+    local out = {}
+    for i = 1, #list do
+        local m = list[i]
+        if m.active then
+            for j = 1, #m.hints do
+                local hint = m.hints[j]
+                local _, loaded = C_AddOns.IsAddOnLoaded(hint.addon)
+                if loaded then
+                    out[#out + 1] = { module = m.id, addon = hint.addon, text = hint.text }
+                end
+            end
+        end
+    end
+    return out
 end
 
 -- Registers through the event layer with the module as owner; call from OnEnable only.

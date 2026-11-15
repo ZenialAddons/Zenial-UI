@@ -97,7 +97,7 @@ end
 function CD.ApplyAlpha(g)
     local cfg = CD.Cfg(g.n)
     local alpha = 1
-    if cfg and cfg.hideOutOfCombat == true and not g.preview and not C.inCombat() then
+    if cfg and cfg.hideOutOfCombat == true and not g.preview and not C.fighting() then
         alpha = 0
     end
     if g.alpha ~= alpha then

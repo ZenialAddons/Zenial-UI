@@ -11,6 +11,9 @@ local M = ns.Modules.New("actionbars", {
     group = "combat",
     default = true,
     conflicts = { "Bartender4", "Dominos", "ElvUI" },
+    hints = { { addon = "ZenialUtility",
+        text = L("ZENIAL Utility zeigt seine Rang-Anzeige auf Blizzards Aktionstasten; auf den Leisten von ZENIAL UI ist sie nicht sichtbar.",
+            "ZENIAL Utility shows its rank display on Blizzard's action buttons; it is not visible on the ZENIAL UI bars.") } },
 })
 AB.module = M
 

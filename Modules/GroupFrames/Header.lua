@@ -195,6 +195,64 @@ function GF.AnyHeader(kind)
     end
 end
 
+-- How many buttons a header can ever need: the party header five with the player and four without, one raid group
+-- five, the flowing raid header forty.
+local function maxChildren(header)
+    if header.zuiKind == "party" then
+        local gs = GF.settings("party")
+        return gs and gs.showPlayer == true and 5 or 4
+    end
+    return header.zuiGroup and 5 or 40
+end
+
+-- The secure header creates its buttons itself, also in combat, and the addon's styling callback would then run in
+-- combat, where RegisterForClicks is blocked. So every button is built out of combat: a negative `startingIndex`
+-- makes the header lay out (and therefore create) `maxChildren` buttons even without any member
+-- (SecureGroupHeaders.lua: numDisplayed = unitCount - (startingIndex - 1), needButtons = max(1, numDisplayed));
+-- one column of `need` buttons (unitsPerColumn, maxColumns 1) caps the count whatever the roster is. The created
+-- buttons stay (child<n> attributes) and are reused. Then the attributes go back and the header updates once more. The header has to be
+-- visible for an update, so a hidden one is shown for the moment. Out of combat only.
+function GF.EnsureChildren(header)
+    if C.inCombat() then
+        return false
+    end
+    local need = maxChildren(header)
+    if header:GetAttribute("child" .. need) then
+        return true
+    end
+    local wasShown = header:IsShown()
+    if not wasShown then
+        header:Show()
+    end
+    local perColumn, columns = header:GetAttribute("unitsPerColumn"), header:GetAttribute("maxColumns")
+    header:SetAttribute("_ignore", "attributeChanges")
+    header:SetAttribute("unitsPerColumn", need)
+    header:SetAttribute("maxColumns", 1)
+    header:SetAttribute("startingIndex", 1 - need)
+    header:SetAttribute("_ignore", nil)
+    header.zuiRev = (header.zuiRev or 0) + 1
+    header:SetAttribute("zuiRev", header.zuiRev)
+    header:SetAttribute("_ignore", "attributeChanges")
+    header:SetAttribute("startingIndex", nil)
+    header:SetAttribute("unitsPerColumn", perColumn)
+    header:SetAttribute("maxColumns", columns)
+    header:SetAttribute("_ignore", nil)
+    header.zuiRev = header.zuiRev + 1
+    header:SetAttribute("zuiRev", header.zuiRev)
+    if not wasShown then
+        header:Hide()
+    end
+    return header:GetAttribute("child" .. need) ~= nil
+end
+
+local function prefill(header)
+    local ok, err = pcall(GF.EnsureChildren, header)
+    if not ok then
+        C.LogFailure("groupframes.children", err)
+        report(err)
+    end
+end
+
 -- Anchors a header to the holder: the corner the frames grow away from, moved along the groups by its column.
 local function place(header, spec, slot)
     local ox, oy = 0, 0
@@ -230,6 +288,7 @@ local function create(kind, group)
         GF.headers[kind] = header
         place(header, spec, nil)
     end
+    prefill(header)
     return header
 end
 
@@ -348,6 +407,7 @@ function GF.ConfigureHeader(kind)
         else
             place(header, spec, nil)
         end
+        prefill(header)
     end)
     GF.ApplyDriver(kind)
 end

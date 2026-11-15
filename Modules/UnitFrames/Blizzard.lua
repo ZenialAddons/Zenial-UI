@@ -2,9 +2,9 @@ local ADDON, ns = ...
 
 local C, E, UF = ns.C, ns.E, ns.UF
 
--- Silences Blizzard's frame for a unit once the replacement exists. Technique (oUF blizzard.lua): drop all
--- events, hide, and re-parent to a hidden frame so an unexpected Show() stays invisible. Protected, so out of
--- combat only. Never C_Roleset.ApplyRolesetFilters (global, overwritten, locked in combat).
+-- Silences Blizzard's frame for a unit once the replacement exists, through ns.Blizz.Silence (Core/Blizzard.lua:
+-- drop all events, re-parent to a hidden frame, hide through HideBase, never through Edit Mode's Hide override).
+-- Protected, so out of combat only. Never C_Roleset.ApplyRolesetFilters (global, overwritten, locked in combat).
 --
 -- Side effect: class resource bars that are parented to PlayerFrame (combo points, totems, runes ...) disappear
 -- with it. A later package replaces them; until then the player frame stays on Blizzard's when that matters.
@@ -17,16 +17,6 @@ local FRAMES = {
     boss = { "BossTargetFrameContainer" },
 }
 
-local hidden
-
-local function hiddenParent()
-    if not hidden then
-        hidden = CreateFrame("Frame", "ZenialUIHiddenParent")
-        hidden:Hide()
-    end
-    return hidden
-end
-
 -- Children that run their own event handling.
 local function children(frame)
     local list = { frame }
@@ -36,18 +26,18 @@ local function children(frame)
     return list
 end
 
+-- The frame itself goes through ns.Blizz (events, hidden parent, HideBase); the target-of-target child stays under
+-- its parent and loses its events and visibility.
 local function silence(name)
     local frame = _G[name]
     if type(frame) ~= "table" then
         return false
     end
     local list = children(frame)
-    for i = 1, #list do
-        local f = list[i]
-        C.guard("uf.blizzard.events." .. name, f.UnregisterAllEvents, f)
-        C.guard("uf.blizzard.hide." .. name, f.Hide, f)
+    for i = 2, #list do
+        ns.Blizz.Silence(list[i], "uf.blizzard", { keepParent = true, name = name })
     end
-    C.guard("uf.blizzard.parent." .. name, frame.SetParent, frame, hiddenParent())
+    ns.Blizz.Silence(frame, "uf.blizzard", { name = name })
     return true
 end
 

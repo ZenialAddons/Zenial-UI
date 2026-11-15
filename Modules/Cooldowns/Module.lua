@@ -108,7 +108,7 @@ end
 
 -- Sample icons while the layout editor is open (out of combat only), so the groups and the procs can be placed.
 local function syncPreview()
-    local want = state.active and state.editorOpen and not C.inCombat()
+    local want = state.active and state.editorOpen and not C.fighting()
     if want ~= state.previewing then
         state.previewing = want
         CD.SetGroupPreview(want)
