@@ -122,3 +122,78 @@ for _, key in ipairs(AB.SPECIAL_KEYS) do
         title = AB.SpecialTitle(key) })
     Schema.Add("actionbars." .. key, specialControls(key))
 end
+
+-- The micro menu, the bag bar and the totem bar: one child page each (modules.actionbars.micromenu / .bagbar / .totembar).
+-- They only gather or move Blizzard's own frames; everything that touches them waits for the end of combat.
+local function orientation(base)
+    return { type = "select", path = base .. "orientation", protected = true,
+        label = L("Ausrichtung", "Orientation"),
+        values = {
+            { "horizontal", L("Waagerecht", "Horizontal") },
+            { "vertical", L("Senkrecht", "Vertical") },
+        } }
+end
+
+local function spacing(base)
+    return { type = "slider", path = base .. "spacing", min = -10, max = 16, step = 1, unit = "px", protected = true,
+        label = L("Abstand der Tasten", "Button spacing") }
+end
+
+local function mouseover(base)
+    return { type = "toggle", path = base .. "mouseover",
+        label = L("Nur bei Mausberührung zeigen", "Show only on mouse-over") }
+end
+
+local function microControls()
+    local base = "modules.actionbars.micromenu."
+    return {
+        { type = "header", label = L("Mikromenü", "Micro menu") },
+        { type = "toggle", path = base .. "enabled", protected = true, reload = true,
+            label = L("Eigenes Mikromenü verwenden", "Use own micro menu") },
+        orientation(base),
+        spacing(base),
+        mouseover(base),
+    }
+end
+
+local function bagControls()
+    local base = "modules.actionbars.bagbar."
+    return {
+        { type = "header", label = L("Taschenleiste", "Bag bar") },
+        { type = "toggle", path = base .. "enabled", protected = true, reload = true,
+            label = L("Eigene Taschenleiste verwenden", "Use own bag bar") },
+        orientation(base),
+        spacing(base),
+        mouseover(base),
+
+        { type = "header", label = L("Inhalt", "Content") },
+        { type = "toggle", path = base .. "freeSlots",
+            label = L("Freie Plätze je Tasche anzeigen", "Show free slots per bag") },
+        { type = "toggle", path = base .. "ammo",
+            label = L("Munition anzeigen", "Show ammunition") },
+        { type = "toggle", path = base .. "money",
+            label = L("Geld anzeigen", "Show money") },
+    }
+end
+
+local function totemControls()
+    return {
+        { type = "header", label = L("Totemleiste", "Totem bar") },
+        { type = "toggle", path = "modules.actionbars.totembar.enabled", protected = true,
+            label = L("Totemleiste im Layout verschieben", "Move the totem bar in the layout"),
+            desc = L("Ist die Option aus, bleibt die Totemleiste an Blizzards Position.",
+                "While it is off, the totem bar stays at Blizzard's position.") },
+    }
+end
+
+local EXTRA_PAGES = {
+    { key = "micromenu", order = 110, controls = microControls },
+    { key = "bagbar", order = 120, controls = bagControls },
+    { key = "totembar", order = 130, controls = totemControls },
+}
+
+for _, page in ipairs(EXTRA_PAGES) do
+    Schema.Page({ id = "actionbars." .. page.key, parent = "actionbars", order = page.order, module = "actionbars",
+        title = AB.ExtraTitle(page.key) })
+    Schema.Add("actionbars." .. page.key, page.controls())
+end

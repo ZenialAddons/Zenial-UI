@@ -93,9 +93,14 @@ Modules\ActionBars\Bars.lua
 Modules\ActionBars\Special.lua
 Modules\ActionBars\PetBar.lua
 Modules\ActionBars\StanceBar.lua
+Modules\ActionBars\Extras.lua
+Modules\ActionBars\MicroMenu.lua
+Modules\ActionBars\BagBar.lua
+Modules\ActionBars\TotemBar.lua
 Modules\ActionBars\Blizzard.lua
 Modules\ActionBars\Pages.lua
 Modules\ActionBars\Module.lua
+Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
 Modules\Castbars\Cast.lua
 Modules\Castbars\Blizzard.lua
@@ -176,6 +181,8 @@ Modules\Skins\MicroMenu.lua
 Modules\Skins\Loot.lua
 Modules\Skins\Alerts.lua
 Modules\Skins\Mirror.lua
+Modules\Skins\DamageMeter.lua
+Modules\Skins\Bags.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
 

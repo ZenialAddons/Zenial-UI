@@ -61,6 +61,25 @@ function AB.SpecialTitle(key)
     return L("Haltungsleiste", "Stance bar")
 end
 
+-- The micro menu, the bag bar and the totem bar (MicroMenu.lua, BagBar.lua, TotemBar.lua): Blizzard's own frames,
+-- gathered or moved by the layout system. The default places are root units like AB.PLACE: the micro menu in the
+-- bottom right corner of the screen, the bag bar above it, the totem bar above the pet bar.
+AB.EXTRA_KEYS = { "micromenu", "bagbar", "totembar" }
+AB.EXTRA_PLACE = {
+    micromenu = { point = "BOTTOMRIGHT", anchor = "screen", x = -8, y = 8 },
+    bagbar = { point = "BOTTOMRIGHT", anchor = "screen", x = -8, y = 56 },
+    totembar = { point = "BOTTOM", anchor = "hud", x = -300, y = 192 },
+}
+
+function AB.ExtraTitle(key)
+    if key == "micromenu" then
+        return L("Mikromenü", "Micro menu")
+    elseif key == "bagbar" then
+        return L("Taschenleiste", "Bag bar")
+    end
+    return L("Totemleiste", "Totem bar")
+end
+
 local function special(perRow)
     return {
         enabled = true, buttonSize = 32, spacing = 4, perRow = perRow,
@@ -82,6 +101,10 @@ DB.RegisterDefaults("modules.actionbars", {
     bar4 = bar(true, 1), bar5 = bar(true, 1),
     bar6 = bar(false, 1), bar7 = bar(false, 1), bar8 = bar(false, 1),
     petbar = special(10), stancebar = special(10),
+    micromenu = { enabled = true, orientation = "horizontal", spacing = -5, mouseover = false },
+    bagbar = { enabled = true, orientation = "horizontal", spacing = 2, freeSlots = true, ammo = true, money = true,
+        mouseover = false },
+    totembar = { enabled = true },
 })
 
 AB.VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }

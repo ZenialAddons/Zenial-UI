@@ -5,12 +5,13 @@ local C, DB, L = ns.C, ns.DB, ns.L
 local ipairs = ipairs
 
 -- Shared base of the skins module (modules.skins): defaults, the registry of its areas and the helpers every area
--- uses. The module restyles Blizzard's quest tracker, micro menu, loot window, alerts and mirror timers. Rules for all
+-- uses. The module restyles Blizzard's quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and
+-- bag window. Rules for all
 -- of them: restyle, never rebuild or move; post-hooks only; no Blizzard function is called to change state; every
 -- step is guarded. Each area has its own switch and its own circuit breaker (the guard key "skins.<area>"): when it
 -- trips, only that area stops, and the failure log of the diagnostics page names it.
 local SK = {
-    AREAS = { "tracker", "micromenu", "loot", "alerts", "mirror" },
+    AREAS = { "tracker", "micromenu", "loot", "alerts", "mirror", "damagemeter", "bags" },
     areas = {},
 }
 ns.Skins = SK
@@ -23,6 +24,10 @@ SK.defaults = {
     loot = true,
     alerts = true,
     mirror = true,
+    damagemeter = true,
+    damagemeterBars = true,
+    damagemeterPanel = true,
+    bags = true,
 }
 
 DB.RegisterDefaults("modules.skins", SK.defaults)
@@ -30,7 +35,8 @@ DB.RegisterDefaults("modules.skins", SK.defaults)
 -- Which area a setting below modules.skins belongs to.
 SK.SETTING_AREA = {
     tracker = "tracker", trackerBackground = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
-    loot = "loot", alerts = "alerts", mirror = "mirror",
+    loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
+    damagemeterPanel = "damagemeter", bags = "bags",
 }
 
 SK.TITLES = {
@@ -39,6 +45,8 @@ SK.TITLES = {
     loot = L("Beutefenster", "Loot window"),
     alerts = L("Meldungen", "Alerts"),
     mirror = L("Spiegel-Timer", "Mirror timers"),
+    damagemeter = L("Schadensmesser", "Damage meter"),
+    bags = L("Taschen", "Bags"),
 }
 
 -- The settings of the module (nil while the profile is not loaded).

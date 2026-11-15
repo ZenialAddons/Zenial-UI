@@ -6,8 +6,8 @@ local SK = ns.Skins
 -- Settings page of the skins module. Every default under modules.skins has exactly one control.
 Schema.Page({ id = "skins", order = 130, icon = "quest", module = "skins",
     title = L("Oberflächen-Stile", "Interface skins"),
-    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen und Spiegel-Timer im ZENIAL-Stil.",
-        "Quest tracker, micro menu, loot window, alerts and mirror timers in the ZENIAL style.") })
+    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser und Taschen im ZENIAL-Stil.",
+        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and bags in the ZENIAL style.") })
 
 local function utilityLoaded()
     local _, loaded = C_AddOns.IsAddOnLoaded("ZenialUtility")
@@ -55,4 +55,20 @@ Schema.Add("skins", {
         label = L("Spiegel-Timer gestalten", "Restyle the mirror timers"),
         desc = L("Betrifft die Leisten für Atem, Erschöpfung und Totstellen.",
             "Affects the bars for breath, exhaustion and feign death.") },
+    { type = "header", label = SK.TITLES.damagemeter },
+    { type = "toggle", path = "modules.skins.damagemeter",
+        label = L("Schadensmesser gestalten", "Restyle the damage meter"),
+        desc = L("Zahlen, Farben, Position und Größe bleiben bei Blizzard.",
+            "Numbers, colours, position and size stay with Blizzard.") },
+    { type = "toggle", path = "modules.skins.damagemeterBars",
+        label = L("Leistenstil des Themes", "Theme bar style"),
+        desc = L("Die Farben der Leisten bleiben bei Blizzard.", "The bar colours stay with Blizzard.") },
+    { type = "toggle", path = "modules.skins.damagemeterPanel",
+        label = L("Hintergrundfläche", "Background panel"),
+        desc = L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.") },
+    { type = "header", label = SK.TITLES.bags },
+    { type = "toggle", path = "modules.skins.bags",
+        label = L("Taschen gestalten", "Restyle the bags"),
+        desc = L("Aufbau, Größe und Position der Taschen bleiben bei Blizzard.",
+            "Layout, size and position of the bags stay with Blizzard.") },
 })

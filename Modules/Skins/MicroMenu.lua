@@ -9,7 +9,8 @@ local type, ipairs = type, ipairs
 -- mouse is on. The menu and its buttons are an Edit Mode system: they keep their positions, their order, their size and
 -- their state; the panel and the highlight are own frames and textures of the menu that anchor to it. The client's
 -- camelot art behind the buttons (MicroMenu.BorderArt and BackgroundArt, Camelot/MainMenuBarMicroMenu.xml) becomes
--- transparent while the panel is on.
+-- transparent while the panel is on. With the own micro menu of the action bars (Modules/ActionBars/MicroMenu.lua) the buttons
+-- hang below its holder: highlight and panel then sit on the holder, and the art around the empty MicroMenu stays hidden.
 local AREA = "micromenu"
 
 -- Camelot/MicroMenuContainerOverrides.lua (GenerateButtonInfos): the buttons of the menu
@@ -26,13 +27,24 @@ local function menu()
     return type(frame) == "table" and frame or nil
 end
 
+-- The holder of the own micro menu while it is on.
+local function ownHolder()
+    local AB = ns.AB
+    return AB and AB.MicroHolder and AB.MicroHolder() or nil
+end
+
+-- The frame the buttons hang below.
+local function target()
+    return ownHolder() or menu()
+end
+
 -- The highlight: a fill and a line of the accent colour, under the button's own art (the menu's level), drawn on a frame
 -- of its own so the panel can be switched off without it.
 local function highlight()
     if state.hover then
         return state.hover
     end
-    local parent = menu()
+    local parent = target()
     local frame = CreateFrame("Frame", nil, parent)
     frame:EnableMouse(false)
     frame:SetFrameLevel(parent:GetFrameLevel())
@@ -42,7 +54,7 @@ local function highlight()
         local r, g, b = D.color("accent")
         fill:SetColorTexture(r, g, b, 0.18)
         line:SetColorTexture(r, g, b, 1)
-        line:SetHeight(Kit.Px(parent, 2))
+        line:SetHeight(Kit.Px(frame:GetParent() or parent, 2))
     end
     D.register(frame, paint)
     paint(frame)
@@ -59,7 +71,12 @@ local function onEnter(button)
     hover.line:ClearAllPoints()
     hover.line:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
     hover.line:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
-    hover.frame:SetScale(Kit.Scale(menu()))
+    local parent = target()
+    if hover.frame:GetParent() ~= parent then
+        hover.frame:SetParent(parent)
+        hover.frame:SetFrameLevel(parent:GetFrameLevel())
+    end
+    hover.frame:SetScale(Kit.Scale(parent))
     hover.frame:Show()
 end
 
@@ -90,24 +107,38 @@ local function hookButtons()
     end
 end
 
--- The panel follows the option; the client's art behind the buttons only while the panel is there.
+-- The panel follows the option; the client's art behind the buttons only while the panel is there or the buttons are
+-- gone from MicroMenu. The panel hangs on the holder of the own menu while that is on, else on MicroMenu.
 local function panel(cfg)
     local frame = menu()
+    local own = ownHolder()
     if cfg and cfg.micromenuPanel == true and SK.Switch(AREA) then
-        if not state.host then
-            state.host = Kit.Host(frame, { surface = "panel", pad = PAD })
+        local use, other = "host", "ownHost"
+        if own then
+            use, other = other, use
         end
-        if state.host then
-            state.host:Show()
+        if not state[use] then
+            state[use] = Kit.Host(own or frame, { surface = "panel", pad = PAD })
         end
-        for _, key in ipairs(ART) do
-            Kit.HideArt(frame[key])
+        if state[other] then
+            state[other]:Hide()
+        end
+        if state[use] then
+            state[use]:Show()
         end
     else
         if state.host then
             state.host:Hide()
         end
-        for _, key in ipairs(ART) do
+        if state.ownHost then
+            state.ownHost:Hide()
+        end
+    end
+    local hidden = own ~= nil or (cfg and cfg.micromenuPanel == true and SK.Switch(AREA) ~= nil)
+    for _, key in ipairs(ART) do
+        if hidden then
+            Kit.HideArt(frame[key])
+        else
             Kit.RestoreArt(frame[key])
         end
     end
@@ -135,7 +166,16 @@ SK.Register(AREA, {
     end,
 })
 
--- The panel option: only the panel follows it.
+-- The panel option: only the panel follows it. Also called by the own micro menu of the action bars when its buttons
+-- move: while the skins module is off there is no panel and no highlight, only the art of the empty MicroMenu stays
+-- hidden as long as the own menu is on.
 function SK.MicroPanel()
-    apply(SK.Cfg())
+    local module = ns.SkinsMod
+    if module and module.active == true then
+        apply(SK.Cfg())
+    else
+        E.AfterCombat("zui_skins_micromenu", function()
+            SK.Run(AREA, panel, false)
+        end)
+    end
 end

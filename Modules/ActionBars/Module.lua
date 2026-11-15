@@ -112,6 +112,7 @@ local function relayout()
     end
     AB.RestyleAll()
     AB.RelayoutSpecial()
+    AB.ExtraRelayout()
 end
 
 local function onScale()
@@ -187,6 +188,7 @@ local function register(self)
     self:On("ZUI_SCALE_CHANGED", onScale)
     AB.RegisterPetEvents(self)
     AB.RegisterStanceEvents(self)
+    AB.RegisterExtraEvents(self)
 end
 
 -- Builds the bars, checks them, and only then silences Blizzard's. Returns true, or false and the reason.
@@ -348,6 +350,7 @@ function M:OnSettings(path)
             request(n, nil)
         end
         AB.SpecialSettingAll()
+        AB.ExtraSettingAll()
         return
     end
     local rest = string.match(path, "^modules%.actionbars%.(.+)$")
@@ -365,6 +368,15 @@ function M:OnSettings(path)
         end
         return
     end
+    -- modules.actionbars.micromenu.<option>, .bagbar.<option>, .totembar.<option>: only that element is touched
+    local extra, extraOption = string.match(rest, "^(%l+)%.(.+)$")
+    if not extra then
+        extra = string.match(rest, "^(%l+)$")
+    end
+    if extra and AB.extras[extra] then
+        AB.ExtraSetting(extra, extraOption)
+        return
+    end
     -- modules.actionbars.petbar.<option> and .stancebar.<option>: only that bar is touched
     local special, option = string.match(rest, "^(%l+bar)%.(.+)$")
     if not special then
@@ -380,6 +392,12 @@ end
 -- Re-anchoring regions of a protected button's children waits for the end of combat.
 function M:OnTheme()
     E.AfterCombat("zui_ab_restyle", AB.RestyleAll)
+    AB.ExtraTheme()
+end
+
+-- The layout changed: the totem bar follows its holder from outside, so it is anchored and scaled again.
+function M:OnLayout()
+    E.AfterCombat("zui_ab_extra_layout", AB.ExtraLayoutChanged)
 end
 
 function M:OnPerf()

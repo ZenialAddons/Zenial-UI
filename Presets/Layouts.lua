@@ -6,7 +6,7 @@ local ADDON, ns = ...
 
 local Presets, Layout = ns.Presets, ns.Layout
 
-local floor, min, max = math.floor, math.min, math.max
+local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 
 local HUD_HALF = 664   -- half the HUD canvas at the narrowest supported screen (16:10, size step 4)
 local TOP_LIMIT = 270  -- the central column ends below the reserved area at the smallest root (831 high)
@@ -35,16 +35,35 @@ end
 local SPACES = { { 1920, 1200, 4 }, { 1920, 1200, 1 }, { 3840, 2160, 2 } }
 local EDGE, GAP = 660, 4 -- limit of the HUD half (the narrowest is 664) and the clearance to other items
 
-local function obstacles(L, o)
+-- The items at the screen edge (micro menu, bag bar) are placed from the screen's right edge, so how close they come
+-- to the items around the centre depends on the width of the root in between the extremes, and the HUD aspect moves
+-- the items at the HUD's edge: they are searched at every root shape (four screen shapes at the four size steps, with
+-- every HUD aspect: the items at the HUD's edge move with it).
+local CORNER_SPACES = {}
+for _, shape in ipairs({ { 1920, 1080, { "full" } }, { 1920, 1200, { "16:9", "full" } },
+    { 3440, 1440, { "16:9", "21:9", "full" } }, { 5120, 1440, { "16:9", "21:9", "full" } } }) do
+    for step = 1, 4 do
+        for _, aspect in ipairs(shape[3]) do
+            CORNER_SPACES[#CORNER_SPACES + 1] = { shape[1], shape[2], step, aspect }
+        end
+    end
+end
+
+local function obstacles(L, o, shapes)
     local spaces = {}
-    for i, s in ipairs(SPACES) do
-        local W, H, CW = Presets.Space(s[1], s[2], "16:9", s[3])
+    for i, s in ipairs(shapes or SPACES) do
+        local W, H, CW = Presets.Space(s[1], s[2], s[4] or "16:9", s[3])
         local list = {}
         for id, e in pairs(L) do
             if not e.hidden and Presets.HasModule(Presets.ITEMS[id][1]) then
+                -- the raid frames change their size with the bracket (the small brackets are the tallest): all three count
+                for bracket = id == "raid" and 1 or 3, 3 do
+                    local w, h = Presets.Size(id, o.role, bracket)
+                    local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
+                    list[#list + 1] = { l - GAP, b - GAP, r + GAP, t + GAP }
+                end
                 local w, h = Presets.Size(id, o.role, 3)
                 local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
-                list[#list + 1] = { l - GAP, b - GAP, r + GAP, t + GAP }
                 local reserve = Presets.AuraReserve(id)
                 if reserve then -- the aura rows of target and focus above the frame
                     list[#list + 1] = { l - GAP, t, r + GAP, t + reserve * (e.scale or 1) + GAP }
@@ -97,6 +116,108 @@ local function findSpot(spaces, o, id, edge, y0, rise, anywhere)
                     end
                     return { point = "BOTTOM", anchor = "hud", x = cx, y = y, scale = scale }, y + h
                 end
+            end
+        end
+    end
+end
+
+-- Micro menu and bag bar: bars of Blizzard's own buttons in the bottom right corner of the screen (anchor "screen", point
+-- BOTTOMRIGHT, so the place does not depend on the HUD). The first free spot from the corner: the lowest, then the one
+-- nearest to the right edge, at the largest scale from `hi` down to `lo` (tenths) for which one exists within `rise` units
+-- above the bottom (not below `y0`) and `xmax` units from the right edge. Free means inside the screen, clear of the reserved area, the minimap and
+-- every visible item at the extreme root shapes. The candidates are the corner and the edges of what is already there.
+-- Returns the entry (and records its rectangle) or nil.
+local function sortedUnique(list)
+    table.sort(list)
+    local out, last = {}, nil
+    for _, v in ipairs(list) do
+        if v ~= last then
+            out[#out + 1] = v
+            last = v
+        end
+    end
+    return out
+end
+
+local function byStart(a, b)
+    return a[1] < b[1]
+end
+
+-- Everything an item at the right edge has to keep clear of, in the distance from the right edge: { from, to, bottom, top }
+-- for every root shape; also the narrowest root (an item must stay on the screen in all of them). Items placed later
+-- are added with corner.add.
+local function newCorner(spaces, o)
+    local rects, seen, narrowest = {}, {}, math.huge
+    local reserve, minimap = Presets.RESERVE, Presets.MINIMAP
+    -- rounded outwards to whole units; equal rectangles of different shapes count once
+    local function add(from, to, bottom, top)
+        from, to, bottom, top = floor(from), ceil(to), floor(bottom), ceil(top)
+        local key = from .. "," .. to .. "," .. bottom .. "," .. top
+        if not seen[key] then
+            seen[key] = true
+            rects[#rects + 1] = { from, to, bottom, top }
+        end
+    end
+    for _, sp in ipairs(spaces) do
+        narrowest = min(narrowest, sp.W)
+        for _, a in ipairs(sp.list) do
+            add(sp.W - a[3], sp.W - a[1], a[2], a[4])
+        end
+        local left = sp.W / 2 - reserve.w / 2
+        local bottom = sp.H / 2 + reserve.lift - reserve.h / 2
+        add(sp.W - left - reserve.w, sp.W - left, bottom, bottom + reserve.h)
+        add(-1e9, minimap.w, sp.H - minimap.h, sp.H)
+        if o.noMiddle then
+            add(-1e9, 1e9, sp.H / 3, 2 * sp.H / 3)
+        end
+    end
+    return { rects = rects, narrowest = narrowest, add = add }
+end
+
+-- The smallest distance from the right edge, from `xmin` on and not beyond `xmax`, at which an item of width `w` and
+-- height `h` with its bottom at `y` clears every rectangle; nil when there is none.
+local function nearestFree(rects, y, w, h, xmin, xmax)
+    local band = {}
+    for i = 1, #rects do
+        local r = rects[i]
+        if r[3] < y + h and y < r[4] then
+            band[#band + 1] = r
+        end
+    end
+    table.sort(band, byStart)
+    local x = xmin
+    for i = 1, #band do
+        local r = band[i]
+        if r[1] - w >= x then
+            break
+        end
+        if r[2] > x then
+            x = ceil(r[2])
+        end
+    end
+    if x <= xmax then
+        return x
+    end
+end
+
+local function findCorner(corner, id, y0, rise, xmax, hi, lo)
+    local w0, h0 = Presets.Size(id)
+    local rects, narrowest = corner.rects, corner.narrowest
+    local ys = { y0 }
+    for _, r in ipairs(rects) do
+        if r[4] > y0 and r[4] <= rise then
+            ys[#ys + 1] = r[4]
+        end
+    end
+    ys = sortedUnique(ys)
+    for _, y in ipairs(ys) do
+        for step = hi, lo, -1 do
+            local scale = step / 10
+            local w, h = w0 * scale, h0 * scale
+            local x = nearestFree(rects, y, w, h, 8, min(xmax, narrowest - w))
+            if x then
+                corner.add(x - GAP, x + w + GAP, y - GAP, y + h + GAP)
+                return { point = "BOTTOMRIGHT", anchor = "screen", x = -x, y = y, scale = scale }
             end
         end
     end
@@ -313,9 +434,29 @@ local function place(o)
     end
     if stance then
         L.stancebar = stance
-        L.petbar = findSpot(spaces, o, "petbar", edge, top + GAP, 50) or findSpot(spaces, o, "petbar", edge, top + GAP, 400)
-            or findSpot(spaces, o, "petbar", edge, top + GAP, 400, true)
+        local pet, petTop = findSpot(spaces, o, "petbar", edge, top + GAP, 50)
+        if not pet then
+            pet, petTop = findSpot(spaces, o, "petbar", edge, top + GAP, 400)
+        end
+        if not pet then
+            pet, petTop = findSpot(spaces, o, "petbar", edge, top + GAP, 400, true)
+        end
+        L.petbar = pet
+        top = petTop or top
     end
+    -- the totem bar above them (a shaman's; the layout holds its place for every class)
+    L.totembar = findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 50)
+        or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400)
+        or findSpot(spaces, o, "totembar", edge, (top or 28) + GAP, 400, true)
+    -- micro menu and bag bar in the bottom right corner of the screen, the bag bar above the menu or left of it
+    local corner = newCorner(obstacles(L, o, CORNER_SPACES), o)
+    L.micromenu = findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 10, 8)
+        or findCorner(corner, "micromenu", 0, 400, 4 * EDGE, 7, 5)
+        or findCorner(corner, "micromenu", 0, 1000, 4 * EDGE, 10, 5)
+    local menuY = L.micromenu and L.micromenu.y or 0
+    L.bagbar = findCorner(corner, "bagbar", menuY, 400, 480, 10, 8) or findCorner(corner, "bagbar", menuY, 400, 480, 7, 5)
+        or findCorner(corner, "bagbar", menuY, 400, 4 * EDGE, 10, 5)
+        or findCorner(corner, "bagbar", 0, 1000, 4 * EDGE, 10, 5)
     return L
 end
 

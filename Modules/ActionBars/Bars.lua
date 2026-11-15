@@ -118,6 +118,7 @@ function AB.ApplyAlphaAll()
             AB.ApplyAlpha(specials[i])
         end
     end
+    AB.ExtraAlphaAll()
 end
 
 local function mouseOver(frame)
@@ -281,6 +282,7 @@ function AB.Teardown()
         end
     end
     AB.TeardownSpecial()
+    AB.TeardownExtras()
 end
 
 function AB.ApplyAll()
@@ -289,6 +291,7 @@ function AB.ApplyAll()
     end
     AB.ApplyLock()
     AB.ApplySpecialAll()
+    AB.ApplyExtraAll()
 end
 
 -- Passive: the gamepad interface is active. Nothing is torn down that was never built.
