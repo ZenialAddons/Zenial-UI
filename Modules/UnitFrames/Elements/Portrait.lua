@@ -2,39 +2,70 @@ local ADDON, ns = ...
 
 local C, D, UF, Pixel = ns.C, ns.D, ns.UF, ns.Pixel
 
-local UnitClass, UnitIsPlayer, UnitGUID, GetTime = UnitClass, UnitIsPlayer, UnitGUID, GetTime
+local UnitClass, UnitIsPlayer, UnitGUID, UnitIsUnit, GetTime = UnitClass, UnitIsPlayer, UnitGUID, UnitIsUnit, GetTime
+local SetPortraitTexture = SetPortraitTexture
 local secret = C.secret
 local px = Pixel.px
 
--- Portrait: nothing, the class icon, or a model of the unit. Models are refreshed on the portrait events;
--- SetUnit needs a declassified unit identity (unverified in game), so it goes through a guard and the class
--- icon takes over when it fails. SetUnit restarts the model's animation, so a full update (frames without unit
--- events get one four times a second) only sets the unit again when it is another unit.
+-- Portrait: nothing, the class icon, or the unit itself. The unit is shown as a 3D model (PlayerModel:SetUnit needs a
+-- declassified unit identity and raises without it, e.g. under the dungeon map restriction); when the model refuses
+-- the unit, SetPortraitTexture shows the 2D portrait (no identity precondition, Blizzard's own frames use it); when
+-- that fails too, the class icon (readable player class) or the neutral glyph. A refusal concerns one unit at one
+-- moment, so nothing is switched off for the session: the next unit change tries the model again.
+-- SetUnit restarts the model's animation, so a full update (frames without unit events get one four times a second)
+-- only sets the model again when the unit is another one. A 2D portrait has no animation and follows every tick.
 
-local UNKNOWN_GAP = 5 -- seconds between two model refreshes while the unit's identity cannot be read
+local UNKNOWN_GAP = 5 -- seconds between two model attempts while the unit's identity cannot be read
+local LOG_LIMIT = 3   -- logged failures per kind; the diagnostics page needs a hint, not a flood
 
 local ATLAS = {}
 for _, class in ipairs({ "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROGUE", "MAGE", "WARLOCK", "HUNTER" }) do
     ATLAS[class] = "classicon-" .. class:lower() -- GetClassAtlas(className) of Blizzard_SharedXML
 end
 
-local function modelUnit(model, unit)
-    return model:SetUnit(unit)
+local logged = { model = 0, face = 0 }
+
+local function logFailure(kind, err)
+    if logged[kind] < LOG_LIMIT then
+        logged[kind] = logged[kind] + 1
+        C.LogFailure("uf.portrait." .. kind, err)
+    end
 end
 
-local function showModel(frame, wantModel)
-    local model, icon = frame.zuiPortraitModel, frame.zuiPortraitIcon
+-- Exactly one of model, 2D portrait and icon is visible.
+local function setMode(frame, mode)
+    frame.zuiPortraitMode = mode
+    local model, face = frame.zuiPortraitModel, frame.zuiPortraitFace
     if model then
-        model:SetShown(wantModel)
+        model:SetShown(mode == "model")
     end
-    icon:SetShown(not wantModel)
+    if face then
+        face:SetShown(mode == "face")
+    end
+    frame.zuiPortraitIcon:SetShown(mode == "icon")
+end
+
+-- Comparisons with "player" and "target" stay readable where a third token's identity is restricted: a frame token
+-- that is one of them is read through that token.
+local function source(unit)
+    if unit == "player" or unit == "target" then
+        return unit
+    end
+    for _, other in ipairs({ "player", "target" }) do
+        local same = UnitIsUnit(unit, other)
+        if not secret(same) and same == true then
+            return other
+        end
+    end
+    return unit
 end
 
 local function classIcon(frame, unit)
     local icon = frame.zuiPortraitIcon
     local _, class = UnitClass(unit)
+    local isPlayer = UnitIsPlayer(unit)
     local key = "neutral"
-    if not secret(class) and class and UnitIsPlayer(unit) and ATLAS[class] then
+    if not secret(class) and not secret(isPlayer) and class and isPlayer and ATLAS[class] then
         key = class
     end
     if key ~= frame.zuiPortraitKey then
@@ -52,32 +83,87 @@ local function createModel(frame)
     local model = CreateFrame("PlayerModel", nil, frame.zuiPortrait)
     model:SetAllPoints(frame.zuiPortrait)
     model:SetFrameLevel(frame.zuiPortrait:GetFrameLevel() + 1)
-    C.guard("uf.portrait.model", model.SetPortraitZoom, model, 1)
+    pcall(model.SetPortraitZoom, model, 1)
     frame.zuiPortraitModel = model
     return model
 end
 
+local function trySetModel(frame, unit)
+    local model = frame.zuiPortraitModel
+    if not model then
+        local ok, made = pcall(createModel, frame)
+        if not ok then
+            logFailure("model", made)
+            return false
+        end
+        model = made
+    end
+    local ok, res = pcall(model.SetUnit, model, unit)
+    if not ok then
+        logFailure("model", res)
+    end
+    return ok and res == true
+end
+
+local function trySetFace(frame, unit)
+    local face = frame.zuiPortraitFace
+    if not face or not SetPortraitTexture then
+        return false
+    end
+    -- no round mask: the portrait box is square
+    local ok, err = pcall(SetPortraitTexture, face, unit, true)
+    if not ok then
+        logFailure("face", err)
+    end
+    return ok
+end
+
 -- The readable identity of the unit, or nil.
 local function identity(unit)
-    local guid = C.guard("uf.portrait.guid", UnitGUID, unit)
-    if guid == nil or secret(guid) then
+    local ok, guid = pcall(UnitGUID, unit)
+    if not ok or guid == nil or secret(guid) then
         return nil
     end
     return guid
 end
 
-local function refreshModel(frame)
+-- Whether the unit is "player" / "target" as a two-character string, nil while one answer is secret.
+local function signature(unit)
+    local parts = ""
+    for _, other in ipairs({ "player", "target" }) do
+        local same = UnitIsUnit(unit, other)
+        if secret(same) then
+            return nil
+        end
+        parts = parts .. (same == true and "1" or "0")
+    end
+    return parts
+end
+
+-- tryModel false: the 3D model is not set again (only the 2D portrait is refreshed).
+local function refresh(frame, tryModel)
+    local unit = source(frame.unit)
+    frame.zuiPortraitGuid, frame.zuiPortraitSrc = identity(unit), unit
+    if tryModel then
+        frame.zuiPortraitAt, frame.zuiPortraitSig = GetTime(), signature(frame.unit)
+        if trySetModel(frame, unit) then
+            setMode(frame, "model")
+            return
+        end
+    end
+    if trySetFace(frame, unit) then
+        setMode(frame, "face")
+        return
+    end
+    setMode(frame, "icon")
+    classIcon(frame, unit)
+end
+
+local function onEvent(frame)
     if frame.zuiPortraitStyle ~= "model" or not frame.zuiPortraitModelOn then
         return
     end
-    local model = frame.zuiPortraitModel or createModel(frame)
-    frame.zuiPortraitGuid, frame.zuiPortraitAt = identity(frame.unit), GetTime()
-    if C.guard("uf.portrait.model", modelUnit, model, frame.unit) == true then
-        showModel(frame, true)
-    else
-        showModel(frame, false)
-        classIcon(frame, frame.unit)
-    end
+    refresh(frame, true)
 end
 
 local function full(frame)
@@ -85,29 +171,49 @@ local function full(frame)
     if style == "none" then
         return
     end
-    classIcon(frame, frame.unit)
+    local unit = source(frame.unit)
+    classIcon(frame, unit)
     frame.zuiPortraitModelOn = style == "model"
-    if style == "model" then
-        local model = frame.zuiPortraitModel
-        if model and model:IsShown() then
-            local guid = identity(frame.unit)
-            if guid then
-                if guid == frame.zuiPortraitGuid then
-                    return -- the same unit: the running animation is left alone
-                end
-            elseif frame.zuiPortraitAt and GetTime() - frame.zuiPortraitAt < UNKNOWN_GAP then
+    if style ~= "model" then
+        setMode(frame, "icon")
+        return
+    end
+    local mode, guid = frame.zuiPortraitMode, identity(unit)
+    local same = guid ~= nil and guid == frame.zuiPortraitGuid and unit == frame.zuiPortraitSrc
+    if mode == "model" then
+        if same then
+            return -- the same unit: the running animation is left alone
+        end
+        if not guid and unit == frame.zuiPortraitSrc then
+            -- no readable identity: a changed signature or the gap makes a new attempt
+            local sig = signature(frame.unit)
+            if sig and sig == frame.zuiPortraitSig then
+                return
+            end
+            if not sig and frame.zuiPortraitAt and GetTime() - frame.zuiPortraitAt < UNKNOWN_GAP then
                 return
             end
         end
-        refreshModel(frame)
+        refresh(frame, true)
+    elseif mode == "face" then
+        if same then
+            return -- the model refused this unit; the next unit change tries it again
+        end
+        local tryModel = guid ~= nil or unit ~= frame.zuiPortraitSrc
+        if not tryModel then
+            local sig = signature(frame.unit)
+            tryModel = (sig ~= nil and sig ~= frame.zuiPortraitSig)
+                or not frame.zuiPortraitAt or GetTime() - frame.zuiPortraitAt >= UNKNOWN_GAP
+        end
+        refresh(frame, tryModel)
     else
-        showModel(frame, false)
+        refresh(frame, true)
     end
 end
 
 UF.Element("portrait", {
     events = { "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" },
-    on = { UNIT_PORTRAIT_UPDATE = refreshModel, UNIT_MODEL_CHANGED = refreshModel },
+    on = { UNIT_PORTRAIT_UPDATE = onEvent, UNIT_MODEL_CHANGED = onEvent },
     Update = full,
 
     Enabled = function(frame)
@@ -121,17 +227,25 @@ UF.Element("portrait", {
         local icon = box:CreateTexture(nil, "ARTWORK")
         icon:SetPoint("TOPLEFT", box, "TOPLEFT", px(1), -px(1))
         icon:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -px(1), px(1))
-        frame.zuiPortrait, frame.zuiPortraitIcon = box, icon
+        local face = box:CreateTexture(nil, "ARTWORK")
+        face:SetPoint("TOPLEFT", box, "TOPLEFT", px(1), -px(1))
+        face:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -px(1), px(1))
+        face:Hide()
+        frame.zuiPortrait, frame.zuiPortraitIcon, frame.zuiPortraitFace = box, icon, face
     end,
 
     Style = function(frame)
         local style = UF.PortraitStyle(frame)
         frame.zuiPortraitStyle = style
         frame.zuiPortraitKey = nil
-        frame.zuiPortraitGuid, frame.zuiPortraitAt = nil, nil
+        frame.zuiPortraitGuid, frame.zuiPortraitAt, frame.zuiPortraitSrc, frame.zuiPortraitSig = nil, nil, nil, nil
+        frame.zuiPortraitMode = nil
         frame.zuiPortrait:SetShown(style ~= "none")
-        if frame.zuiPortraitModel and style ~= "model" then
-            frame.zuiPortraitModel:Hide()
+        if style ~= "model" then
+            if frame.zuiPortraitModel then
+                frame.zuiPortraitModel:Hide()
+            end
+            frame.zuiPortraitFace:Hide()
         end
     end,
 
@@ -149,7 +263,7 @@ UF.Element("portrait", {
         if frame.zuiPortraitStyle == "none" then
             return
         end
-        showModel(frame, false)
+        setMode(frame, "icon")
         frame.zuiPortraitKey = nil
         if fake.class and ATLAS[fake.class] and not fake.hostile then
             frame.zuiPortraitKey = fake.class
