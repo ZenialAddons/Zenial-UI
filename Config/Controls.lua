@@ -8,10 +8,11 @@ local C, E, D, DB, L, Anim = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Anim
 -- switch, select box and button the system pages share), ControlsInput.lua slider and input, ControlsPickers.lua
 -- the list popup and colour.
 local Controls = { classes = {}, free = {}, all = {}, serial = 0, restyleCount = 0, suspended = false, stale = false,
-    ROW_H = 60, HEADER_H = 40, TEXT_H = 52, PAD = 12 }
+    ROW_H = 60, COMPACT_H = 40, HEADER_H = 40, TEXT_H = 52, PAD = 12 }
 ns.Controls = Controls
 
 local ROW_H, HEADER_H, TEXT_H, PAD = Controls.ROW_H, Controls.HEADER_H, Controls.TEXT_H, Controls.PAD
+local COMPACT_H = Controls.COMPACT_H
 local RESET_W = 18
 
 local Control = {}
@@ -174,6 +175,7 @@ local function build(kind, parent)
     local c = setmetatable({ frame = frame, kind = kind, class = cls, id = Controls.serial, texts = {},
         key = "zuiCfg" .. Controls.serial }, Control)
     frame:SetHeight(cls.height or ROW_H)
+    c.height = cls.height or ROW_H
     if not cls.bare then
         frame:EnableMouse(true)
         c.hl = frame:CreateTexture(nil, "BACKGROUND")
@@ -338,6 +340,33 @@ function Control:UpdateNote()
     self.noteText = text
 end
 
+-- A setting without a description is a lower row with the label on the centre line: a description is there to
+-- say what the label cannot, not to fill the row. Classes with their own height keep it.
+function Control:SetCompact(compact)
+    if (self.class.height or ROW_H) ~= ROW_H then
+        compact = false
+    end
+    if compact == self.compact then
+        return
+    end
+    self.compact = compact
+    local frame, label, note = self.frame, self.label, self.note
+    self.height = compact and COMPACT_H or ROW_H
+    frame:SetHeight(self.height)
+    self.desc:SetShown(not compact)
+    label:ClearAllPoints()
+    note:ClearAllPoints()
+    if compact then
+        note:SetPoint("RIGHT", self.zone, "LEFT", 0, 0)
+        label:SetPoint("LEFT", frame, "LEFT", PAD, 0)
+        label:SetPoint("RIGHT", note, "LEFT", -8, 0)
+    else
+        note:SetPoint("TOPRIGHT", self.zone, "TOPLEFT", 0, -PAD)
+        label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD + 1)
+        label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
+    end
+end
+
 -- Re-reads value, state and texts. Returns true when the control is hidden by its `hidden` function.
 function Control:Refresh()
     local def = self.def
@@ -350,7 +379,9 @@ function Control:Refresh()
     self.hiddenNow = type(def.hidden) == "function" and def.hidden() == true or false
     if self.label then
         self.label:SetText(resolve(def.label))
-        self.desc:SetText(resolve(def.desc))
+        local desc = resolve(def.desc)
+        self.desc:SetText(desc or "")
+        self:SetCompact(desc == nil or desc == "")
         self:UpdateNote()
         self.frame:SetAlpha(self.disabled and 0.5 or 1)
     end

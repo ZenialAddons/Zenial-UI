@@ -47,9 +47,6 @@ local function validate(ctl, where, allowFunction)
     if not present(ctl.label, allowFunction) then
         error(where .. ": " .. kind .. " " .. name .. " has no label", 3)
     end
-    if not present(ctl.desc, allowFunction) then
-        error(where .. ": " .. kind .. " " .. name .. " has no description", 3)
-    end
     if PATH_TYPES[kind] and not ctl.path and not (ctl.get and ctl.set) then
         error(where .. ": " .. kind .. " " .. name .. " needs a path or get and set", 3)
     end

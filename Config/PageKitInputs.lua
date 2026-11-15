@@ -314,6 +314,7 @@ function Setting:Set(def)
         end
     end
     c:Bind(cdef)
+    self.frame.zuiFlat = c.height -- a setting without a description is the lower row
     self.title, self.sub = c.label, c.desc
     self.select = kind == "select" and { frame = c.input, text = c.valueText, control = c } or nil
     self.switch = kind == "toggle" and c or nil

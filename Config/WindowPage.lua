@@ -142,7 +142,7 @@ function Config.Layout()
             f:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -y)
             f:Show()
             c.y = y
-            y = y + Controls.Height(c.kind)
+            y = y + (c.height or Controls.Height(c.kind))
         end
     end
     W.scroll:SetContentHeight(y + 20)
@@ -433,7 +433,7 @@ function Controls.OnTab(c, backwards)
         nextIndex = at == #fields and 1 or at + 1
     end
     local target = fields[nextIndex]
-    local top, bottom = target.y or 0, (target.y or 0) + Controls.Height(target.kind)
+    local top, bottom = target.y or 0, (target.y or 0) + (target.height or Controls.Height(target.kind))
     local scroll = W.scroll
     if top < scroll:GetScroll() then
         scroll:SetScroll(top - 8)
