@@ -157,9 +157,11 @@ local function helpfulAuras()
     if C.inCombat() then
         return nil
     end
+    -- measured in the game: HasSecretRestrictions is true everywhere, even at rest; whether auras can be read is
+    -- what ShouldAurasBeSecret says (false at rest, also in a dungeon)
     local secrets = _G.C_Secrets
-    if type(secrets) == "table" and type(secrets.HasSecretRestrictions) == "function"
-        and C.call(secrets.HasSecretRestrictions) ~= false then
+    if type(secrets) == "table" and type(secrets.ShouldAurasBeSecret) == "function"
+        and C.call(secrets.ShouldAurasBeSecret) ~= false then
         return nil
     end
     local api = _G.C_UnitAuras
