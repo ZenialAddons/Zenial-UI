@@ -200,6 +200,7 @@ Modules\DotForecast\Learn.lua
 Modules\DotForecast\Cast.lua
 Modules\DotForecast\Widget.lua
 Modules\DotForecast\Module.lua
+Modules\DotForecast\Pages.lua
 Modules\Skins\Kit.lua
 Modules\Chat\Defaults.lua
 Modules\Chat\Style.lua

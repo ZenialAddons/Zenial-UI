@@ -1418,6 +1418,65 @@ local function ctxTracked(r)
     r:put("P-36.failed", T.failed == true)
 end
 
+-- Group P-37: the DoT forecast (counters of the service, secrecy classes of the APIs it reads, the damage meter)
+local DOT_KEYS = { "sent", "sentTarget", "applied", "noTarget", "guidPlain", "guidSecret", "tokenBound", "parsed",
+    "parseFail", "descEmpty", "combat", "combatActionSecret", "combatSchoolSecret", "avoided" }
+-- { stats key, probe key }
+local DOT_NESTED = { { "meterTries", "meter.tries" }, { "meterOk", "meter.ok" }, { "meterSecret", "meter.secret" },
+    { "meterMissing", "meter.missing" }, { "samples", "meter.samples" }, { "rejected", "meter.rejected" },
+    { "widgetCreated", "widget.created" }, { "widgetFailed", "widget.failed" } }
+
+local function ctxDots(r)
+    local Dots = ns.Dots
+    local stats = Dots and Dots.stats
+    if type(stats) ~= "table" then
+        return r:put("P-37.state", "nomodule")
+    end
+    r:put("P-37.state", Dots.Active and Dots.Active() and "active" or "off")
+    for i = 1, #DOT_KEYS do
+        r:put("P-37." .. DOT_KEYS[i], capped(stats[DOT_KEYS[i]]))
+    end
+    for i = 1, #DOT_NESTED do
+        r:put("P-37." .. DOT_NESTED[i][2], capped(stats[DOT_NESTED[i][1]]))
+    end
+    local learn = Dots.Learn
+    if type(learn) == "table" and type(learn.Stats) == "function" then
+        local ok, info = pcall(learn.Stats)
+        r:put("P-37.learn.records", ok and type(info) == "table" and capped(info.records) or errValue(info))
+    else
+        r:put("P-37.learn.records", "missing")
+    end
+
+    local available = resolve("C_DamageMeter.IsDamageMeterAvailable")
+    if type(available) ~= "function" then
+        r:put("P-37.meter.available", "missing")
+    else
+        local ok, value = pcall(available)
+        if not ok then
+            r:put("P-37.meter.available", errValue(value))
+        elseif type(value) == "boolean" then
+            r:put("P-37.meter.available", value)
+        else
+            r:put("P-37.meter.available", sec(value))
+        end
+    end
+
+    r:secOf("P-37.api.comboPoints", 1, GetComboPoints, "player", "target")
+    r:secOf("P-37.api.spellPower", 1, GetSpellBonusDamage, 6)
+    r:secOf("P-37.api.attackPower", 1, UnitAttackPower, "player")
+    r:secOf("P-37.api.spellCrit", 1, GetSpellCritChance, 6)
+    r:secOf("P-37.api.channel", 1, UnitChannelInfo, "player")
+    r:secOf("P-37.api.targetGuid", 1, UnitGUID, "target")
+    r:put("P-37.api.tokenFromGuid", type(UnitTokenFromGUID) == "function")
+    local plate = resolve("C_NamePlate.GetNamePlateForUnit")
+    if type(plate) ~= "function" then
+        r:put("P-37.api.plateForTarget", "missing")
+    else
+        local ok, frame = pcall(plate, "target")
+        r:put("P-37.api.plateForTarget", not ok and "error" or (frame == nil and "nil" or "frame"))
+    end
+end
+
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }
 
 function Checks.NotifyContext(r)
@@ -1443,6 +1502,7 @@ function Checks.NotifyContext(r)
     r:group("P-34", ctxHitCounters)
     r:group("P-35", ctxResetCounters)
     r:group("P-36", ctxTracked)
+    r:group("P-37", ctxDots)
 end
 
 function Checks.Context(r)
