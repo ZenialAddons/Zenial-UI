@@ -276,14 +276,17 @@ local function readMeter()
         end
     end
     local guid = call(UnitGUID, "player")
-    if guid == nil then
-        return "missing"
-    end
     if C.secret(guid) then
         return "secret"
     end
+    if guid == nil then
+        return "missing"
+    end
     local data = call(api.GetCombatSessionSourceFromType, Enum.DamageMeterSessionType.Current,
         Enum.DamageMeterType.DamageDone, guid)
+    if C.secret(data) then
+        return "secret"
+    end
     if data == nil then
         return "missing"
     end
@@ -291,6 +294,9 @@ local function readMeter()
         return "secret"
     end
     local spells = data.combatSpells
+    if C.secret(spells) then
+        return "secret"
+    end
     if spells == nil then
         return "missing"
     end

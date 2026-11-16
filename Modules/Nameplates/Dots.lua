@@ -17,14 +17,18 @@ end
 -- The plate is bound to a unit: remember its guid when it is readable (the entry follows the guid across plates).
 function NP.DotBind(P)
     local Dots = widgetApi()
-    P.dotGuid = Dots and P.hostile and Dots.Guid(P.unit) or nil
+    -- false: known to be unreadable, Dots.For does not look it up again on every message
+    P.dotGuid = nil
+    if Dots and P.hostile then
+        P.dotGuid = Dots.Guid(P.unit) or false
+    end
     NP.DotUpdate(P)
 end
 
 local function create(P, W)
     local level = P:GetFrameLevel()
     -- the strips lie above the bar fill (level + 1) and below the border (+ 5); the kill mark above the target highlight (+ 15)
-    local w = W.New(P, P.bar, { place = "right", level = level, iconLevel = level + 16 })
+    local w = W.New(P, P.bar, { place = "right", kind = "plate", level = level, iconLevel = level + 16 })
     if w then
         local db = NP.M.db
         W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
@@ -51,6 +55,9 @@ function NP.DotUpdate(P)
         entry = nil
     end
     local w = P.dotW
+    if entry and w and w.on and w.entry == entry and w.ver == entry.ver and w.styleVer == W.version then
+        return -- nothing changed; the health events keep the limits current
+    end
     if entry then
         w = w or create(P, W)
         if w then

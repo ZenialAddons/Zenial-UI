@@ -409,11 +409,24 @@ function Spells.Parse(text, default)
 end
 
 -- Weight of tick i: a ramping DoT (Curse of Agony) deals half in the first third, normal in the second, one and a half in the last.
+-- The weights are scaled so that all ticks of a run sum to exactly `ticks`, also when 3 does not divide the tick count.
+local weightScale = {}
+
+local function scaleFor(ticks)
+    local sum = 0
+    for i = 1, ticks do
+        sum = sum + ceil(i * 3 / ticks) * 0.5
+    end
+    local scale = ticks / sum
+    weightScale[ticks] = scale
+    return scale
+end
+
 function Spells.Weight(ramp, i, ticks)
     if not ramp then
         return 1
     end
-    return ceil(i * 3 / ticks) * 0.5
+    return ceil(i * 3 / ticks) * 0.5 * (weightScale[ticks] or scaleFor(ticks))
 end
 
 -- What a dot still deals after `now`: ticks at start + i * interval, each later than now and not after the end.
@@ -467,7 +480,8 @@ local SPECIAL = {
 local IGNORE = { 16914, 10, 2120, 5143, 5740, 1949, 1510, 26573, 13813, 13795, 19386, 5138, 755 }
 
 local byName
-local cache, empty = {}, {}
+local cache, empty, emptyAt = {}, {}, {}
+local GetTime = GetTime
 local MAX_EMPTY = 3
 
 local function buildNames()
@@ -508,10 +522,15 @@ local function resolve(id)
     if type(text) ~= "string" or C.secret(text) or text == "" then
         STATS.descEmpty = STATS.descEmpty + 1
         -- a description that stays empty (auto shot and the like) is given up after a few casts, until Wipe
-        local count = (empty[id] or 0) + 1
-        empty[id] = count
-        if count >= MAX_EMPTY then
-            cache[id] = false
+        -- SENT and SUCCEEDED ask within the same moment: one answer per second counts
+        local now = GetTime()
+        if not emptyAt[id] or now - emptyAt[id] >= 1 then
+            emptyAt[id] = now
+            local count = (empty[id] or 0) + 1
+            empty[id] = count
+            if count >= MAX_EMPTY then
+                cache[id] = false
+            end
         end
         if type(C_Spell.RequestLoadSpellData) == "function" then
             C.call(C_Spell.RequestLoadSpellData, id)
@@ -548,12 +567,21 @@ function Spells.Info(id)
     return resolve(id)
 end
 
+-- The text of a spell arrived late (SPELL_TEXT_UPDATE): its empty answers and a negative entry are forgotten.
+function Spells.Forget(id)
+    empty[id], emptyAt[id] = nil, nil
+    if cache[id] == false then
+        cache[id] = nil
+    end
+end
+
 function Spells.Wipe()
     for id in pairs(cache) do
         cache[id] = nil
     end
     for id in pairs(empty) do
         empty[id] = nil
+        emptyAt[id] = nil
     end
     byName = nil
 end

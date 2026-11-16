@@ -75,7 +75,7 @@ local function newSide(parent, x, y, width, height, place, caption)
     D.barColor(bar, D.tint(D.color("danger")))
     D.setBar(bar, MAX, MAX)
     side.bar = bar
-    local w = W.New(parent, bar, { place = place })
+    local w = W.New(parent, bar, { place = place, kind = "stage" })
     if w then
         W.Size(w, width, height)
         W.Style(w)

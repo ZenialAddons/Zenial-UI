@@ -40,7 +40,7 @@ local function widgetOf(frame)
     if not W or not frame.zuiHealth then
         return nil
     end
-    w = W.New(frame, frame.zuiHealth, { place = "top", textParent = UF.TextLayer(frame),
+    w = W.New(frame, frame.zuiHealth, { place = "top", kind = "unit", textParent = UF.TextLayer(frame),
         iconLevel = UF.TextLayer(frame):GetFrameLevel() + 1 })
     if w then
         Widget = W

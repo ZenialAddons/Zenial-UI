@@ -97,15 +97,30 @@ local TOKEN_EVENTS = { { "PLAYER_TARGET_CHANGED", nil }, { "PLAYER_FOCUS_CHANGED
     { "NAME_PLATE_UNIT_ADDED", nil }, { "NAME_PLATE_UNIT_REMOVED", nil } }
 
 local function onTarget()
+    Cast.ClearToken("target")
     Tracker.Unbind("target")
 end
 
 local function onFocus()
+    Cast.ClearToken("focus")
     Tracker.Unbind("focus")
+end
+
+local function onSpellText(_, spellID)
+    spellID = C.plain(spellID)
+    if type(spellID) == "number" then
+        Spells.Forget(spellID)
+    end
+end
+
+-- The spell book changed: the cache is made again, but not in the middle of a fight.
+local function onSpells()
+    E.AfterCombat("dots.spells", Spells.Wipe)
 end
 
 local function onPlate(_, token)
     if type(token) == "string" and not C.secret(token) then
+        Cast.ClearToken(token)
         Tracker.Unbind(token)
     end
 end
@@ -137,7 +152,8 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
     self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
     self:On("PLAYER_ENTERING_WORLD", onWorld)
-    self:On("SPELLS_CHANGED", Spells.Wipe)
+    self:On("SPELLS_CHANGED", onSpells)
+    self:On("SPELL_TEXT_UPDATE", onSpellText)
     self:On("PLAYER_EQUIPMENT_CHANGED", onEquipment)
     if not C.fighting() then
         Learn.RefreshPower()

@@ -14,7 +14,13 @@ local W = { version = 1 }
 Dots.Widget = W
 
 local STATS = Dots.stats
-local KEY_CREATE, KEY_FILL, KEY_STYLE = "dots.widget.create", "dots.widget.fill", "dots.widget.style"
+-- One breaker key per host kind: three failures of a plate widget must not switch off the target frame.
+local KEYS = {
+    unit = { create = "dots.widget.create.unit", fill = "dots.widget.fill.unit", style = "dots.widget.style.unit" },
+    plate = { create = "dots.widget.create.plate", fill = "dots.widget.fill.plate", style = "dots.widget.style.plate" },
+    stage = { create = "dots.widget.create.stage", fill = "dots.widget.fill.stage", style = "dots.widget.style.stage" },
+}
+local broken = C.broken
 local FLAT = "Interface\\Buttons\\WHITE8X8"
 local MAX_SEG = 4
 
@@ -137,7 +143,8 @@ local function create(host, bar, opts)
     opts = opts or {}
     local level = opts.level or (bar:GetFrameLevel() + 1)
     local iconLevel = opts.iconLevel or (level + 10)
-    local w = { host = host, bar = bar, place = opts.place == "right" and "right" or "top", seg = {}, segV = { 0, 0, 0, 0 },
+    local keys = KEYS[opts.kind] or KEYS.unit
+    local w = { host = host, bar = bar, keys = keys, place = opts.place == "right" and "right" or "top", seg = {}, segV = { 0, 0, 0, 0 },
         nSeg = 0, killOn = false, kv = 0, on = false }
     local clip = CreateFrame("Frame", nil, host)
     clip:SetAllPoints(bar)
@@ -192,11 +199,16 @@ local function create(host, bar, opts)
 end
 
 -- Returns the widget, or nil when it cannot be made (the display then stays off).
+-- opts.kind: "unit" (default), "plate" or "stage" selects the breaker keys.
 function W.New(host, bar, opts)
-    local w = C.guard(KEY_CREATE, create, host, bar, opts)
+    local keys = KEYS[opts and opts.kind] or KEYS.unit
+    local w
+    if not broken[keys.create] then
+        w = C.guard(keys.create, create, host, bar, opts)
+    end
     if w then
         STATS.widgetCreated = STATS.widgetCreated + 1
-    else
+    elseif not broken[keys.create] then
         STATS.widgetFailed = STATS.widgetFailed + 1
     end
     return w
@@ -221,7 +233,13 @@ function W.Style(w)
     if w.styleVer == W.version then
         return
     end
-    if C.guard(KEY_STYLE, applyStyle, w) ~= true then
+    local key = w.keys.style
+    if broken[key] then
+        W.Hide(w)
+        return
+    end
+    if C.guard(key, applyStyle, w) ~= true then
+        STATS.widgetFailed = STATS.widgetFailed + 1
         W.Hide(w)
     end
 end
@@ -334,22 +352,22 @@ end
 
 -- Fills everything from the entry and the (secret) health of the unit and shows it.
 function W.Show(w, unit, entry)
-    if not entry then
+    if not entry or broken[w.keys.fill] then
         W.Hide(w)
         return
     end
-    if C.guard(KEY_FILL, showUnit, w, unit, entry) ~= true then
+    if C.guard(w.keys.fill, showUnit, w, unit, entry) ~= true then
         failed(w)
     end
 end
 
 -- The same with plain numbers, for the layout editor and the settings page.
 function W.Preview(w, health, maxHealth, entry)
-    if not entry then
+    if not entry or broken[w.keys.fill] then
         W.Hide(w)
         return
     end
-    if C.guard(KEY_FILL, showCore, w, health, maxHealth, entry) ~= true then
+    if C.guard(w.keys.fill, showCore, w, health, maxHealth, entry) ~= true then
         failed(w)
     end
 end
@@ -360,7 +378,11 @@ local function healthLimits(w, unit)
 end
 
 function W.Health(w, unit)
-    if C.guard(KEY_FILL, healthLimits, w, unit) ~= true then
+    if broken[w.keys.fill] then
+        W.Hide(w)
+        return
+    end
+    if C.guard(w.keys.fill, healthLimits, w, unit) ~= true then
         failed(w)
     end
 end

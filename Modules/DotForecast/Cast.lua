@@ -30,7 +30,48 @@ local AVOID_PHYSICAL = { RESIST = true, IMMUNE = true, EVADE = true, REFLECT = t
 local slots, slotNext = {}, 1
 for i = 1, 4 do
     slots[i] = { cast = false, spell = 0, unit = false, guid = false, plate = false, cp = 0, isPlayer = false,
-        time = -100, used = false }
+        time = -100, used = false, pending = false }
+end
+
+-- A slot without readable guid is a pending use of unit tokens until its cast ends: the token events are registered meanwhile.
+local nPending = 0
+
+local function setPending(slot, on)
+    if slot.pending ~= on then
+        slot.pending = on
+        nPending = nPending + (on and 1 or -1)
+        Tracker.SetPending(nPending)
+    end
+end
+
+-- A token stopped meaning its unit (target or focus changed, a plate was removed or reused): no pending cast may use it.
+function Cast.ClearToken(token)
+    if nPending == 0 then
+        return
+    end
+    for i = 1, 4 do
+        local s = slots[i]
+        if s.pending then
+            if s.unit == token then
+                s.unit = false
+            end
+            if s.plate == token then
+                s.plate = false
+            end
+            if not s.unit and not s.plate then
+                setPending(s, false)
+            end
+        end
+    end
+end
+
+local function sweep(now)
+    for i = 1, 4 do
+        local s = slots[i]
+        if s.pending and now - s.time > SLOT_STALE then
+            setPending(s, false)
+        end
+    end
 end
 
 -- Avoid window ---------------------------------------------------------------------------------------------------------
@@ -39,7 +80,8 @@ local avoidFrame, avoidOn
 
 -- UNIT_COMBAT for the tokens of the newest cast target, until no dot is unconfirmed.
 function Cast.Watch(slot)
-    if avoidFrame and C.unitEvent(avoidFrame, "UNIT_COMBAT", slot.unit or nil, slot.plate or nil) then
+    local first = slot.unit or slot.plate
+    if avoidFrame and first and C.unitEvent(avoidFrame, "UNIT_COMBAT", first, slot.unit and slot.plate or nil) then
         avoidOn = true
     end
 end
@@ -152,6 +194,7 @@ local function onSent(targetName, castGUID, spellID)
     STATS.sentTarget = STATS.sentTarget + 1
     local slot = slots[slotNext]
     slotNext = slotNext % 4 + 1
+    setPending(slot, false)
     local guid = Dots.Guid(unit)
     if guid then
         STATS.guidPlain = STATS.guidPlain + 1
@@ -166,6 +209,9 @@ local function onSent(targetName, castGUID, spellID)
     slot.cp = info.finisher and comboPoints(unit) or 0
     slot.isPlayer = plain(UnitIsPlayer(unit)) == true
     slot.time = GetTime()
+    if not guid and (unit == "target" or unit == "focus" or slot.plate) then
+        setPending(slot, true)
+    end
 end
 
 local function findSlot(castGUID, spellID, now, includeUsed)
@@ -201,7 +247,11 @@ local function onSucceeded(castGUID, spellID)
         Dots.Learn.Dirty(spellID)
         return
     end
-    if info.channel or channeling(info) then
+    if info.channel then
+        return
+    end
+    setPending(slot, false)
+    if channeling(info) then
         return
     end
     slot.used = true
@@ -224,6 +274,9 @@ local function onChannelStart(castGUID, spellID)
     end
     local now = GetTime()
     local slot = findSlot(plain(castGUID), spellID, now, true)
+    if slot then
+        setPending(slot, false)
+    end
     if info.channel then
         if slot then
             local start, expires = channelTimes(info.duration, now)
@@ -249,6 +302,7 @@ local function forget(castGUID, spellID)
     for i = 1, 4 do
         local s = slots[i]
         if s.spell == spellID and not s.used and (not castGUID or s.cast == castGUID) then
+            setPending(s, false)
             s.spell, s.time = 0, -100
         end
     end
@@ -256,6 +310,9 @@ end
 
 -- Handler of the cast frame (E.UnitEvents): (frame, event, unit, ...). SENT carries the target name first.
 function Cast.OnCast(_, event, _, a, b, c)
+    if nPending > 0 then
+        sweep(GetTime())
+    end
     if event == "UNIT_SPELLCAST_SENT" then
         local spellID = plain(c)
         if type(spellID) == "number" then
@@ -284,6 +341,7 @@ end
 function Cast.Reset()
     for i = 1, 4 do
         slots[i].spell, slots[i].time = 0, -100
+        setPending(slots[i], false)
     end
     Cast.Unwatch()
 end

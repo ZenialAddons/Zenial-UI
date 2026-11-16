@@ -1475,6 +1475,26 @@ local function ctxDots(r)
         local ok, frame = pcall(plate, "target")
         r:put("P-37.api.plateForTarget", not ok and "error" or (frame == nil and "nil" or "frame"))
     end
+    -- whether the kill bar of the target frame (anchored to the secret health) reports a secret anchor
+    local UF = ns.UF
+    local okFrame, frame = false, nil
+    if type(UF) == "table" and type(UF.Frame) == "function" then
+        okFrame, frame = pcall(UF.Frame, "target")
+    end
+    local widget = okFrame and type(frame) == "table" and frame.zuiDotW or nil
+    local kbar = type(widget) == "table" and widget.kbar or nil
+    if type(kbar) ~= "table" or type(kbar.IsAnchoringSecret) ~= "function" then
+        r:put("P-37.widget.anchorSecret", "missing")
+    else
+        local ok, value = pcall(kbar.IsAnchoringSecret, kbar)
+        if not ok then
+            r:put("P-37.widget.anchorSecret", errValue(value))
+        elseif type(value) == "boolean" then
+            r:put("P-37.widget.anchorSecret", value)
+        else
+            r:put("P-37.widget.anchorSecret", sec(value))
+        end
+    end
 end
 
 local EMPTY_VIEWER = { exists = false, cats = {}, spells = {}, essential = {} }

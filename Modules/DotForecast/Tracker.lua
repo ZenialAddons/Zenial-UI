@@ -31,7 +31,7 @@ local factor = 0.9
 local notify
 local channelEntry, channelDot
 local lastUnconfirmed = 0
-local nBound, bindHook = 0, nil
+local nBound, nPending, needOn, bindHook = 0, 0, false, nil
 
 local function round(v)
     return floor(v + 0.5)
@@ -60,7 +60,9 @@ function Dots.For(unit, guid)
     if entry then
         return entry
     end
-    guid = guid or Dots.Guid(unit)
+    if guid == nil then -- false means "known unreadable": no lookup
+        guid = Dots.Guid(unit)
+    end
     if guid then
         entry = byGuid[guid]
         if entry then
@@ -114,7 +116,7 @@ end
 local function acquireDot()
     local d = table.remove(dotPool) or {}
     d.spell, d.key, d.school, d.start, d.interval, d.ticks, d.expires, d.tick = 0, 0, 1, 0, 1, 1, 0, 0
-    d.ramp, d.channel, d.confirmAt, d.prev, d.accounted, d.baseTick, d.direct = false, false, 0, nil, 0, 0, 0
+    d.ramp, d.channel, d.confirmAt, d.prev, d.accounted, d.baseTick, d.direct, d.name = false, false, 0, nil, 0, 0, 0, nil
     return d
 end
 
@@ -143,23 +145,36 @@ local function removeDotAt(e, i)
     e.n = n - 1
 end
 
+-- The events that unbind tokens are needed while a token is bound or a cast without readable guid waits for its success.
+local function refreshNeed()
+    local need = nBound > 0 or nPending > 0
+    if need ~= needOn then
+        needOn = need
+        if bindHook then
+            bindHook(need)
+        end
+    end
+end
+
+-- Number of pending casts without readable guid (Cast.lua).
+function Tracker.SetPending(n)
+    nPending = n
+    refreshNeed()
+end
+
 local function setToken(token, e)
     if byToken[token] == nil then
         nBound = nBound + 1
-        if nBound == 1 and bindHook then
-            bindHook(true)
-        end
     end
     byToken[token] = e
+    refreshNeed()
 end
 
 local function clearToken(token)
     if byToken[token] ~= nil then
         byToken[token] = nil
         nBound = nBound - 1
-        if nBound == 0 and bindHook then
-            bindHook(false)
-        end
+        refreshNeed()
     end
 end
 
@@ -362,6 +377,7 @@ local function avoidDot(e, i, now)
         e.dots[i] = prev
     else
         if prev then
+            closeDot(prev, prev.expires, true)
             freeDot(prev)
         end
         removeDotAt(e, i)
@@ -387,7 +403,7 @@ local function insertDot(e, d)
     local dots = e.dots
     for i = 1, e.n do
         local old = dots[i]
-        if old.spell == d.spell then
+        if old.spell == d.spell or (d.name ~= nil and old.name == d.name) then
             if old.prev then
                 freeDot(old.prev)
                 old.prev = nil
@@ -418,14 +434,14 @@ function Tracker.Apply(info, slot, now)
     end
     local source, cp = info, slot.cp
     if info.finisher then
-        cp = cp > 0 and cp or 1
-        source = info.byCP[cp] or info.byCP[#info.byCP] or info.byCP[1]
+        cp = Dots.FinisherRow(info.byCP, cp)
+        source = info.byCP[cp]
     end
     local d = acquireDot()
     local key = info.id * 100 + (info.finisher and cp * 2 or 0) + (slot.isPlayer and 1 or 0)
     d.spell, d.key, d.school, d.start, d.interval, d.ticks = info.id, key, info.school, now, info.interval, source.ticks
     d.expires, d.ramp, d.baseTick = now + source.duration, info.ramp, source.tick
-    d.direct = info.direct or 0
+    d.direct, d.name = info.direct or 0, info.name
     d.tick = Dots.Learn.Tick(key, source.tick, info.school)
     d.confirmAt = now + (info.projectile and CONFIRM_PROJECTILE or CONFIRM)
     insertDot(e, d)
@@ -442,6 +458,7 @@ function Tracker.ApplyChannel(info, slot, start, expires, now)
     local e = entryFor(slot)
     if not e then
         STATS.noTarget = STATS.noTarget + 1
+        Dots.Learn.Dirty(info.id)
         return
     end
     local d = acquireDot()
@@ -451,7 +468,7 @@ function Tracker.ApplyChannel(info, slot, start, expires, now)
         d.ticks = 1
     end
     d.tick, d.baseTick, d.ramp, d.channel, d.confirmAt = info.tick, info.tick, info.ramp, true, start
-    d.direct = 0
+    d.direct, d.name = 0, info.name
     insertDot(e, d)
     channelEntry, channelDot = e, d
     STATS.applied = STATS.applied + 1

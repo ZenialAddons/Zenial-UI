@@ -74,3 +74,17 @@ function Dots.Sample(samples)
 end
 -- DOT-FORECAST.md 4.2 calls the same function Preview.
 Dots.Preview = Dots.Sample
+
+-- The row of a finisher for `cp` combo points: the highest existing row up to cp, none that low: the lowest row.
+function Dots.FinisherRow(byCP, cp)
+    local best, lowest
+    for k in pairs(byCP) do
+        if k <= cp and (not best or k > best) then
+            best = k
+        end
+        if not lowest or k < lowest then
+            lowest = k
+        end
+    end
+    return best or lowest
+end
