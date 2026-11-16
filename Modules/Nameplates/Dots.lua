@@ -26,9 +26,10 @@ function NP.DotBind(P)
 end
 
 local function create(P, W)
-    local level = P:GetFrameLevel()
-    -- the strips lie above the bar fill (level + 1) and below the border (+ 5); the kill mark above the target highlight (+ 15)
-    local w = W.New(P, P.bar, { place = "right", kind = "plate", level = level, iconLevel = level + 16 })
+    -- The client draws the children of a clipping frame on that frame's own level, so the frame of the strips itself has to lie
+    -- above the bar: the widget's default, one level above the bar (below the border at + 5). The kill mark lies above the
+    -- target highlight (+ 15).
+    local w = W.New(P, P.bar, { place = "right", kind = "plate", iconLevel = P:GetFrameLevel() + 16 })
     if w then
         local db = NP.M.db
         W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
