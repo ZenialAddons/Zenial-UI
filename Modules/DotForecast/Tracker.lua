@@ -1,0 +1,593 @@
+local ADDON, ns = ...
+
+local C, Dots = ns.C, ns.Dots
+
+local type, pairs, next = type, pairs, next
+local floor = math.floor
+local GetTime = GetTime
+local UnitExists, UnitIsDeadOrGhost, UnitGUID, UnitTokenFromGUID = UnitExists, UnitIsDeadOrGhost, UnitGUID, UnitTokenFromGUID
+local plain, call = C.plain, C.call
+
+-- The own DoTs per enemy (DOT-FORECAST.md 4 and 5): entries and dots from a pool, the remembered target of a cast, the window
+-- for avoided casts, the binding of units to entries and the forecast of what the dots still deal.
+local Tracker = {}
+Dots.Tracker = Tracker
+
+local STATS = Dots.stats
+local Spells = Dots.Spells
+local Remaining = Spells.Remaining
+
+local CONFIRM, CONFIRM_PROJECTILE = 0.5, 1.6    -- seconds after the cast in which a miss can still take the dot back
+local CHANNEL_WINDOW = 0.5
+local MAX_DOTS = 16
+
+local BINDABLE = { target = true, focus = true }
+
+local byGuid, byToken = {}, {}
+local list, nList = {}, 0
+local entryPool, dotPool = {}, {}
+local lastNow = 0
+local factor = 0.9
+local notify
+local channelEntry, channelDot
+local lastUnconfirmed = 0
+local nBound, bindHook = 0, nil
+
+local function round(v)
+    return floor(v + 0.5)
+end
+
+local function touch()
+    if notify then
+        notify()
+    end
+end
+
+-- Units and entries ----------------------------------------------------------------------------------------------
+
+function Dots.Guid(unit)
+    local guid = plain(call(UnitGUID, unit))
+    if type(guid) == "string" then
+        return guid
+    end
+end
+
+function Dots.For(unit, guid)
+    if nList == 0 or type(unit) ~= "string" then
+        return nil
+    end
+    local entry = byToken[unit]
+    if entry then
+        return entry
+    end
+    guid = guid or Dots.Guid(unit)
+    if guid then
+        entry = byGuid[guid]
+        if entry then
+            return entry
+        end
+    end
+    if unit == "target" or unit == "focus" then
+        local resolve = Dots.ResolvePlate
+        local token = resolve and resolve(unit)
+        if token then
+            return byToken[token]
+        end
+    end
+    return nil
+end
+
+function Dots.Now()
+    return lastNow
+end
+
+function Tracker.Count()
+    return nList
+end
+
+function Tracker.SetNotify(fn)
+    notify = fn
+end
+
+function Tracker.RefreshSettings()
+    factor = Dots.Caution() == "careful" and 0.9 or 1
+end
+
+local function newEntry()
+    return { guid = nil, tokens = {}, nTokens = 0, dots = {}, n = 0, total = 0, kill = 0, parts = { 0, 0, 0, 0 },
+        schools = { 0, 0, 0, 0 }, nParts = 0, ver = 0, isPlayer = false, idx = 0 }
+end
+
+local function acquireEntry()
+    local e = table.remove(entryPool) or newEntry()
+    e.guid, e.nTokens, e.n, e.total, e.kill, e.nParts, e.isPlayer = nil, 0, 0, 0, 0, 0, false
+    for i = 1, 4 do
+        e.parts[i], e.schools[i] = 0, 0
+    end
+    e.ver = e.ver + 1
+    nList = nList + 1
+    list[nList] = e
+    e.idx = nList
+    return e
+end
+
+local function acquireDot()
+    local d = table.remove(dotPool) or {}
+    d.spell, d.key, d.school, d.start, d.interval, d.ticks, d.expires, d.tick = 0, 0, 1, 0, 1, 1, 0, 0
+    d.ramp, d.channel, d.confirmAt, d.prev, d.accounted, d.baseTick, d.direct = false, false, 0, nil, 0, 0, 0
+    return d
+end
+
+local function freeDot(d)
+    if d == channelDot then
+        channelEntry, channelDot = nil, nil
+    end
+    local prev = d.prev
+    d.prev = nil
+    if prev then
+        freeDot(prev)
+    end
+    dotPool[#dotPool + 1] = d
+end
+
+local function closeDot(d, endTime, certain)
+    Dots.Learn.Closed(d, endTime, certain)
+end
+
+local function removeDotAt(e, i)
+    local dots, n = e.dots, e.n
+    for j = i, n - 1 do
+        dots[j] = dots[j + 1]
+    end
+    dots[n] = nil
+    e.n = n - 1
+end
+
+local function setToken(token, e)
+    if byToken[token] == nil then
+        nBound = nBound + 1
+        if nBound == 1 and bindHook then
+            bindHook(true)
+        end
+    end
+    byToken[token] = e
+end
+
+local function clearToken(token)
+    if byToken[token] ~= nil then
+        byToken[token] = nil
+        nBound = nBound - 1
+        if nBound == 0 and bindHook then
+            bindHook(false)
+        end
+    end
+end
+
+-- The module registers the events that unbind tokens only while some entry is bound to one: hook(true) / hook(false).
+function Tracker.SetBindHook(fn)
+    bindHook = fn
+end
+
+local function releaseEntry(e, now, certain)
+    local dots = e.dots
+    for i = e.n, 1, -1 do
+        local d = dots[i]
+        closeDot(d, now, certain)
+        dots[i] = nil
+        freeDot(d)
+    end
+    e.n = 0
+    if e.guid then
+        byGuid[e.guid] = nil
+        e.guid = nil
+    end
+    for token in pairs(e.tokens) do
+        clearToken(token)
+        e.tokens[token] = nil
+    end
+    e.nTokens = 0
+    local idx, last = e.idx, list[nList]
+    list[idx] = last
+    last.idx = idx
+    list[nList] = nil
+    nList = nList - 1
+    entryPool[#entryPool + 1] = e
+    touch()
+end
+
+local function bind(e, token)
+    local old = byToken[token]
+    if old == e then
+        return
+    end
+    setToken(token, e)
+    e.tokens[token] = true
+    e.nTokens = e.nTokens + 1
+    if old then
+        old.tokens[token] = nil
+        old.nTokens = old.nTokens - 1
+        if not old.guid and old.nTokens == 0 then
+            releaseEntry(old, lastNow, false)
+        end
+    end
+    STATS.tokenBound = STATS.tokenBound + 1
+end
+
+-- A unit token stops meaning the unit it meant (target change, plate reused or removed).
+function Tracker.Unbind(token)
+    if next(byToken) == nil then
+        return
+    end
+    local e = byToken[token]
+    if not e then
+        return
+    end
+    clearToken(token)
+    e.tokens[token] = nil
+    e.nTokens = e.nTokens - 1
+    if not e.guid and e.nTokens == 0 then
+        releaseEntry(e, GetTime(), false)
+    end
+    touch()
+end
+
+local function bindable(token)
+    return token and BINDABLE[token] == true
+end
+
+local function lookup(slot)
+    if slot.guid then
+        return byGuid[slot.guid]
+    end
+    local e = bindable(slot.unit) and byToken[slot.unit] or nil
+    if not e and slot.plate then
+        e = byToken[slot.plate]
+    end
+    return e
+end
+
+-- The entry of a cast target; made when missing. nil when the target cannot be told apart from others later.
+local function entryFor(slot)
+    local e = lookup(slot)
+    if e then
+        if not e.guid then
+            if bindable(slot.unit) then
+                bind(e, slot.unit)
+            end
+            if slot.plate then
+                bind(e, slot.plate)
+            end
+        end
+        return e
+    end
+    if not slot.guid and not bindable(slot.unit) and not slot.plate then
+        return nil
+    end
+    e = acquireEntry()
+    e.isPlayer = slot.isPlayer
+    if slot.guid then
+        e.guid = slot.guid
+        byGuid[slot.guid] = e
+    else
+        if bindable(slot.unit) then
+            bind(e, slot.unit)
+        end
+        if slot.plate then
+            bind(e, slot.plate)
+        end
+    end
+    touch()
+    return e
+end
+
+-- Forecast -------------------------------------------------------------------------------------------------------------
+
+-- Spells.Remaining is the pure forecast of one dot.
+Tracker.Remaining = Spells.Remaining
+
+local function recompute(e, now)
+    local parts, schools, dots = e.parts, e.schools, e.dots
+    local n = e.n
+    local sum, killSum, unconfirmed = 0, 0, 0
+    local touched = false
+    for i = 1, n do
+        local d = dots[i]
+        local r = Remaining(d, now)
+        sum = sum + r
+        if now >= d.confirmAt then
+            killSum = killSum + r
+        else
+            unconfirmed = unconfirmed + 1
+        end
+        if i <= 3 then
+            local v = round(sum)
+            if parts[i] ~= v then
+                parts[i], touched = v, true
+            end
+        end
+        if i <= 4 and schools[i] ~= d.school then
+            schools[i], touched = d.school, true
+        end
+    end
+    for i = n + 1, 4 do
+        if parts[i] ~= 0 or schools[i] ~= 0 then
+            parts[i], schools[i], touched = 0, 0, true
+        end
+    end
+    if n >= 4 then
+        local v = round(sum)
+        if parts[4] ~= v then
+            parts[4], touched = v, true
+        end
+    end
+    local nParts = n < 4 and n or 4
+    if e.nParts ~= nParts then
+        e.nParts, touched = nParts, true
+    end
+    local total, kill = round(sum), round(killSum * factor)
+    if e.total ~= total or e.kill ~= kill then
+        e.total, e.kill, touched = total, kill, true
+    end
+    if touched then
+        e.ver = e.ver + 1
+    end
+    lastUnconfirmed = unconfirmed
+    return touched
+end
+
+-- Entries from outside the tick (settings changed): every kill value is made again.
+function Tracker.Recompute(now)
+    now = now or GetTime()
+    local any = false
+    for i = 1, nList do
+        if recompute(list[i], now) then
+            any = true
+        end
+    end
+    if any then
+        touch()
+    end
+    return any
+end
+
+-- Taking a dot back --------------------------------------------------------------------------------------------------
+
+local function avoidDot(e, i, now)
+    local d = e.dots[i]
+    local prev = d.prev
+    d.prev = nil
+    Dots.Learn.NotLanded(d.key)
+    if prev and now < prev.expires then
+        prev.prev = nil
+        e.dots[i] = prev
+    else
+        if prev then
+            freeDot(prev)
+        end
+        removeDotAt(e, i)
+    end
+    freeDot(d)
+    if e.n == 0 then
+        releaseEntry(e, now, true)
+    else
+        recompute(e, now)
+        touch()
+    end
+end
+
+-- Cast.lua takes the dot at index i of an entry back after an avoided cast.
+Tracker.Revert = avoidDot
+
+-- Dots from the cast side (Cast.lua) ------------------------------------------------------------------------------------
+
+Tracker.Lookup = lookup
+Tracker.EntryFor = entryFor
+
+local function insertDot(e, d)
+    local dots = e.dots
+    for i = 1, e.n do
+        local old = dots[i]
+        if old.spell == d.spell then
+            if old.prev then
+                freeDot(old.prev)
+                old.prev = nil
+            end
+            closeDot(old, d.start, true)
+            d.prev = old
+            dots[i] = d
+            return
+        end
+    end
+    if e.n >= MAX_DOTS then
+        local oldest = dots[1]
+        closeDot(oldest, d.start, false)
+        removeDotAt(e, 1)
+        freeDot(oldest)
+    end
+    e.n = e.n + 1
+    dots[e.n] = d
+end
+
+-- A cast succeeded: the dot of `info` on the target remembered in `slot` (see Cast.lua for the slot).
+function Tracker.Apply(info, slot, now)
+    local e = entryFor(slot)
+    if not e then
+        STATS.noTarget = STATS.noTarget + 1
+        Dots.Learn.Dirty(info.id)
+        return
+    end
+    local source, cp = info, slot.cp
+    if info.finisher then
+        cp = cp > 0 and cp or 1
+        source = info.byCP[cp] or info.byCP[#info.byCP] or info.byCP[1]
+    end
+    local d = acquireDot()
+    local key = info.id * 100 + (info.finisher and cp * 2 or 0) + (slot.isPlayer and 1 or 0)
+    d.spell, d.key, d.school, d.start, d.interval, d.ticks = info.id, key, info.school, now, info.interval, source.ticks
+    d.expires, d.ramp, d.baseTick = now + source.duration, info.ramp, source.tick
+    d.direct = info.direct or 0
+    d.tick = Dots.Learn.Tick(key, source.tick, info.school)
+    d.confirmAt = now + (info.projectile and CONFIRM_PROJECTILE or CONFIRM)
+    insertDot(e, d)
+    Dots.Learn.Landed(key, info, source.tick)
+    STATS.applied = STATS.applied + 1
+    lastNow = now
+    recompute(e, now)
+    Dots.Cast.Watch(slot)
+    touch()
+end
+
+-- A channel began: its dot runs from `start` to `expires` (times of the client) and counts for the kill mark at once.
+function Tracker.ApplyChannel(info, slot, start, expires, now)
+    local e = entryFor(slot)
+    if not e then
+        STATS.noTarget = STATS.noTarget + 1
+        return
+    end
+    local d = acquireDot()
+    d.spell, d.key, d.school, d.start, d.interval = info.id, info.id * 100, info.school, start, info.interval
+    d.expires, d.ticks = expires, floor((expires - start) / info.interval + 0.5)
+    if d.ticks < 1 then
+        d.ticks = 1
+    end
+    d.tick, d.baseTick, d.ramp, d.channel, d.confirmAt = info.tick, info.tick, info.ramp, true, start
+    d.direct = 0
+    insertDot(e, d)
+    channelEntry, channelDot = e, d
+    STATS.applied = STATS.applied + 1
+    lastNow = now
+    recompute(e, now)
+    touch()
+end
+
+function Tracker.UpdateChannel(expires, now)
+    local d, e = channelDot, channelEntry
+    if not d then
+        return
+    end
+    d.expires = expires
+    d.ticks = floor((expires - d.start) / d.interval + 0.5)
+    if d.ticks < 1 then
+        d.ticks = 1
+    end
+    if recompute(e, now) then
+        touch()
+    end
+end
+
+function Tracker.StopChannel(now)
+    local d, e = channelDot, channelEntry
+    if not d then
+        return
+    end
+    channelEntry, channelDot = nil, nil
+    for i = 1, e.n do
+        if e.dots[i] == d then
+            closeDot(d, now, true)
+            removeDotAt(e, i)
+            freeDot(d)
+            break
+        end
+    end
+    if e.n == 0 then
+        releaseEntry(e, now, true)
+    else
+        recompute(e, now)
+        touch()
+    end
+end
+
+-- A spell that turns out to be channelled is no DoT: the dot made a moment ago goes again (avoidDot takes the cast back).
+function Tracker.DropRecent(slot, spellID, now)
+    local e = lookup(slot)
+    if not e then
+        return
+    end
+    for i = 1, e.n do
+        local d = e.dots[i]
+        if d.spell == spellID and not d.channel and now - d.start <= CHANNEL_WINDOW then
+            avoidDot(e, i, now)
+            return
+        end
+    end
+end
+
+-- Pass, reset ---------------------------------------------------------------------------------------------------------
+
+local function observed(e)
+    for token in pairs(e.tokens) do
+        if plain(UnitExists(token)) == true then
+            return token
+        end
+    end
+    if e.guid then
+        local token = plain(call(UnitTokenFromGUID, e.guid))
+        if type(token) == "string" then
+            return token
+        end
+    end
+    return nil
+end
+
+-- Called by the module ticker. Returns whether a forecast changed and whether entries remain.
+function Tracker.Pass(now)
+    lastNow = now
+    local changed, unconfirmed = false, 0
+    local i = 1
+    while i <= nList do
+        local e = list[i]
+        local token = observed(e)
+        if token and plain(UnitIsDeadOrGhost(token)) == true then
+            releaseEntry(e, now, true)
+            changed = true
+        else
+            local dots = e.dots
+            local j, dropped = 1, false
+            while j <= e.n do
+                local d = dots[j]
+                if now >= d.expires then
+                    closeDot(d, d.expires, token ~= nil)
+                    removeDotAt(e, j)
+                    freeDot(d)
+                    dropped = true
+                else
+                    j = j + 1
+                end
+            end
+            if e.n == 0 then
+                releaseEntry(e, now, true)
+                changed = true
+            else
+                if recompute(e, now) or dropped then
+                    changed = true
+                end
+                unconfirmed = unconfirmed + lastUnconfirmed
+                i = i + 1
+            end
+        end
+    end
+    if unconfirmed == 0 then
+        Dots.Cast.Unwatch()
+    end
+    return changed, nList > 0
+end
+
+-- fn(dot, arg) for every dot of every entry (combat start and end accounting of the learning).
+function Tracker.EachDot(fn, arg)
+    for i = 1, nList do
+        local e = list[i]
+        for j = 1, e.n do
+            fn(e.dots[j], arg)
+        end
+    end
+end
+
+function Tracker.Reset()
+    local now = GetTime()
+    while nList > 0 do
+        releaseEntry(list[nList], now, false)
+    end
+    channelEntry, channelDot = nil, nil
+    Dots.Cast.Reset()
+    touch()
+end

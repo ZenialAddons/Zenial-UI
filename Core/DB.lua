@@ -368,6 +368,8 @@ function DB.Validate()
                 setupDone = char.setupDone == true,
                 role = ROLES[char.role] and char.role or nil,
                 notify = cleanCharNotify(char.notify),
+                -- learned DoT ticks (Modules/DotForecast/Learn.lua sanitises the table on first access)
+                dots = type(char.dots) == "table" and char.dots or nil,
             }
         end
     end

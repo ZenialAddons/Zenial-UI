@@ -191,6 +191,12 @@ Modules\Cooldowns\Tracked.lua
 Modules\Cooldowns\Pages.lua
 Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
+Modules\DotForecast\Defaults.lua
+Modules\DotForecast\Spells.lua
+Modules\DotForecast\Tracker.lua
+Modules\DotForecast\Learn.lua
+Modules\DotForecast\Cast.lua
+Modules\DotForecast\Module.lua
 Modules\Skins\Kit.lua
 Modules\Chat\Defaults.lua
 Modules\Chat\Style.lua
