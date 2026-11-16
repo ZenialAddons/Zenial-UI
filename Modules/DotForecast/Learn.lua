@@ -7,7 +7,9 @@ local floor, min, max, abs = math.floor, math.min, math.max, math.abs
 local call, plain = C.call, C.plain
 
 -- Learns what a tick really deals from the damage meter after a fight (DOT-FORECAST.md, "Lernen"). Per character:
---   DB.Char().dots = { v = 1, q = running number, s = { [key] = { m = mean, d = mean deviation, n = samples, p = power, at = number } } }
+--   DB.Char().dots = { v = 2, q = running number, s = { [key] = { m = mean ratio, d = mean deviation, n = samples, at = number } } }
+-- The ratio is what the meter showed divided by what the data tables (tick plus coefficient times the power of the player) predicted,
+-- so it needs no power scaling. A version 1 store (absolute ticks) is discarded.
 -- key = spell id * 100 + combo points * 2 + (1 against players). At most MAX_RECORDS records; the oldest `at` goes first.
 -- During a fight the tracker keeps a tally per key; the meter is read once the fight is over.
 local Learn = {}
@@ -49,13 +51,13 @@ end
 
 -- A stored table that is wrong in any way loses the wrong parts only.
 local function clean(raw)
-    local out = { v = 1, q = 0, s = {} }
-    if type(raw) == "table" and raw.v == 1 and type(raw.s) == "table" then
+    local out = { v = 2, q = 0, s = {} }
+    if type(raw) == "table" and raw.v == 2 and type(raw.s) == "table" then
         for key, rec in pairs(raw.s) do
             if finite(key) and key >= 1 and key == floor(key) and type(rec) == "table" and finite(rec.m) and rec.m > 0
-                and finite(rec.d) and rec.d >= 0 and finite(rec.n) and rec.n >= 1 and finite(rec.p) and rec.p >= 0
+                and finite(rec.d) and rec.d >= 0 and finite(rec.n) and rec.n >= 1
                 and finite(rec.at) then
-                out.s[key] = { m = rec.m, d = rec.d, n = min(MAX_SAMPLES, floor(rec.n)), p = rec.p, at = rec.at }
+                out.s[key] = { m = rec.m, d = rec.d, n = min(MAX_SAMPLES, floor(rec.n)), at = rec.at }
                 out.q = max(out.q, rec.at)
             end
         end
@@ -141,22 +143,35 @@ function Learn.Crit(school)
     return maskValue(crit, school) or 0
 end
 
--- The tick the forecast uses. `base` is the tick of the description (of the combo point row for finishers), `school` the
--- school mask of the spell for the power scaling.
-function Learn.Tick(key, base, school)
+-- What the data tables predict for one tick: the base plus the coefficient times the power of the player (spell power of the
+-- school, attack power for apCoef). Unknown power counts as 0, a spell read from text has no coefficient.
+function Learn.Expect(base, coef, apCoef, school, scale)
+    local value = base
+    -- the class modifiers that calibrated the base may scale the power part as well: the cautious way is to scale it down only
+    local factor = min(1, scale or 1)
+    if coef and coef > 0 and school ~= 1 then
+        value = value + coef * (Learn.Power(school) or 0) * factor
+    end
+    if apCoef and apCoef > 0 then
+        value = value + apCoef * (power[1] or 0) * factor
+    end
+    return value
+end
+
+-- Whether the key has a learned ratio already.
+function Learn.Known(key)
+    return records().s[key] ~= nil
+end
+
+-- The tick the forecast uses: the expected tick times the learned factor, from the cautious ratio (mean minus deviation, at least
+-- 0.5), blended in over the first three samples.
+function Learn.Tick(key, expected)
     local rec = records().s[key]
     if not rec then
-        return base
+        return expected
     end
-    local cautious = max(0.5 * base, rec.m - rec.d)
-    local tick = base + (cautious - base) * min(1, rec.n / 3)
-    if tick > base and rec.p > 0 then
-        local now = Learn.Power(school)
-        if now and now > 0 then
-            tick = base + (tick - base) * max(0.5, min(1.25, now / rec.p))
-        end
-    end
-    return tick
+    local cautious = max(0.5, rec.m - rec.d)
+    return expected * (1 + (cautious - 1) * min(1, rec.n / 3))
 end
 
 -- Session tally --------------------------------------------------------------------------------------------------------
@@ -203,9 +218,9 @@ local function enter(key, spell, school, baseTick, direct)
     t.casts = t.casts + 1
 end
 
-function Learn.Landed(key, info, baseTick)
+function Learn.Landed(key, info, expectedTick, expectedDirect)
     if C.fighting() then
-        enter(key, info.id, info.school, baseTick, info.direct or 0)
+        enter(key, info.id, info.school, expectedTick, expectedDirect or 0)
     end
 end
 
@@ -322,18 +337,17 @@ local function readMeter()
     return "ok"
 end
 
-local function record(key, sample, school)
+local function record(key, sample)
     local s = records()
     s.q = s.q + 1
     local rec = s.s[key]
-    local p = Learn.Power(school) or 0
     if not rec then
-        s.s[key] = { m = sample, d = 0, n = 1, p = p, at = s.q }
+        s.s[key] = { m = sample, d = 0, n = 1, at = s.q }
     else
         rec.d = 0.7 * rec.d + 0.3 * abs(sample - rec.m)
         rec.m = 0.7 * rec.m + 0.3 * sample
         rec.n = min(MAX_SAMPLES, rec.n + 1)
-        rec.p, rec.at = p, s.q
+        rec.at = s.q
     end
     trim(s.s, key)
     STATS.samples = STATS.samples + 1
@@ -350,11 +364,11 @@ local function learnFromMeter()
                 if ratio < RATIO_MIN or ratio > RATIO_MAX then
                     STATS.rejected = STATS.rejected + 1
                 else
-                    local sample = ratio * t.baseTick
+                    local sample = ratio
                     if t.direct > 0 then
                         sample = sample * 0.95
                     end
-                    record(key, sample, t.school)
+                    record(key, sample)
                 end
             end
         end

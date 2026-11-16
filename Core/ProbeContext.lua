@@ -1424,7 +1424,8 @@ local DOT_KEYS = { "sent", "sentTarget", "applied", "noTarget", "guidPlain", "gu
 -- { stats key, probe key }
 local DOT_NESTED = { { "meterTries", "meter.tries" }, { "meterOk", "meter.ok" }, { "meterSecret", "meter.secret" },
     { "meterMissing", "meter.missing" }, { "samples", "meter.samples" }, { "rejected", "meter.rejected" },
-    { "widgetCreated", "widget.created" }, { "widgetFailed", "widget.failed" } }
+    { "widgetCreated", "widget.created" }, { "widgetFailed", "widget.failed" },
+    { "fromData", "source.data" }, { "fromText", "source.text" }, { "calOk", "cal.ok" }, { "calNone", "cal.none" } }
 
 local function ctxDots(r)
     local Dots = ns.Dots

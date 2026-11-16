@@ -21,6 +21,7 @@ Dots.stats = {
     sent = 0, sentTarget = 0, applied = 0, noTarget = 0, guidPlain = 0, guidSecret = 0, tokenBound = 0,
     parsed = 0, parseFail = 0, descEmpty = 0, combat = 0, combatActionSecret = 0, combatSchoolSecret = 0,
     avoided = 0, meterTries = 0, meterOk = 0, meterSecret = 0, meterMissing = 0, samples = 0, rejected = 0,
+    fromData = 0, fromText = 0, calOk = 0, calNone = 0,
     widgetCreated = 0, widgetFailed = 0,
 }
 

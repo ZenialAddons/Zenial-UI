@@ -15,7 +15,6 @@ Dots.Tracker = Tracker
 
 local STATS = Dots.stats
 local Spells = Dots.Spells
-local Remaining = Spells.Remaining
 
 local CONFIRM, CONFIRM_PROJECTILE = 0.5, 1.6    -- seconds after the cast in which a miss can still take the dot back
 local CHANNEL_WINDOW = 0.5
@@ -117,6 +116,7 @@ local function acquireDot()
     local d = table.remove(dotPool) or {}
     d.spell, d.key, d.school, d.start, d.interval, d.ticks, d.expires, d.tick = 0, 0, 1, 0, 1, 1, 0, 0
     d.ramp, d.channel, d.confirmAt, d.prev, d.accounted, d.baseTick, d.direct, d.name = false, false, 0, nil, 0, 0, 0, nil
+    d.unlearned = false
     return d
 end
 
@@ -301,51 +301,7 @@ end
 Tracker.Remaining = Spells.Remaining
 
 local function recompute(e, now)
-    local parts, schools, dots = e.parts, e.schools, e.dots
-    local n = e.n
-    local sum, killSum, unconfirmed = 0, 0, 0
-    local touched = false
-    for i = 1, n do
-        local d = dots[i]
-        local r = Remaining(d, now)
-        sum = sum + r
-        if now >= d.confirmAt then
-            killSum = killSum + r
-        else
-            unconfirmed = unconfirmed + 1
-        end
-        if i <= 3 then
-            local v = round(sum)
-            if parts[i] ~= v then
-                parts[i], touched = v, true
-            end
-        end
-        if i <= 4 and schools[i] ~= d.school then
-            schools[i], touched = d.school, true
-        end
-    end
-    for i = n + 1, 4 do
-        if parts[i] ~= 0 or schools[i] ~= 0 then
-            parts[i], schools[i], touched = 0, 0, true
-        end
-    end
-    if n >= 4 then
-        local v = round(sum)
-        if parts[4] ~= v then
-            parts[4], touched = v, true
-        end
-    end
-    local nParts = n < 4 and n or 4
-    if e.nParts ~= nParts then
-        e.nParts, touched = nParts, true
-    end
-    local total, kill = round(sum), round(killSum * factor)
-    if e.total ~= total or e.kill ~= kill then
-        e.total, e.kill, touched = total, kill, true
-    end
-    if touched then
-        e.ver = e.ver + 1
-    end
+    local touched, unconfirmed = Spells.Forecast(e, now, factor)
     lastUnconfirmed = unconfirmed
     return touched
 end
@@ -396,9 +352,6 @@ Tracker.Revert = avoidDot
 
 -- Dots from the cast side (Cast.lua) ------------------------------------------------------------------------------------
 
-Tracker.Lookup = lookup
-Tracker.EntryFor = entryFor
-
 local function insertDot(e, d)
     local dots = e.dots
     for i = 1, e.n do
@@ -440,12 +393,21 @@ function Tracker.Apply(info, slot, now)
     local d = acquireDot()
     local key = info.id * 100 + (info.finisher and cp * 2 or 0) + (slot.isPlayer and 1 or 0)
     d.spell, d.key, d.school, d.start, d.interval, d.ticks = info.id, key, info.school, now, info.interval, source.ticks
-    d.expires, d.ramp, d.baseTick = now + source.duration, info.ramp, source.tick
-    d.direct, d.name = info.direct or 0, info.name
-    d.tick = Dots.Learn.Tick(key, source.tick, info.school)
+    local Learn = Dots.Learn
+    -- a description that already contains the power of the player needs no coefficient
+    local coef, apCoef, directCoef = info.coef, info.apCoef, info.directCoef
+    if info.powerIncluded then
+        coef, apCoef, directCoef = 0, 0, 0
+    end
+    local expected = Learn.Expect(source.tick, coef, apCoef, info.school, info.scale)
+    d.expires, d.ramp, d.baseTick = now + source.duration, info.ramp, expected
+    d.direct = info.direct and Learn.Expect(info.direct, directCoef, 0, info.school, info.scale) or 0
+    d.name = info.name
+    d.tick = Learn.Tick(key, expected)
+    d.unlearned = not Learn.Known(key)
     d.confirmAt = now + (info.projectile and CONFIRM_PROJECTILE or CONFIRM)
     insertDot(e, d)
-    Dots.Learn.Landed(key, info, source.tick)
+    Learn.Landed(key, info, expected, d.direct)
     STATS.applied = STATS.applied + 1
     lastNow = now
     recompute(e, now)
@@ -467,7 +429,9 @@ function Tracker.ApplyChannel(info, slot, start, expires, now)
     if d.ticks < 1 then
         d.ticks = 1
     end
-    d.tick, d.baseTick, d.ramp, d.channel, d.confirmAt = info.tick, info.tick, info.ramp, true, start
+    local tick = Dots.Learn.Expect(info.tick, not info.powerIncluded and info.coef or 0, not info.powerIncluded and info.apCoef or 0,
+        info.school, info.scale)
+    d.tick, d.baseTick, d.ramp, d.channel, d.confirmAt = tick, tick, info.ramp, true, start
     d.direct, d.name = 0, info.name
     insertDot(e, d)
     channelEntry, channelDot = e, d

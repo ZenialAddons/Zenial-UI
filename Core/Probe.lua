@@ -59,7 +59,7 @@ local function store()
     end
     if p.v ~= VERSION or type(p.contexts) ~= "table" then
         for key in pairs(p) do
-            if key ~= "ui" and key ~= "failures" and key ~= "broken" then
+            if key ~= "ui" and key ~= "failures" and key ~= "broken" and key ~= "dotTexts" then
                 -- kept: measurements of the settings window (Config/WindowScroll.lua) and the saved failure log
                 p[key] = nil
             end
@@ -303,7 +303,54 @@ local function onUnitAura(_, _, _, info)
     counters.lastAdded = ok and class or "error"
 end
 
+-- Unread DoT descriptions (opt-in, only while the automatic probe is on). EXCEPTION to the privacy rule above: the game text of a
+-- spell description that the DoT forecast could not read (it names a time and a damage), colour codes removed, cut to 300
+-- characters, at most 12 distinct texts, newest kept, stored without spell id or name. Game text, not personal data.
+local DOT_TEXTS, DOT_TEXT_LENGTH = 12, 300
+
+local function recordDotText(text)
+    if type(text) ~= "string" then
+        return
+    end
+    local plain = string.lower(text)
+    if not (string.find(plain, "sec", 1, true) or string.find(plain, "sek", 1, true) or string.find(plain, "min", 1, true))
+        or not (string.find(plain, "damage", 1, true) or string.find(plain, "schaden", 1, true)) then
+        return
+    end
+    text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
+    text = string.gsub(text, "|r", "")
+    text = string.sub(text, 1, DOT_TEXT_LENGTH)
+    local db = ZenialUIDB
+    local p = type(db) == "table" and store() or nil
+    if not p then
+        return
+    end
+    local list = p.dotTexts
+    if type(list) ~= "table" then
+        list = {}
+        p.dotTexts = list
+    end
+    for i = #list, 1, -1 do
+        if list[i] == text then
+            table.remove(list, i)
+        end
+    end
+    list[#list + 1] = text
+    while #list > DOT_TEXTS do
+        table.remove(list, 1)
+    end
+end
+
+-- The forecast service calls the hook it finds in Dots.Spells.reject; it does not know the probe.
+local function dotHook(on)
+    local Dots = ns.Dots
+    if type(Dots) == "table" and type(Dots.Spells) == "table" then
+        Dots.Spells.reject = on and recordDotText or nil
+    end
+end
+
 local function start()
+    dotHook(true)
     E.On("PLAYER_REGEN_DISABLED", onCombatStart, OWNER)
     E.On("PLAYER_ENTERING_WORLD", onWorldOrGroup, OWNER)
     E.On("GROUP_ROSTER_UPDATE", onWorldOrGroup, OWNER)
@@ -336,6 +383,7 @@ local function start()
 end
 
 local function stop()
+    dotHook(false)
     E.OffAll(OWNER)
     if frame then
         frame:UnregisterAllEvents()
