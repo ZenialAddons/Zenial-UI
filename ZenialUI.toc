@@ -86,6 +86,7 @@ Modules\UnitFrames\Elements\Threat.lua
 Modules\UnitFrames\Elements\RaidTarget.lua
 Modules\UnitFrames\Elements\Role.lua
 Modules\UnitFrames\Elements\HealPrediction.lua
+Modules\UnitFrames\Elements\DotForecast.lua
 Modules\UnitFrames\Elements\LowHealth.lua
 Modules\UnitFrames\Elements\Highlight.lua
 Modules\UnitFrames\Defaults.lua
@@ -140,6 +141,7 @@ Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
 Modules\Nameplates\Frame.lua
 Modules\Nameplates\Update.lua
+Modules\Nameplates\Dots.lua
 Modules\Nameplates\Click.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Pages.lua
@@ -196,6 +198,7 @@ Modules\DotForecast\Spells.lua
 Modules\DotForecast\Tracker.lua
 Modules\DotForecast\Learn.lua
 Modules\DotForecast\Cast.lua
+Modules\DotForecast\Widget.lua
 Modules\DotForecast\Module.lua
 Modules\Skins\Kit.lua
 Modules\Chat\Defaults.lua

@@ -1,0 +1,122 @@
+local ADDON, ns = ...
+
+local C, NP = ns.C, ns.NP
+
+local pairs = pairs
+local UnitIsDeadOrGhost = UnitIsDeadOrGhost
+
+-- The DoT forecast on the health bar of hostile plates (DOT-FORECAST.md 7). The service and the display (ns.Dots,
+-- ns.Dots.Widget) load after the nameplates and may be missing: every function looks them up when it runs and does nothing
+-- without them. A plate that is released shows and remembers nothing of its old unit.
+
+local function widgetApi()
+    local Dots = ns.Dots
+    return Dots, Dots and Dots.Widget
+end
+
+-- The plate is bound to a unit: remember its guid when it is readable (the entry follows the guid across plates).
+function NP.DotBind(P)
+    local Dots = widgetApi()
+    P.dotGuid = Dots and P.hostile and Dots.Guid(P.unit) or nil
+    NP.DotUpdate(P)
+end
+
+local function create(P, W)
+    local level = P:GetFrameLevel()
+    -- the strips lie above the bar fill (level + 1) and below the border (+ 5); the kill mark above the target highlight (+ 15)
+    local w = W.New(P, P.bar, { place = "right", level = level, iconLevel = level + 16 })
+    if w then
+        local db = NP.M.db
+        W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
+        W.Style(w)
+        P.dotW = w
+    end
+    return w
+end
+
+-- Shows the forecast of the plate's unit, or takes it away. Plates that have no widget and no entry cost a few reads.
+function NP.DotUpdate(P)
+    local Dots, W = widgetApi()
+    if not W then
+        return
+    end
+    local entry
+    if P.bound and P.barOn and P.hostile and Dots.Active() then
+        local db = Dots.M and Dots.M.db
+        if db and db.plates == true then
+            entry = Dots.For(P.unit, P.dotGuid)
+        end
+    end
+    if entry and C.plain(UnitIsDeadOrGhost(P.unit)) == true then
+        entry = nil
+    end
+    local w = P.dotW
+    if entry then
+        w = w or create(P, W)
+        if w then
+            W.Style(w)
+            W.Show(w, P.unit, entry)
+        end
+    elseif w and w.on then
+        W.Hide(w)
+    end
+end
+
+-- UNIT_HEALTH and UNIT_MAXHEALTH of a plate that shows a forecast: only the limits.
+function NP.DotHealth(P)
+    local w = P.dotW
+    if w and w.on then
+        ns.Dots.Widget.Health(w, P.unit)
+    end
+end
+
+function NP.DotUnbind(P)
+    local w = P.dotW
+    if w and w.on then
+        ns.Dots.Widget.Hide(w)
+    end
+    P.dotGuid = nil
+end
+
+-- The plate got a new size or shape.
+function NP.DotStyle(P, width, height)
+    local w = P.dotW
+    if not w then
+        return
+    end
+    local W = ns.Dots.Widget
+    W.Size(w, width, height)
+    if not P.barOn then
+        W.Hide(w)
+    end
+end
+
+-- Every bound plate: the forecast changed (ZUI_DOTS), or the module, a setting or the theme did (restyle).
+function NP.DotAll()
+    local M = NP.M
+    if not M then
+        return
+    end
+    for _, P in pairs(M.bound) do
+        NP.DotUpdate(P)
+    end
+end
+
+local function getPlate(unit)
+    return C_NamePlate.GetNamePlateForUnit(unit)
+end
+
+-- The plate of a unit token as the service wants it: the token of a bound plate of ours, or nil. A client that cannot
+-- answer is a normal outcome.
+function NP.DotResolve(unit)
+    local M = NP.M
+    local plate = C.call(getPlate, unit)
+    if plate == nil then
+        return nil
+    end
+    local P = M.byPlate[plate]
+    if P and P.bound then
+        return P.unit
+    end
+    return nil
+end

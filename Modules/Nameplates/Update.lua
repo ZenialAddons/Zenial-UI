@@ -112,6 +112,11 @@ function NP.UpdateHealth(P)
     if P.showHealthText then
         P.healthRender(P.healthText, unit)
     end
+    -- the DoT forecast follows the health (Dots.lua); one field read for a plate without one
+    local dot = P.dotW
+    if dot and dot.on then
+        NP.DotHealth(P)
+    end
 end
 
 -- Keys of the colour caches, built once: the update paths never concatenate.

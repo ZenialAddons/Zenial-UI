@@ -543,6 +543,13 @@ function M:OnEnable()
     self:On("ZUI_SCALE_CHANGED", onScale)
     self:On("ZUI_ROLE_CHANGED", onRole)
     self:On("QUEST_LOG_UPDATE", onQuest)
+    -- the DoT forecast (Dots.lua) is optional: without the service nothing here does anything
+    local Dots = ns.Dots
+    if Dots and Dots.Widget and NP.DotResolve then
+        Dots.ResolvePlate = NP.DotResolve
+        self:On("ZUI_DOTS", NP.DotAll)
+        Dots.Widget.OnRestyle(NP.DotAll)
+    end
     scan()
     NP.ApplyStacking()
 end

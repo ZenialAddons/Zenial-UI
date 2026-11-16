@@ -37,6 +37,17 @@ local function fire()
     E.Fire("ZUI_DOTS")
 end
 
+-- The displays re-evaluate "enabled", style and content. Enable and disable only take effect for Active() after the hook
+-- returns, so those two ask for it on the next frame.
+local KEY_RESTYLE = "dots.restyle"
+
+local function restyle()
+    local W = Dots.Widget
+    if W then
+        W.Restyle()
+    end
+end
+
 local function tick()
     local changed, remain = Tracker.Pass(GetTime())
     if changed then
@@ -131,6 +142,7 @@ function M:OnEnable()
     if not C.fighting() then
         Learn.RefreshPower()
     end
+    E.NextFrame(KEY_RESTYLE, restyle)
 end
 
 function M:OnDisable()
@@ -145,6 +157,7 @@ function M:OnDisable()
     Tracker.Reset()
     Tracker.SetBindHook(nil)
     fire()
+    E.NextFrame(KEY_RESTYLE, restyle)
 end
 
 -- Caution changed: the kill values of every entry are made again.
@@ -152,4 +165,5 @@ function M:OnSettings()
     Tracker.RefreshSettings()
     Tracker.Recompute(GetTime())
     E.NextFrame(KEY_FIRE, fire)
+    restyle()
 end

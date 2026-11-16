@@ -443,6 +443,9 @@ function NP.BindExtras(P)
             d:Suspend()
         end
     end
+    if NP.DotBind then
+        NP.DotBind(P)
+    end
 end
 
 function NP.UnbindExtras(P)
@@ -455,6 +458,9 @@ function NP.UnbindExtras(P)
     local d = P.auras
     if d then
         d:Suspend()
+    end
+    if NP.DotUnbind then
+        NP.DotUnbind(P)
     end
 end
 
@@ -690,6 +696,9 @@ function NP.Style(P)
     extent:ClearAllPoints()
     extent:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, -down)
     extent:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, up)
+    if NP.DotStyle then
+        NP.DotStyle(P, w, h)
+    end
 end
 
 -- Colours the frame caches are dropped when the palette changed.
