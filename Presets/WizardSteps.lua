@@ -105,7 +105,7 @@ local function roleStep(parent)
     return step
 end
 
--- 3. Play mode ----------------------------------------------------------------------------------------------------------
+-- 3. Situation ----------------------------------------------------------------------------------------------------------
 
 local MODE_TEXT = {
     solo = { L("Solo / Leveln", "Solo / levelling"), "units", L("Kompakte Frames, Platz für Quests und Welt.",
@@ -170,7 +170,7 @@ local function sizeStep(parent)
         step.sizes[i] = card
     end
     step.perfTitle = Cards.Line(parent, 0, -230, 380, "strong", "label", "text")
-    step.perfTitle:SetText(L("Leistungsprofil", "Performance profile"))
+    step.perfTitle:SetText(L("Leistungsstufe", "Performance level"))
     for i, id in ipairs(PERF) do
         local card = Cards.New(parent, { id = id, w = 386, h = 56, onClick = pick("perfProfile", id) })
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -254 - (i - 1) * 62)
@@ -311,9 +311,9 @@ local function summaryStep(parent)
         local rows = {
             string.format(L("Stil: %s", "Style: %s"), ns.Themes.presets[c.style].title),
             string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
-            string.format(L("Spielmodus: %s", "Play mode: %s"), mode),
+            string.format(L("Situation: %s", "Situation: %s"), mode),
             string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1]),
-            string.format(L("Leistung: %s", "Performance: %s"), PERF_TEXT[c.perfProfile][1]),
+            string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1]),
             string.format(L("HUD-Breite: %s", "HUD width: %s"), hud),
             c.autoSwitch and L("Automatischer Layoutwechsel: an", "Automatic layout switch: on")
                 or L("Automatischer Layoutwechsel: aus", "Automatic layout switch: off"),

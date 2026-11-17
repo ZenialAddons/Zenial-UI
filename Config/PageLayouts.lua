@@ -245,7 +245,7 @@ local function build(content)
             local name = names[i]
             local row = rows:Next()
             local entry = layouts and layouts[name]
-            local sub = string.format(L("Vorlage: %s", "Preset: %s"), presetLabel(entry and entry.base or "default"))
+            local sub = string.format(L("Vorlage: %s", "Template: %s"), presetLabel(entry and entry.base or "default"))
             local tag
             if name == active then
                 tag = auto and active ~= manual and L("In Verwendung (automatisch)", "In use (automatic)")

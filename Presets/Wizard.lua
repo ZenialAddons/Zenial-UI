@@ -17,7 +17,7 @@ Setup.WIDTH, Setup.HEIGHT = WIDTH, HEIGHT
 local ui -- the frames, nil before the first Begin
 
 function Setup.StepTitles()
-    return { L("Stil", "Style"), L("Rolle", "Role"), L("Spielmodus", "Play mode"), L("Größe", "Size"),
+    return { L("Stil", "Style"), L("Rolle", "Role"), L("Situation", "Situation"), L("Größe", "Size"),
         L("Bildschirm", "Screen"), L("Zusammenfassung", "Summary") }
 end
 

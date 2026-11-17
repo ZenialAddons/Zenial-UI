@@ -298,7 +298,7 @@ local function build(content)
         local perfSelect = card:Select(150)
         local perfValues = settingValues("general.perfProfile")
         local perf = DB.Get("general.perfProfile")
-        card:Set(L("Leistungsprofil", "Performance profile"), valueLabel(perfValues, perf),
+        card:Set(L("Leistungsstufe", "Performance level"), valueLabel(perfValues, perf),
             L("Effekte und Details", "Effects and details"))
         perfSelect:Configure({ values = perfValues, current = perf, onPick = function(value)
             DB.Set("general.perfProfile", value)

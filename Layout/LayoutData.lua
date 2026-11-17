@@ -289,7 +289,7 @@ function Layout.Create(name, base, copyFrom)
     end
     if base ~= nil then
         if not Layout.HasPreset(base) then
-            return false, L("Vorlage nicht gefunden.", "Preset not found.")
+            return false, L("Vorlage nicht gefunden.", "Template not found.")
         end
         new.base = base
     end
@@ -432,7 +432,7 @@ function Layout.SetBase(name, presetKey)
         return false, notFound()
     end
     if not Layout.HasPreset(presetKey) then
-        return false, L("Vorlage nicht gefunden.", "Preset not found.")
+        return false, L("Vorlage nicht gefunden.", "Template not found.")
     end
     local items = {}
     for id, item in pairs(layout.items) do

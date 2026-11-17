@@ -163,7 +163,7 @@ local SPEC = {
     { section = "portrait", type = "select", key = "portrait",
         label = L("Porträt", "Portrait"),
         values = {
-            { "theme", L("Wie im Design", "As in the design") },
+            { "theme", L("Wie im Stil", "As in the style") },
             { "class", L("Klassensymbol", "Class icon") },
             { "model", L("3D-Modell", "3D model") },
             { "none", L("Kein Porträt", "No portrait") },

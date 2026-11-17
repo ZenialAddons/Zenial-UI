@@ -48,8 +48,8 @@ local ROW_UNIT = { target = "target", targetBuffs = "target", focus = "focus" }
 local function rowMaximum(name, p)
     local ctl = { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
         label = L("Höchstzahl", "Maximum"),
-        desc = L("Höchstens so viele, wie in die Reihe passen. Das Leistungsprofil kann die Höchstzahl weiter begrenzen.",
-            "At most as many as fit in the row. The performance profile may limit the maximum further."),
+        desc = L("Höchstens so viele, wie in die Reihe passen. Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
+            "At most as many as fit in the row. The performance level may limit the maximum further."),
         watch = { p, "modules.auras.pvpEmphasis", "modules.unitframes." .. ROW_UNIT[name] .. ".width" } }
     ctl.get = function()
         local stored = ns.DB.Get(ctl.path)
@@ -83,8 +83,8 @@ local function controls(name, ownOptions)
             label = L("Abstand", "Spacing") },
         SINGLE_ROW[name] and rowMaximum(name, p) or { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
             label = L("Höchstzahl", "Maximum"),
-            desc = L("Das Leistungsprofil kann die Höchstzahl weiter begrenzen.",
-                "The performance profile may limit the maximum further.") },
+            desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
+                "The performance level may limit the maximum further.") },
         { type = "select", path = p .. "growth", values = GROWTH,
             label = L("Wachstumsrichtung", "Growth direction") },
     }

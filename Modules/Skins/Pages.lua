@@ -75,7 +75,7 @@ Schema.Add("skins", {
         desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
             "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     { type = "toggle", path = "modules.skins.damagemeterBars",
-        label = L("Leistenstil des Themes", "Theme bar style"),
+        label = L("Leistenstil", "Bar style"),
         desc = L("Die Farben der Leisten bleiben bei Blizzard.", "The bar colours stay with Blizzard.") },
     { type = "toggle", path = "modules.skins.damagemeterPanel",
         label = L("Hintergrundfläche", "Background panel"),

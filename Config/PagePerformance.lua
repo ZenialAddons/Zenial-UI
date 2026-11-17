@@ -7,9 +7,9 @@ local Kit = Config.Kit
 -- profiler per owner, the targets of KONZEPT section 11 and the 60-second comparison measurement.
 
 Schema.Page({ id = "performance", order = 720, icon = "performance",
-    title = L("Performance", "Performance"),
-    desc = L("Leistungsprofil, Messungen und Belastungstest.",
-        "Performance profile, measurements and stress test."),
+    title = L("Leistung", "Performance"),
+    desc = L("Leistungsstufe, Messungen und Belastungstest.",
+        "Performance level, measurements and stress test."),
 })
 
 local RECORD_SECONDS = 60
@@ -415,10 +415,10 @@ local function build(content)
         stats()
         local compare = comparison()
 
-        header(L("Leistungsprofil", "Performance profile"))
+        header(L("Leistungsstufe", "Performance level"))
         local row = settings:Next()
         local perf = DB.Get("general.perfProfile")
-        row:Set({ title = L("Leistungsprofil", "Performance profile"),
+        row:Set({ title = L("Leistungsstufe", "Performance level"),
             select = { values = settingValues("general.perfProfile"), current = perf, onPick = function(value)
                 DB.Set("general.perfProfile", value)
             end } })
