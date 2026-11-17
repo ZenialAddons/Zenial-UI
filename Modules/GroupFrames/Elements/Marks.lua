@@ -233,6 +233,27 @@ function GF.IconSlots(frame)
     return slot
 end
 
+-- How many icons of the debuff row fit between its start and the nearest obstacle of its edge: the symbols of the opposite
+-- corner of the same top or bottom edge (icons: the own effects row is not counted, a symbol standing behind it is),
+-- else the edge of the frame. Reads what the last GF.IconSlots call filled in; nil when the row has no corner.
+-- Computed with the layout of a frame, never per event.
+local OPPOSITE = { topleft = "topright", topright = "topleft", bottomleft = "bottomright", bottomright = "bottomleft" }
+function GF.DebuffFit(frame, slot)
+    local s = slot.debuffs
+    if not s.corner then
+        return nil
+    end
+    local opposite, reach = OPPOSITE[s.corner], 0
+    for id, it in pairs(ITEM) do
+        if it.icon and it.on and it.corner == opposite and slot[id].x then
+            reach = math.max(reach, slot[id].x + it.w)
+        end
+    end
+    local far = frame.zuiW - (reach > 0 and reach + ICON_GAP or 3)
+    local spacing, size = 2, ITEM.debuffs.h
+    return math.max(0, math.floor((far - s.x + spacing) / (size + spacing)))
+end
+
 -- An icon of the health bar at its place: from the corner of the bar, inward by the distance of the slot.
 local function placeIcon(region, frame, s)
     local info, geo = CORNER[s.corner], frame.zuiGeo

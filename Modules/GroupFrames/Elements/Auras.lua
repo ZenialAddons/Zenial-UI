@@ -39,7 +39,14 @@ local function specFor(frame, which)
             kind = "group" }
     end
     local border = which == "debuffs"
-    return { filter = FILTER[which], max = cfg.max, size = cfg.size, spacing = 2, perRow = cfg.max,
+    local max = cfg.max
+    if border then
+        -- the row shows only as many icons as fit at its place (see GF.DebuffFit); the stored maximum stays
+        local fit = GF.DebuffFit(frame, GF.IconSlots(frame))
+        max = fit and math.min(max, fit) or max
+        frame.zuiDebuffMax = max
+    end
+    return { filter = FILTER[which], max = max, size = cfg.size, spacing = 2, perRow = max,
         growth = which == "debuffs" and (CORNER_GROWTH[cfg.position] or "RIGHT_UP") or "LEFT_DOWN", showDuration = true, showTime = false,
         showStacks = true, dispelBorder = border, tooltips = false, kind = "group" }
 end
@@ -53,7 +60,15 @@ local function place(frame, which)
     if which == "dispel" then
         d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - gs.dispel.size) / 2, 2))
     else
-        local s = GF.IconSlots(frame)[which]
+        local slot = GF.IconSlots(frame)
+        local s = slot[which]
+        if which == "debuffs" then
+            -- the width of the frame may have changed since the display was styled
+            local fit = GF.DebuffFit(frame, slot)
+            if fit and math.min(frame.zuiGS.debuffs.max, fit) ~= frame.zuiDebuffMax then
+                d:Restyle(specFor(frame, which))
+            end
+        end
         local info = GF.CORNER[s.corner]
         d:SetAnchor(frame, info[1], info[2] * s.x, info[3] < 0 and -3 or 3 + (powerH > 0 and powerH + 1 or 0))
     end
