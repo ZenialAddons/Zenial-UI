@@ -405,7 +405,7 @@ local function paused(fn)
 end
 
 -- Points every automatic-switching entry (per situation and per role) that names `old` to `new`.
-local AUTO_SITUATIONS = { "solo", "party", "raid", "pvp" }
+local AUTO_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 local AUTO_ROLES = { "TANK", "HEALER", "DAMAGER" }
 local function remapAuto(old, new)
     local auto = DB.profile.auto

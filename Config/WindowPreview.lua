@@ -303,11 +303,8 @@ local function laneHint()
     if not lane then
         return false
     end
-    local situation, role = ns.DB.Adjust.Active()
-    if lane.kind == "roles" then
-        return lane.key ~= role
-    end
-    return lane.key ~= situation
+    -- in a dungeon the lane of the party is in force as well (the dungeon builds on it)
+    return not ns.DB.Adjust.InForce(lane.kind, lane.key)
 end
 
 -- Update --------------------------------------------------------------------------------------------------------------------------

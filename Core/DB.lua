@@ -128,11 +128,11 @@ end
 DB.RegisterDefaults("general", { perfProfile = "balanced", animLevel = 2, reduceMotion = false, sizeStep = 2,
     hudAspect = "16:9", contrast = "standard", colorVision = "none" })
 DB.RegisterDefaults("activeLayout", "Default")
-DB.RegisterDefaults("auto", { enabled = false, solo = "", party = "", raid = "", pvp = "",
+DB.RegisterDefaults("auto", { enabled = false, solo = "", party = "", dungeon = "", raid = "", pvp = "",
     roles = { -- optional overrides per role; "" = as for all roles
-        TANK = { solo = "", party = "", raid = "", pvp = "" },
-        HEALER = { solo = "", party = "", raid = "", pvp = "" },
-        DAMAGER = { solo = "", party = "", raid = "", pvp = "" },
+        TANK = { solo = "", party = "", dungeon = "", raid = "", pvp = "" },
+        HEALER = { solo = "", party = "", dungeon = "", raid = "", pvp = "" },
+        DAMAGER = { solo = "", party = "", dungeon = "", raid = "", pvp = "" },
     } })
 
 -- Sanitizing ---------------------------------------------------------------------------

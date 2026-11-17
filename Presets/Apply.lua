@@ -108,7 +108,8 @@ function Presets.Suggest()
     local pw, ph = state.physicalW or 1920, state.physicalH or 1080
     local done = DB.Char().setupDone == true
     local current = done and Presets.DensityOf and Presets.DensityOf() or nil
-    local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.current or "solo",
+    -- the dungeon has no templates of its own: it is set up as a party
+    local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.Base(S.current or "solo"),
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
         target = "current", cautious = false, detectedRole = S.role or "DAMAGER", width = pw, height = ph,
         density = current or "standard", densityCustom = done and current == nil }

@@ -62,6 +62,8 @@ function Controls.LanePhrase(kind, key)
         return string.format(L("Rolle %s", "Role %s"), Controls.LaneName(kind, key))
     elseif key == "party" then
         return L("In der Gruppe", "In party")
+    elseif key == "dungeon" then
+        return L("Im Dungeon", "In dungeons")
     elseif key == "raid" then
         return L("Im Raid", "In raids")
     elseif key == "pvp" then

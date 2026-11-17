@@ -12,7 +12,7 @@ Schema.Page({ id = "roles", order = 25, icon = "group",
     desc = L("Was sich automatisch umstellt.", "What changes automatically.") })
 
 local MAX_LINES = 8
-local SITUATIONS = { "solo", "party", "raid", "pvp" }
+local SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 
 -- "Page: Label value (Default: value)"; the path when the schema does not know it.
 local function lineText(path, value)
@@ -111,6 +111,9 @@ local function build(content)
         Kit.SetColor(title.frame, active and "accent" or "text")
         title.frame:SetText(active and (name .. "  ·  " .. L("aktiv", "active")) or name)
         flow:Row(title.frame, 24)
+        if kind == "situations" and key == "dungeon" then
+            note(L("Baut auf Gruppe auf.", "Builds on Party."), "muted")
+        end
         local paths = DB.Adjust.List(kind, key)
         if #paths == 0 then
             note(L("Keine Anpassungen", "No adjustments"), "muted")
@@ -143,7 +146,7 @@ local function build(content)
         lines:Reset()
         links:Reset()
         local char = DB.Char()
-        local situation, role = DB.Adjust.Active()
+        local _, role = DB.Adjust.Active()
 
         header(L("Erkannt", "Detected"))
         local info = {}
@@ -189,7 +192,7 @@ local function build(content)
 
         header(L("Situationen", "Situations"))
         for i = 1, #SITUATIONS do
-            block("situations", SITUATIONS[i], SITUATIONS[i] == situation)
+            block("situations", SITUATIONS[i], DB.Adjust.InForce("situations", SITUATIONS[i]))
         end
         note(L("Reihenfolge: Standard, dann Situation, dann Rolle. Die Rolle gewinnt.",
             "Order: default, then situation, then role. The role wins."), "muted")

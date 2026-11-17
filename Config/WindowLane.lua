@@ -22,7 +22,7 @@ end
 
 -- Choice ---------------------------------------------------------------------------------------------------------------------
 
-local SITUATIONS = { "solo", "party", "raid", "pvp" }
+local SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 
 -- The roles that have a place in the window: those the class can take (none when it has only one), and every role the
 -- profile holds adjustments for, so that they stay visible and removable. Also the role of the chosen lane.

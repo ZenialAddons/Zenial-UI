@@ -651,18 +651,39 @@ end
 
 -- Manual choice unless the situation mapping names an existing layout. The second value is true when the name comes
 -- from the mapping (per role or per situation).
+-- The layout the mapping names for a situation and a role (the current ones by default): the mapping of the role, then
+-- the one of the situation. A dungeon asks for its own entries first and then for those of the party. nil when the
+-- mapping names no existing layout. Does not look at "auto.enabled".
+function Layout.Mapped(situation, role)
+    local profile = DB.profile
+    local auto = profile and profile.auto
+    if type(auto) ~= "table" then
+        return nil
+    end
+    local layouts = profile.layouts
+    situation = situation or ns.Situation.current
+    local byRole = type(auto.roles) == "table" and auto.roles[role or ns.Situation.role]
+    local steps = situation == "dungeon" and { "dungeon", ns.Situation.Base(situation) } or { situation }
+    for i = 1, #steps do
+        local name = type(byRole) == "table" and byRole[steps[i]]
+        if type(name) == "string" and name ~= "" and layouts[name] then
+            return name
+        end
+        name = auto[steps[i]]
+        if type(name) == "string" and name ~= "" and layouts[name] then
+            return name
+        end
+    end
+    return nil
+end
+
 local function desired()
     local profile = DB.profile
     local layouts = profile.layouts
     local auto = profile.auto
     if auto and auto.enabled == true then
-        local roles = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
-        local name = type(roles) == "table" and roles[ns.Situation.current]
-        if type(name) == "string" and name ~= "" and layouts[name] then
-            return name, true
-        end
-        name = auto[ns.Situation.current]
-        if type(name) == "string" and name ~= "" and layouts[name] then
+        local name = Layout.Mapped()
+        if name then
             return name, true
         end
     end

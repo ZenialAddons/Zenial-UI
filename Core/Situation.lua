@@ -206,10 +206,23 @@ local function detectSituation()
     if C.guard("situation.raid", IsInRaid) then
         return "raid"
     end
+    -- an instance for five players ("party" is the game's type of a dungeon): also when the player is alone in it
+    if inInstance and kind == "party" then
+        return "dungeon"
+    end
     if C.guard("situation.group", IsInGroup) then
         return "party"
     end
     return "solo"
+end
+
+-- The situation whose settings stand in for `situation` where nothing of its own exists: the dungeon builds on the party,
+-- every other situation stands for itself.
+function Situation.Base(situation)
+    if situation == "dungeon" then
+        return "party"
+    end
+    return situation
 end
 
 local function specializationRole()

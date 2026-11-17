@@ -7,16 +7,17 @@ local deepCopy, deepEqual, split, getIn, setIn = U.deepCopy, U.deepEqual, U.spli
 -- Adjustments: single settings that differ per role and per situation, without a second profile.
 --   saved in the profile:  adjust = { roles = { TANK = { [path] = value }, ... }, situations = { solo = { ... }, ... } }
 -- DB.profile always holds the effective values: the default, the setting of the profile, the adjustments of the
--- current situation and above them those of the current role (the role wins). The modules keep reading DB.profile;
+-- current situation and above them those of the current role (the role wins). The dungeon builds on the party: in a
+-- dungeon the party lane applies first, then the dungeon lane, then the role. The modules keep reading DB.profile;
 -- DB.Set and DB.Reset still change the setting of the profile (DB.Base), whatever a lane overrides.
 local Adjust = {}
 DB.Adjust = Adjust
 
 local KINDS = {
     roles = { TANK = true, HEALER = true, DAMAGER = true },
-    situations = { solo = true, party = true, raid = true, pvp = true },
+    situations = { solo = true, party = true, dungeon = true, raid = true, pvp = true },
 }
-local KIND_ORDER = { { "roles", { "TANK", "HEALER", "DAMAGER" } }, { "situations", { "solo", "party", "raid", "pvp" } } }
+local KIND_ORDER = { { "roles", { "TANK", "HEALER", "DAMAGER" } }, { "situations", { "solo", "party", "dungeon", "raid", "pvp" } } }
 local MAX_ENTRIES = 300
 -- Whole parts of the profile that never differ per lane: the adjustments, the layouts and their mapping.
 local FORBIDDEN = { adjust = true, layouts = true, auto = true, activeLayout = true }
@@ -159,7 +160,7 @@ local function cleanLane(source)
     return out
 end
 
--- The validator of the open table "adjust" (load, profile import): only the seven known lanes, only paths that may
+-- The validator of the open table "adjust" (load, profile import): only the eight known lanes, only paths that may
 -- differ, values of the right type and range, at most 300 entries per lane.
 function Adjust.Clean(value)
     if type(value) ~= "table" then
@@ -331,11 +332,33 @@ function Adjust.Active()
     return currentLanes()
 end
 
--- The adjustments in force: the situation first, the role above it.
+-- The situation lanes in force, lowest first: the base of the situation (the party for a dungeon), then the situation.
+local function situationLanes(situation)
+    local base = ns.Situation and ns.Situation.Base and ns.Situation.Base(situation) or situation
+    if base ~= situation then
+        return base, situation
+    end
+    return situation
+end
+
+-- True while the lane of the kind is one of those in force.
+function Adjust.InForce(kind, key)
+    if kind == "roles" then
+        return key == (state.role or select(2, currentLanes()))
+    end
+    local situation = state.situation or currentLanes()
+    local first, second = situationLanes(situation)
+    return key == first or key == second
+end
+
+-- The adjustments in force: the situation first (the party before the dungeon), the role above it.
 local function wanted(situation, role)
     local out = {}
-    local situations = lane("situations", situation)
-    for path, value in pairs(situations or {}) do
+    local first, second = situationLanes(situation)
+    for path, value in pairs(lane("situations", first) or {}) do
+        out[path] = value
+    end
+    for path, value in pairs(second and lane("situations", second) or {}) do
         out[path] = value
     end
     local roles = lane("roles", role)
@@ -388,10 +411,16 @@ end
 
 -- Brings one path in line after its adjustment was written or removed in a lane in force.
 local function syncPath(path)
-    local role, situation = lane("roles", state.role), lane("situations", state.situation)
+    local role = lane("roles", state.role)
+    local first, second = situationLanes(state.situation)
     local value = role and role[path]
+    if value == nil and second then
+        local map = lane("situations", second)
+        value = map and map[path]
+    end
     if value == nil then
-        value = situation and situation[path]
+        local map = lane("situations", first)
+        value = map and map[path]
     end
     state.map[path] = value
     local target = value ~= nil and deepCopy(value) or DB.Base(path)
@@ -441,8 +470,12 @@ local function names(situation, role)
     if Adjust.Count("roles", role) > 0 then
         out[#out + 1] = kit and kit.RoleName(role) or role
     end
-    if Adjust.Count("situations", situation) > 0 then
-        out[#out + 1] = kit and kit.SituationName(situation) or situation
+    local first, second = situationLanes(situation)
+    if Adjust.Count("situations", first) > 0 then
+        out[#out + 1] = kit and kit.SituationName(first) or first
+    end
+    if second and Adjust.Count("situations", second) > 0 then
+        out[#out + 1] = kit and kit.SituationName(second) or second
     end
     return out
 end
@@ -512,7 +545,7 @@ function Adjust.Set(kind, key, path, value)
         map = lane(kind, key, true)
         map[path] = clean
     end
-    if (kind == "roles" and key == state.role) or (kind == "situations" and key == state.situation) then
+    if (kind == "roles" and key == state.role) or (kind == "situations" and Adjust.InForce(kind, key)) then
         syncPath(path)
     end
     E.Fire("ZUI_ADJUST_CHANGED", kind, key, path)

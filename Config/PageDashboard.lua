@@ -13,7 +13,8 @@ Schema.Page({ id = "dashboard", order = 1, icon = "dashboard",
     desc = L("Dein Interface auf einen Blick.", "Your interface at a glance.") })
 
 local MAX_ATTENTION = 6
-local SITUATIONS = { "solo", "party", "raid", "pvp" }
+local SITUATIONS = { "solo", "party", "raid", "pvp" } -- the switches of the preview
+local ADJUST_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
 local TILE_H, TILE_MIN = 172, 128
 local PREVIEW_W, PREVIEW_H = 320, 180
@@ -252,17 +253,9 @@ end
 local function layoutFor(situation)
     local profile = DB.profile
     local layouts = profile.layouts
-    local auto = profile.auto
-    if type(auto) == "table" then
-        local byRole = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
-        local name = type(byRole) == "table" and byRole[situation]
-        if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
-        end
-        name = auto[situation]
-        if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
-        end
+    local name = ns.Layout and ns.Layout.Mapped and ns.Layout.Mapped(situation)
+    if name then
+        return name
     end
     local active = ns.Layout and ns.Layout.active or profile.activeLayout
     if layouts[active] then
@@ -273,7 +266,24 @@ end
 
 -- The key of the drawing: the template (base) of the layout. The fallback layout has none that names a style, it follows the
 -- active style.
+-- True when a layout is assigned to the dungeon itself (for the role in force or for all roles), not the party's.
+local function dungeonLayout()
+    local profile = DB.profile
+    local auto = profile.auto
+    if type(auto) ~= "table" then
+        return false
+    end
+    local byRole = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
+    for _, name in ipairs({ type(byRole) == "table" and byRole.dungeon or "", auto.dungeon or "" }) do
+        if type(name) == "string" and name ~= "" and profile.layouts[name] then
+            return true
+        end
+    end
+    return false
+end
+
 local function schematicKey(layoutName, situation)
+    situation = ns.Situation.Base(situation) -- there are templates for the four situations only
     local Presets = ns.Presets
     local layout = DB.profile.layouts[layoutName]
     local base = layout and layout.base
@@ -488,10 +498,10 @@ local function build(content)
                 note(adjustmentsText("roles", ROLES[i], n), "muted")
             end
         end
-        for i = 1, #SITUATIONS do
-            local n = DB.Adjust.Count("situations", SITUATIONS[i])
+        for i = 1, #ADJUST_SITUATIONS do
+            local n = DB.Adjust.Count("situations", ADJUST_SITUATIONS[i])
             if n > 0 then
-                note(adjustmentsText("situations", SITUATIONS[i], n), "muted")
+                note(adjustmentsText("situations", ADJUST_SITUATIONS[i], n), "muted")
             end
         end
         link(L("Anpassungen ansehen", "View adjustments"), function()
@@ -507,14 +517,22 @@ local function build(content)
         header(L("Vorschau", "Preview"))
         preview = preview or ns.SetupPreview.New(child, PREVIEW_W, PREVIEW_H)
         local situation = S.situation or ns.Situation.current
+        local withDungeon = dungeonLayout()
+        if situation == "dungeon" and not withDungeon then
+            situation = "party" -- no switch of its own: the party's layout is the one shown
+        end
         local name = layoutFor(situation)
         preview:Set(schematicKey(name, situation), screenOptions())
         preview.frame:Show()
         flow:Row(preview.frame, PREVIEW_H)
         flow:Gap(8)
         local frames = {}
-        for i = 1, #SITUATIONS do
-            local key = SITUATIONS[i]
+        local keys = SITUATIONS
+        if withDungeon then
+            keys = { "solo", "party", "dungeon", "raid", "pvp" }
+        end
+        for i = 1, #keys do
+            local key = keys[i]
             local chip = chips:Next()
             chip:Configure({ label = Kit.SituationName(key), primary = key == situation, run = function()
                 S.situation = key

@@ -13,7 +13,7 @@ Schema.Page({ id = "layouts", order = 700, icon = "layout",
 })
 
 local DEFAULT = "Default"
-local SITUATIONS = { "solo", "party", "raid", "pvp" }
+local SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 
 local function trim(text)
     return string.match(text or "", "^%s*(.-)%s*$")
@@ -70,9 +70,11 @@ end
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
 
 -- Layout choices of a mapping: the first entry clears it ("None" for all roles, "As for all roles" for one role).
-local function mappingValues(scope)
+local function mappingValues(scope, situation)
     local values = layoutValues()
-    if scope ~= "all" then
+    if situation == "dungeon" then
+        values[1] = { "", L("Wie Gruppe", "Same as Party") }
+    elseif scope ~= "all" then
         values[1] = { "", L("Wie alle Rollen", "Same as all roles") }
     end
     return values
@@ -352,7 +354,7 @@ local function build(content)
                     and string.format(L("Layout für die Situation „%s“.", "Layout for the situation \"%s\"."), Kit.SituationName(key))
                     or string.format(L("Layout für „%s“ als %s.", "Layout for \"%s\" as %s."), Kit.SituationName(key),
                         Kit.RoleName(scope)),
-                select = { values = mappingValues(scope), current = DB.Get(path) or "", onPick = function(value)
+                select = { values = mappingValues(scope, key), current = DB.Get(path) or "", onPick = function(value)
                     DB.Set(path, value)
                 end } })
             flow:Row(row.frame, Kit.ROW_H)

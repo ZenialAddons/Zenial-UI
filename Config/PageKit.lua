@@ -320,6 +320,8 @@ function Kit.SituationName(situation)
         return L("Raid", "Raid")
     elseif situation == "party" then
         return L("Gruppe", "Group")
+    elseif situation == "dungeon" then
+        return L("Dungeon", "Dungeon")
     elseif situation == "pvp" then
         return "PvP"
     end
