@@ -15,7 +15,7 @@ local SPACINGS = { 4, 8, 16, 32 }
 local GROUPS = { 0, 5, 10, 25, 40 }
 local CONFIRM_SECONDS = 4
 
-local bar, status, layoutName, tip
+local bar, status, hint, layoutName, tip
 local buttons = {}
 Toolbar.buttons = buttons
 local confirmArmed = false
@@ -163,7 +163,7 @@ function Toolbar.Build()
     bar = CreateFrame("Frame", "ZenialUIEditorToolbar", stage)
     bar:SetFrameLevel(View.LEVEL.toolbar)
     bar:SetPoint("TOP", stage, "TOP", 0, -14)
-    bar:SetSize(660, 112)
+    bar:SetSize(660, 126)
     bar:SetClampedToScreen(true)
     bar:SetMovable(true)
     bar:EnableMouse(true)
@@ -322,6 +322,17 @@ function Toolbar.Build()
     status:SetWordWrap(false)
     status:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -80)
     status:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -80)
+    -- how the editor is used, dimmed, under the values of the chosen element
+    hint = D.text(bar, "body", "small")
+    hint:SetTextColor(D.color("muted"))
+    hint:SetAlpha(0.75)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -100)
+    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -100)
+    if bar:GetWidth() < 780 then
+        bar:SetWidth(780) -- room for the hint line in both languages
+    end
     return bar
 end
 
@@ -339,9 +350,8 @@ function Toolbar.Refresh()
     local item = id and Layout.Item(id)
     local point, anchor, w, h, scale, hidden, x, y
     if item then
-        local lx, ly
-        point, anchor, lx, ly, w, h, scale, hidden = Layout.Get(id)
-        local st = { point = point, anchor = anchor, x = lx, y = ly, w = w, h = h, scale = scale }
+        local st = Layout.State(id, Geo.env())
+        anchor, hidden = st.anchor, st.hidden
         local _, _, _, _, ax, ay, aw, ah, as, ap = Geo.resolve(item, st, Geo.env())
         x, y, w, h, scale, point = ax, ay, aw, ah, as, ap
     end
@@ -366,6 +376,13 @@ function Toolbar.Refresh()
     for i = 1, #GROUPS do
         setState(buttons["group_" .. GROUPS[i]], preview ~= nil and preview.group == GROUPS[i], preview == nil)
     end
+    if Editor.Attaching() then
+        hint:SetText(L("Klicke das Element an, dem dieses folgen soll. Esc bricht ab.",
+            "Click the element this one should follow. Esc cancels."))
+    else
+        hint:SetText(L("Klicken wählt aus · Ziehen verschiebt · Umschalt-Klick wählt mehrere · Pfeiltasten verschieben genau",
+            "Click selects · Drag moves · Shift-click selects several · Arrow keys move precisely"))
+    end
     if item then
         status:SetText(format(L("%s   x %.1f   y %.1f   Breite %d   Höhe %d   Skalierung %.2f   %s",
             "%s   x %.1f   y %.1f   width %d   height %d   scale %.2f   %s"), item.spec.title or id, x, y,
@@ -374,6 +391,14 @@ function Toolbar.Refresh()
         status:SetText(L("Element anklicken und ziehen. Pfeiltasten verschieben, Mausrad skaliert, Esc beendet.",
             "Click and drag an item. Arrow keys nudge, the mouse wheel scales, Esc closes."))
     end
+end
+
+function Toolbar.Status()
+    return status
+end
+
+function Toolbar.Hint()
+    return hint
 end
 
 function Toolbar.Hide()

@@ -9,14 +9,15 @@ local format = string.format
 
 -- The visible part of the layout editor: a stage over the whole root with one mover overlay per layout item,
 -- resize handles for the selected item, the grid and the snap guides. Built on the first Open, not at load.
-local View = { gridOn = false, spacing = 8, selected = nil }
+local View = { gridOn = false, spacing = 8, selected = nil, selectedSet = {} }
 Editor.View = View
 
 local LEVEL = { overlay = 10, selected = 40, handle = 60, guide = 80, toolbar = 100 }
 View.LEVEL = LEVEL
 
-local stage, dim, gridFrame, guideFrame
+local stage, dim, gridFrame, guideFrame, catcher
 local overlays = {}
+local links, linksShown = {}, 0
 local gridLines, guideX, guideY = {}, {}, {}
 local gridShown, guideShownX, guideShownY = 0, 0, 0
 local canvasLines = {}
@@ -174,7 +175,7 @@ end
 -- Overlays ---------------------------------------------------------------------------------------------------------------------
 
 local function styleOverlay(o)
-    local selected = View.selected == o.zuiId
+    local selected = View.selectedSet[o.zuiId] == true
     local panel = o.zuiPanel
     local r, g, b = D.color(selected and "accent" or "lineStrong")
     panel:SetBorderColor(r, g, b, selected and 1 or 0.9)
@@ -253,13 +254,14 @@ function View.Place(item, st)
     return o
 end
 
--- Rectangles { l, b, r, t } of the visible items except `exceptId`, for snapping.
-function View.Rects(exceptId)
+-- Rectangles { l, b, r, t } of the visible items except `except` (an id, or a set { [id] = true }), for snapping.
+function View.Rects(except)
     local out = {}
     local items = Layout.Items()
     for i = 1, #items do
         local o = overlays[items[i].id]
-        if o and o.zuiId ~= exceptId and not o.zuiHidden and o.zuiRect then
+        local skip = o and (type(except) == "table" and except[o.zuiId] or o.zuiId == except)
+        if o and not skip and not o.zuiHidden and o.zuiRect then
             out[#out + 1] = o.zuiRect
         end
     end
@@ -314,17 +316,106 @@ local function placeHandles()
     end
 end
 
-function View.SetSelected(id)
-    local previous = View.selected
-    View.selected = id
-    local old, new = previous and overlays[previous], id and overlays[id]
-    if old then
-        styleOverlay(old)
+-- `ids` is the list of the chosen items; handles show for a single one.
+function View.SetSelection(ids)
+    local set = {}
+    for i = 1, #ids do
+        set[ids[i]] = true
     end
-    if new then
-        styleOverlay(new)
+    local previous = View.selectedSet
+    View.selectedSet = set
+    View.selected = #ids == 1 and ids[1] or nil
+    for id in pairs(previous) do
+        if overlays[id] then
+            styleOverlay(overlays[id])
+        end
+    end
+    for id in pairs(set) do
+        if overlays[id] then
+            styleOverlay(overlays[id])
+        end
     end
     placeHandles()
+    View.DrawLinks()
+    View.SetCatcher(#ids > 0)
+end
+
+function View.SetSelected(id)
+    View.SetSelection(id and { id } or {})
+end
+
+-- The layer under the overlays that takes a click on empty space while something is chosen.
+function View.SetCatcher(on)
+    if catcher then
+        catcher:SetShown(on == true)
+    end
+end
+
+function View.Catcher()
+    return catcher
+end
+
+
+-- Links ------------------------------------------------------------------------------------------------------------------
+
+local function restyleLink(t)
+    local r, g, b = D.color("accent")
+    t:SetColorTexture(r, g, b, 0.55)
+end
+
+local function link(index)
+    local l = links[index]
+    if not l then
+        l = {}
+        for _, key in ipairs({ "h", "v" }) do
+            local t = guideFrame:CreateTexture(nil, "BORDER")
+            D.register(t, restyleLink)
+            restyleLink(t)
+            l[key] = t
+        end
+        links[index] = l
+    end
+    return l
+end
+
+local function pointOf(rect, point)
+    local fx, fy = Layout.FX[point], Layout.FY[point]
+    return rect.l + fx * (rect.r - rect.l), rect.b + fy * (rect.t - rect.b)
+end
+
+local function segment(t, l, b, w, h)
+    t:ClearAllPoints()
+    t:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", l, b)
+    t:SetSize(math.max(w, Pixel.px(1)), math.max(h, Pixel.px(1)))
+    t:Show()
+end
+
+-- A thin line from the attach point of an attached item to the point it is attached to, while either is chosen.
+function View.DrawLinks()
+    if not stage then
+        return
+    end
+    local used = 0
+    local items = Layout.Items()
+    for i = 1, #items do
+        local id = items[i].id
+        local follow = Layout.Attached(id)
+        local own = follow and overlays[id]
+        local ref = follow and overlays[follow.id]
+        if own and ref and own.zuiRect and ref.zuiRect and (View.selectedSet[id] or View.selectedSet[follow.id]) then
+            local x1, y1 = pointOf(own.zuiRect, follow.fp)
+            local x2, y2 = pointOf(ref.zuiRect, follow.lp)
+            used = used + 1
+            local l = link(used)
+            segment(l.h, math.min(x1, x2), y1, math.abs(x2 - x1), 0)
+            segment(l.v, x2, math.min(y1, y2), 0, math.abs(y2 - y1))
+        end
+    end
+    for i = used + 1, linksShown do
+        links[i].h:Hide()
+        links[i].v:Hide()
+    end
+    linksShown = used
 end
 
 -- Stage ------------------------------------------------------------------------------------------------------------------------
@@ -351,6 +442,15 @@ function View.Build()
     for i = 1, 2 do
         canvasLines[i] = newLine(gridFrame, true, "accent", 0.3)
     end
+    -- takes a click on empty space (the stage itself lets the game through) while something is chosen
+    catcher = CreateFrame("Button", nil, stage)
+    catcher:SetAllPoints(stage)
+    catcher:SetFrameLevel(stage:GetFrameLevel() + 3)
+    catcher:EnableMouse(true)
+    catcher:Hide()
+    catcher:SetScript("OnMouseDown", function()
+        Editor.OnEmptyClick()
+    end)
     createHandles()
     stage:SetScript("OnKeyDown", function(self, key)
         Editor.OnKey(self, key)
@@ -364,18 +464,18 @@ function View.Refresh()
         return
     end
     local items = Layout.Items()
-    local skip = Editor.DraggedId and Editor.DraggedId()
+    local dragged = Editor.IsDragged
+    local env = Geo.env()
     for i = 1, #items do
         local item = items[i]
-        if item.id ~= skip then
-            local point, anchor, x, y, w, h, scale, hidden = Layout.Get(item.id)
-            View.Place(item, { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale,
-                hidden = hidden })
+        if not (dragged and dragged(item.id)) then
+            View.Place(item, Layout.State(item.id, env))
         end
     end
     drawGrid()
     drawCanvas()
     placeHandles()
+    View.DrawLinks()
 end
 
 -- Counts and positions for the tests and the status line: grid lines shown, the guide positions.
@@ -387,7 +487,7 @@ function View.Stats()
     for i = 1, guideShownY do
         gy[i] = guideY[i].zuiPosition
     end
-    return { gridLines = gridShown, guidesX = gx, guidesY = gy, overlays = (function()
+    return { gridLines = gridShown, guidesX = gx, guidesY = gy, links = linksShown, overlays = (function()
         local n = 0
         for _ in pairs(overlays) do
             n = n + 1

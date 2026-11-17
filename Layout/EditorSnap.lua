@@ -11,18 +11,8 @@ Editor.Geo = Geo
 local FX, FY = ns.Layout.FX, ns.Layout.FY
 local floor, abs, min, max = math.floor, math.abs, math.min, math.max
 
-local shared = {}
-
 -- Current environment from the pixel module; the table is reused.
-function Geo.env()
-    local Pixel = ns.Pixel
-    shared.W, shared.H = Pixel.Size()
-    shared.CW = Pixel.state.canvasWidth
-    shared.snap = Pixel.snap
-    shared.round = Pixel.round
-    shared.pixel = Pixel.px(1)
-    return shared
-end
+Geo.env = ns.Layout.Env
 
 -- Left edge and width of an anchor frame ("hud" is the canvas, "screen" the root).
 function Geo.frame(anchor, env)
@@ -33,21 +23,7 @@ function Geo.frame(anchor, env)
 end
 
 -- Size limits of an item exactly as Layout.Apply applies them.
-function Geo.clampSize(item, w, h)
-    if item.minW and w < item.minW then
-        w = item.minW
-    end
-    if item.maxW and w > item.maxW then
-        w = item.maxW
-    end
-    if item.minH and h < item.minH then
-        h = item.minH
-    end
-    if item.maxH and h > item.maxH then
-        h = item.maxH
-    end
-    return w, h
-end
+Geo.clampSize = ns.Layout.ClampSize
 
 function Geo.clampScale(item, scale)
     if not item.scalable then
@@ -64,54 +40,14 @@ function Geo.stepScale(scale, direction)
 end
 
 -- Where Layout.Apply puts an item: left, bottom, effective width and height (size times scale), the applied
--- offsets x and y, and the applied size and scale. `st` holds point, anchor, x, y, w, h, scale.
-function Geo.resolve(item, st, env)
-    local point = FX[st.point] ~= nil and st.point or item.point
-    local w, h = Geo.clampSize(item, st.w, st.h)
-    local scale = Geo.clampScale(item, st.scale)
-    local snap = env.snap
-    w, h = snap(w), snap(h)
-    local ew, eh = w * scale, h * scale
-    local left, width = Geo.frame(st.anchor, env)
-    local fx, fy = FX[point], FY[point]
-    local W, H = env.W, env.H
-    local refX = left + fx * width
-    local hiX = W - ew - refX + fx * ew
-    local loX = fx * ew - refX
-    local refY = fy * H
-    local hiY = H - eh - refY + fy * eh
-    local loY = fy * eh - refY
-    local x, y = st.x, st.y
-    if x > hiX then
-        x = hiX
+-- offsets x and y, and the applied size and scale. `st` holds point, anchor, x, y, w, h, scale. With `ref` (the
+-- rectangle { l, b, ew, eh } of the item it follows) and st.follow, the item sits at that link instead of at x, y.
+function Geo.resolve(item, st, env, ref)
+    if ref then
+        return ns.Layout.Resolve(item, st.point, st.anchor, st.x, st.y, st.w, st.h, st.scale, env, st.follow, ref.l, ref.b,
+            ref.ew, ref.eh)
     end
-    if x < loX then
-        x = loX
-    end
-    if y > hiY then
-        y = hiY
-    end
-    if y < loY then
-        y = loY
-    end
-    x, y = env.round(x), env.round(y)
-    local pixel = env.pixel
-    local eps = pixel * 0.01
-    if hiX >= loX then
-        if x > hiX + eps then
-            x = x - pixel
-        elseif x < loX - eps then
-            x = x + pixel
-        end
-    end
-    if hiY >= loY then
-        if y > hiY + eps then
-            y = y - pixel
-        elseif y < loY - eps then
-            y = y + pixel
-        end
-    end
-    return refX + x - fx * ew, refY + y - fy * eh, ew, eh, x, y, w, h, scale, point
+    return ns.Layout.Resolve(item, st.point, st.anchor, st.x, st.y, st.w, st.h, st.scale, env)
 end
 
 -- Offsets (root units) that put a rectangle at left/bottom with the given anchor point.
@@ -119,6 +55,39 @@ function Geo.offsets(point, anchor, l, b, ew, eh, env)
     local left, width = Geo.frame(anchor, env)
     local fx, fy = FX[point], FY[point]
     return l + fx * ew - (left + fx * width), b + fy * eh - fy * env.H
+end
+
+-- The points that attach a rectangle to the one next to it, from where it lies: below it, its top at the other's
+-- bottom; above it, the reverse; left of it, its right edge at the other's left edge; right of it, the reverse. Along
+-- the other axis the nearest pair of equal edges (left, centre, right or bottom, centre, top) is taken, the centre on
+-- a tie. Returns the point on the rectangle and the point on the other one.
+function Geo.linkPoints(l, b, ew, eh, rl, rb, rew, reh)
+    local function nearest(own, ref, ownSize, refSize)
+        local best, bestDistance = 0.5, nil
+        for _, f in ipairs({ 0.5, 0, 1 }) do
+            local d = abs(own + f * ownSize - (ref + f * refSize))
+            if not bestDistance or d < bestDistance - 1e-9 then
+                best, bestDistance = f, d
+            end
+        end
+        return best
+    end
+    local ex = (l + ew / 2 - rl - rew / 2) / ((ew + rew) / 2)
+    local ey = (b + eh / 2 - rb - reh / 2) / ((eh + reh) / 2)
+    if abs(ey) >= abs(ex) then
+        local f = nearest(l, rl, ew, rew)
+        local side = f == 0 and "LEFT" or (f == 1 and "RIGHT" or "")
+        if ey < 0 then
+            return "TOP" .. side, "BOTTOM" .. side
+        end
+        return "BOTTOM" .. side, "TOP" .. side
+    end
+    local f = nearest(b, rb, eh, reh)
+    local side = f == 0 and "BOTTOM" or (f == 1 and "TOP" or "")
+    if ex < 0 then
+        return side .. "RIGHT", side .. "LEFT"
+    end
+    return side .. "LEFT", side .. "RIGHT"
 end
 
 -- An offset on the physical pixel grid.

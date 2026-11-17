@@ -12,7 +12,9 @@ local GetCursorPosition = GetCursorPosition
 -- The visual layout editor (ARCHITECTURE section 7). Frames exist only after the first Open. Geometry is computed
 -- from the layout data and the cursor, never from the holders; the holders only follow the result.
 local open = false
-local selected = nil
+local selection = {} -- the chosen items, in the order they were chosen
+local selected = nil -- the id when exactly one item is chosen
+local attaching = nil -- the item that waits for the item it should follow
 local drag = nil
 Editor.snap = true
 
@@ -31,6 +33,35 @@ function Editor.DraggedId()
     return drag and drag.id
 end
 
+-- Whether the item is moved by the drag in progress: it is dragged itself or follows an item that is.
+function Editor.IsDragged(id)
+    return drag ~= nil and drag.moving[id] == true
+end
+
+function Editor.Selection()
+    local out = {}
+    for i = 1, #selection do
+        out[i] = selection[i]
+    end
+    return out
+end
+
+function Editor.IsSelected(id)
+    for i = 1, #selection do
+        if selection[i] == id then
+            return true
+        end
+    end
+    return false
+end
+
+-- The item that waits for the item it should follow (nil when none does).
+function Editor.Attaching()
+    return attaching
+end
+
+local FX, FY = Layout.FX, Layout.FY
+
 local function shiftDown()
     return IsShiftKeyDown ~= nil and IsShiftKeyDown() == true
 end
@@ -45,9 +76,9 @@ local function cursor()
     return x / scale, y / scale
 end
 
+-- The state of an item as the editor works with it: an attached item has the place it really has.
 local function stateOf(id)
-    local point, anchor, x, y, w, h, scale, hidden = Layout.Get(id)
-    return { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale, hidden = hidden }
+    return Layout.State(id, Geo.env())
 end
 
 local function notify()
@@ -85,12 +116,75 @@ end
 
 -- Operations ------------------------------------------------------------------------------------------------------------------
 
--- Runs one layout change of one item and records it for undo. fn returns ok, err like Layout.Set.
-local function perform(id, key, fn)
+local function round4(v)
+    return math.floor(v * 10000 + 0.5) / 10000
+end
+
+local PLACE = { "point", "anchor", "x", "y", "w", "h", "scale" }
+
+-- Layout.Set for the editor. An attached item keeps its link: its offset to the item it follows is worked out again
+-- from the place the change gives it, and its own point, x and y stay on that place (they count when the
+-- item it follows is missing).
+local function write(id, fields)
+    local item = Layout.Item(id)
+    local st = item and Layout.State(id)
+    local moves = false
+    for i = 1, #PLACE do
+        moves = moves or fields[PLACE[i]] ~= nil
+    end
+    if st and st.attached and moves then
+        local env = Geo.env()
+        local abs = { point = fields.point or st.point, anchor = fields.anchor or st.anchor, x = fields.x or st.x,
+            y = fields.y or st.y, w = fields.w or st.w, h = fields.h or st.h, scale = fields.scale or st.scale }
+        local l, b, ew, eh, ax, ay, _, _, _, point = Geo.resolve(item, abs, env)
+        local rl, rb, rew, reh = Layout.Rect(st.follow.id, env)
+        local follow = st.follow
+        fields.follow = { id = follow.id, fp = follow.fp, lp = follow.lp,
+            x = round4(l + FX[follow.fp] * ew - rl - FX[follow.lp] * rew),
+            y = round4(b + FY[follow.fp] * eh - rb - FY[follow.lp] * reh) }
+        fields.point, fields.x, fields.y = point, Geo.snapOffset(env, ax), Geo.snapOffset(env, ay)
+    end
+    return Layout.Set(id, fields)
+end
+
+-- Puts the stored place of an attached item (point, x, y) on the place it really has.
+local function syncPlace(id)
+    local st = stateOf(id)
+    if not (st and st.attached) then
+        return
+    end
+    local point, _, x, y = Layout.Get(id)
+    if point ~= st.point or math.abs(x - st.x) > 1e-6 or math.abs(y - st.y) > 1e-6 then
+        Layout.Set(id, { point = st.point, x = st.x, y = st.y })
+    end
+end
+
+-- Runs one layout change of the items `ids` (fn returns ok, err like Layout.Set) and records it as one undo step. The
+-- items that follow them move with them, so their stored places are put on the new places in the same step.
+local function performMany(ids, key, fn)
     if C.inCombat() then
         return false
     end
-    local before = History.Snapshot(id)
+    local list, seen, dependents = {}, {}, {}
+    for _, id in ipairs(ids) do
+        if not seen[id] then
+            seen[id] = true
+            list[#list + 1] = id
+        end
+    end
+    for _, id in ipairs(ids) do
+        for _, follower in ipairs(Layout.Followers(id)) do
+            if not seen[follower] then
+                seen[follower] = true
+                list[#list + 1] = follower
+                dependents[#dependents + 1] = follower
+            end
+        end
+    end
+    local before = {}
+    for _, id in ipairs(list) do
+        before[id] = History.Snapshot(id)
+    end
     local ok, err = fn()
     if not ok then
         if err then
@@ -98,20 +192,79 @@ local function perform(id, key, fn)
         end
         return false
     end
-    History.Push({ { id = id, before = before, after = History.Snapshot(id) } }, key)
+    for _, id in ipairs(dependents) do
+        syncPlace(id)
+    end
+    local changes = {}
+    for _, id in ipairs(list) do
+        changes[#changes + 1] = { id = id, before = before[id], after = History.Snapshot(id) }
+    end
+    History.Push(changes, key)
     return true
+end
+
+local function perform(id, key, fn)
+    return performMany({ id }, key, fn)
+end
+
+local function setSelection(ids)
+    selection = ids
+    selected = #ids == 1 and ids[1] or nil
+    if attaching and attaching ~= selected then
+        attaching = nil
+    end
+    View.SetSelection(ids)
+    if Editor.Panel then
+        Editor.Panel.OnSelect()
+    end
+    notify()
 end
 
 function Editor.Select(id)
     if id ~= nil and not Layout.Item(id) then
         id = nil
     end
-    selected = id
-    View.SetSelected(id)
-    if Editor.Panel then
-        Editor.Panel.OnSelect(id)
+    setSelection(id and { id } or {})
+end
+
+-- Adds the item to the chosen ones, or takes it out when it is one of them.
+function Editor.ToggleSelect(id)
+    if not Layout.Item(id) then
+        return
     end
-    notify()
+    local list, found = {}, false
+    for i = 1, #selection do
+        if selection[i] == id then
+            found = true
+        else
+            list[#list + 1] = selection[i]
+        end
+    end
+    if not found then
+        list[#list + 1] = id
+    end
+    setSelection(list)
+end
+
+-- The chosen items that move by themselves: one that is attached to another chosen item (directly or through others)
+-- moves with it.
+local function movers()
+    local out = {}
+    for _, id in ipairs(selection) do
+        local own = false
+        local follow, hops = Layout.Attached(id), 0
+        while follow and hops <= Layout.MAX_DEPTH do
+            if Editor.IsSelected(follow.id) then
+                own = true
+                break
+            end
+            follow, hops = Layout.Attached(follow.id), hops + 1
+        end
+        if not own then
+            out[#out + 1] = id
+        end
+    end
+    return out
 end
 
 -- x, y and scale as applied right now (clamped and snapped like the holder).
@@ -123,15 +276,24 @@ local function applied(id)
 end
 
 function Editor.Nudge(dx, dy, big)
-    local id = selected
-    if not id or not open or C.inCombat() then
+    if #selection == 0 or not open or C.inCombat() then
         return false
     end
-    local _, _, x, y = applied(id)
     local step = ns.Pixel.px(1) * (big and 10 or 1)
-    return perform(id, "nudge:" .. id, function()
+    local ids, target = movers(), {}
+    for i, id in ipairs(ids) do
+        local _, _, x, y = applied(id)
+        target[i] = { x + dx * step, y + dy * step }
+    end
+    return performMany(ids, "nudge:" .. table.concat(ids, ","), function()
         local env = Geo.env()
-        return Layout.Set(id, { x = Geo.snapOffset(env, x + dx * step), y = Geo.snapOffset(env, y + dy * step) })
+        for i, id in ipairs(ids) do
+            local ok, err = write(id, { x = Geo.snapOffset(env, target[i][1]), y = Geo.snapOffset(env, target[i][2]) })
+            if not ok then
+                return ok, err
+            end
+        end
+        return true
     end)
 end
 
@@ -175,7 +337,7 @@ function Editor.SetScale(id, scale, separate)
         return false
     end
     return perform(id, not separate and "scale:" .. id or nil, function()
-        return Layout.Set(id, { scale = scale })
+        return write(id, { scale = scale })
     end)
 end
 
@@ -190,7 +352,7 @@ function Editor.SetOffset(id, x, y)
     local _, _, _, _, ax, ay = Geo.resolve(item, st, env)
     local fields = { x = x ~= nil and Geo.snapOffset(env, ax) or nil, y = y ~= nil and Geo.snapOffset(env, ay) or nil }
     return perform(id, nil, function()
-        return Layout.Set(id, fields)
+        return write(id, fields)
     end)
 end
 
@@ -212,7 +374,7 @@ function Editor.SetSize(id, w, h)
     local fields = { x = Geo.snapOffset(env, ax), y = Geo.snapOffset(env, ay), w = w ~= nil and nw or nil,
         h = h ~= nil and nh or nil }
     return perform(id, nil, function()
-        return Layout.Set(id, fields)
+        return write(id, fields)
     end)
 end
 
@@ -234,7 +396,7 @@ function Editor.Take(id, values)
     local fields = { point = point, anchor = st.anchor, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y), w = w,
         h = h, scale = scale, hidden = st.hidden }
     return perform(id, nil, function()
-        return Layout.Set(id, fields)
+        return write(id, fields)
     end)
 end
 
@@ -245,7 +407,7 @@ function Editor.ToggleHidden(id)
     end
     local _, _, _, _, _, _, _, hidden = Layout.Get(id)
     return perform(id, nil, function()
-        return Layout.Set(id, { hidden = not hidden })
+        return write(id, { hidden = not hidden })
     end)
 end
 
@@ -262,8 +424,60 @@ function Editor.SwitchAnchor(id)
     local point = Geo.nearestPoint(anchor, l, b, ew, eh, env)
     local x, y = Geo.offsets(point, anchor, l, b, ew, eh, env)
     return perform(id, nil, function()
-        return Layout.Set(id, { anchor = anchor, point = point, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y) })
+        return write(id, { anchor = anchor, point = point, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y) })
     end)
+end
+
+-- Attaching: the item follows the other one from now on, from where it is (nothing moves).
+function Editor.Attach(id, refId)
+    local item, ref = Layout.Item(id), Layout.Item(refId)
+    if not open or drag or C.inCombat() or not item or not ref or id == refId then
+        return false
+    end
+    local env = Geo.env()
+    local l, b, ew, eh, x, y = Geo.resolve(item, stateOf(id), env)
+    local rl, rb, rew, reh = Layout.Rect(refId, env)
+    local fp, lp = Geo.linkPoints(l, b, ew, eh, rl, rb, rew, reh)
+    local follow = { id = refId, fp = fp, lp = lp, x = round4(l + FX[fp] * ew - rl - FX[lp] * rew),
+        y = round4(b + FY[fp] * eh - rb - FY[lp] * reh) }
+    return perform(id, nil, function()
+        return Layout.Set(id, { follow = follow, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y) })
+    end)
+end
+
+-- Detaching leaves the item where it is.
+function Editor.Detach(id)
+    id = id or selected
+    local st = id and open and not drag and not C.inCombat() and stateOf(id)
+    if not st or not st.follow then
+        return false
+    end
+    local fields = { follow = false }
+    if st.attached then
+        local env = Geo.env()
+        fields.point, fields.x, fields.y = st.point, Geo.snapOffset(env, st.x), Geo.snapOffset(env, st.y)
+    end
+    return perform(id, nil, function()
+        return Layout.Set(id, fields)
+    end)
+end
+
+-- The next click on another item attaches the chosen one to it (Esc or a click on empty space cancels).
+function Editor.StartAttach()
+    if not selected or not open or drag or C.inCombat() then
+        return false
+    end
+    attaching = selected
+    View.SetCatcher(true)
+    notify()
+    return true
+end
+
+function Editor.CancelAttach()
+    if attaching then
+        attaching = nil
+        notify()
+    end
 end
 
 function Editor.Undo()
@@ -339,22 +553,37 @@ local function endDrag(commit)
     stopDrag()
     local ok = true
     if commit and d.moved then
-        local live, env = d.live, Geo.env()
-        local fields
-        if d.kind == "move" then
-            local l, b, ew, eh = Geo.resolve(d.item, live, env)
-            local point = Geo.nearestPoint(live.anchor, l, b, ew, eh, env)
-            local x, y = Geo.offsets(point, live.anchor, l, b, ew, eh, env)
-            fields = { point = point, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y) }
-        else
-            fields = { w = live.w, h = live.h, x = live.x, y = live.y }
+        local env = Geo.env()
+        local ids = {}
+        for _, m in ipairs(d.members) do
+            ids[#ids + 1] = m.id
         end
-        ok = perform(d.id, nil, function()
-            return Layout.Set(d.id, fields)
+        ok = performMany(ids, nil, function()
+            for _, m in ipairs(d.members) do
+                local live = m.live
+                local fields
+                if d.kind == "move" then
+                    local l, b, ew, eh = Geo.resolve(m.item, live, env)
+                    local point = Geo.nearestPoint(live.anchor, l, b, ew, eh, env)
+                    local x, y = Geo.offsets(point, live.anchor, l, b, ew, eh, env)
+                    fields = { point = point, x = Geo.snapOffset(env, x), y = Geo.snapOffset(env, y) }
+                else
+                    fields = { w = live.w, h = live.h, x = live.x, y = live.y }
+                end
+                local written, err = write(m.id, fields)
+                if not written then
+                    return false, err
+                end
+            end
+            return true
         end)
     end
     if d.touched and not (commit and d.moved and ok) then
         restoreHolders()
+    end
+    -- a click on one of several chosen items, without moving, chooses only that one
+    if d.collapse and not d.moved then
+        Editor.Select(d.collapse)
     end
     View.Refresh()
     notify()
@@ -378,57 +607,103 @@ local function dragUpdate()
     local grid = View.gridOn and View.spacing or nil
     local snapping = Editor.snap and not shiftDown()
     local gx, gy
-    local l, b, ew, eh, w, h = d.l, d.b, d.ew, d.eh, d.w, d.h
+    local P = d.primary
+    local moved = false
     if d.kind == "move" then
-        l, b = d.l + dx, d.b + dy
+        local l, b = P.l + dx, P.b + dy
         if snapping then
             local sx, sy
-            sx, sy, gx, gy = Geo.snapRect(l, b, ew, eh, d.tx, d.ty, grid)
+            sx, sy, gx, gy = Geo.snapRect(l, b, P.ew, P.eh, d.tx, d.ty, grid)
             l, b = l + sx, b + sy
         end
-        l, b = Geo.clampRect(l, b, ew, eh, env)
+        -- the whole group stays inside the screen and stops at the edge together
+        local sdx, sdy = l - P.l, b - P.b
+        if sdx > env.W - d.maxR then
+            sdx = env.W - d.maxR
+        end
+        if sdx < -d.minL then
+            sdx = -d.minL
+        end
+        if sdy > env.H - d.maxT then
+            sdy = env.H - d.maxT
+        end
+        if sdy < -d.minB then
+            sdy = -d.minB
+        end
+        for _, m in ipairs(d.members) do
+            local x, y = Geo.offsets(m.point, m.st.anchor, m.l + sdx, m.b + sdy, m.ew, m.eh, env)
+            local live = m.live
+            live.point, live.anchor, live.scale, live.hidden = m.point, m.st.anchor, m.scale, m.st.hidden
+            live.x, live.y, live.w, live.h = Geo.snapOffset(env, x), Geo.snapOffset(env, y), m.w, m.h
+        end
     else
-        local top = d.b + d.eh
-        local nw, nh = d.ew, d.eh
+        local l, b, ew, eh, w, h = P.l, P.b, P.ew, P.eh, P.w, P.h
+        local top = P.b + P.eh
+        local nw, nh = P.ew, P.eh
         if d.kind ~= "bottom" then
-            local r = d.l + d.ew + dx
+            local r = P.l + P.ew + dx
             if snapping then
                 local shift, guides = Geo.snapAxis({ r }, d.tx, grid)
                 r, gx = r + shift, guides
             end
-            nw = min(r - d.l, env.W - d.l)
+            nw = min(r - P.l, env.W - P.l)
         end
         if d.kind ~= "right" then
-            local bottom = d.b + dy
+            local bottom = P.b + dy
             if snapping then
                 local shift, guides = Geo.snapAxis({ bottom }, d.ty, grid)
                 bottom, gy = bottom + shift, guides
             end
             nh = min(top - bottom, top)
         end
-        local rw, rh = Geo.clampSize(d.item, nw / d.scale, nh / d.scale)
+        local rw, rh = Geo.clampSize(P.item, nw / P.scale, nh / P.scale)
         if d.kind ~= "bottom" then
             w = env.snap(max(rw, Geo.MIN_SIZE))
         end
         if d.kind ~= "right" then
             h = env.snap(max(rh, Geo.MIN_SIZE))
         end
-        ew, eh = w * d.scale, h * d.scale
-        l, b = d.l, top - eh
+        ew, eh = w * P.scale, h * P.scale
+        l, b = P.l, top - eh
+        local x, y = Geo.offsets(P.point, P.st.anchor, l, b, ew, eh, env)
+        local live = P.live
+        live.point, live.anchor, live.scale, live.hidden = P.point, P.st.anchor, P.scale, P.st.hidden
+        live.x, live.y, live.w, live.h = Geo.snapOffset(env, x), Geo.snapOffset(env, y), w, h
     end
-    local x, y = Geo.offsets(d.point, d.st.anchor, l, b, ew, eh, env)
-    local live = d.live
-    live.point, live.anchor, live.scale, live.hidden = d.point, d.st.anchor, d.scale, d.st.hidden
-    live.x, live.y, live.w, live.h = Geo.snapOffset(env, x), Geo.snapOffset(env, y), w, h
-    d.moved = live.x ~= d.x or live.y ~= d.y or live.w ~= d.w or live.h ~= d.h
-    if placeHolder(d.item, live) then
-        d.touched = true
+    local states = {}
+    for _, m in ipairs(d.members) do
+        local live = m.live
+        states[m.id] = live
+        moved = moved or live.x ~= m.x or live.y ~= m.y or live.w ~= m.w or live.h ~= m.h
+        if placeHolder(m.item, live) then
+            d.touched = true
+        end
+        View.Place(m.item, live)
     end
-    View.Place(d.item, live)
+    d.moved = moved
+    -- what is attached to the moving items goes along
+    for _, id in ipairs(d.followers) do
+        local item = Layout.Item(id)
+        local st = Layout.State(id, env, states)
+        if placeHolder(item, st) then
+            d.touched = true
+        end
+        View.Place(item, st)
+    end
+    View.DrawLinks()
     View.ShowGuides(gx, gy)
     if Editor.Panel then
-        Editor.Panel.Refresh(live)
+        Editor.Panel.Refresh(P.live)
     end
+end
+
+-- Several chosen items are dragged together (those attached to another chosen one go along with it).
+local function newMember(id, env)
+    local item = Layout.Item(id)
+    local st = stateOf(id)
+    local l, b, ew, eh, x, y, w, h, scale, point = Geo.resolve(item, st, env)
+    return { id = id, item = item, st = st, l = l, b = b, ew = ew, eh = eh, x = x, y = y, w = w, h = h, scale = scale,
+        point = point, live = {} }
 end
 
 local function beginDrag(id, kind)
@@ -439,35 +714,84 @@ local function beginDrag(id, kind)
     if not item or (kind ~= "move" and not item.spec.resizable) then
         return
     end
-    local st = stateOf(id)
     local env = Geo.env()
-    local l, b, ew, eh, x, y, w, h, scale, point = Geo.resolve(item, st, env)
+    local ids = { id }
+    if kind == "move" and Editor.IsSelected(id) then
+        ids = movers()
+    end
+    local members, moving, primary = {}, {}, nil
+    local minL, maxR, minB, maxT = math.huge, -math.huge, math.huge, -math.huge
+    for _, memberId in ipairs(ids) do
+        local m = newMember(memberId, env)
+        members[#members + 1] = m
+        moving[memberId] = true
+        minL, maxR = min(minL, m.l), max(maxR, m.l + m.ew)
+        minB, maxT = min(minB, m.b), max(maxT, m.b + m.eh)
+        if memberId == id then
+            primary = m
+        end
+    end
+    primary = primary or members[1]
+    local followers = {}
+    for _, m in ipairs(members) do
+        for _, followerId in ipairs(Layout.Followers(m.id)) do
+            if not moving[followerId] then
+                moving[followerId] = true
+                followers[#followers + 1] = followerId
+            end
+        end
+    end
     local cx, cy = cursor()
-    local tx, ty = Geo.targets(env, View.Rects(id))
-    drag = { id = id, item = item, kind = kind, st = st, cx = cx, cy = cy, l = l, b = b, ew = ew, eh = eh, x = x, y = y,
-        w = w, h = h, scale = scale, point = point, tx = tx, ty = ty, moved = false, touched = false, live = {} }
+    local tx, ty = Geo.targets(env, View.Rects(moving))
+    drag = { id = id, item = item, kind = kind, members = members, primary = primary, followers = followers,
+        moving = moving, cx = cx, cy = cy, tx = tx, ty = ty, minL = minL, maxR = maxR, minB = minB, maxT = maxT,
+        moved = false, touched = false }
     View.Stage():SetScript("OnUpdate", dragUpdate)
 end
 
 -- Scripts of the overlays, handles and the stage (called from EditorView) -----------------------------------------------
 
 function Editor.OnOverlayDown(id)
-    Editor.Select(id)
+    if attaching then
+        local follower = attaching
+        if id ~= follower then
+            attaching = nil
+            Editor.Attach(follower, id)
+            notify()
+        end
+        return
+    end
+    if shiftDown() then
+        Editor.ToggleSelect(id)
+        return
+    end
+    local group = Editor.IsSelected(id) and #selection > 1
+    if not group then
+        Editor.Select(id)
+    end
     beginDrag(id, "move")
+    if drag and group then
+        drag.collapse = id
+    end
 end
 
--- A right click selects the element and opens its properties panel; on the element that already shows it, it closes it.
+-- A right click chooses the element.
 function Editor.OnOverlayRightDown(id)
-    if drag or not open or not Editor.Panel then
-        return
-    end
-    if selected == id and Editor.Panel.IsOpen() then
-        Editor.Panel.Close()
+    if drag or not open then
         return
     end
     Editor.Select(id)
-    if selected == id then
-        Editor.Panel.Open(id)
+end
+
+-- A click on empty space: cancels the attaching, otherwise nothing is chosen any more.
+function Editor.OnEmptyClick()
+    if drag or not open then
+        return
+    end
+    if attaching then
+        Editor.CancelAttach()
+    else
+        Editor.Select(nil)
     end
 end
 
@@ -515,10 +839,9 @@ function Editor.OnKey(frame, key)
         consumed = true
         if drag then
             cancelDrag()
-        elseif Editor.Panel and Editor.Panel.IsOpen() then
-            Editor.Panel.Close()
-            Editor.Select(nil)
-        elseif selected then
+        elseif attaching then
+            Editor.CancelAttach()
+        elseif #selection > 0 then
             Editor.Select(nil)
         else
             Editor.Close()
@@ -533,7 +856,7 @@ function Editor.OnKey(frame, key)
     elseif ctrl and key == "Y" then
         consumed = true
         Editor.Redo()
-    elseif selected and arrow then
+    elseif #selection > 0 and arrow then
         consumed = true
         Editor.Nudge(arrow[1], arrow[2], shiftDown())
     elseif selected and (key == "DELETE" or key == "BACKSPACE") then
@@ -578,13 +901,16 @@ function Editor.Open()
     end
     local stage = View.Build()
     Toolbar.Build()
-    open, selected = true, nil
+    open, selection, selected, attaching = true, {}, nil, nil
     History.Clear()
     History.layout = History.LayoutName()
     stage:Show()
     stage:EnableKeyboard(true)
-    View.SetSelected(nil)
+    View.SetSelection({})
     View.Refresh()
+    if Editor.Panel then
+        Editor.Panel.Open()
+    end
     ns.Preview.Start({ target = true, focus = true, pet = true, boss = true, casts = true, auras = true,
         group = previewGroup() })
     Toolbar.Refresh()
@@ -601,7 +927,7 @@ function Editor.Close()
     if Editor.Panel then
         Editor.Panel.Close()
     end
-    open, selected = false, nil
+    open, selection, selected, attaching = false, {}, nil, nil
     local stage = View.Stage()
     stage:EnableKeyboard(false)
     stage:Hide()
@@ -623,6 +949,7 @@ end
 function Editor.Stats()
     local stats = View.Stats()
     stats.selected = selected
+    stats.selection = #selection
     stats.undo, stats.redo = History.Count()
     stats.dragging = drag ~= nil
     return stats

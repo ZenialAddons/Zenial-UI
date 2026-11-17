@@ -57,22 +57,7 @@ function History.Snapshot(id)
     return override and Layout.deepCopy(override) or nil
 end
 
-local function same(a, b)
-    if a == nil or b == nil then
-        return a == b
-    end
-    for key, value in pairs(a) do
-        if b[key] ~= value then
-            return false
-        end
-    end
-    for key in pairs(b) do
-        if a[key] == nil then
-            return false
-        end
-    end
-    return true
-end
+local same = Layout.Same
 History.same = same
 
 -- `changes` is a list of { id, before, after }. A step with the same non-nil `key` as the previous one, pushed

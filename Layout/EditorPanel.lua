@@ -4,22 +4,25 @@ local D, L, Layout, DB = ns.D, ns.L, ns.Layout, ns.DB
 local Editor = ns.Editor
 local Geo, View, History = Editor.Geo, Editor.View, Editor.History
 
-local floor, max, min, abs = math.floor, math.max, math.min, math.abs
+local floor, abs = math.floor, math.abs
 
--- The properties panel of the layout editor: one small panel next to the selected element with its offsets, size,
--- scale, anchor and visibility, and the take-over from another layout or profile. Every change goes through the
--- same Editor operations as dragging (one undo step each). Built on the first right click; the widgets are the
--- shared ones of the settings pages (Config.Kit).
+-- The side bar of the layout editor: a fixed panel at the screen edge, under the toolbar. It shows the chosen element
+-- (position, size, visibility, connection to another element, the settings its module registered, take over from
+-- another layout or profile) or says what to do. Every change goes through the same Editor operations as dragging
+-- (one undo step each). On the other side of the screen when the chosen element lies under it. Built on the first
+-- Open; the widgets are the shared ones of the settings pages (Config.Kit).
 local Panel = {}
 Editor.Panel = Panel
 
-local WIDTH, PAD, ROW_H, GAP = 252, 12, 26, 6
+local WIDTH, PAD, ROW_H, GAP = 300, 12, 26, 4
 local FIELD_W = 84
+local TOP = 148 -- below the toolbar: 14 margin, 126 height, 8 gap
 local SEP = "\31"
 
-local frame, catcher, title, sourceLabel, takeButton, resetButton
-local rows, order = {}, {}
-local shownId, panelHeight
+local frame, title, message, status, takeButton, resetButton, attachButton, detachButton
+local rows, order, headings = {}, {}, {}
+local shownId
+local side = "right"
 local sources, sourceByKey = {}, {}
 local chosen -- key of the layout picked in "Übernehmen aus"
 
@@ -29,11 +32,6 @@ end
 
 local function round(v)
     return floor(v + 0.5)
-end
-
-local function stateOf(id)
-    local point, anchor, x, y, w, h, scale, hidden = Layout.Get(id)
-    return { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale, hidden = hidden }
 end
 
 -- Text -> whole number, or nil for anything that is not a plain finite number.
@@ -46,6 +44,11 @@ local function parse(text)
         return nil
     end
     return round(n)
+end
+
+local function upper(text)
+    local Controls = ns.Controls
+    return Controls and Controls.Upper and Controls.Upper(text) or text
 end
 
 -- Sources ----------------------------------------------------------------------------------------------------------
@@ -120,9 +123,40 @@ local function closeLists()
     end
 end
 
+-- Section titles: small capitals in dimmed gold, like the cards of the settings window.
+local function paintHeading(fs)
+    local r, g, b = D.color("accent")
+    fs:SetTextColor(r, g, b, 0.72)
+end
+
+-- Puts the title `text` of the section `name` at offset `y`; returns the offset below it.
+local function heading(name, text, y)
+    local fs = headings[name]
+    if not fs then
+        fs = D.text(frame, "strong", "tiny")
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        fs:SetWidth(WIDTH - 2 * PAD)
+        D.register(fs, paintHeading)
+        headings[name] = fs
+    end
+    fs:SetText(upper(text))
+    paintHeading(fs)
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 6))
+    fs:Show()
+    return y + 24
+end
+
+local function hideHeadings()
+    for _, fs in pairs(headings) do
+        fs:Hide()
+    end
+end
+
 -- What EditorPanelSettings.lua (the settings section of the modules) builds on.
 Panel.Shared = { WIDTH = WIDTH, PAD = PAD, ROW_H = ROW_H, GAP = GAP, FIELD_W = FIELD_W, parse = parse, round = round,
-    kit = kit, raisePopup = raisePopup, frame = function() return frame end }
+    kit = kit, raisePopup = raisePopup, frame = function() return frame end, heading = heading, headings = headings }
 
 -- Build ----------------------------------------------------------------------------------------------------------------
 
@@ -177,20 +211,9 @@ local function build()
     if not Kit or not stage then
         return false
     end
-    -- The stage lets the game through; while the panel is open this layer under the overlays takes a click on
-    -- empty space and closes the panel.
-    catcher = CreateFrame("Button", nil, stage)
-    catcher:SetAllPoints(stage)
-    catcher:SetFrameLevel(stage:GetFrameLevel() + 3)
-    catcher:EnableMouse(true)
-    catcher:Hide()
-    catcher:SetScript("OnMouseDown", function()
-        Panel.Close()
-    end)
     frame = CreateFrame("Frame", "ZenialUIEditorPanel", stage)
-    frame:SetSize(WIDTH, 100)
+    frame:SetWidth(WIDTH)
     frame:SetFrameLevel(stage:GetFrameLevel() + View.LEVEL.toolbar + 10)
-    frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
     frame:Hide()
     D.panel(frame, { surface = "panel" })
@@ -199,6 +222,9 @@ local function build()
     title:SetWordWrap(false)
     title:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD)
     title:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -PAD)
+    message = Kit.Text(frame, "body", "small", "muted", "LEFT")
+    message:SetWidth(WIDTH - 2 * PAD)
+    message:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD)
 
     numberRow("x", "X", function(id, n)
         Editor.SetOffset(id, n, nil)
@@ -206,6 +232,10 @@ local function build()
     numberRow("y", "Y", function(id, n)
         Editor.SetOffset(id, nil, n)
     end)
+    local anchor = newRow("anchor", L("Verankerung", "Anchor"))
+    anchor.widget = Kit.Select(frame, 124)
+    anchor.frame = anchor.widget.frame
+    anchor.widget.frame:HookScript("OnClick", raisePopup)
     numberRow("w", L("Breite", "Width"), function(id, n)
         Editor.SetSize(id, n, nil)
     end)
@@ -218,18 +248,16 @@ local function build()
             Editor.SetScale(id, round(Geo.clampScale(item, n / 100) * 100) / 100, true)
         end
     end)
+    local hidden = newRow("hidden", L("Ausblenden", "Hide"))
+    hidden.widget = Kit.Switch(frame)
+    hidden.frame = hidden.widget.frame
 
-    local anchor = newRow("anchor", L("Verankerung", "Anchor"))
-    anchor.widget = Kit.Select(frame, 124)
-    anchor.frame = anchor.widget.frame
-    anchor.widget.frame:HookScript("OnClick", raisePopup)
+    status = Kit.Text(frame, "body", "small", "text", "LEFT")
+    status:SetWidth(WIDTH - 2 * PAD)
+    status:SetWordWrap(true)
+    attachButton = Kit.Button(frame)
+    detachButton = Kit.Button(frame)
 
-    local visible = newRow("hidden", L("Sichtbar", "Visible"))
-    visible.widget = Kit.Switch(frame)
-    visible.frame = visible.widget.frame
-
-    sourceLabel = Kit.Text(frame, "body", "small", "muted", "LEFT")
-    sourceLabel:SetText(L("Übernehmen aus", "Take over from"))
     local source = {}
     source.widget = Kit.Select(frame, WIDTH - 2 * PAD)
     source.frame = source.widget.frame
@@ -241,64 +269,144 @@ local function build()
     return true
 end
 
--- Puts the rows that apply to the item in a column and sizes the panel.
-local function arrange(item)
-    local y = PAD + 22
-    for _, r in ipairs(order) do
-        local on = true
-        if r.key == "w" or r.key == "h" then
-            on = item.spec.resizable == true
-        elseif r.key == "scale" then
-            on = item.scalable == true
-        end
-        r.label:SetShown(on)
-        r.frame:SetShown(on)
-        if on then
-            r.label:ClearAllPoints()
-            r.label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 6))
-            r.frame:ClearAllPoints()
-            r.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
-            y = y + ROW_H + GAP
+-- Layout ---------------------------------------------------------------------------------------------------------------
+
+-- The bar stands on the side opposite the chosen elements: on the left when the centre of their bounding box lies in
+-- the right half of the screen.
+local function place()
+    local lo, hi
+    for _, id in ipairs(Editor.Selection()) do
+        local o = View.Overlay(id)
+        local r = o and o.zuiRect
+        if r then
+            lo, hi = math.min(lo or r.l, r.l), math.max(hi or r.r, r.r)
         end
     end
+    if lo then
+        side = (lo + hi) / 2 > Geo.env().W / 2 and "left" or "right"
+    end
+    local stage = View.Stage()
+    local edge = side == "right" and "RIGHT" or "LEFT"
+    frame:ClearAllPoints()
+    frame:SetPoint("TOP" .. edge, stage, "TOP" .. edge, 0, -TOP)
+    frame:SetPoint("BOTTOM" .. edge, stage, "BOTTOM" .. edge, 0, 0)
+end
+
+local SECTIONS = {
+    { name = "position", de = "Position", en = "Position", keys = { "x", "y", "anchor" } },
+    { name = "size", de = "Größe", en = "Size", keys = { "w", "h", "scale" } },
+    { name = "visibility", de = "Sichtbarkeit", en = "Visibility", keys = { "hidden" } },
+}
+
+local function showRow(r, on, y)
+    r.label:SetShown(on)
+    r.frame:SetShown(on)
+    if on then
+        r.label:ClearAllPoints()
+        r.label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 6))
+        r.frame:ClearAllPoints()
+        r.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
+    end
+end
+
+local function hideContent()
+    hideHeadings()
+    for _, r in ipairs(order) do
+        showRow(r, false)
+    end
+    status:Hide()
+    attachButton.frame:Hide()
+    detachButton.frame:Hide()
+    rows.source.frame:Hide()
+    takeButton.frame:Hide()
+    resetButton.frame:Hide()
+    if Panel.Settings then
+        Panel.Settings.Arrange(nil, 0)
+    end
+end
+
+local function titleOf(id)
+    local item = Layout.Item(id)
+    return item and (item.spec.title or id) or tostring(id)
+end
+
+-- The connection to another element: attach button, the wait for a click, or what the element follows.
+local function arrangeLink(id, st, y)
+    y = heading("link", L("Verbindung", "Connection"), y)
+    local width = WIDTH - 2 * PAD
+    if Editor.Attaching() == id then
+        status:SetText(L("Klicke das Element an, dem dieses folgen soll.", "Click the element this one should follow."))
+        status:ClearAllPoints()
+        status:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 2))
+        status:Show()
+        return y + 36
+    end
+    if st.follow then
+        status:SetText(string.format(L("Folgt: %s", "Follows: %s"), titleOf(st.follow.id)))
+        status:ClearAllPoints()
+        status:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 2))
+        status:Show()
+        y = y + 22
+        detachButton:Configure({ label = L("Lösen", "Detach"), width = width, run = function()
+            Editor.Detach(id)
+        end })
+        detachButton.frame:ClearAllPoints()
+        detachButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+        detachButton.frame:Show()
+        return y + ROW_H + GAP
+    end
+    attachButton:Configure({ label = L("An Element anheften", "Attach to element"), width = width, run = function()
+        Editor.StartAttach()
+    end })
+    attachButton.frame:ClearAllPoints()
+    attachButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    attachButton.frame:Show()
+    return y + ROW_H + GAP
+end
+
+-- Puts the rows that apply to the item in a column.
+local function arrange(id, item, st)
+    title:SetText(item.spec.title or id)
+    title:Show()
+    message:Hide()
+    local y = PAD + 24
+    for _, section in ipairs(SECTIONS) do
+        local list = {}
+        for _, key in ipairs(section.keys) do
+            local on = true
+            if key == "w" or key == "h" then
+                on = item.spec.resizable == true
+            elseif key == "scale" then
+                on = item.scalable == true
+            end
+            if on then
+                list[#list + 1] = rows[key]
+            end
+        end
+        if #list > 0 then
+            y = heading(section.name, L(section.de, section.en), y)
+            for _, r in ipairs(list) do
+                showRow(r, true, y)
+                y = y + ROW_H + GAP
+            end
+        end
+    end
+    y = arrangeLink(id, st, y)
     -- the module settings of the element (EditorPanelSettings.lua), when it registered any
     if Panel.Settings then
-        y = Panel.Settings.Arrange(shownId, y)
+        y = Panel.Settings.Arrange(id, y)
     end
-    sourceLabel:ClearAllPoints()
-    sourceLabel:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 4))
-    y = y + 20
+    y = heading("take", L("Übernehmen aus", "Take over from"), y)
     rows.source.frame:ClearAllPoints()
     rows.source.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    rows.source.frame:Show()
     y = y + ROW_H + GAP
     takeButton.frame:ClearAllPoints()
     takeButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    takeButton.frame:Show()
     resetButton.frame:ClearAllPoints()
     resetButton.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
-    y = y + ROW_H + PAD
-    panelHeight = y
-    frame:SetHeight(y)
-end
-
--- Next to the overlay of the element, on the side with room, and inside the screen.
-local function place(id)
-    local env = Geo.env()
-    local o = View.Overlay(id)
-    local r = o and o.zuiRect
-    local x, top
-    if r then
-        x = r.r + 8
-        if x + WIDTH > env.W then
-            x = r.l - 8 - WIDTH
-        end
-        top = r.t
-    else
-        x, top = (env.W - WIDTH) / 2, env.H / 2
-    end
-    x = max(0, min(x, env.W - WIDTH))
-    top = max(panelHeight, min(top, env.H))
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", View.Stage(), "BOTTOMLEFT", x, top)
+    resetButton.frame:Show()
 end
 
 -- Values -----------------------------------------------------------------------------------------------------------------
@@ -309,33 +417,49 @@ local function setNumber(key, value)
     r.widget:SetText(r.shown)
 end
 
--- Shows the values of the shown element; `live` (a table like the drag state) shows the values of a drag in progress.
-function Panel.Refresh(live)
-    if not shownId or not frame or not frame:IsShown() then
-        return
-    end
-    local item = Layout.Item(shownId)
-    if not item then
-        Panel.Close()
-        return
-    end
-    local st = live or stateOf(shownId)
+local function setNumbers(st)
     setNumber("x", st.x)
     setNumber("y", st.y)
     setNumber("w", st.w)
     setNumber("h", st.h)
     setNumber("scale", st.scale * 100)
-    if live then
+end
+
+-- Shows what the editor has chosen: nothing, one element or several.
+local blur
+
+local function render()
+    local ids = Editor.Selection()
+    local id = #ids == 1 and ids[1] or nil
+    local item = id and Layout.Item(id)
+    shownId = item and id or nil
+    hideContent()
+    -- without a choice, and while an element to attach to is awaited, nothing covers the elements
+    if #ids == 0 or Editor.Attaching() then
+        if frame:IsShown() then
+            blur()
+            frame:Hide()
+        end
         return
     end
-    local id = shownId
+    frame:Show()
+    if not item then
+        title:Hide()
+        message:SetText(string.format(L("%d Elemente gewählt", "%d elements selected"), #ids))
+        message:Show()
+        place()
+        return
+    end
+    local st = Layout.State(id, Geo.env())
+    arrange(id, item, st)
+    setNumbers(st)
     rows.anchor.widget:Configure({ values = { { "hud", "HUD" }, { "screen", L("Bildschirm", "Screen") } },
         current = st.anchor, onPick = function(value)
             if value ~= (select(2, Layout.Get(id))) then
                 Editor.SwitchAnchor(id)
             end
         end })
-    rows.hidden.widget:Configure({ on = st.hidden ~= true, onChange = function()
+    rows.hidden.widget:Configure({ on = st.hidden == true, onChange = function()
         Editor.ToggleHidden(id)
     end })
     if Panel.Settings then
@@ -356,50 +480,27 @@ function Panel.Refresh(live)
         run = function()
             Editor.ResetSelected()
         end })
+    place()
+end
+
+-- Shows the values of the shown element; `live` (a table like the drag state) shows the values of a drag in progress.
+function Panel.Refresh(live)
+    if not frame or not Editor.IsOpen() then
+        return
+    end
+    if live then
+        if shownId then
+            setNumbers(live)
+        end
+        return
+    end
+    render()
 end
 
 -- Open and close ----------------------------------------------------------------------------------------------------------
 
-local function show(id)
-    local item = Layout.Item(id)
-    shownId = id
-    title:SetText(item.spec.title or id)
-    arrange(item)
-    catcher:Show()
-    frame:Show()
-    place(id)
-    Panel.Refresh()
-end
-
--- The built parts for the tests: { frame, catcher, rows, take, reset, sources }.
-function Panel.Parts()
-    return { frame = frame, catcher = catcher, rows = rows, take = takeButton, reset = resetButton, sources = sources,
-        settings = Panel.Settings and Panel.Settings.Parts() }
-end
-
-function Panel.IsOpen()
-    return frame ~= nil and shownId ~= nil and frame:IsShown()
-end
-
-function Panel.Shown()
-    return Panel.IsOpen() and shownId or nil
-end
-
-function Panel.Open(id)
-    id = id or Editor.Selected()
-    if not Editor.IsOpen() or not id or not Layout.Item(id) or not build() then
-        return false
-    end
-    show(id)
-    return true
-end
-
-function Panel.Close()
-    if not frame or not frame:IsShown() then
-        shownId = nil
-        return
-    end
-    -- A value that is still being typed is applied before the panel goes.
+-- A value that is still being typed is applied before the bar changes.
+function blur()
     for _, r in ipairs(order) do
         local edit = r.widget and r.widget.edit
         if edit and edit.HasFocus and edit:HasFocus() then
@@ -410,19 +511,48 @@ function Panel.Close()
     if Panel.Settings then
         Panel.Settings.Blur()
     end
+end
+
+-- The built parts for the tests.
+function Panel.Parts()
+    return { frame = frame, title = title, message = message, status = status, rows = rows, headings = headings,
+        attach = attachButton, detach = detachButton, take = takeButton, reset = resetButton, sources = sources,
+        side = side, settings = Panel.Settings and Panel.Settings.Parts() }
+end
+
+function Panel.IsOpen()
+    return frame ~= nil and frame:IsShown()
+end
+
+-- The shown element (nil when none or several are chosen).
+function Panel.Shown()
+    return Panel.IsOpen() and shownId or nil
+end
+
+function Panel.Open()
+    if not Editor.IsOpen() or not build() then
+        return false
+    end
+    side = "right"
+    render()
+    return true
+end
+
+function Panel.Close()
+    if not frame or not frame:IsShown() then
+        shownId = nil
+        return
+    end
+    blur()
     shownId = nil
-    catcher:Hide()
     frame:Hide()
 end
 
--- The panel follows the selection and goes with it.
-function Panel.OnSelect(id)
-    if not frame or not frame:IsShown() then
+-- The bar follows the selection.
+function Panel.OnSelect()
+    if not frame or not Editor.IsOpen() then
         return
     end
-    if not id then
-        Panel.Close()
-    elseif id ~= shownId then
-        show(id)
-    end
+    blur()
+    render()
 end

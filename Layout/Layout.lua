@@ -94,7 +94,7 @@ end
 local function itemDefault(item, key)
     if key == "scale" then
         return 1
-    elseif key == "hidden" then
+    elseif key == "hidden" or key == "follow" then
         return false
     end
     return item[key]
@@ -155,25 +155,144 @@ function Layout.EqualsBase(id, key, value, presetKey)
     local p = preset and preset[id]
     local item = byId[id]
     if item then
-        return value == pick(nil, p, key, itemDefault(item, key))
+        return Layout.Same(value, pick(nil, p, key, itemDefault(item, key)))
     end
-    return p ~= nil and p[key] ~= nil and p[key] == value
+    return p ~= nil and p[key] ~= nil and Layout.Same(p[key], value)
 end
 
--- Applying --------------------------------------------------------------------------------------------------------
+-- Attaching ---------------------------------------------------------------------------------------------------------
 
-local function applyItem(item, W, H, CW, combat)
-    if item.protected and combat then
-        item.pending = true
-        pendingProtected = true
-        return
-    end
-    item.pending = false
-    local point, anchor, x, y, w, h, scale, hidden = resolve(item)
-    if FX[point] == nil then
-        point = item.point
-    end
+local MAX_DEPTH = Layout.MAX_DEPTH
 
+-- The link { id, fp, lp, x, y } the layout gives `item`, nil when it is not attached.
+local function followIn(layout, item)
+    local o, p
+    if layout then
+        local items = layout.items
+        o = items and items[item.id]
+        local preset = Layout.presets[layout.base]
+        p = preset and preset[item.id]
+    end
+    return pick(o, p, "follow", nil) or nil
+end
+
+-- The link of an item while the items in `ov` (id -> state) are placed by the state given there instead of
+-- the layout: such an item follows nothing.
+local function followFor(item, ov)
+    if ov and ov[item.id] then
+        return nil
+    end
+    return followIn(activeLayout(), item)
+end
+
+-- Walks up the chain of `item`. Returns true when the chain ends within MAX_DEPTH links (an unknown item also ends it)
+-- and whether the item or one of the items it follows is protected.
+local function chain(item, ov)
+    local current, protected = item, false
+    for _ = 1, MAX_DEPTH + 1 do
+        if current.protected then
+            protected = true
+        end
+        local follow = followFor(current, ov)
+        local ref = follow and byId[follow.id]
+        if not ref then
+            return true, protected
+        end
+        current = ref
+    end
+    return false, protected
+end
+
+-- The link of item `id` when it is in effect: the item it follows exists and the chain is not too long.
+function Layout.Attached(id, ov)
+    local item = byId[id]
+    local follow = item and followFor(item, ov)
+    if follow and byId[follow.id] and chain(item, ov) then
+        return follow
+    end
+end
+
+-- Ids of the items that follow `id`, directly and through other items (read only, allocates).
+function Layout.Followers(id)
+    local out, seen = {}, { [id] = true }
+    local layout = activeLayout()
+    local queue, head = { id }, 1
+    while queue[head] do
+        local ref = queue[head]
+        head = head + 1
+        for i = 1, #list do
+            local item = list[i]
+            local follow = not seen[item.id] and followIn(layout, item)
+            if follow and follow.id == ref and Layout.Attached(item.id) then
+                seen[item.id] = true
+                out[#out + 1] = item.id
+                queue[#queue + 1] = item.id
+            end
+        end
+    end
+    return out
+end
+
+-- Longest chain of items that follow `ref` (0 when none).
+local function below(layout, ref, depth)
+    if depth > MAX_DEPTH + 1 then
+        return depth
+    end
+    local best = 0
+    for i = 1, #list do
+        local item = list[i]
+        local follow = item ~= ref and followIn(layout, item)
+        if follow and follow.id == ref.id then
+            local d = 1 + below(layout, item, depth + 1)
+            if d > best then
+                best = d
+            end
+        end
+    end
+    return best
+end
+
+-- Whether `id` may follow `refId`: not itself, no cycle, and the whole chain stays within MAX_DEPTH.
+function Layout.CanFollow(id, refId)
+    local item = byId[id]
+    if id == refId then
+        return false, L("Ein Element kann nicht sich selbst folgen.", "An item cannot follow itself.")
+    end
+    local layout = activeLayout()
+    local up, current = 0, byId[refId]
+    while current do
+        if current.id == id then
+            return false, L("Das Element folgt bereits diesem Element.", "That item already follows this item.")
+        end
+        local follow = followIn(layout, current)
+        if not follow or up > MAX_DEPTH then
+            break
+        end
+        up = up + 1
+        current = byId[follow.id]
+    end
+    if item and below(layout, item, 1) + 1 + up > MAX_DEPTH then
+        return false, L("Die Kette ist zu lang.", "The chain is too long.")
+    end
+    return true
+end
+
+-- Resolving -----------------------------------------------------------------------------------------------------------
+
+local shared = {}
+
+-- Root size, canvas width and the pixel helpers; the table is reused.
+function Layout.Env()
+    shared.W, shared.H = Pixel.Size()
+    shared.CW = Pixel.state.canvasWidth
+    shared.snap = Pixel.snap
+    shared.round = Pixel.round
+    shared.pixel = Pixel.px(1)
+    return shared
+end
+
+-- Size limits of an item.
+function Layout.ClampSize(item, w, h)
     if item.minW and w < item.minW then
         w = item.minW
     end
@@ -186,6 +305,18 @@ local function applyItem(item, W, H, CW, combat)
     if item.maxH and h > item.maxH then
         h = item.maxH
     end
+    return w, h
+end
+
+-- The one place that decides where an item sits (Layout.Apply and the editor both use it): left, bottom, effective
+-- width and height (size times scale), the applied offsets x and y, the applied size and scale and the anchor point.
+-- With a link and the rectangle of the item it follows (rl, rb, rew, reh) the offsets come from that rectangle. The
+-- whole holder stays inside the root. Geometry comes from the known sizes, never from the frame. Offsets are root units.
+function Layout.Resolve(item, point, anchor, x, y, w, h, scale, env, follow, rl, rb, rew, reh)
+    if FX[point] == nil then
+        point = item.point
+    end
+    w, h = Layout.ClampSize(item, w, h)
     if not item.scalable then
         scale = 1
     elseif scale < 0.5 then
@@ -193,22 +324,22 @@ local function applyItem(item, W, H, CW, combat)
     elseif scale > 2 then
         scale = 2
     end
-    w, h = Pixel.snap(w), Pixel.snap(h)
-
-    -- Keep the whole holder inside the root. Geometry comes from the known sizes, never from the frame.
-    -- Offsets are root units; a frame's own scale multiplies them, so they are divided by it when set.
+    w, h = env.snap(w), env.snap(h)
     local ew, eh = w * scale, h * scale
-    local frame, left, width
-    if anchor == "screen" then
-        frame, left, width = ns.Root, 0, W
-    else
-        frame, left, width = ns.Canvas, (W - CW) / 2, CW
+    local W, H = env.W, env.H
+    local left, width = 0, W
+    if anchor ~= "screen" then
+        left, width = (W - env.CW) / 2, env.CW
     end
     local fx, fy = FX[point], FY[point]
     local refX = left + fx * width
+    local refY = fy * H
+    if follow and rl and FX[follow.fp] and FX[follow.lp] and type(follow.x) == "number" and type(follow.y) == "number" then
+        x = rl + FX[follow.lp] * rew + follow.x - FX[follow.fp] * ew + fx * ew - refX
+        y = rb + FY[follow.lp] * reh + follow.y - FY[follow.fp] * eh + fy * eh - refY
+    end
     local hiX = W - ew - refX + fx * ew
     local loX = fx * ew - refX
-    local refY = fy * H
     local hiY = H - eh - refY + fy * eh
     local loY = fy * eh - refY
     if x > hiX then
@@ -223,9 +354,9 @@ local function applyItem(item, W, H, CW, combat)
     if y < loY then
         y = loY
     end
-    x, y = Pixel.round(x), Pixel.round(y)
+    x, y = env.round(x), env.round(y)
     -- Snapping may round half a pixel over the edge: move back by one pixel.
-    local pixel = Pixel.px(1)
+    local pixel = env.pixel
     local eps = pixel * 0.01
     if hiX >= loX then
         if x > hiX + eps then
@@ -241,7 +372,71 @@ local function applyItem(item, W, H, CW, combat)
             y = y + pixel
         end
     end
+    return refX + x - fx * ew, refY + y - fy * eh, ew, eh, x, y, w, h, scale, point
+end
 
+-- Rectangle and applied values of an item from the active layout (Layout.Resolve); an item that follows another is
+-- placed from that item's resolved rectangle, which is resolved first. `ov` (id -> state with point, anchor, x, y, w,
+-- h, scale) places the given items by that state instead (the editor while dragging); they follow nothing.
+local function rectOf(item, env, ov)
+    local state = ov and ov[item.id]
+    local point, anchor, x, y, w, h, scale, follow
+    if state then
+        point, anchor, x, y, w, h, scale = state.point, state.anchor, state.x, state.y, state.w, state.h, state.scale
+    else
+        point, anchor, x, y, w, h, scale = resolve(item)
+        follow = followIn(activeLayout(), item)
+    end
+    local rl, rb, rew, reh
+    local ref = follow and byId[follow.id]
+    if ref and chain(item, ov) then
+        rl, rb, rew, reh = rectOf(ref, env, ov)
+    end
+    return Layout.Resolve(item, point, anchor, x, y, w, h, scale, env, follow, rl, rb, rew, reh)
+end
+
+-- left, bottom, effective width and height, applied x and y, applied width and height, scale and point of item `id`.
+function Layout.Rect(id, env, ov)
+    local item = byId[id]
+    if item then
+        return rectOf(item, env or Layout.Env(), ov)
+    end
+end
+
+-- The state of item `id` as a table (point, anchor, x, y, w, h, scale, hidden, follow). What the layout stores, except
+-- for an attached item: its offsets, size and scale are the applied ones, so that the editor always works with the
+-- place the item really has. `attached` is true then. `ov` as in Layout.Rect.
+function Layout.State(id, env, ov)
+    local item = byId[id]
+    if not item then
+        return
+    end
+    local point, anchor, x, y, w, h, scale, hidden = resolve(item)
+    local follow = followIn(activeLayout(), item)
+    local st = { point = point, anchor = anchor, x = x, y = y, w = w, h = h, scale = scale, hidden = hidden,
+        follow = follow }
+    if follow and Layout.Attached(id, ov) then
+        local _
+        _, _, _, _, st.x, st.y, st.w, st.h, st.scale, st.point = rectOf(item, env or Layout.Env(), ov)
+        st.attached = true
+    end
+    return st
+end
+
+-- Applying --------------------------------------------------------------------------------------------------------
+
+local function applyItem(item, env, combat)
+    -- a protected item, and everything attached to it, waits for the end of combat
+    local _, waits = chain(item, nil)
+    if combat and waits then
+        item.pending = true
+        pendingProtected = true
+        return
+    end
+    item.pending = false
+    local _, anchor, _, _, _, _, _, hidden = resolve(item)
+    local _, _, _, _, x, y, w, h, scale, point = rectOf(item, env, nil)
+    local frame = anchor == "screen" and ns.Root or ns.Canvas
     local holder = item.holder
     holder:ClearAllPoints()
     holder:SetPoint(point, frame, point, x / scale, y / scale)
@@ -275,12 +470,27 @@ end
 
 local function applyPending()
     pendingProtected = false
-    local W, H = Pixel.Size()
-    local CW = Pixel.state.canvasWidth
+    local env = Layout.Env()
     for i = 1, #list do
         local item = list[i]
         if item.pending then
-            applyItem(item, W, H, CW, false)
+            applyItem(item, env, false)
+        end
+    end
+end
+
+-- Applies the items that follow `ref`, and those that follow them.
+local function applyFollowers(ref, env, combat, depth)
+    if depth > MAX_DEPTH then
+        return
+    end
+    local layout = activeLayout()
+    for i = 1, #list do
+        local item = list[i]
+        local follow = item ~= ref and followIn(layout, item)
+        if follow and follow.id == ref.id then
+            applyItem(item, env, combat)
+            applyFollowers(item, env, combat, depth + 1)
         end
     end
 end
@@ -289,8 +499,9 @@ function applyOne(item)
     if not Layout.active then
         return
     end
-    local W, H = Pixel.Size()
-    applyItem(item, W, H, Pixel.state.canvasWidth, C.inCombat())
+    local env, combat = Layout.Env(), C.inCombat()
+    applyItem(item, env, combat)
+    applyFollowers(item, env, combat, 1)
     if pendingProtected then
         E.AfterCombat(KEY_PROTECTED, applyPending)
     end
@@ -302,11 +513,10 @@ function Layout.Apply()
         return
     end
     applied = true
-    local W, H = Pixel.Size()
-    local CW = Pixel.state.canvasWidth
+    local env = Layout.Env()
     local combat = C.inCombat()
     for i = 1, #list do
-        applyItem(list[i], W, H, CW, combat)
+        applyItem(list[i], env, combat)
     end
     if pendingProtected then
         E.AfterCombat(KEY_PROTECTED, applyPending)
@@ -327,17 +537,7 @@ local function sameOverride(a, b)
     if a == nil or b == nil then
         return a == b
     end
-    for key, value in pairs(a) do
-        if b[key] ~= value then
-            return false
-        end
-    end
-    for key in pairs(b) do
-        if a[key] == nil then
-            return false
-        end
-    end
-    return true
+    return Layout.Same(a, b)
 end
 
 -- Stores the new override (nil removes it) of one item in the active layout, then applies and announces it.
@@ -381,6 +581,12 @@ function Layout.Set(id, fields)
     for i = 1, #FIELDS do
         if fields[FIELDS[i]] ~= nil and clean[FIELDS[i]] == nil then
             return false, L("Ungültige Werte.", "Invalid values.")
+        end
+    end
+    if type(clean.follow) == "table" then
+        local ok, err = Layout.CanFollow(id, clean.follow.id)
+        if not ok then
+            return false, err
         end
     end
     local name = activeName()

@@ -21,7 +21,9 @@ local FX = { TOPLEFT = 0, LEFT = 0, BOTTOMLEFT = 0, TOP = 0.5, CENTER = 0.5, BOT
 local FY = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 0.5, CENTER = 0.5, RIGHT = 0.5, BOTTOMLEFT = 0, BOTTOM = 0,
     BOTTOMRIGHT = 0 }
 Layout.FX, Layout.FY = FX, FY
-Layout.FIELDS = { "point", "anchor", "x", "y", "w", "h", "scale", "hidden" }
+Layout.FIELDS = { "point", "anchor", "x", "y", "w", "h", "scale", "hidden", "follow" }
+-- Longest chain of attached items: A follows B follows C follows D follows E is depth 4 for A.
+Layout.MAX_DEPTH = 4
 
 local function deepCopy(v)
     if type(v) ~= "table" then
@@ -35,8 +37,47 @@ local function deepCopy(v)
 end
 Layout.deepCopy = deepCopy
 
+-- Equal values, tables compared by content (a link between two items is a table).
+local function same(a, b)
+    if a == b then
+        return true
+    end
+    if type(a) ~= "table" or type(b) ~= "table" then
+        return false
+    end
+    for key, value in pairs(a) do
+        if not same(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+Layout.Same = same
+
 local function finite(v)
     return type(v) == "number" and v == v and v >= -LIMIT and v <= LIMIT
+end
+
+-- A link { id, fp, lp, x, y }: the point `fp` of the item sits at the point `lp` of item `id`, moved by (x, y).
+-- false stands for "not attached" and overrides a link of the template.
+local function cleanFollow(raw)
+    if raw == false then
+        return false
+    end
+    if type(raw) ~= "table" then
+        return nil
+    end
+    local id = raw.id
+    if type(id) ~= "string" or id == "" or #id > MAX_ID or FX[raw.fp] == nil or FX[raw.lp] == nil
+        or not finite(raw.x) or not finite(raw.y) then
+        return nil
+    end
+    return { id = id, fp = raw.fp, lp = raw.lp, x = raw.x, y = raw.y }
 end
 
 -- Presets ------------------------------------------------------------------------------------------
@@ -87,6 +128,10 @@ local function cleanItem(raw)
     if type(raw.hidden) == "boolean" then
         out.hidden = raw.hidden
     end
+    local follow = cleanFollow(raw.follow)
+    if follow ~= nil then
+        out.follow = follow
+    end
     if next(out) == nil then
         return nil
     end
@@ -121,6 +166,25 @@ local function cleanItems(raw)
         if item and count < MAX_ITEMS then
             out[ids[i]] = item
             count = count + 1
+        end
+    end
+    -- A link to itself, a cycle or a chain deeper than MAX_DEPTH is not attached (in the sorted order of the ids).
+    for i = 1, #ids do
+        local id = ids[i]
+        local item = out[id]
+        if item and item.follow then
+            local current, hops = id, 0
+            while out[current] and out[current].follow do
+                hops = hops + 1
+                current = out[current].follow.id
+                if current == id or hops > Layout.MAX_DEPTH then
+                    item.follow = nil
+                    if next(item) == nil then
+                        out[id] = nil
+                    end
+                    break
+                end
+            end
         end
     end
     return out

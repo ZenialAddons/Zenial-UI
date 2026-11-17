@@ -10,8 +10,8 @@ local View = Editor.View
 
 local floor, max, min = math.floor, math.max, math.min
 
--- The settings section of the properties panel: a module registers a few of its own settings for a layout item
--- (Panel.RegisterSettings) and the panel shows them under the position rows. The change goes the way of the settings
+-- The settings section of the side bar: a module registers a few of its own settings for a layout item
+-- (Panel.RegisterSettings) and the bar shows them under the connection. The change goes the way of the settings
 -- page (DB.Set, the module applies it itself). It is not an undo step of the editor: the layout history covers
 -- position and size only. Built on first use, with the widgets of the settings pages (Config.Kit).
 --
@@ -22,7 +22,7 @@ Panel.Settings = Settings
 
 local providers = {} -- layout id -> { provider, page }
 local pool = {} -- one row per shown entry: { label, number, toggle, select, entry }
-local header, allButton
+local allLink
 local shownCount = 0
 
 -- Registers (or replaces) the settings of one layout item; `page` is the settings page that has all of them.
@@ -148,10 +148,39 @@ local function hideAll()
             end
         end
     end
-    if header then
-        header:Hide()
-        allButton.frame:Hide()
+    if allLink then
+        allLink.frame:Hide()
     end
+end
+
+-- The text link at the bottom of the bar that opens the page with all settings of the element.
+local function link(page)
+    local S = shared()
+    if not allLink then
+        local Kit = S.kit()
+        local b = CreateFrame("Button", nil, S.frame())
+        local text = Kit.Text(b, "body", "small", "accent", "LEFT")
+        text:SetPoint("LEFT", b, "LEFT", 0, 0)
+        text:SetText(L("Alle Einstellungen öffnen", "Open all settings"))
+        b:SetSize(text:GetStringWidth() + 2, 18)
+        b:SetScript("OnEnter", function()
+            Kit.SetColor(text, "text")
+        end)
+        b:SetScript("OnLeave", function()
+            Kit.SetColor(text, "accent")
+        end)
+        allLink = { frame = b, text = text }
+    end
+    allLink.frame:ClearAllPoints()
+    allLink.frame:SetPoint("BOTTOMLEFT", S.frame(), "BOTTOMLEFT", S.PAD, S.PAD)
+    allLink.frame:SetScript("OnClick", function()
+        -- the settings window lies below the editor's stage: the editor closes first
+        if ns.Editor and ns.Editor.Close then
+            ns.Editor.Close()
+        end
+        ns.Config.Open(page)
+    end)
+    allLink.frame:Show()
 end
 
 local function validKind(kind)
@@ -178,26 +207,18 @@ local function collect(id)
     return list
 end
 
--- Lays the section out from `y` (top offset in the panel) and returns the offset below it. Nothing registered, or
+-- Lays the section out from `y` (top offset in the bar) and returns the offset below it. Nothing registered, or
 -- nothing to show: no section and `y` comes back unchanged.
 function Settings.Arrange(id, y)
     local S = shared()
-    local Kit, frame = S.kit(), S.frame()
+    local frame = S.frame()
     hideAll()
     shownCount = 0
     local list = collect(id)
     if #list == 0 then
         return y
     end
-    if not header then
-        header = Kit.Text(frame, "body", "small", "muted", "LEFT")
-        header:SetText(L("Einstellungen", "Settings"))
-        allButton = Kit.Button(frame)
-    end
-    header:Show()
-    header:ClearAllPoints()
-    header:SetPoint("TOPLEFT", frame, "TOPLEFT", S.PAD, -(y + 4))
-    y = y + 20
+    y = S.heading("settings", L("Einstellungen", "Settings"), y)
     for i, e in ipairs(list) do
         local r = pool[i] or newRow(i)
         r.entry = e
@@ -215,19 +236,7 @@ function Settings.Arrange(id, y)
     local reg = providers[id]
     local Config = ns.Config
     if reg.page and Config and Config.Open then
-        local page = reg.page
-        allButton:Configure({ label = L("Alle Einstellungen", "All settings"), width = S.WIDTH - 2 * S.PAD,
-            run = function()
-                -- the settings window lies below the editor's stage: the editor closes first
-                if ns.Editor and ns.Editor.Close then
-                    ns.Editor.Close()
-                end
-                Config.Open(page)
-            end })
-        allButton.frame:Show()
-        allButton.frame:ClearAllPoints()
-        allButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", S.PAD, -y)
-        y = y + S.ROW_H + S.GAP
+        link(reg.page)
     end
     return y
 end
@@ -271,11 +280,11 @@ function Settings.Blur()
     end
 end
 
--- For the tests: the rows that are shown and the button to the settings page.
+-- For the tests: the rows that are shown, the section title and the link to the settings page.
 function Settings.Parts()
     local rows = {}
     for i = 1, shownCount do
         rows[i] = pool[i]
     end
-    return { rows = rows, header = header, all = allButton, shown = shownCount }
+    return { rows = rows, header = shared().headings.settings, all = allLink, shown = shownCount }
 end
