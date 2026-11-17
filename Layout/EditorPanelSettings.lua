@@ -286,6 +286,14 @@ function Settings.Arrange(id, y)
     return y
 end
 
+-- The height the link at the bottom of the bar takes (0 while it is not shown): the rows must not run under it.
+function Settings.FooterHeight()
+    if allLink and allLink.frame:IsShown() then
+        return allLink.frame:GetHeight() + shared().PAD
+    end
+    return 0
+end
+
 -- Shows the current values.
 function Settings.Refresh()
     for i = 0, shownCount do

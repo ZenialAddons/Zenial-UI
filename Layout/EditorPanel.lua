@@ -19,7 +19,7 @@ local FIELD_W = 84
 local TOP = 148 -- below the toolbar: 14 margin, 126 height, 8 gap
 local SEP = "\31"
 
-local frame, title, message, status, takeButton, resetButton, attachButton, detachButton
+local frame, content, scroll, title, message, status, takeButton, resetButton, attachButton, detachButton
 local rows, order, headings = {}, {}, {}
 local shownId
 local side = "right"
@@ -133,7 +133,7 @@ end
 local function heading(name, text, y)
     local fs = headings[name]
     if not fs then
-        fs = D.text(frame, "strong", "tiny")
+        fs = D.text(content, "strong", "tiny")
         fs:SetJustifyH("LEFT")
         fs:SetWordWrap(false)
         fs:SetWidth(WIDTH - 2 * PAD)
@@ -143,7 +143,7 @@ local function heading(name, text, y)
     fs:SetText(upper(text))
     paintHeading(fs)
     fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 6))
+    fs:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -(y + 6))
     fs:Show()
     return y + 24
 end
@@ -156,14 +156,14 @@ end
 
 -- What EditorPanelSettings.lua (the settings section of the modules) builds on.
 Panel.Shared = { WIDTH = WIDTH, PAD = PAD, ROW_H = ROW_H, GAP = GAP, FIELD_W = FIELD_W, parse = parse, round = round,
-    kit = kit, raisePopup = raisePopup, frame = function() return frame end, heading = heading, headings = headings }
+    kit = kit, raisePopup = raisePopup, frame = function() return content end, heading = heading, headings = headings }
 
 -- Build ----------------------------------------------------------------------------------------------------------------
 
 local function newRow(key, text)
     local Kit = kit()
     local r = { key = key }
-    r.label = Kit.Text(frame, "body", "small", "muted", "LEFT")
+    r.label = Kit.Text(content, "body", "small", "muted", "LEFT")
     r.label:SetText(text)
     rows[key] = r
     order[#order + 1] = r
@@ -175,7 +175,7 @@ end
 local function numberRow(key, text, apply)
     local Kit = kit()
     local r = newRow(key, text)
-    local e = Kit.Edit(frame, FIELD_W, "")
+    local e = Kit.Edit(content, FIELD_W, "")
     r.widget, r.frame = e, e.frame
     local function commit()
         if not shownId then
@@ -208,7 +208,7 @@ local function build()
     end
     local Kit = kit()
     local stage = View.Stage()
-    if not Kit or not stage then
+    if not Kit or not stage or not ns.Config.NewScroll then
         return false
     end
     frame = CreateFrame("Frame", "ZenialUIEditorPanel", stage)
@@ -217,14 +217,21 @@ local function build()
     frame:EnableMouse(true)
     frame:Hide()
     D.panel(frame, { surface = "panel" })
-    title = D.text(frame, "strong", "label")
+    -- everything the bar shows sits in a scroll area that fills the bar; it scrolls only when the rows are taller
+    scroll = ns.Config.NewScroll(frame)
+    scroll.frame:SetAllPoints(frame)
+    content = scroll.child
+    scroll.frame:HookScript("OnSizeChanged", function()
+        Panel.Fit()
+    end)
+    title = D.text(content, "strong", "label")
     title:SetJustifyH("LEFT")
     title:SetWordWrap(false)
-    title:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD)
-    title:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -PAD)
-    message = Kit.Text(frame, "body", "small", "muted", "LEFT")
+    title:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -PAD)
+    title:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, -PAD)
+    message = Kit.Text(content, "body", "small", "muted", "LEFT")
     message:SetWidth(WIDTH - 2 * PAD)
-    message:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD)
+    message:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -PAD)
 
     numberRow("x", "X", function(id, n)
         Editor.SetOffset(id, n, nil)
@@ -233,7 +240,7 @@ local function build()
         Editor.SetOffset(id, nil, n)
     end)
     local anchor = newRow("anchor", L("Verankerung", "Anchor"))
-    anchor.widget = Kit.Select(frame, 124)
+    anchor.widget = Kit.Select(content, 124)
     anchor.frame = anchor.widget.frame
     anchor.widget.frame:HookScript("OnClick", raisePopup)
     numberRow("w", L("Breite", "Width"), function(id, n)
@@ -249,23 +256,23 @@ local function build()
         end
     end)
     local hidden = newRow("hidden", L("In diesem Layout ausblenden", "Hide in this layout"))
-    hidden.widget = Kit.Switch(frame)
+    hidden.widget = Kit.Switch(content)
     hidden.frame = hidden.widget.frame
 
-    status = Kit.Text(frame, "body", "small", "text", "LEFT")
+    status = Kit.Text(content, "body", "small", "text", "LEFT")
     status:SetWidth(WIDTH - 2 * PAD)
     status:SetWordWrap(true)
-    attachButton = Kit.Button(frame)
-    detachButton = Kit.Button(frame)
+    attachButton = Kit.Button(content)
+    detachButton = Kit.Button(content)
 
     local source = {}
-    source.widget = Kit.Select(frame, WIDTH - 2 * PAD)
+    source.widget = Kit.Select(content, WIDTH - 2 * PAD)
     source.frame = source.widget.frame
     source.widget.frame:HookScript("OnClick", raisePopup)
     rows.source = source
 
-    takeButton = Kit.Button(frame)
-    resetButton = Kit.Button(frame)
+    takeButton = Kit.Button(content)
+    resetButton = Kit.Button(content)
     return true
 end
 
@@ -303,9 +310,9 @@ local function showRow(r, on, y)
     r.frame:SetShown(on)
     if on then
         r.label:ClearAllPoints()
-        r.label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 6))
+        r.label:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -(y + 6))
         r.frame:ClearAllPoints()
-        r.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
+        r.frame:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, -y)
     end
 end
 
@@ -337,21 +344,21 @@ local function arrangeLink(id, st, y)
     if Editor.Attaching() == id then
         status:SetText(L("Klicke das Element an, dem dieses folgen soll.", "Click the element this one should follow."))
         status:ClearAllPoints()
-        status:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 2))
+        status:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -(y + 2))
         status:Show()
         return y + 36
     end
     if st.follow then
         status:SetText(string.format(L("Folgt: %s", "Follows: %s"), titleOf(st.follow.id)))
         status:ClearAllPoints()
-        status:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -(y + 2))
+        status:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -(y + 2))
         status:Show()
         y = y + 22
         detachButton:Configure({ label = L("Lösen", "Detach"), width = width, run = function()
             Editor.Detach(id)
         end })
         detachButton.frame:ClearAllPoints()
-        detachButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+        detachButton.frame:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -y)
         detachButton.frame:Show()
         return y + ROW_H + GAP
     end
@@ -359,9 +366,22 @@ local function arrangeLink(id, st, y)
         Editor.StartAttach()
     end })
     attachButton.frame:ClearAllPoints()
-    attachButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    attachButton.frame:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -y)
     attachButton.frame:Show()
     return y + ROW_H + GAP
+end
+
+-- The height the rows need (set by arrange, 0 without rows) and the room the link to all settings takes below them.
+local needed = 0
+
+-- Gives the content the height of the rows, at least the height of the bar (the link stays at its bottom), so the
+-- bar scrolls only when the rows do not fit. The scroll position is clamped.
+function Panel.Fit()
+    if not scroll then
+        return
+    end
+    local view = scroll.frame:GetHeight()
+    scroll:SetContentHeight(math.max(needed, type(view) == "number" and view or 0))
 end
 
 -- Puts the rows that apply to the item in a column.
@@ -405,15 +425,20 @@ local function arrange(id, item, st)
     end
     y = heading("take", L("Übernehmen aus", "Take over from"), y)
     rows.source.frame:ClearAllPoints()
-    rows.source.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    rows.source.frame:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -y)
     rows.source.frame:Show()
     y = y + ROW_H + GAP
     takeButton.frame:ClearAllPoints()
-    takeButton.frame:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+    takeButton.frame:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, -y)
     takeButton.frame:Show()
     resetButton.frame:ClearAllPoints()
-    resetButton.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -y)
+    resetButton.frame:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, -y)
     resetButton.frame:Show()
+    needed = y + ROW_H + PAD
+    local settings = Panel.Settings
+    if settings and settings.FooterHeight then
+        needed = needed + settings.FooterHeight()
+    end
 end
 
 -- Values -----------------------------------------------------------------------------------------------------------------
@@ -439,7 +464,12 @@ local function render()
     local ids = Editor.Selection()
     local id = #ids == 1 and ids[1] or nil
     local item = id and Layout.Item(id)
+    local previous = shownId
     shownId = item and id or nil
+    needed = 0
+    if shownId ~= previous then
+        scroll:SetScroll(0)
+    end
     hideContent()
     -- without a choice, and while an element to attach to is awaited, nothing covers the elements
     if #ids == 0 or Editor.Attaching() then
@@ -454,6 +484,7 @@ local function render()
         title:Hide()
         message:SetText(string.format(L("%d Elemente gewählt", "%d elements selected"), #ids))
         message:Show()
+        Panel.Fit()
         place()
         return
     end
@@ -487,6 +518,7 @@ local function render()
         run = function()
             Editor.ResetSelected()
         end })
+    Panel.Fit()
     place()
 end
 
@@ -522,7 +554,7 @@ end
 
 -- The built parts for the tests.
 function Panel.Parts()
-    return { frame = frame, title = title, message = message, status = status, rows = rows, headings = headings,
+    return { frame = frame, scroll = scroll, title = title, message = message, status = status, rows = rows, headings = headings,
         attach = attachButton, detach = detachButton, take = takeButton, reset = resetButton, sources = sources,
         side = side, settings = Panel.Settings and Panel.Settings.Parts() }
 end
