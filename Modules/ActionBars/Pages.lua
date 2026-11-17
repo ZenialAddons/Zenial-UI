@@ -161,7 +161,7 @@ local function microControls()
                 "Flat buttons with own icons instead of Blizzard's art."),
             hidden = function()
                 local DB = ns.DB
-                return not (DB.Get("modules.skins.enabled") == true and DB.Get("modules.skins.micromenu") == true)
+                return not (DB.Get("modules.skins.enabled") == true and ns.Controls.Value("modules.skins.micromenu") == true)
             end },
         orientation(base),
         spacing(base),
@@ -190,7 +190,7 @@ local function bagControls()
                 "Flat buttons with own icons instead of Blizzard's art."),
             hidden = function()
                 local DB = ns.DB
-                return not (DB.Get("modules.skins.enabled") == true and DB.Get("modules.skins.bags") == true)
+                return not (DB.Get("modules.skins.enabled") == true and ns.Controls.Value("modules.skins.bags") == true)
             end },
         orientation(base),
         spacing(base, true),

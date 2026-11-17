@@ -7,6 +7,8 @@ local Config = ns.Config
 -- custom pages and the live updates while the window is open.
 
 local FOOTER_H = 40
+Config.FOOTER_H = FOOTER_H
+local RESET_W, RESET_LANE_W = 190, 250 -- the reset button is wider for its longer text while a lane is chosen
 local LINK_H = 34 -- the link "More options" at the end of a card
 local PAD = Controls.PAD
 local CARD_INSET, CARD_TOP, CARD_BOTTOM = Controls.CARD_INSET, Controls.CARD_TOP, Controls.CARD_BOTTOM
@@ -25,7 +27,14 @@ end
 local function paintReset(W)
     local confirming = W.resetConfirming
     local modified = W.resetEnabled
-    W.resetText:SetText(confirming and L("Wirklich zurücksetzen?", "Really reset?") or L("Seite zurücksetzen", "Reset page"))
+    local lane = Controls.lane ~= nil
+    W.resetButton:SetWidth(lane and RESET_LANE_W or RESET_W)
+    if lane then
+        W.resetText:SetText(confirming and L("Wirklich entfernen?", "Really remove?")
+            or L("Anpassungen der Seite entfernen", "Remove adjustments of this page"))
+    else
+        W.resetText:SetText(confirming and L("Wirklich zurücksetzen?", "Really reset?") or L("Seite zurücksetzen", "Reset page"))
+    end
     W.resetText.zuiColor = confirming and "danger" or "text"
     Controls.Paint(W.resetText)
     W.resetButton:SetAlpha(modified and 1 or 0.45)
@@ -41,7 +50,11 @@ function Config.UpdateFooter()
     if not W or W.searching or W.active then
         return
     end
-    W.resetEnabled = Schema.PageModified(Config.GetPage())
+    if Controls.lane then
+        W.resetEnabled = Config.LaneCount(Config.GetPage()) > 0
+    else
+        W.resetEnabled = Schema.PageModified(Config.GetPage())
+    end
     if not W.resetEnabled then
         W.resetConfirming = false
     end
@@ -57,7 +70,7 @@ local function layoutFooter(W)
     local box, count = W.detailsBox.input, W.countText
     local width = W.footer:GetWidth()
     local need = 24 + (count:GetStringWidth() or 0) + 24 + Controls.CHECK + 8 + (W.detailsLabel:GetStringWidth() or 0)
-        + 24 + 190 + 24
+        + 24 + (Controls.lane and RESET_LANE_W or RESET_W) + 24
     local showCount = count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need)
     count:SetShown(showCount)
     box:ClearAllPoints()
@@ -71,6 +84,11 @@ end
 -- "x von y Einstellungen sichtbar": the setting rows of the page that can be shown (not hidden by their own rule) and
 -- those that are shown now. Headers and texts are not settings.
 local function updateCount(W)
+    if Controls.lane then
+        W.countText:SetText(Config.LaneCountText(Config.GetPage()))
+        layoutFooter(W)
+        return
+    end
     local total, visible = 0, 0
     for i = 1, #W.rows do
         local c = W.rows[i]
@@ -86,6 +104,13 @@ local function updateCount(W)
     layoutFooter(W)
 end
 
+function Config.UpdateCount()
+    local W = window()
+    if W and W.countText and not W.searching and not W.active then
+        updateCount(W)
+    end
+end
+
 local function buildFooter(W, frame)
     local footer = CreateFrame("Frame", nil, frame)
     footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", Config.SIDE_W, 0)
@@ -95,7 +120,7 @@ local function buildFooter(W, frame)
     line:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
     line:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
     local btn = CreateFrame("Button", nil, footer)
-    btn:SetSize(190, Controls.Button.H)
+    btn:SetSize(RESET_W, Controls.Button.H)
     btn:SetPoint("RIGHT", footer, "RIGHT", -24, 0)
     Controls.Field(btn)
     local text = D.text(btn, "strong", "body")
@@ -164,7 +189,11 @@ local function buildFooter(W, frame)
         end
         W.resetConfirming = false
         W.resetToken = (W.resetToken or 0) + 1
-        Schema.ResetPage(Config.GetPage())
+        if Controls.lane then
+            Config.LaneResetPage(Config.GetPage())
+        else
+            Schema.ResetPage(Config.GetPage())
+        end
         Config.UpdateFooter()
     end)
     D.register(W.footer, function()
@@ -626,6 +655,7 @@ function Config.Render(keepScroll)
     Controls.CloseAll()
     W.scroll.frame:Show()
     W.focusSec = nil
+    Config.ApplyLane()
     if W.searching then
         W.footer:Hide()
         Config.RenderResults()

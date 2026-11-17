@@ -169,6 +169,10 @@ end
 
 -- Creation --------------------------------------------------------------------------------------------------------------
 
+-- The size of a bar is kept in step with the layout item: no adjustment per role or situation.
+DB.Adjust.Deny("modules.castbars.*.width")
+DB.Adjust.Deny("modules.castbars.*.height")
+
 local function onHolderSize(key, w, h)
     local cfg = M.db and M.db[key]
     if not cfg then

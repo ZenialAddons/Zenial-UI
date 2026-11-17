@@ -98,6 +98,7 @@ local function roleSource()
     end
     return L("Standardannahme", "Default assumption")
 end
+Kit.RoleSource = roleSource -- the page "Roles and situations" says the same
 
 local function settingValues(path)
     local _, def = Schema.Find(path)
@@ -297,7 +298,7 @@ local function build(content)
         card = cards:Next()
         local perfSelect = card:Select(150)
         local perfValues = settingValues("general.perfProfile")
-        local perf = DB.Get("general.perfProfile")
+        local perf = DB.Base("general.perfProfile")
         card:Set(L("Leistungsstufe", "Performance level"), valueLabel(perfValues, perf),
             L("Effekte und Details", "Effects and details"))
         perfSelect:Configure({ values = perfValues, current = perf, onPick = function(value)

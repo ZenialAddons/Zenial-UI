@@ -388,6 +388,9 @@ end
 local function activate(name)
     DB.profileName = name
     DB.profile = build(ZenialUIDB.profiles[name])
+    if DB.Adjust then
+        DB.Adjust.Rebuild() -- the effective values: the adjustments of the active situation and role on top
+    end
 end
 
 function DB.Resolve()
@@ -492,8 +495,32 @@ local function setSaved(keys, value)
     end
 end
 
+-- The helpers of Core/Adjust.lua (which loads after Situation.lua and works on the same tables).
+DB.util = { deepCopy = deepCopy, deepEqual = deepEqual, split = split, getIn = getIn, setIn = setIn, defaultAt = defaultAt,
+    openIndex = openIndex, savedRoot = savedRoot, isLeaf = isLeaf, isColor = isColor, validArray = validArray, clamp = clamp }
+
 function DB.Get(path)
     return getIn(DB.profile, split(path))
+end
+
+-- The value without any adjustment of a role or situation: the setting of the profile, else the default. A table
+-- (not a colour or list) is built from the default and the saved part, so it is a fresh copy; so is every other table.
+function DB.Base(path)
+    local keys = split(path)
+    local default = defaultAt(keys)
+    local root = savedRoot()
+    local saved = root and getIn(root, keys)
+    if type(default) == "table" and not isLeaf(default) then
+        local out = deepCopy(default)
+        if type(saved) == "table" then
+            overlay(out, saved, default)
+        end
+        return out
+    end
+    if saved ~= nil then
+        return deepCopy(saved)
+    end
+    return deepCopy(default)
 end
 
 function DB.IsDefault(path)
@@ -537,8 +564,8 @@ function DB.Set(path, value)
         return false
     end
     local keys = split(path)
-    if #keys == 0 then
-        return false
+    if #keys == 0 or keys[1] == "adjust" then
+        return false -- the adjustments are written through DB.Adjust.Set
     end
     local rootIndex = openIndex(keys)
     if rootIndex then
@@ -568,13 +595,16 @@ function DB.Set(path, value)
     end
     setIn(DB.profile, keys, complete)
     setSaved(keys, sparse)
+    if DB.Adjust then
+        DB.Adjust.Keep(path) -- a lane that overrides the path (or one below it) keeps its value
+    end
     fireSetting(path)
     return true
 end
 
 function DB.Reset(path)
     local keys = split(path)
-    if #keys == 0 or not DB.profile then
+    if #keys == 0 or not DB.profile or keys[1] == "adjust" then
         return false
     end
     local rootIndex = openIndex(keys)
@@ -589,6 +619,9 @@ function DB.Reset(path)
     end
     setIn(DB.profile, keys, deepCopy(default))
     setSaved(keys, nil)
+    if DB.Adjust then
+        DB.Adjust.Keep(path)
+    end
     fireSetting(path)
     return true
 end

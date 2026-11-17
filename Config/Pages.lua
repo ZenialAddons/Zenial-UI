@@ -120,7 +120,7 @@ Schema.Add("appearance", {
         label = L("Balkentextur", "Bar texture"),
         desc = L("Nur im Balkenstil Einfarbig.", "Only with the plain bar style."),
         disabled = function()
-            return ns.DB.Get("theme.barStyle") ~= "plain"
+            return ns.Controls.Value("theme.barStyle") ~= "plain"
         end,
         values = {
             { "BarSoft", L("Weich", "Soft") }, { "BarGloss", L("Glänzend", "Glossy") },
@@ -167,7 +167,7 @@ Schema.Add("appearance", {
     { type = "slider", more = true, path = "theme.edgeWidth", min = 1, max = 4, step = 1, unit = "px",
         label = L("Breite der Akzentkante", "Accent edge width"),
         disabled = function()
-            return ns.DB.Get("theme.edge") ~= true
+            return ns.Controls.Value("theme.edge") ~= true
         end },
     { type = "toggle", more = true, path = "theme.classColorEdge",
         label = L("Akzentkante in Klassenfarbe", "Class-coloured accent edge"),

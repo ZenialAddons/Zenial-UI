@@ -96,6 +96,10 @@ local function placeBoss()
     end)
 end
 
+-- The size of a frame is kept in step with the layout item: no adjustment per role or situation (the layouts differ instead).
+DB.Adjust.Deny("modules.unitframes.*.width")
+DB.Adjust.Deny("modules.unitframes.*.height")
+
 -- Layout holder -> frames. The stored size of the holder drives width and height of the settings.
 local function onHolderSize(unit, w, h)
     local cfg = M.db and M.db[unit]

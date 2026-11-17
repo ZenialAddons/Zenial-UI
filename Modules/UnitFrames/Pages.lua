@@ -81,7 +81,7 @@ local SECTION = {
 }
 
 local function color(unit)
-    return DB.Get(ROOT .. unit .. ".health.color")
+    return ns.Controls.Value(ROOT .. unit .. ".health.color")
 end
 
 -- key: path below modules.unitframes.<unit>; big/small: slider limits as the layout item of the unit allows them
@@ -122,7 +122,7 @@ local SPEC = {
     { section = "health", type = "color", more = true, key = "health.staticColor", alpha = false,
         label = L("Eigene Farbe", "Own colour"),
         hidden = function(unit) return color(unit) ~= "static" end,
-        disabled = function(unit) return DB.Get(ROOT .. unit .. ".health.staticAccent") == true end },
+        disabled = function(unit) return ns.Controls.Value(ROOT .. unit .. ".health.staticAccent") == true end },
     { section = "health", type = "select", key = "health.text",
         label = L("Lebenstext", "Health text"),
         values = valueFormats(L("Fehlendes Leben", "Missing health")) },
@@ -133,18 +133,18 @@ local SPEC = {
         format = "%.2f",
         label = L("Schwelle der Warnung", "Warning threshold"),
         desc = L("0,35 bedeutet 35 Prozent.", "0.35 means 35 percent."),
-        hidden = function(unit) return DB.Get(ROOT .. unit .. ".lowHealth.enabled") ~= true end },
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".lowHealth.enabled") ~= true end },
 
     { section = "power", type = "toggle", key = "power.enabled",
         label = L("Ressourcenbalken", "Resource bar") },
     { section = "power", type = "slider", more = true, key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
         desc = L("Zahlen erscheinen erst ab 9.", "Numbers only show from 9 on."),
-        hidden = function(unit) return DB.Get(ROOT .. unit .. ".power.enabled") ~= true end },
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
     { section = "power", type = "select", more = true, key = "power.text",
         label = L("Ressourcentext", "Resource text"),
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
-        hidden = function(unit) return DB.Get(ROOT .. unit .. ".power.enabled") ~= true end },
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
 
     { section = "name", type = "toggle", key = "name.enabled",
         label = L("Name anzeigen", "Show name") },
@@ -155,7 +155,7 @@ local SPEC = {
             { "class", L("Klassenfarbe", "Class colour") },
             { "white", L("Standard-Textfarbe", "Default text colour") },
         },
-        hidden = function(unit) return DB.Get(ROOT .. unit .. ".name.enabled") ~= true end },
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".name.enabled") ~= true end },
     { section = "name", type = "toggle", more = true, key = "level",
         label = L("Stufe anzeigen", "Show level"),
         desc = L("Auf Frames unter 40 Höhe ist dafür kein Platz.",

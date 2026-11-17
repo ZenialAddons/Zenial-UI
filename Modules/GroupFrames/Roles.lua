@@ -33,15 +33,17 @@ function GF.RoleSizes(role)
     return style and { party = style.party, raid = style.raid } or nil
 end
 
--- role: "HEALER" | "TANK" | "DAMAGER". Returns false for another value; nothing is written then.
-function GF.ApplyRoleStyle(role)
+-- The settings of a role style as a list of { path, value } in the order ApplyRoleStyle writes them; nil for an unknown
+-- role. The setup wizard writes the list of every possible role as the adjustments of that role.
+function GF.RoleStyleList(role)
     local style = STYLES[role]
     if not style then
-        return false
+        return nil
     end
     local base = "modules.groupframes."
+    local list = {}
     local function set(kind, key, value)
-        DB.Set(base .. kind .. "." .. key, value)
+        list[#list + 1] = { base .. kind .. "." .. key, value }
     end
     for _, kind in ipairs(GF.KINDS) do
         set(kind, "text", style.text)
@@ -56,6 +58,18 @@ function GF.ApplyRoleStyle(role)
     for i, bracket in ipairs(GF.BRACKETS) do
         set("raid", "sizes." .. bracket .. ".width", style.raid[i][1])
         set("raid", "sizes." .. bracket .. ".height", style.raid[i][2])
+    end
+    return list
+end
+
+-- role: "HEALER" | "TANK" | "DAMAGER". Returns false for another value; nothing is written then.
+function GF.ApplyRoleStyle(role)
+    local list = GF.RoleStyleList(role)
+    if not list then
+        return false
+    end
+    for i = 1, #list do
+        DB.Set(list[i][1], list[i][2])
     end
     return true
 end

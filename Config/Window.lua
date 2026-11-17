@@ -85,6 +85,15 @@ local listeners = {
     ZUI_PROFILE_CHANGED = function()
         return Config.OnProfile()
     end,
+    ZUI_ADJUST_CHANGED = function(event, kind, key, path)
+        return Config.OnAdjust(kind, key, path)
+    end,
+    ZUI_ROLE_CHANGED = function()
+        return Config.OnLaneSwitch()
+    end,
+    ZUI_SITUATION_CHANGED = function()
+        return Config.OnLaneSwitch()
+    end,
     ZUI_SCALE_CHANGED = function()
         applyGeometry()
     end,
@@ -264,6 +273,7 @@ local function build()
     W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
     Config.UpdateEditorButton()
     Config.BuildPage(W, frame)
+    Config.BuildLane(W, frame, header)
 
     -- resize grip
     local grip = CreateFrame("Button", nil, frame)
@@ -322,7 +332,9 @@ function Config.SetSubtitle(text)
     local fs, hit = W.subtitle, W.subtitleHit
     fs:SetText(text)
     local editor = W.editor and W.editor.frame
-    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14)
+    local laneBox = W.laneSelect and W.laneSelect.frame
+    local lane = laneBox and laneBox:IsShown() and ((laneBox:GetWidth() or 0) + 10) or 0
+    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14) - lane
     if room > 60 and (fs:GetStringWidth() or 0) > room then
         local starts = {}
         for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
@@ -376,6 +388,7 @@ end
 
 function Config.OnHide()
     W.focusSec = nil
+    Config.ResetLane() -- the next opening edits the default again
     listen(false)
     Controls.CloseAll()
     Controls.suspended = true

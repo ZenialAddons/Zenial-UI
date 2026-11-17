@@ -63,6 +63,10 @@ end
 
 -- Sizes ------------------------------------------------------------------------------------------------------------
 
+-- The size of a bar is kept in step with the layout item: no adjustment per role or situation.
+DB.Adjust.Deny("modules.databars.*.width")
+DB.Adjust.Deny("modules.databars.*.height")
+
 -- The layout settled on a size (editor drag, preset, switch): the settings follow it.
 local function onHolderSize(key, w, h)
     local cfg = DBars.Cfg(key)

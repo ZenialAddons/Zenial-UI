@@ -18,6 +18,7 @@ Core\PerfStress.lua
 Core\DB.lua
 Core\Modules.lua
 Core\Situation.lua
+Core\Adjust.lua
 Core\Serialize.lua
 Core\ProbeChecks.lua
 Core\ProbeContext.lua
@@ -51,9 +52,11 @@ Config\Controls.lua
 Config\ControlsWidgets.lua
 Config\ControlsInput.lua
 Config\ControlsPickers.lua
+Config\ControlsLane.lua
 Config\WindowScroll.lua
 Config\Window.lua
 Config\WindowPage.lua
+Config\WindowLane.lua
 Config\WindowNav.lua
 Config\Search.lua
 Config\Pages.lua
@@ -61,6 +64,7 @@ Config\PageKit.lua
 Config\PageKitInputs.lua
 Config\PageKitBlocks.lua
 Config\PageDashboard.lua
+Config\PageRoles.lua
 Config\PageProfiles.lua
 Config\PageLayouts.lua
 Config\PagePerformance.lua

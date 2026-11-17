@@ -203,6 +203,11 @@ end
 
 Controls.Class("slider", {
     inputWidth = TRACK_W + 8 + EDIT_W,
+    format = function(c, value)
+        if type(value) == "number" then
+            return display(c.def, value)
+        end
+    end,
     create = function(c)
         local box = CreateFrame("Frame", nil, c.frame)
         box:SetSize(TRACK_W + 8 + EDIT_W, 26)
@@ -303,6 +308,11 @@ end
 
 Controls.Class("input", {
     inputWidth = 200,
+    format = function(c, value)
+        if type(value) == "string" and value ~= "" then
+            return value
+        end
+    end,
     create = function(c)
         c.edit = Controls.Edit(c, c.frame, 200)
         c.edit:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)

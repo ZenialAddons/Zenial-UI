@@ -104,13 +104,13 @@ local function arrangement(kind)
             desc = L("Wählbar nur bei Sortierung nach Raidgruppe.", "Only available when sorted by raid group."),
             values = { { "groups", L("Je Gruppe", "By group") }, { "flow", L("Fließend", "Flowing") } },
             disabled = function()
-                return ns.DB.Get(base .. "sort") ~= "group"
+                return ns.Controls.Value(base .. "sort") ~= "group"
             end }
         out[#out + 1] = { type = "toggle", more = true, path = base .. "hideEmptyGroups", protected = true,
             label = L("Leere Gruppen ausblenden", "Hide empty groups"),
             desc = L("Die übrigen Gruppen rücken zusammen.", "The other groups close up."),
             disabled = function()
-                return ns.DB.Get(base .. "sort") ~= "group" or ns.DB.Get(base .. "layoutMode") ~= "groups"
+                return ns.Controls.Value(base .. "sort") ~= "group" or ns.Controls.Value(base .. "layoutMode") ~= "groups"
             end }
     else
         out[#out + 1] = { type = "toggle", more = true, path = base .. "showPlayer", protected = true,
@@ -128,7 +128,7 @@ local function arrangement(kind)
             GF.MEMBER_TARGET_MAX)
         width.more = true
         width.disabled = function()
-            return ns.DB.Get(base .. "memberTarget.enabled") ~= true
+            return ns.Controls.Value(base .. "memberTarget.enabled") ~= true
         end
         out[#out + 1] = width
         out[#out + 1] = { type = "toggle", more = true, path = base .. "memberCast.enabled", protected = true,
@@ -138,7 +138,7 @@ local function arrangement(kind)
             GF.MEMBER_CAST_MAX)
         height.more = true
         height.disabled = function()
-            return ns.DB.Get(base .. "memberCast.enabled") ~= true
+            return ns.Controls.Value(base .. "memberCast.enabled") ~= true
         end
         out[#out + 1] = height
     end
@@ -157,7 +157,7 @@ local function display(kind)
         { type = "color", more = true, path = base .. "healthSingle", alpha = false,
             label = L("Einzelne Farbe", "Single colour"),
             disabled = function()
-                return ns.DB.Get(base .. "healthColor") ~= "single"
+                return ns.Controls.Value(base .. "healthColor") ~= "single"
             end },
         { type = "select", path = base .. "text",
             label = L("Text", "Text"),

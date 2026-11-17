@@ -417,7 +417,7 @@ local function build(content)
 
         header(L("Leistungsstufe", "Performance level"))
         local row = settings:Next()
-        local perf = DB.Get("general.perfProfile")
+        local perf = DB.Base("general.perfProfile")
         row:Set({ title = L("Leistungsstufe", "Performance level"),
             select = { values = settingValues("general.perfProfile"), current = perf, onPick = function(value)
                 DB.Set("general.perfProfile", value)
@@ -425,7 +425,7 @@ local function build(content)
         flow:Row(row.frame, Kit.ROW_H)
         row = settings:Next()
         row:Set({ title = L("Animationsstufe", "Animation level"),
-            select = { values = settingValues("general.animLevel"), current = DB.Get("general.animLevel"),
+            select = { values = settingValues("general.animLevel"), current = DB.Base("general.animLevel"),
                 onPick = function(value)
                     DB.Set("general.animLevel", value)
                 end } })

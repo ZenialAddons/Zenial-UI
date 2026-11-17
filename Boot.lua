@@ -13,6 +13,7 @@ E.On("PLAYER_LOGIN", function()
     DB.Resolve()
     Perf.Init()
     Situation.Start()
+    DB.Adjust.Start() -- the first role and situation: their adjustments apply without a message
     if DB.Char().setupDone then
         Modules.EnableAll()
     elseif ns.Setup and ns.Setup.Begin then

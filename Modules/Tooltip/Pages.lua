@@ -15,8 +15,7 @@ local function utilityLoaded()
 end
 
 local function notAtCursor()
-    local cfg = TT.Cfg()
-    return not cfg or cfg.anchor ~= "cursor"
+    return ns.Controls.Value("modules.tooltip.anchor") ~= "cursor"
 end
 
 Schema.Add("tooltip", {

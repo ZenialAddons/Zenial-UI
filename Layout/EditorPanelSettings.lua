@@ -34,7 +34,7 @@ end
 function Panel.PathEntry(key, label, path, lo, hi, step)
     return { key = key, label = label, kind = "number", min = lo, max = hi, step = step or 1,
         get = function()
-            return DB.Get(path)
+            return DB.Base(path) -- what DB.Set below writes, not the value of an adjustment in force
         end,
         set = function(value)
             DB.Set(path, value)

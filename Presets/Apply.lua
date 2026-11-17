@@ -11,7 +11,9 @@ local PERF = { performance = true, balanced = true, visual = true }
 local MODES = { solo = true, party = true, raid = true, pvp = true }
 
 -- Role settings, one table per role (paths below `modules.`; only keys that exist in the defaults are written).
--- The group frames get the sizes and texts of GroupFrames.ApplyRoleStyle(role) on top.
+-- The group frames get the sizes and texts of GroupFrames.ApplyRoleStyle(role) on top. A class with several possible
+-- roles gets the settings of every one of them as the adjustments of that role (Core/Adjust.lua), a class with one role
+-- writes them as settings of the profile.
 Presets.ROLE_SETTINGS = {
     TANK = {
         { "modules.unitframes.player.health.text", "current-percent" }, -- large own health with the percentage
@@ -146,6 +148,29 @@ local function writeList(report, list)
     end
 end
 
+-- The settings of a role as its adjustments. A value equal to the setting of the profile is not stored (and removes an
+-- older adjustment of the path); a path that cannot differ per role stays a setting of the profile, for the chosen role.
+local function adjustList(report, c, role, list)
+    local done = report.adjust[role]
+    for i = 1, #list do
+        local path, value = list[i][1], list[i][2]
+        local base = DB.Base(path)
+        if base == nil then
+            report.skipped[#report.skipped + 1] = path
+        elseif not DB.Adjust.Allowed(path) then
+            if role == c.role then
+                write(report, path, value)
+            end
+        elseif DB.util.deepEqual(value, base) then
+            DB.Adjust.Set("roles", role, path, nil)
+        elseif DB.Adjust.Set("roles", role, path, value) then
+            done[#done + 1] = path
+        else
+            report.skipped[#report.skipped + 1] = path
+        end
+    end
+end
+
 -- A free or reusable name: the plain name, else "<name> 2", "<name> 3" ... Returns the name and whether the layout
 -- already exists untouched (same base, no overrides) and is reused.
 local function pickName(layouts, name, base)
@@ -268,7 +293,8 @@ local function applyModules(report, cautious)
 end
 
 -- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
--- created } }, activeLayout, set = { paths }, skipped = { paths }, rolePinned, modulesOff = { module ids left off } }.
+-- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
+-- class with several roles), rolePinned, modulesOff = { module ids left off } }.
 -- `choice.cautious` (boolean) also sets the enabled flags of the modules; without it they are not touched.
 function Presets.Apply(choice)
     local report = { ok = true, set = {}, skipped = {} }
@@ -299,10 +325,26 @@ function Presets.Apply(choice)
     end
 
     local GF = ns.GroupFrames
-    if GF and GF.ApplyRoleStyle then
-        report.groupStyle = GF.ApplyRoleStyle(choice.role) == true
+    report.adjust = {}
+    local roles = layoutRoles(choice)
+    if #roles > 1 then
+        for _, role in ipairs(roles) do
+            report.adjust[role] = {}
+            local style = GF and GF.RoleStyleList and GF.RoleStyleList(role)
+            if style then
+                adjustList(report, choice, role, style)
+            end
+            if role == choice.role then
+                report.groupStyle = style ~= nil
+            end
+            adjustList(report, choice, role, Presets.ROLE_SETTINGS[role])
+        end
+    else
+        if GF and GF.ApplyRoleStyle then
+            report.groupStyle = GF.ApplyRoleStyle(choice.role) == true
+        end
+        writeList(report, Presets.ROLE_SETTINGS[choice.role])
     end
-    writeList(report, Presets.ROLE_SETTINGS[choice.role])
     writeList(report, Presets.CLASS_SETTINGS[choice.class or ns.Situation.class] or {})
     if choice.style == "tactical" or choice.mode == "pvp" then
         writeList(report, Presets.PVP_SETTINGS)

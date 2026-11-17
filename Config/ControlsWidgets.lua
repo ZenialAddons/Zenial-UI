@@ -109,6 +109,10 @@ Controls.Class("toggle", {
         Switch.Set(c, Controls.Read(c.def) == true)
     end,
     restyle = Switch.Paint,
+    -- the value as text, for "Default: ..." and the tooltips of adjustments
+    format = function(c, value)
+        return value == true and L("An", "On") or L("Aus", "Off")
+    end,
 })
 
 -- Select box ---------------------------------------------------------------------------------------------------------------
@@ -193,6 +197,9 @@ Controls.Class("select", {
     end,
     restyle = Select.Restyle,
     cancel = Select.Cancel,
+    format = function(c, value)
+        return Select.Label(Controls.Values(c.def), value)
+    end,
 })
 
 -- Button ---------------------------------------------------------------------------------------------------------------------

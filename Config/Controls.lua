@@ -39,23 +39,66 @@ local function resolve(value)
 end
 Controls.Resolve = resolve
 
+-- Controls.lane (Config/WindowLane.lua) is nil or { kind, key }: the window edits the adjustments of one role or
+-- situation. Then a row shows the adjustment, else the setting of the profile (DB.Base); without a lane the row shows
+-- the setting of the profile too, which differs from DB.Get while an adjustment is in force.
 function Controls.Read(def)
     if def.get then
         return def.get()
     end
+    local lane = Controls.lane
+    if lane then
+        local value = DB.Adjust.Get(lane.kind, lane.key, def.path)
+        if value ~= nil then
+            return value
+        end
+        return DB.Base(def.path)
+    end
+    if DB.Adjust.HasActive() then
+        return DB.Base(def.path)
+    end
     return DB.Get(def.path)
 end
 
--- A `set` function wins over the path (values that live elsewhere, or a path with side effects).
+-- The value a rule of a settings page (hidden, disabled, get) has to look at: what the rows show, so a dependent row
+-- follows the row above it. In a lane the adjustment, else the setting of the profile. Rules that ask for the state
+-- in force (module active, combat, client abilities) stay with DB.Get.
+function Controls.Value(path)
+    local lane = Controls.lane
+    if lane then
+        local value = DB.Adjust.Get(lane.kind, lane.key, path)
+        if value ~= nil then
+            return value
+        end
+    end
+    return DB.Base(path)
+end
+
+-- A `set` function wins over the path (values that live elsewhere, or a path with side effects). With a lane the value
+-- goes into the lane; the same value as the setting of the profile removes the adjustment.
 function Controls.Write(def, value)
     if def.set then
         def.set(value)
-    else
-        DB.Set(def.path, value)
+        return
     end
+    local lane = Controls.lane
+    if lane then
+        if Controls.CanAdjust(def) then
+            if Controls.Same(value, DB.Base(def.path)) then
+                value = nil
+            end
+            DB.Adjust.Set(lane.kind, lane.key, def.path, value)
+        end
+        return
+    end
+    DB.Set(def.path, value)
 end
 
 local function isModified(def)
+    local lane = Controls.lane
+    if lane then
+        return Controls.CanAdjust(def) and DB.Adjust.Get(lane.kind, lane.key, def.path) ~= nil
+    end
     if def.isDefault then
         return not def.isDefault()
     end
@@ -109,7 +152,7 @@ function Controls.StyleField(frame, state)
     if not panel then
         return
     end
-    if state == "focus" then
+    if state == "focus" or frame.zuiGold then -- zuiGold: a field that keeps the accent border (the lane select)
         panel:SetBorderColor(D.color("accent"))
     elseif state == "hover" then
         panel:SetBorderColor(D.color("lineStrong"))
@@ -195,9 +238,11 @@ end
 local function hover(c, child)
     child:HookScript("OnEnter", function()
         c.hl:Show()
+        Controls.RowTip(c)
     end)
     child:HookScript("OnLeave", function()
         c.hl:Hide()
+        Controls.TipOff()
     end)
 end
 Controls.Hover = hover
@@ -225,6 +270,9 @@ local function restyle(c)
     if c.def then
         c:UpdateNote()
     end
+    if c.laneMark then
+        Controls.PaintLane(c)
+    end
 end
 
 local function build(kind, parent)
@@ -251,9 +299,11 @@ local function build(kind, parent)
         c.sep:Hide()
         frame:SetScript("OnEnter", function()
             c.hl:Show()
+            Controls.RowTip(c)
         end)
         frame:SetScript("OnLeave", function()
             c.hl:Hide()
+            Controls.TipOff()
         end)
         c.zone = CreateFrame("Frame", nil, frame)
         c.zone:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
@@ -302,6 +352,7 @@ local function build(kind, parent)
         if c.input then
             hover(c, c.input)
         end
+        Controls.BuildLane(c)
     end
     Controls.all[#Controls.all + 1] = c
     -- While the window is closed a theme change costs nothing; the controls catch up when it opens.
@@ -371,6 +422,8 @@ end
 function Control:Bind(def)
     self:Cancel()
     self.def, self.pending, self.hiddenNow = def, nil, false
+    self.adjustable = Controls.CanAdjust(def)
+    self.layoutBound = def.path ~= nil and DB.Adjust.Denied(def.path)
     if self.zone then
         self.zone:SetWidth((self.class.inputWidth or 0) + RESET_W + 3 * PAD)
     end
@@ -445,6 +498,11 @@ function Control:Refresh()
     self.refreshCount = (self.refreshCount or 0) + 1
     local cls = self.class
     self.disabled = type(def.disabled) == "function" and def.disabled() == true or false
+    -- a setting that cannot differ per role or situation is not editable while a lane is chosen
+    self.laneLocked = Controls.lane ~= nil and not cls.bare and not self.adjustable
+    if self.laneLocked then
+        self.disabled = true
+    end
     self.hiddenNow = type(def.hidden) == "function" and def.hidden() == true or false
     if self.label then
         self.label:SetText(resolve(def.label))
@@ -461,6 +519,9 @@ function Control:Refresh()
         local shown = not self.disabled and isModified(def)
         self.reset:SetShown(shown)
     end
+    if self.laneMark then
+        self:UpdateLane()
+    end
     return self.hiddenNow
 end
 
@@ -469,7 +530,12 @@ function Control:DoReset()
     if not def or self.disabled then
         return
     end
-    if def.reset then
+    local lane = Controls.lane
+    if lane then
+        if self.adjustable then
+            DB.Adjust.Set(lane.kind, lane.key, def.path, nil)
+        end
+    elseif def.reset then
         def.reset()
     elseif def.path then
         DB.Reset(def.path)

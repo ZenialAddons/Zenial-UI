@@ -52,7 +52,7 @@ local function rowMaximum(name, p)
             "At most as many as fit in the row. The performance level may limit the maximum further."),
         watch = { p, "modules.auras.pvpEmphasis", "modules.unitframes." .. ROW_UNIT[name] .. ".width" } }
     ctl.get = function()
-        local stored = ns.DB.Get(ctl.path)
+        local stored = ns.Controls.Value(ctl.path)
         local limit = ns.Auras.RowLimit(name)
         if type(limit) ~= "number" then
             return stored

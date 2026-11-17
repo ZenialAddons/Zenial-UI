@@ -45,7 +45,7 @@ end
 local function controls(key)
     local base = "modules.castbars." .. key .. "."
     local function themed()
-        return CB.Art.Chosen(key == "player", ns.DB.Get(base .. "art")) ~= nil
+        return CB.Art.Chosen(key == "player", ns.Controls.Value(base .. "art")) ~= nil
     end
     local out = {
         { type = "toggle", path = base .. "enabled",
