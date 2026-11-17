@@ -13,6 +13,7 @@ local ROOT = "modules.nameplates."
 local ICONS = "Interface\\Icons\\"
 local HEIGHT = 140
 local MARGIN = 8
+local ZOOM = 2   -- the plate is shown up to twice as large
 local SIDES = { "top", "bottom", "left", "right" }
 local RAID_ROWS, RAID_COLUMNS, SKULL = 4, 4, 8
 local OWN_GROUPS, BUFF_GROUPS = { "own" }, { "purge", "important" }
@@ -343,10 +344,27 @@ local function build(stage)
     note:SetText(L("Die Leistungsstufe blendet Teile aus.", "The performance level hides some parts."))
     note:Hide()
     stage.levelNote = note
+    local zoom = D.text(stage.frame, "body", "tiny")
+    zoom:SetPoint("BOTTOMRIGHT", stage.frame, "BOTTOMRIGHT", -2, 0)
+    zoom:Hide()
+    stage.scaleNote = zoom
     D.register(stage.frame, function()
         note:SetTextColor(D.color("muted"))
+        zoom:SetTextColor(D.color("muted"))
+        zoom:SetAlpha(0.7)
     end)
     note:SetTextColor(D.color("muted"))
+    zoom:SetTextColor(D.color("muted"))
+    zoom:SetAlpha(0.7)
+end
+
+-- "Enlarged ×1.5": one decimal, none when it is whole
+local function zoomText(scale)
+    local number = string.format("%.1f", scale):gsub("%.0$", "")
+    if L("de", "en") == "de" then
+        number = number:gsub("%.", ",")
+    end
+    return L("Vergrößert ×", "Enlarged ×") .. number
 end
 
 local function update(stage, state)
@@ -365,13 +383,24 @@ local function update(stage, state)
     local detail = ns.Perf.k.plateDetail
     note:SetShown(detail < 3 and levelHides(db, detail))
 
-    -- the plate is as large as its settings make it (the target at its enlarged size at most); smaller only when the strip
-    -- is too small for it, never larger
+    -- the plate is as large as its settings make it (the target at its enlarged size at most), shown up to ZOOM times larger
+    -- as far as the strip allows, smaller when the strip is too small for it
     local scale = P.pscale or 1
     local biggest = NP.clamp(db.scale, 1, 0.5, 2) * (P.tscale or 1)
     local w, h = NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40)
     local left, right, top, bottom = P.extL or 0, P.extR or 0, P.extT or 0, P.extB or 0
-    local canvas = stage:Fit((left + w + right) * biggest + 2 * MARGIN, (bottom + h + top) * biggest + 2 * MARGIN)
+    -- the room for the number of the forecast on the right is only kept while the forecast is shown
+    if not (state == "dots" and P.dotW and P.dotW.on) and (P.dotPlace == "right" or P.dotPlace == "above") then
+        local reach = P.dotShift or 0
+        if P.questOn and P.quest and P.quest:IsShown() then
+            local _, _, _, x = P.quest:GetPoint(1)
+            reach = math.max(reach, (x or 0) + (P.quest:GetWidth() or 0))
+        end
+        right = math.min(right, math.max(reach, 0))
+    end
+    local canvas, zoom = stage:Fit((left + w + right) * biggest + 2 * MARGIN, (bottom + h + top) * biggest + 2 * MARGIN, ZOOM)
+    stage.scaleNote:SetText(zoomText(zoom))
+    stage.scaleNote:SetShown(zoom > 1.0001 and zoomText(zoom) ~= zoomText(1))
     P:ClearAllPoints()
     -- offsets count in the scale of the plate
     P:SetPoint("CENTER", canvas, "CENTER", (left - right) / 2, (bottom - top) / 2)

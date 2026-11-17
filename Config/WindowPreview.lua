@@ -168,10 +168,10 @@ end
 
 -- Stage ----------------------------------------------------------------------------------------------------------------------------
 
--- Puts the content of the stage in the middle of it, smaller when it is larger than the room, never larger. Returns the
--- frame to build in (scaled) and the scale.
-local function fit(stage, w, h)
-    local scale = min(1, stage.width / max(1, w), stage.height / max(1, h))
+-- Puts the content of the stage in the middle of it, smaller when it is larger than the room, larger only on request. Returns the
+-- frame to build in (scaled) and the scale. `maxScale` (optional) lets it grow up to that factor as far as the room allows.
+local function fit(stage, w, h, maxScale)
+    local scale = min(maxScale or 1, stage.width / max(1, w), stage.height / max(1, h))
     local canvas = stage.canvas
     canvas:SetSize(w, h)
     canvas:SetScale(scale)
