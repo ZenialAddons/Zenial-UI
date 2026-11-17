@@ -19,6 +19,11 @@ local function set(list)
 end
 Presets.isStyle, Presets.isSituation, Presets.isRole = set(Presets.STYLES), set(Presets.SITUATIONS), set(Presets.ROLES)
 
+-- Version 2 of the templates: a fourth key part, the density (how many action bars and cooldown groups the template
+-- plans room for). Version 1 keys have three parts and keep their places.
+Presets.DENSITY_KEYS = { "compact", "standard", "extended" }
+Presets.isDensity = set(Presets.DENSITY_KEYS)
+
 -- Same factors as Design/Pixel.lua (general.sizeStep 1..4); the root is 1080 / factor units high.
 Presets.SIZE_FACTOR = { 0.85, 1.0, 1.15, 1.3 }
 

@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 
 -- Layout presets, part 3: positions from the options of LayoutRules.lua, lazy building and registration.
--- Keys are "<style>:<situation>:<ROLE>". Nothing is built at load: Presets.Ensure builds one key on first need
+-- Keys are "<style>:<situation>:<ROLE>" (version 1) or "<style>:<situation>:<ROLE>:<density>" (version 2). Nothing is built at load: Presets.Ensure builds one key on first need
 -- (Layout.presets answers unknown keys through Ensure, so a layout's base is built when it is first read).
 
 local Presets, Layout = ns.Presets, ns.Layout
@@ -264,6 +264,9 @@ local function place(o)
         local x, y = 0, 28 + (i - 1) * 38
         if healerRaid and i <= 2 then
             x, y = i == 1 and -240 or 240, 28
+            if o.v2 and o.bars == 1 then
+                x = 0 -- one bar of the raid healer stands in the middle
+            end
         end
         bottom("actionbar" .. i, x, y, { hidden = flag(i > o.bars or (healerRaid and i == 3)) })
     end
@@ -279,8 +282,13 @@ local function place(o)
     local row = o.partyMode == "row"
     local barTop = healerRaid and 64 or 28 + (o.bars - 1) * 38 + 36
     local castY = barTop + 4
+    local rowY = castY -- the party row of the healers
     if row and not o.partyHide then
-        castY = castY + partyH + 4
+        if o.v2 and o.cdShow and not healerRaid then
+            -- the wide row clears the cooldown groups beside the first bar (one bar is lower than they are)
+            rowY = max(rowY, 28 + Presets.ITEMS.cooldowns1[3] * o.cdScale + 2)
+        end
+        castY = rowY + partyH + 4
     end
     local castH = max(22, o.tch)
 
@@ -295,7 +303,7 @@ local function place(o)
     end
 
     -- the frames' bottom edge `fb` (relative to the middle, in the low mode from the bottom) and the inner edge
-    local half, fb = o.half, -(Presets.CORE_DROP + 26)
+    local half, fb = o.half, -((o.drop or Presets.CORE_DROP) + 26)
     if low then
         fb = castY + castH + 2
         if healerRaid then
@@ -306,6 +314,13 @@ local function place(o)
         fb = max(fb, raidTop + 4 + castH + 2 - HALF_MIN) -- room for the cast bar under the frames: they move up
     end
     local px, tx = -(half + o.pw / 2), half + o.tw / 2
+    local fhalf = half -- inner edge of the focus column
+    if o.cx and not (low and healerRaid) then
+        -- version 2: player and target stand with their centres this far from the middle line
+        px, tx = -o.cx, o.cx
+        half = o.cx - o.pw / 2
+        fhalf = min(half, Presets.CORE_HALF)
+    end
     local fl = px - o.pw / 2 -- left edge of the player frame
     local topY = 0
 
@@ -327,9 +342,9 @@ local function place(o)
         at("castbar_target", tx, fb - 2 - o.tch, { w = o.tw, h = o.tch })
         if healerRaid then
             at("castbar_player", px, fb - 2 - 22, { w = o.pw })
-        else
+        elseif not (o.castFixed or o.column) then
             bottom("castbar_player", 0, castY, { w = o.castW })
-        end
+        end -- (version 2 modern and tactical: the cast bar is placed with the column below)
     end
 
     -- class bar, procs and cooldown groups
@@ -340,17 +355,69 @@ local function place(o)
         colX = px
     end
     local procY, procScale = colY + 62, 0.85
+    local cs = o.cdScale
+    local cd1Done, cd2Done = false, false
+    local underClass = 0 -- room the class bar takes under the player frame (the pet frame stands below it)
     if healerRaid then
         at("classbar", colX, ly)
         ly = ly + 62
         at("procs", colX, ly, { scale = scaled(procScale) })
         ly = ly + 44 * procScale + 4
+    elseif o.column then
+        -- version 2, tactical: a column around the middle. Class bar and cast bar are anchored to the middle of the screen (like
+        -- the frames), the hint row stands on the bars. The hint row shrinks where the column would reach into the area around
+        -- the character at the smallest root (the healer's party row takes room).
+        local procsH = Presets.ITEMS.procs[3]
+        local reserveRel = Presets.RESERVE.lift - Presets.RESERVE.h / 2
+        local castB, classB
+        for _, s in ipairs({ 0.85, 0.7, 0.5 }) do
+            procScale = s
+            castB = max(-238, castY + procsH * s + 4 - HALF_MIN)
+            classB = max(-203, castB + Presets.ITEMS.castbar_player[3] + 4)
+            if classB + Presets.ITEMS.classbar[3] <= reserveRel then
+                break
+            end
+        end
+        at("classbar", 0, classB)
+        at("castbar_player", 0, castB, { w = o.castW })
+        bottom("procs", 0, castY, { scale = scaled(procScale) })
+        -- the cooldown groups in two rows below the cast bar, when they fit between the hint row and the cast bar on this
+        -- screen (its height decides: the column is anchored to the middle, the rows to the bottom)
+        local _, rootH = Presets.Space(o.screen[1], o.screen[2], o.screen[4], o.screen[3])
+        local cdH = Presets.ITEMS.cooldowns1[3] * cs
+        local floorY = castY + procsH * procScale + 4
+        local cd2b = max(0.17 * 1080 - cdH / 2, floorY)
+        local cd1b = max(0.23 * 1080 - cdH / 2, o.cd2 and (cd2b + cdH + 4) or floorY)
+        if flag(o.cdShow) and cd1b + cdH + 4 <= rootH / 2 + castB then
+            bottom("cooldowns1", 0, cd1b, { scale = scaled(cs) })
+            cd1Done = true
+            if o.cd2 then
+                bottom("cooldowns2", 0, cd2b, { scale = scaled(cs) })
+                cd2Done = true
+            end
+        end
+    elseif o.classUnder then
+        -- version 2, high: the class bar hangs under the player frame (left aligned, 4 below) and follows it
+        local cbW, cbH = Presets.Size("classbar")
+        at("classbar", fl + cbW / 2, fb - 4 - cbH, { follow = { id = "player", fp = "TOPLEFT", lp = "BOTTOMLEFT", x = 0, y = -4 } })
+        underClass = cbH + 4
+        if o.castFixed then
+            -- the hint row stands on the bars, the cast bar fixed at 29 % of the height (pushed up where the row of the
+            -- healer's party frames would reach it at the smallest root)
+            procY = castY
+            procScale = max(0.5, min(1, snap((TOP_LIMIT - procY) / 44)))
+            bottom("procs", colX, procY, { scale = scaled(procScale) })
+            at("castbar_player", 0, max(-238, procY + 44 * procScale + 4 - HALF_MIN), { w = o.castW })
+        else
+            procY = colY
+            procScale = max(0.5, min(1, snap((TOP_LIMIT - procY) / 44)))
+            bottom("procs", colX, procY, { scale = scaled(procScale) })
+        end
     else
         bottom("classbar", colX, colY)
         procScale = max(0.5, min(1, snap((TOP_LIMIT - procY) / 44)))
         bottom("procs", colX, procY, { scale = scaled(procScale) })
     end
-    local cs = o.cdScale
     local cd1x, cd1y, cd2x, cd2y = -(246 + 158 * cs), 28, 246 + 158 * cs, 28
     local cdHidden = flag(not o.cdShow)
     if healerRaid then
@@ -359,8 +426,12 @@ local function place(o)
         cd1x, cd1y, cd2x, cd2y = -(raidHalf + 10 + 158 * cs), 70, raidHalf + 10 + 158 * cs, 70
         cdHidden = flag(o.noMiddle)
     end
-    bottom("cooldowns1", cd1x, cd1y, { scale = scaled(cs), hidden = cdHidden })
-    bottom("cooldowns2", cd2x, cd2y, { scale = scaled(cs), hidden = cdHidden })
+    if not cd1Done then
+        bottom("cooldowns1", cd1x, cd1y, { scale = scaled(cs), hidden = cdHidden })
+    end
+    if not cd2Done then
+        bottom("cooldowns2", cd2x, cd2y, { scale = scaled(cs), hidden = cdHidden or flag(o.v2 and not o.cd2) })
+    end
 
     -- pet below the player frame (a cast bar of the player under it pushes it down), the focus above it on the
     -- outside: the focus target beside the focus frame, further out
@@ -379,8 +450,14 @@ local function place(o)
             at("pet", fl + 60, fb + o.ph + 4 + 12, { hidden = noPet })
         else
             local top = fb - 4 - (healerRaid and 24 or 0)
-            at("pet", fl + 60, top - 28, { hidden = noPet })
-            at("castbar_pet", fl + 60, top - 28 - 2 - 10, { hidden = noPet })
+            if underClass > 0 or (o.column and not healerRaid) then
+                -- the class bar hangs under the player frame (or the column stands below it): the pet frame stands beside the frame
+                at("pet", fl - 8 - 60, fb, { hidden = noPet })
+                at("castbar_pet", fl - 8 - 60, fb - 2 - 10, { hidden = noPet })
+            else
+                at("pet", fl + 60, top - 28, { hidden = noPet })
+                at("castbar_pet", fl + 60, top - 28 - 2 - 10, { hidden = noPet })
+            end
         end
         if o.focusTop then
             local fyTop = Presets.AuraReserve("focus") + 8 -- room for the aura rows above the frame
@@ -394,19 +471,19 @@ local function place(o)
             put("focustarget", "TOPLEFT", "hud", fxTop + o.focusW + 8, -fyTop, { w = ftW,
                 hidden = flag(not o.focusTargetShow) })
         else
-            local fx = -(half + o.focusW / 2) -- right edge on the inner edge of the player frame
+            local fx = -(fhalf + o.focusW / 2) -- right edge on the inner edge of the player frame
             -- the focus stands the same in every situation: the room of the highest cast bar (pvp) is always kept
             ly = ly + 28 + 2
             at("castbar_focus", fx, ly - 2 - o.fch, { w = o.focusW, h = o.fch })
             at("focus", fx, ly, { w = o.focusW, h = o.focusH })
-            at("focustarget", -(half + o.focusW + 8 + ftW / 2), ly, { w = ftW, hidden = flag(not o.focusTargetShow) })
+            at("focustarget", -(fhalf + o.focusW + 8 + ftW / 2), ly, { w = ftW, hidden = flag(not o.focusTargetShow) })
         end
     end
 
     -- group frames: the party at the left of the HUD, vertically centred (healers: a row above the bars); the raid
     -- at the top left (healers: centred above the bars)
     if row then
-        bottom("party", 0, barTop + 4, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+        bottom("party", 0, rowY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
     elseif o.classic then
         put("party", "TOPLEFT", "hud", 16, -topY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
     else
@@ -452,7 +529,7 @@ local function place(o)
     -- has a totem bar, so the two never show together (Presets.Check knows the pair). The spot is as high as the higher
     -- of the two, so the pet bar stands above both.
     local spaces = obstacles(L, o)
-    local edge = (healerRaid and -478 or -238) - 8
+    local edge = (healerRaid and not (o.v2 and o.bars == 1) and -478 or -238) - 8
     local stanceW = Presets.Size("stancebar")
     local totemW, totemH = Presets.Size("totembar")
     local stance, top = findSpot(spaces, o, "stancebar", edge, 28, 100, false, totemH)
@@ -572,6 +649,17 @@ function Presets.Parse(key)
     if style and Presets.isStyle[style] and Presets.isSituation[situation] and Presets.isRole[role] then
         return style, situation, role
     end
+    -- version 2: a fourth part, the density
+    local density
+    style, situation, role, density = string.match(key, "^(%a+):(%a+):(%u+):(%a+)$")
+    if style and Presets.isStyle[style] and Presets.isSituation[situation] and Presets.isRole[role] and Presets.isDensity[density] then
+        return style, situation, role, density
+    end
+end
+
+-- The key of a template: version 1 without a density, version 2 with one.
+function Presets.Key(style, situation, role, density)
+    return style .. ":" .. situation .. ":" .. role .. (density and (":" .. density) or "")
 end
 
 -- The 60 keys: style, situation, role.
@@ -582,6 +670,17 @@ function Presets.Keys()
             for _, role in ipairs(Presets.ROLES) do
                 keys[#keys + 1] = style .. ":" .. situation .. ":" .. role
             end
+        end
+    end
+    return keys
+end
+
+-- The 180 keys of version 2: style, situation, role, density.
+function Presets.KeysV2()
+    local keys = {}
+    for _, key in ipairs(Presets.Keys()) do
+        for _, density in ipairs(Presets.DENSITY_KEYS) do
+            keys[#keys + 1] = key .. ":" .. density
         end
     end
     return keys
@@ -616,11 +715,11 @@ end
 
 -- Generates the table of a key for a screen (default: the one in use) without registering it; nil for an invalid key.
 function Presets.Generate(key, width, height, hudAspect, sizeStep)
-    local style, situation, role = Presets.Parse(key)
+    local style, situation, role, density = Presets.Parse(key)
     if not style then
         return nil
     end
-    local o = Presets.Options(style, situation, role)
+    local o = Presets.Options(style, situation, role, density)
     o.screen = screenOf(width, height, hudAspect, sizeStep)
     return finish(place(o))
 end

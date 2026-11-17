@@ -121,7 +121,40 @@ local SITUATION = {
     end,
 }
 
-function Presets.Options(style, situation, role)
+-- Version 2 (a density given): the three constructions of the interfaces in common use, and the density. The deltas come
+-- after the style, the role and the situation. Version 1 (no density) is untouched.
+--   modern   high: the class bar hangs under the player frame (follow), the cast bar stands at 29 % of the height
+--   minimal  low: the frames stand further out (centres at 17 % of the width)
+--   tactical column: frames at 32 % / 16.5 %, then class bar, cast bar and cooldown groups centred below the character
+--   raid     high, small: the class bar hangs under the player frame
+-- Density: compact one middle bar, standard two, extended as many as the style has (at most the style's number); the
+-- bars at the right edge and the cooldown group 2 only at extended. Everything planned above the bars closes up.
+local STYLE2 = {
+    modern = { classUnder = true, castFixed = true },
+    minimal = { cx = 326 },
+    tactical = { column = true, cx = 308, drop = 194, cdScale = 0.8 },
+    raid = { classUnder = true },
+    classic = {},
+}
+
+local function density2(o, density)
+    o.density, o.v2 = density, true
+    for k, v in pairs(STYLE2[o.style]) do
+        o[k] = v
+    end
+    if o.column then
+        o.bars = math.min(o.bars, 2) -- the column leaves room for two middle bars at most
+    end
+    if density == "compact" then
+        o.bars = 1
+    elseif density == "standard" then
+        o.bars = math.min(o.bars, 2)
+    end
+    o.sideBars = o.sideBars and density == "extended"
+    o.cd2 = density == "extended"
+end
+
+function Presets.Options(style, situation, role, density)
     local o = copy(BASE)
     for k, v in pairs(STYLE[style]) do
         o[k] = v
@@ -131,6 +164,13 @@ function Presets.Options(style, situation, role)
     SITUATION[situation](o)
     o.tw, o.th = math.floor(o.tw + 0.5), math.floor(o.th + 0.5)
     o.pw, o.ph = math.floor(o.pw + 0.5), math.floor(o.ph + 0.5)
+    if density then
+        density2(o, density)
+        -- the class bar under the player frame is not for the raid healer (the cast bar stands there)
+        if o.situation == "raid" and o.role == "HEALER" then
+            o.classUnder = nil
+        end
+    end
     return o
 end
 
