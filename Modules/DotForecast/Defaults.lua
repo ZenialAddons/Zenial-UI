@@ -13,6 +13,7 @@ local KILL_MIN, KILL_MAX = 10, 32
 
 DB.RegisterDefaults("modules.dots", {
     target = true, focus = true, plates = true, mode = "total", skull = true, highlight = true, number = false,
+    plateNumber = "right", -- where the number stands on nameplates: right | inside | above
     color = { 1, 1, 1, 0.55 }, killSize = 16, caution = "careful",
 })
 

@@ -130,9 +130,25 @@ local function applyStyle(w)
     w.skull:SetPoint("RIGHT", kbar:GetStatusBarTexture(), "RIGHT", -pad, 0)
     win:ClearAllPoints()
     if w.place == "right" then
-        win:SetPoint("LEFT", w.bar, "RIGHT", Pixel.px(2), 0)
+        -- shiftX: the host has something right of the bar (an icon) and the window stands behind it
+        win:SetPoint("LEFT", w.bar, "RIGHT", Pixel.px(2) + (w.shiftX or 0), 0)
     else
         win:SetPoint("CENTER", w.bar, "TOP", 0, 0)
+    end
+    -- the number: right of the window (default), inside the bar at its right end, or above the window. The host names the
+    -- setting (opts.numKey) when it lets the player choose.
+    local num = w.num
+    local where = w.numKey and cfg and cfg[w.numKey]
+    num:ClearAllPoints()
+    if where == "inside" then
+        num:SetPoint("RIGHT", w.bar, "RIGHT", -Pixel.px(3), 0)
+        num:SetJustifyH("RIGHT")
+    elseif where == "above" then
+        num:SetPoint("BOTTOMLEFT", win, "TOPLEFT", 0, Pixel.px(1))
+        num:SetJustifyH("LEFT")
+    else
+        num:SetPoint("LEFT", win, "RIGHT", 1, 0)
+        num:SetJustifyH("LEFT")
     end
     w.ver = nil -- the content is drawn again with the next Show
     w.styleVer = W.version
@@ -145,7 +161,7 @@ local function create(host, bar, opts)
     local iconLevel = opts.iconLevel or (level + 10)
     local keys = KEYS[opts.kind] or KEYS.unit
     local w = { host = host, bar = bar, keys = keys, place = opts.place == "right" and "right" or "top", seg = {}, segV = { 0, 0, 0, 0 },
-        nSeg = 0, killOn = false, kv = 0, on = false }
+        nSeg = 0, killOn = false, kv = 0, on = false, numKey = opts.numKey, shiftX = opts.shiftX }
     local clip = CreateFrame("Frame", nil, host)
     clip:SetAllPoints(bar)
     clip:SetClipsChildren(true)
@@ -190,7 +206,6 @@ local function create(host, bar, opts)
     end
     local num = D.text(numParent, "number", "tiny", "theme")
     num:SetJustifyH("LEFT")
-    num:SetPoint("LEFT", win, "RIGHT", 1, 0)
     num:Hide()
     w.num = num
 

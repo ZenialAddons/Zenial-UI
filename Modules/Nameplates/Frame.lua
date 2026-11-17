@@ -9,15 +9,32 @@ local k = Perf.k
 
 -- The ZenialUI plate frame: a plain, non-secure frame that is parented to the client's plate, anchored to the plate's
 -- centre and never measured against it. One frame per visible plate, taken from a pool and bound to a unit.
--- Layout (root units, centre = the plate's centre):
---   health bar with hairline border, name above it, level to the left of the name, health text in the bar,
---   the auras above the name (debuffs in the lower row, buffs in the row above it), the raid marker above those,
---   the cast bar below the bar with the cast target under it, one large crowd control icon left of the bar.
+-- Layout (root units, centre = the plate's centre). The blocks have fixed places that the settings choose between and
+-- that never overlap (NP.Style stacks them once per style change):
+--   above the bar, from the bar upwards: name, cast bar, aura rows, crowd control icon, raid marker (each only when
+--   its setting puts it above); below the bar, downwards: cast bar with the cast target line, name, aura rows;
+--   left and right of the bar, outwards: target arrows, crowd control icon, raid marker (the marker is outermost); the
+--   quest mark and the DoT forecast give way to what stands on the right.
+--   The name can also sit inside the bar; the level stands beside the name, the health text inside the bar.
 -- Two plain child frames carry no art and take no mouse: `hit` (name and bar: the click area handed to the client,
 -- Click.lua) and `extent` (everything the plate draws: the stacking bounds).
 
 local LEVEL_W = 28 -- room for the level text left of the name
-local NAME_H = 14  -- height reserved for one line of name text
+local NAME_H = 14  -- height reserved for one line of name text (size "normal")
+local NAME_OVER = 40 -- how far a name that is not shortened reaches over each side of the bar
+local NUM_W = 36   -- room for the number of the DoT forecast
+-- name sizes: font size key and the height of the line
+local NAME_SIZES = { small = { font = "tiny", h = 12 }, normal = { font = "small", h = NAME_H }, large = { font = "label", h = 16 } }
+-- width of the health text per format
+local HEALTH_W = { percent = 34, current = 38, both = 70, deficit = 42 }
+local HEALTH_FORMATS = { none = true, percent = true, current = true, both = true, deficit = true }
+local POS_NAME = { above = true, inside = true, below = true }
+local POS_HEALTH = { left = true, center = true, right = true }
+local POS_RAID = { above = true, left = true, right = true }
+local POS_CROWD = { above = true, left = true, right = true }
+local COLORS_NAME = { default = true, white = true, class = true, reaction = true }
+local ICON_SIDES = { left = true, right = true, off = true }
+local EMPTY = {}
 local RAID_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
 local SIDES = { "top", "bottom", "left", "right" }
 
@@ -56,6 +73,21 @@ local function clamp(v, default, lo, hi)
     return v
 end
 NP.clamp = clamp
+
+-- The value when it is one of the allowed words, else the default (a setting from an older or a hand-edited profile).
+local function pick(set, value, default)
+    if set[value] then
+        return value
+    end
+    return default
+end
+NP.pick = pick
+
+-- The sub-table of a setting; a missing one reads as empty.
+local function sub(db, key)
+    local t = db[key]
+    return type(t) == "table" and t or EMPTY
+end
 
 -- Creation -----------------------------------------------------------------------------------------------------------
 
@@ -127,6 +159,17 @@ function NP.NewPlate()
     P.arrowR = hl:CreateTexture(nil, "OVERLAY")
     D.setIcon(P.arrowL, "right")
     D.setIcon(P.arrowR, "left")
+
+    -- hover highlight: a light outline whose alpha follows "is under the mouse pointer" (Update.lua, UpdateHover)
+    local hv = CreateFrame("Frame", nil, P)
+    hv:SetFrameLevel(P:GetFrameLevel() + 14)
+    hv:SetAlpha(0)
+    hv:Hide()
+    P.hover, P.hoverLines = hv, {}
+    for i = 1, #SIDES do
+        P.hoverLines[SIDES[i]] = hv:CreateTexture(nil, "OVERLAY")
+    end
+    P.tscale, P.scaledUp = 1, false
     return P
 end
 
@@ -137,6 +180,9 @@ end
 -- effective) on the assumption that the client gives the plate the scale of UIParent.
 function NP.ApplyScale(P)
     local s = clamp(NP.M.db.scale, 1, 0.5, 2)
+    if P.scaledUp then
+        s = s * P.tscale -- the plate of the target is drawn larger (UpdateTarget)
+    end
     local root = ns.Root
     local base = P.ignoreScale and root:GetEffectiveScale() or root:GetScale()
     if type(base) ~= "number" or base <= 0 then
@@ -149,9 +195,17 @@ end
 
 local BADGE = 14
 
--- The name sits centred above the bar. With the level shown it starts after the level, left-aligned. An elite, rare or
--- boss unit puts its badge directly before the name: the name then starts after the badge, left-aligned (the width of
--- a name is never measured, so it cannot be centred around the badge).
+-- The name sits in its row: above the bar, below it (under the cast bar when that is below as well) or inside the bar,
+-- decided by NP.Style (P.rowPos, P.rowY, the region P.rowX0 .. P.rowX1 that is left for it beside the level). Centred
+-- when it stands alone in a row, else left-aligned. An elite, rare or boss unit puts its badge directly before the name: the
+-- name then starts after the badge, left-aligned (the width of a name is never measured, so it cannot be centred around the
+-- badge). A name that is not shortened has more room on the free sides (P.rowWide).
+local ROW = {
+    above = { "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOM", "TOP", 1 },
+    below = { "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "TOP", "BOTTOM", -1 },
+    inside = { "LEFT", "LEFT", "RIGHT", "CENTER", "CENTER", 0 },
+}
+
 function NP.PlaceName(P, w)
     w = w or clamp(NP.M.db.width, 120, 40, 400)
     local name = P.nameText
@@ -162,24 +216,31 @@ function NP.PlaceName(P, w)
         name:SetJustifyH("CENTER")
         return
     end
+    local pos = P.rowPos or "above"
+    local row = ROW[pos]
+    local y = (P.rowY or px(2)) * row[6]
+    local x0, x1 = P.rowX0 or 0, P.rowX1 or w
+    local extra = (P.rowWide and not P.levelRight) and NAME_OVER or 0
     local badge = P.classKind and P.classBadge
+    -- a name needs 20 units to be of any use; inside the bar it takes what the level and the health text leave, however little
+    local least = pos == "inside" and 1 or 20
     if badge then
-        local lead = P.showLevel and LEVEL_W or 0
+        local size = P.rowBadge or BADGE
         badge:ClearAllPoints()
-        badge:SetSize(BADGE, BADGE)
-        badge:SetPoint("BOTTOMLEFT", P, "TOPLEFT", lead, px(2))
-        name:SetPoint("BOTTOMLEFT", badge, "BOTTOMRIGHT", px(2), 0)
-        name:SetWidth(math.max(w - lead - BADGE - px(2), 20))
+        badge:SetSize(size, size)
+        badge:SetPoint(row[1], P, row[2], x0, y)
+        name:SetPoint(row[1], badge, row[3], px(2), 0)
+        name:SetWidth(math.max(x1 - x0 - size - px(2) + extra, least))
         name:SetJustifyH("LEFT")
-    elseif P.showLevel then
+    elseif P.showLevel or pos == "inside" then
         -- after the level, left-aligned, up to the right end of the bar: centred between two level widths the name
         -- had room for a handful of letters
-        name:SetPoint("BOTTOMLEFT", P, "TOPLEFT", LEVEL_W, px(2))
-        name:SetWidth(math.max(w - LEVEL_W, 20))
+        name:SetPoint(row[1], P, row[2], x0, y)
+        name:SetWidth(math.max(x1 - x0 + extra, least))
         name:SetJustifyH("LEFT")
     else
-        name:SetPoint("BOTTOM", P, "TOP", 0, px(2))
-        name:SetWidth(w)
+        name:SetPoint(row[4], P, row[5], 0, y)
+        name:SetWidth(w + (P.rowWide and 2 * NAME_OVER or 0))
         name:SetJustifyH("CENTER")
     end
 end
@@ -260,15 +321,20 @@ end
 
 local function refreshCastCfg(db, w, detail)
     local cfg = NP.castCfg
-    cfg.width, cfg.height = w, clamp(db.castbar.height, 10, 4, 30)
-    cfg.showTime = detail >= 3
+    local cb = db.castbar
+    cfg.width, cfg.height = w, clamp(cb.height, 10, 4, 30)
+    -- the time of the cast only at the performance level "Visual", as before the setting existed
+    cfg.showTime = detail >= 3 and cb.showTime ~= false
+    cfg.showName = cb.showName ~= false
+    local side = pick(ICON_SIDES, cb.icon, "left")
+    cfg.icon = side == "off" and "none" or side
     local profile = ns.DB.profile
-    local cb = profile and profile.modules and profile.modules.castbars
-    local source = cb and cb.target
+    local shared = profile and profile.modules and profile.modules.castbars
+    local source = shared and shared.target
     copyColor(cfg, source and source.colorCast, "colorCast")
     copyColor(cfg, source and source.colorChannel, "colorChannel")
     copyColor(cfg, source and source.colorShielded, "colorShielded")
-    return cb and cb.emphasizeEnemy == true
+    return shared and shared.emphasizeEnemy == true
 end
 
 -- Aura display spec. All of it is client filters and candidate options, nothing is matched in Lua.
@@ -307,18 +373,22 @@ local function aurasWanted(P, db)
     return a.friendlyDispel == true
 end
 
--- Where the crowd control icon sits: left of the bar, vertically centred on name and bar (relative to the plate).
-local function crowdPlace(P, db)
-    local h = clamp(db.height, 12, 4, 40)
-    local nameBlock = (P.barOn and P.showName) and (NAME_H + px(2)) or 0
-    local arrows = (P.barOn and db.target.arrows == true) and (clamp(h + 4, 12, 10, 20) + px(3)) or 0
-    return { point = "RIGHT", relPoint = "LEFT", x = -(px(4) + arrows), y = nameBlock / 2 }
+-- Where the crowd control icon sits (relative to the plate): the plate owns the table, NP.Style writes the place into it
+-- (left or right of the bar, vertically centred on name and bar, or above the bar) and restyles the display when it moved.
+local function crowdPlace(P)
+    local place = P.ccPlace
+    if not place then
+        place = { point = "RIGHT", relPoint = "LEFT", x = -px(4), y = 0 }
+        P.ccPlace = place
+    end
+    return place
 end
 
 function NP.AuraSpec(P)
     local db = NP.M.db
     local a = db.auras
     local detail = P.detail or k.plateDetail
+    local below = a.position == "below"
     local cap = detail >= 3 and 6 or 4
     local size = clamp(a.size, 18, 10, 40)
     local count = clamp(a.max, 4, 1, cap)
@@ -358,15 +428,17 @@ function NP.AuraSpec(P)
         end
         if crowd then
             groups[#groups + 1] = { key = "cc", slot = true, filter = "HARMFUL|CROWD_CONTROL",
-                size = clamp(a.crowdSize, 32, 14, 64), showTime = true, place = crowdPlace(P, db) }
+                size = clamp(a.crowdSize, 32, 14, 64), showTime = true, place = crowdPlace(P) }
         end
     else
         groups[1] = { key = "dispel", filter = "HARMFUL|RAID_PLAYER_DISPELLABLE", max = count, size = size,
             border = "harmful", order = 1, forceNew = false }
     end
     -- rowWidth: no row is wider than the plate; the next icon wraps to a row above
-    return { groups = groups, size = size, spacing = 2, rowWidth = w, growth = "RIGHT_UP", kind = "group",
-        showTime = detail >= 3, showStacks = false, dispelBorder = false, tooltips = false, cancelable = false }
+    -- above the bar the rows grow upwards (debuffs in the lower row), below it downwards (debuffs in the upper row)
+    return { groups = groups, size = size, spacing = 2, rowWidth = w, growth = below and "RIGHT_DOWN" or "RIGHT_UP",
+        kind = "group", showTime = detail >= 3 and a.showTime ~= false, showStacks = false, dispelBorder = false,
+        tooltips = false, cancelable = false }
 end
 
 -- Everything the spec depends on in one number (no table, no string): a plate that is bound again compares it.
@@ -393,6 +465,8 @@ local function auraSignature(P)
     sig = mix(sig, clamp(db.height, 12, 4, 40) - 4, 37)
     sig = mix(sig, (P.barOn and P.showName) and 1 or 0, 2)
     sig = mix(sig, (P.barOn and db.target.arrows == true) and 1 or 0, 2)
+    sig = mix(sig, a.position == "below" and 1 or 0, 2)
+    sig = mix(sig, (P.detail >= 3 and a.showTime ~= false) and 1 or 0, 2)
     -- the shared expiry display is part of it: a plate that was pooled keeps no old look
     local expiry = ns.Auras.ExpiryMode()
     return mix(sig, expiry == "top" and 2 or (expiry == "off" and 0 or 1), 3)
@@ -415,14 +489,14 @@ local function resumeAuras(d, unit)
     return true
 end
 
--- The display follows the settings of the plate.
-function NP.SyncAuras(P)
+-- The display follows the settings of the plate. `force`: also when nothing but the place of the crowd control icon moved.
+function NP.SyncAuras(P, force)
     local d = P.auras
     if not d then
         return
     end
     local sig = auraSignature(P)
-    if sig ~= P.auraSig and C.guard("plates.auras", restyleAuras, d, NP.AuraSpec(P)) == true then
+    if (force or sig ~= P.auraSig) and C.guard("plates.auras", restyleAuras, d, NP.AuraSpec(P)) == true then
         P.auraSig = sig
     end
 end
@@ -451,6 +525,8 @@ end
 function NP.UnbindExtras(P)
     NP.ClearCastTarget(P)
     NP.ClearClass(P)
+    P.scaledUp = false
+    P.hover:SetAlpha(0)
     local cast = P.cast
     if cast and castAvailable() then
         ns.Cast.SetUnit(cast, nil)
@@ -472,8 +548,9 @@ local function place(region, point, relative, relativePoint, x, y)
 end
 
 local function styleHighlight(P, bar, w, h, db)
-    local outline = bar and db.target.outline == true
-    local arrows = bar and db.target.arrows == true
+    local target = sub(db, "target")
+    local outline = bar and target.outline == true
+    local arrows = bar and target.arrows == true
     P.hlOn = outline or arrows
     local hl = P.hl
     hl:SetShown(P.hlOn)
@@ -513,7 +590,42 @@ local function styleHighlight(P, bar, w, h, db)
     place(P.arrowR, "LEFT", P, "RIGHT", px(3), 0)
 end
 
--- The line under the cast bar with the target of the spell. Text only: the client's value goes to SetText unread.
+-- The light outline of the plate under the mouse pointer: one pixel wide, outside the bar. Its alpha follows the pointer
+-- (UpdateHover); the frame is only shown while the setting is on and the performance level is not "Performance".
+local function styleHover(P, bar, db, detail)
+    P.hoverOn = bar and detail >= 2 and db.hoverHighlight == true
+    local hv = P.hover
+    hv:SetAlpha(0)
+    hv:SetShown(P.hoverOn)
+    if not P.hoverOn then
+        return
+    end
+    local o, t = px(1), px(1)
+    hv:ClearAllPoints()
+    hv:SetPoint("TOPLEFT", P, "TOPLEFT", -o, o)
+    hv:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", o, -o)
+    local lines = P.hoverLines
+    local r, g, b = D.color("text")
+    for i = 1, #SIDES do
+        lines[SIDES[i]]:ClearAllPoints()
+        lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+    end
+    lines.top:SetPoint("TOPLEFT", hv, "TOPLEFT", 0, 0)
+    lines.top:SetPoint("TOPRIGHT", hv, "TOPRIGHT", 0, 0)
+    lines.top:SetHeight(t)
+    lines.bottom:SetPoint("BOTTOMLEFT", hv, "BOTTOMLEFT", 0, 0)
+    lines.bottom:SetPoint("BOTTOMRIGHT", hv, "BOTTOMRIGHT", 0, 0)
+    lines.bottom:SetHeight(t)
+    lines.left:SetPoint("TOPLEFT", hv, "TOPLEFT", 0, -t)
+    lines.left:SetPoint("BOTTOMLEFT", hv, "BOTTOMLEFT", 0, t)
+    lines.left:SetWidth(t)
+    lines.right:SetPoint("TOPRIGHT", hv, "TOPRIGHT", 0, -t)
+    lines.right:SetPoint("BOTTOMRIGHT", hv, "BOTTOMRIGHT", 0, t)
+    lines.right:SetWidth(t)
+end
+
+-- The line under (or over) the cast bar with the target of the spell. Text only: the client's value goes to SetText unread.
+-- Where it sits follows the cast bar (NP.Style anchors it).
 local function styleCastTarget(P, cast, w)
     local fs = P.castTarget
     if P.castTargetOn and not fs then
@@ -528,8 +640,6 @@ local function styleCastTarget(P, cast, w)
     fs:SetText("")
     if P.castTargetOn then
         D.font(fs, "body", "tiny", "theme")
-        fs:ClearAllPoints()
-        fs:SetPoint("TOP", cast, "BOTTOM", 0, -px(1))
         fs:SetWidth(w)
         fs:Show()
     else
@@ -537,9 +647,11 @@ local function styleCastTarget(P, cast, w)
     end
 end
 
+-- Switches the cast bar on or off and gives it its look and size; where it sits is decided by NP.Style.
 local function styleCast(P, bar, w, db, detail)
     local Cast = ns.Cast
-    P.castOn = bar and detail >= 2 and db.castbar.enabled == true and castAvailable()
+    local cb = sub(db, "castbar")
+    P.castOn = bar and detail >= 2 and cb.enabled == true and castAvailable()
     P.castTargetOn = false
     local emphasisOn = refreshCastCfg(db, w, detail)
     if P.castOn and not P.cast then
@@ -558,17 +670,16 @@ local function styleCast(P, bar, w, db, detail)
         styleCastTarget(P, cast, w)
         return
     end
-    P.castTargetOn = db.castbar.targetName == true
+    P.castTargetOn = cb.targetName == true
     styleCastTarget(P, cast, w)
     local cfg = NP.castCfg
-    cast:ClearAllPoints()
-    cast:SetPoint("TOPLEFT", P, "BOTTOMLEFT", 0, -px(3))
     Cast.Style(cast, cfg)
     Cast.SetSize(cast, w, cfg.height)
-    Cast.SetEmphasis(cast, P.hostile and (emphasisOn or db.castbar.large == true))
+    Cast.SetEmphasis(cast, P.hostile and (emphasisOn or cb.large == true))
 end
 
-local function styleAuras(P, bar, db, detail, y)
+-- Switches the aura display on or off and brings its spec up to date; where it sits is decided by NP.Style.
+local function styleAuras(P, bar, db, detail)
     P.aurasOn = bar and detail >= 2 and aurasWanted(P, db) and aurasAvailable()
     if P.aurasOn and not P.auras then
         P.auras = C.guard("plates.auras", createAuras, P)
@@ -584,11 +695,11 @@ local function styleAuras(P, bar, db, detail, y)
         return
     end
     NP.SyncAuras(P)
-    d:SetAnchor(P, "TOPLEFT", 0, y)
-    d.frame:Show()
 end
 
--- Applies settings, theme, scale and performance detail to one frame. Never a hot path.
+-- Applies settings, theme, scale and performance detail to one frame, and works out where every block goes. Never a hot path.
+-- Distances are root units: "up" counts from the upper edge of the bar, "down" from its lower edge, the sides from the side
+-- edges.
 function NP.Style(P)
     local db = NP.M.db
     local mode = P.mode
@@ -601,15 +712,25 @@ function NP.Style(P)
     P.colorLevel = nil -- the level colour depends on the player's level, which may have changed
     P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
     P:SetSize(w, h)
+    -- the plate of the target is drawn larger; UpdateTarget switches that on
+    P.tscale = bar and clamp(sub(db, "target").scale, 1, 1, 1.5) or 1
+    P.scaledUp = false
     NP.ApplyScale(P)
 
     local Text = ns.UF and ns.UF.Text
+    local nm, au, cb = sub(db, "name"), sub(db, "auras"), sub(db, "castbar")
+    local format = pick(HEALTH_FORMATS, db.healthText, "percent")
+    local namePos = pick(POS_NAME, nm.position, "above")
+    local nameSize = NAME_SIZES[nm.size] or NAME_SIZES.normal
+    local nameH = nameSize.h
     P.showName = (not bar) or db.showName == true
     P.showLevel = bar and detail >= 2 and db.showLevel == true
-    P.showHealthText = bar and detail >= 2 and db.healthText ~= "none" and Text ~= nil and Text.available == true
-    P.healthRender = Text and Text.Health(db.healthText) or nil
+    P.levelRight = db.levelPosition == "right"
+    P.showHealthText = bar and detail >= 2 and format ~= "none" and Text ~= nil and Text.available == true
+    P.healthRender = Text and Text.Health(format == "both" and "current-percent" or format) or nil
+    P.nameColorMode = bar and pick(COLORS_NAME, nm.color, "default") or "default"
     P.raidOn = bar and db.raidTarget == true
-    P.threatOn = bar and P.hostile and db.threat.enabled == true
+    P.threatOn = bar and P.hostile and sub(db, "threat").enabled == true
     P.classColors = db.classColors == true
     P.dim = clamp(db.nonTargetAlpha, 1, 0.1, 1)
     if P.dim >= 0.999 then
@@ -619,8 +740,7 @@ function NP.Style(P)
     P.bar:SetShown(bar)
     P.border:SetShown(bar)
 
-    -- name, level and health text
-    D.font(P.nameText, "strong", bar and "small" or "body", "theme")
+    D.font(P.nameText, "strong", bar and nameSize.font or "body", "theme")
     D.font(P.levelText, "number", "small", "theme")
     D.font(P.healthText, "number", "tiny", "theme")
     local name = P.nameText
@@ -628,22 +748,9 @@ function NP.Style(P)
     if not P.classOn and P.classKind then
         NP.ClearClass(P, true)
     end
-    NP.PlaceName(P, w)
-    name:SetShown(P.showName)
     NP.StyleClassBorder(P)
-    place(P.levelText, "BOTTOMLEFT", P, "TOPLEFT", 0, px(2))
-    P.levelText:SetWidth(LEVEL_W)
-    P.levelText:SetJustifyH("LEFT")
-    P.levelText:SetShown(P.showLevel)
-    place(P.healthText, "CENTER", P, "CENTER", 0, 0)
-    P.healthText:SetWidth(w)
-    P.healthText:SetJustifyH("CENTER")
-    P.healthText:SetShown(P.showHealthText)
-
-    -- stack above the bar: name, auras, raid marker
-    local nameBlock = (bar and P.showName) and NAME_H or 0
-    local auraY = px(2) + nameBlock
     styleHighlight(P, bar, w, h, db)
+    styleHover(P, bar, db, detail)
     styleCast(P, bar, w, db, detail)
     -- the events follow what the plate shows: the cast target needs the casts of the unit
     if not bar then
@@ -653,49 +760,291 @@ function NP.Style(P)
     else
         P.eventNames = detail >= 2 and NP.EV_FULL or NP.EV_BASIC
     end
-    styleAuras(P, bar, db, detail, auraY)
-    -- the rows of auras take the height their display needs (both rows, the largest case)
-    local auraBlock = 0
+    styleAuras(P, bar, db, detail)
+
+    -- What is wanted ...
+    local rowOn = bar and (P.showName or P.showLevel)
+    local castPos = cb.position == "above" and "above" or "below"
+    local castH = clamp(cb.height, 10, 4, 30)
+    local targetH = P.castTargetOn and px(12) or 0
+    local auraPos = au.position == "below" and "below" or "above"
+    local auraBlock = 0 -- the rows of auras take the height their display needs (both rows, the largest case)
     if P.aurasOn then
         local _, rows = P.auras:Size()
         auraBlock = (rows or 0) + 3
     end
+    local crowdOn = P.aurasOn and P.hostile and db.pvpAuras == true
+    local crowdS = clamp(au.crowdSize, 32, 14, 64)
+    local crowdPos = pick(POS_CROWD, au.crowdPosition, "left")
+    local raidPos = pick(POS_RAID, db.raidTargetPosition, "above")
     local raidSize = clamp(h * 1.6, 16, 14, 24)
+    if type(db.raidTargetSize) == "number" and db.raidTargetSize > 0 then
+        raidSize = clamp(db.raidTargetSize, 12, 12, 32)
+    end
+    P.questOn = bar and P.hostile and detail >= 2 and db.questMark == true
+    local qsize = clamp(NAME_H, 14, 10, 20)
+    local arrowOn = bar and sub(db, "target").arrows == true
+    local arrowsW = arrowOn and (clamp(h + 4, 12, 10, 20) + px(3)) or 0
+    local dotNumber = NP.DotNumberPlace()
+    NP.dotSig = dotNumber or false
+    local dotPlace = (bar and P.hostile) and dotNumber or nil
+    -- a name that is not shortened reaches over the sides of the bar: everything on the sides starts behind it
+    P.rowWide = rowOn and namePos ~= "inside" and nm.shorten == false
+    local side0 = P.rowWide and NAME_OVER or 0
+
+    -- ... above the bar, from the bar upwards: name, cast bar, aura rows, crowd control icon, raid marker
+    local up, upEnd = px(2), 0
+    local castY, auraY, crowdY, raidY
+    P.rowPos, P.rowY = nil, nil
+    if rowOn then
+        P.rowPos = namePos
+        if namePos == "above" then
+            P.rowY = up
+            up = up + nameH
+            upEnd = up
+        end
+    end
+    if P.castOn and castPos == "above" then
+        castY = up + px(2)
+        up = castY + castH + targetH
+        upEnd = up
+    end
+    if P.aurasOn and auraPos == "above" then
+        auraY = up
+        up = up + auraBlock
+        upEnd = up
+    end
+    if crowdOn and crowdPos == "above" then
+        crowdY = up + px(2)
+        up = crowdY + crowdS
+        upEnd = up
+    end
+    if P.raidOn and raidPos == "above" then
+        raidY = up + px(2)
+        up = raidY + raidSize
+        upEnd = up
+    end
+    -- ... below the bar, from the bar downwards: cast bar with its target line, name, aura rows
+    local down, downEnd = 0, 0
+    if P.castOn and castPos == "below" then
+        castY = down + px(3)
+        down = castY + castH + targetH
+        downEnd = down
+    end
+    if rowOn and namePos == "below" then
+        P.rowY = down + px(2)
+        down = P.rowY + nameH
+        downEnd = down
+    end
+    if P.aurasOn and auraPos == "below" then
+        auraY = down + px(2)
+        down = auraY + auraBlock
+        downEnd = down
+    end
+    -- ... left and right of the bar, outwards: arrows, crowd control icon, raid marker (outermost)
+    local nameShift = (rowOn and namePos == "above") and (nameH + px(2)) / 2 or 0
+    local leftEnd, rightEnd = side0 + arrowsW, side0 + arrowsW
+    local crowdNear, raidNear = px(4), px(3)
+    if crowdOn and crowdPos == "left" then
+        crowdNear = leftEnd + px(4)
+        leftEnd = crowdNear + crowdS
+    end
+    if P.raidOn and raidPos == "left" then
+        raidNear = leftEnd > 0 and leftEnd + px(2) or px(3)
+        leftEnd = raidNear + raidSize
+    end
+    if crowdOn and crowdPos == "right" then
+        crowdNear = rightEnd + px(4)
+        rightEnd = crowdNear + crowdS
+    end
+    if P.raidOn and raidPos == "right" then
+        raidNear = rightEnd > 0 and rightEnd + px(2) or px(3)
+        rightEnd = raidNear + raidSize
+    end
+    -- the forecast of the DoTs and the quest mark stand behind what is on the right (and the quest mark behind a number
+    -- that stands above the forecast)
+    P.dotShift, P.dotPlace = rightEnd, dotPlace
+    -- (the target arrows do not reach the height of the quest mark)
+    local questNear = rightEnd > side0 + arrowsW and rightEnd + px(2) or side0 + px(2)
+    if dotPlace == "above" then
+        questNear = math.max(questNear, px(2) + rightEnd + NUM_W + px(2))
+    end
+
+    -- the name row: where the name and the level stand (inside the bar: together with the health text)
+    local pad = px(3)
+    local healthPos = pick(POS_HEALTH, db.healthTextPosition, "center")
+    if rowOn and namePos == "inside" then
+        healthPos = "right" -- the name takes the left, the health text goes right
+    end
+    local healthW = HEALTH_W[format] or HEALTH_W.percent
+    local bandR = w - ((dotPlace == "inside") and (NUM_W + pad) or 0)
+    P.rowX0, P.rowX1, P.rowBadge = 0, w, BADGE
+    local level = P.levelText
+    level:SetWidth(LEVEL_W)
+    if rowOn and namePos == "inside" then
+        -- from the left: level (or not), name; from the right: number of the forecast, health text, level (or not). The
+        -- health text gives way when the bar is too narrow for all of it, the name keeps what is left
+        P.rowBadge = math.min(BADGE, math.max(h - 2, 8))
+        local right = bandR - pad
+        P.rowX0 = pad
+        if not P.levelRight then
+            place(level, "LEFT", P, "LEFT", pad, 0)
+            level:SetJustifyH("LEFT")
+            P.rowX0 = pad + LEVEL_W
+        end
+        local tail = P.levelRight and (LEVEL_W + px(2)) or 0
+        if P.showHealthText then
+            healthW = math.max(1, math.min(healthW, right - P.rowX0 - tail - px(3)))
+            right = right - healthW - px(2)
+        end
+        if P.levelRight then
+            place(level, "RIGHT", P, "RIGHT", -(w - right), 0)
+            level:SetJustifyH("RIGHT")
+            right = right - LEVEL_W - px(2)
+        end
+        P.rowX1 = math.max(right, P.rowX0 + 1)
+    else
+        if P.showLevel then
+            if P.levelRight then
+                P.rowX1 = w - LEVEL_W
+            else
+                P.rowX0 = LEVEL_W
+            end
+        end
+        local y = P.rowY or px(2)
+        local right = P.levelRight
+        if P.rowPos == "below" then
+            place(level, right and "TOPRIGHT" or "TOPLEFT", P, right and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -y)
+        else
+            place(level, right and "BOTTOMRIGHT" or "BOTTOMLEFT", P, right and "TOPRIGHT" or "TOPLEFT", 0, y)
+        end
+        level:SetJustifyH(right and "RIGHT" or "LEFT")
+    end
+    level:SetShown(P.showLevel)
+    NP.PlaceName(P, w)
+    name:SetShown(P.showName)
+
+    -- health text
+    local health = P.healthText
+    if healthPos == "left" then
+        place(health, "LEFT", P, "LEFT", pad, 0)
+        health:SetWidth(healthW)
+        health:SetJustifyH("LEFT")
+    elseif healthPos == "right" then
+        place(health, "RIGHT", P, "RIGHT", -(w - bandR + pad), 0)
+        health:SetWidth(healthW)
+        health:SetJustifyH("RIGHT")
+    else
+        place(health, "CENTER", P, "CENTER", (bandR - w) / 2, 0)
+        health:SetWidth(bandR)
+        health:SetJustifyH("CENTER")
+    end
+    health:SetShown(P.showHealthText)
+
+    -- cast bar and its target line
+    if P.castOn then
+        local cast, fs = P.cast, P.castTarget
+        cast:ClearAllPoints()
+        if castPos == "above" then
+            cast:SetPoint("BOTTOMLEFT", P, "TOPLEFT", 0, castY)
+        else
+            cast:SetPoint("TOPLEFT", P, "BOTTOMLEFT", 0, -castY)
+        end
+        if fs and P.castTargetOn then
+            fs:ClearAllPoints()
+            if castPos == "above" then
+                fs:SetPoint("BOTTOM", cast, "TOP", 0, px(1))
+            else
+                fs:SetPoint("TOP", cast, "BOTTOM", 0, -px(1))
+            end
+        end
+    end
+
+    -- aura rows
+    if P.aurasOn then
+        local d = P.auras
+        if auraPos == "below" then
+            d:SetAnchor(P, "BOTTOMLEFT", 0, -auraY)
+        else
+            d:SetAnchor(P, "TOPLEFT", 0, auraY)
+        end
+        d.frame:Show()
+    end
+    -- crowd control icon (a slot of the aura display: its place is part of the spec)
+    if P.hostile and db.pvpAuras == true then
+        local cc = crowdPlace(P)
+        local point, relPoint, x, y
+        if crowdPos == "left" then
+            point, relPoint, x, y = "RIGHT", "LEFT", -crowdNear, nameShift
+        elseif crowdPos == "right" then
+            point, relPoint, x, y = "LEFT", "RIGHT", crowdNear, nameShift
+        else
+            point, relPoint, x, y = "BOTTOM", "TOP", 0, crowdY
+        end
+        if cc.point ~= point or cc.relPoint ~= relPoint or cc.x ~= x or cc.y ~= y then
+            cc.point, cc.relPoint, cc.x, cc.y = point, relPoint, x, y
+            if P.aurasOn then
+                NP.SyncAuras(P, true)
+            end
+        end
+    end
+
+    -- raid marker
     P.raidIcon:SetSize(raidSize, raidSize)
-    place(P.raidIcon, "BOTTOM", P, "TOP", 0, auraY + auraBlock + px(2))
+    if raidPos == "left" then
+        place(P.raidIcon, "RIGHT", P, "LEFT", -raidNear, 0)
+    elseif raidPos == "right" then
+        place(P.raidIcon, "LEFT", P, "RIGHT", raidNear, 0)
+    else
+        place(P.raidIcon, "BOTTOM", P, "TOP", 0, raidY or (up + px(2)))
+    end
     if not P.raidOn then
         P.raidIcon:Hide()
     end
-    -- quest mark: right of the bar at the height of the name
-    P.questOn = bar and P.hostile and detail >= 2 and db.questMark == true
-    local qsize = clamp(NAME_H, 14, 10, 20)
+    -- quest mark: right of the bar at the height of the name, behind what stands on the right
     P.quest:SetSize(qsize, qsize)
     local qr, qg, qb = D.color("accent")
     P.quest:SetVertexColor(qr, qg, qb)
-    place(P.quest, "BOTTOMLEFT", P, "TOPRIGHT", px(2), px(2))
+    place(P.quest, "BOTTOMLEFT", P, "TOPRIGHT", questNear, px(2))
     if not P.questOn then
         P.quest:Hide()
     end
 
     -- click area (name and bar) and stacking bounds (everything drawn), both plain regions without mouse input
-    local top = (bar and P.showName) and (px(2) + NAME_H) or 0
     local hit = P.hit
     hit:ClearAllPoints()
     if bar then
-        hit:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, 0)
-        hit:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, top)
+        local above, below = 0, 0
+        if P.showName and namePos == "above" then
+            above = P.rowY + nameH
+        elseif P.showName and namePos == "below" then
+            below = P.rowY + nameH
+        end
+        hit:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, below > 0 and -below or 0)
+        hit:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, above)
     else
         -- a name plate: the name is wider than the frame
         hit:SetPoint("TOPLEFT", P, "TOPLEFT", -30, 0)
         hit:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", 30, 0)
     end
-    local up = math.max(top, P.aurasOn and (auraY + auraBlock) or 0,
-        P.raidOn and (auraY + auraBlock + px(2) + raidSize) or 0)
-    local down = P.castOn and (px(3) + clamp(db.castbar.height, 10, 4, 30) + (P.castTargetOn and px(12) or 0)) or 0
+    -- the stack reaches as far as the rows above and below; the icons on the sides count with their height
+    local top, bottom = upEnd, downEnd
+    if crowdOn and crowdPos ~= "above" then
+        local middle = h / 2 + nameShift
+        top = math.max(top, middle + crowdS / 2)
+        bottom = math.max(bottom, crowdS / 2 - middle)
+    end
+    if P.raidOn and raidPos ~= "above" then
+        top = math.max(top, h / 2 + raidSize / 2)
+        bottom = math.max(bottom, raidSize / 2 - h / 2)
+    end
+    if P.questOn then
+        top = math.max(top, h + px(2) + qsize)
+    end
     local extent = P.extent
     extent:ClearAllPoints()
-    extent:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, -down)
-    extent:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, up)
+    extent:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", side0 > 0 and -side0 or 0, -bottom)
+    extent:SetPoint("TOPRIGHT", P, "TOPRIGHT", side0, top)
     if NP.DotStyle then
         NP.DotStyle(P, w, h)
     end

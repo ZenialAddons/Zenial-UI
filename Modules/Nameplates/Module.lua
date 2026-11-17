@@ -376,6 +376,9 @@ HANDLER.UNIT_FACTION = function(P)
         attach(P.unit)
     else
         NP.UpdateColor(P)
+        if P.nameColorMode == "reaction" then
+            NP.UpdateNameColor(P)
+        end
     end
 end
 
@@ -440,6 +443,43 @@ end
 local function onTarget()
     for _, P in pairs(active) do
         NP.UpdateTarget(P)
+    end
+end
+
+-- Hover highlight: the plate under the mouse pointer gets a light outline. The event comes when the pointer moves to another
+-- unit; nothing tells when it leaves for the open world, so a check runs every 0.2 s, only while a plate is highlighted.
+local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
+
+local hoverRunning = false
+
+local function hoverPass()
+    local any = false
+    for _, P in pairs(active) do
+        if NP.UpdateHover(P) then
+            any = true
+        end
+    end
+    if any and not hoverRunning then
+        hoverRunning = true
+        E.Every(HOVER_KEY, 0.2, hoverPass)
+    elseif not any and hoverRunning then
+        hoverRunning = false
+        E.Cancel(HOVER_KEY)
+    end
+end
+
+local function onMouseover()
+    hoverPass()
+end
+
+-- The event is only listened to while the setting is on.
+local function syncHover()
+    if M.db.hoverHighlight == true then
+        E.On(HOVER_EVENT, onMouseover, M.id)
+    else
+        E.Off(HOVER_EVENT, onMouseover)
+        hoverRunning = false
+        E.Cancel(HOVER_KEY)
     end
 end
 
@@ -548,15 +588,20 @@ function M:OnEnable()
     if Dots and Dots.Widget and NP.DotResolve then
         Dots.ResolvePlate = NP.DotResolve
         self:On("ZUI_DOTS", NP.DotAll)
-        Dots.Widget.OnRestyle(NP.DotAll)
+        Dots.Widget.OnRestyle(NP.DotRestyle)
     end
+    syncHover()
     scan()
     NP.ApplyStacking()
 end
 
 function M:OnSettings()
+    if NP.batching then
+        return -- NP.ApplyDesign writes many settings and restyles once at its end
+    end
     NP.version = NP.version + 1
     reconcile()
+    syncHover()
     NP.ApplyStacking()
 end
 

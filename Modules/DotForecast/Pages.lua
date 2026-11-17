@@ -191,6 +191,14 @@ local function modes()
     }
 end
 
+local function numberPlaces()
+    return {
+        { "right", L("Rechts vom Totenkopf", "Right of the skull") },
+        { "inside", L("Im Balken", "Inside the bar") },
+        { "above", L("Über dem Totenkopf", "Above the skull") },
+    }
+end
+
 local function cautions()
     return {
         { "careful", L("Vorsichtig", "Careful") },
@@ -278,6 +286,10 @@ local function build(content)
             return Dots.Mode() == "kill"
         end })
     toggle(display, "number", L("Verbleibender Schaden als Zahl", "Remaining damage as a number"))
+    control(page, display, "select", { path = P .. "plateNumber", label = L("Zahl an Namensplaketten", "Number on nameplates"),
+        values = numberPlaces, hidden = function()
+            return DB.Get(P .. "number") ~= true or DB.Get(P .. "plates") ~= true
+        end })
 
     local kill = section(L("Todesprognose", "Kill forecast"))
     toggle(kill, "skull", L("Totenkopf", "Skull"),

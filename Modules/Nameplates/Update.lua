@@ -156,13 +156,22 @@ local function cacheColor(P, fs, key, kg, kb, r, g, b)
     end
 end
 
-function NP.UpdateName(P)
+-- The colour of the name: the setting of the plate (default, white, the class of a player, the reaction of the unit). The
+-- default is the text colour; a plate without a bar takes the class colour of players when class colours are on.
+function NP.UpdateNameColor(P)
     if not P.showName then
         return
     end
     local unit, fs = P.unit, P.nameText
-    C.SetUnitName(fs, unit)
-    if not P.barOn and P.classColors and UnitIsPlayer(unit) then
+    local mode = P.nameColorMode
+    if mode == "white" then
+        cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.color("white"))
+        return
+    elseif mode == "reaction" then
+        cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, reactionColor(unit))
+        return
+    end
+    if (mode == "class" or (not P.barOn and P.classColors)) and UnitIsPlayer(unit) then
         local _, class = UnitClass(unit)
         if not secret(class) and class then
             cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.classColor(class))
@@ -170,6 +179,14 @@ function NP.UpdateName(P)
         end
     end
     cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.color("text"))
+end
+
+function NP.UpdateName(P)
+    if not P.showName then
+        return
+    end
+    C.SetUnitName(P.nameText, P.unit)
+    NP.UpdateNameColor(P)
 end
 
 local function difficulty(level)
@@ -239,10 +256,20 @@ end
 
 -- Plain flag: ordinary branching. Secret flag: only the boolean-driven setters see it. Without them the highlight
 -- stays off and the plate is not dimmed.
+-- The plate of the target is drawn larger (target.scale). A secret answer cannot be branched on and there is no setter
+-- driven by a secret boolean for the scale: the plate then keeps its size.
+local function grow(P, on)
+    if P.scaledUp ~= on then
+        P.scaledUp = on
+        NP.ApplyScale(P)
+    end
+end
+
 function NP.UpdateTarget(P)
     local hl, dim = P.hlOn and P.hl, P.dim
     local dimOn = dim < 0.999
-    if not hl and not dimOn then
+    local growOn = P.tscale > 1.0001
+    if not hl and not dimOn and not growOn then
         return
     end
     if not UnitExists("target") then
@@ -250,10 +277,16 @@ function NP.UpdateTarget(P)
             hl:SetAlpha(ALPHA_OFF)
         end
         P:SetAlpha(1)
+        if growOn then
+            grow(P, false)
+        end
         return
     end
     local flag = isTarget(P.unit)
     if secret(flag) then
+        if growOn then
+            grow(P, false)
+        end
         if C.has.alphaFromBoolean and C.broken["plates.alphaBoolean"] ~= true then
             if hl and C.guard("plates.alphaBoolean", fromBoolean, hl, flag, ALPHA_ON, ALPHA_OFF) ~= true then
                 hl:SetAlpha(ALPHA_OFF)
@@ -274,6 +307,36 @@ function NP.UpdateTarget(P)
         hl:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
     end
     P:SetAlpha((on or not dimOn) and 1 or dim)
+    if growOn then
+        grow(P, on)
+    end
+end
+
+-- Hover highlight -------------------------------------------------------------------------------------------------------------
+
+local function isMouseover(unit)
+    return UnitIsUnit(unit, "mouseover")
+end
+
+-- The outline of the plate under the mouse pointer. True when the plate is (or, with a secret answer, may be) under the
+-- pointer: the module keeps its check running as long as that is so.
+function NP.UpdateHover(P)
+    local hv = P.hover
+    if not P.hoverOn then
+        return false
+    end
+    local flag = C.guard("plates.hover", isMouseover, P.unit)
+    if secret(flag) then
+        if C.has.alphaFromBoolean and C.broken["plates.alphaBoolean"] ~= true
+            and C.guard("plates.alphaBoolean", fromBoolean, hv, flag, ALPHA_ON, ALPHA_OFF) == true then
+            return UnitExists("mouseover")
+        end
+        hv:SetAlpha(ALPHA_OFF)
+        return false
+    end
+    local on = flag == true
+    hv:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
+    return on
 end
 
 -- Cast target ------------------------------------------------------------------------------------------------------------------
@@ -379,6 +442,7 @@ function NP.UpdateAll(P)
     NP.UpdateTarget(P)
     NP.UpdateQuest(P)
     NP.UpdateCastTarget(P)
+    NP.UpdateHover(P)
 end
 
 -- Unit event -> update, one plate at a time.

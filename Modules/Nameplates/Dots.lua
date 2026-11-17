@@ -25,14 +25,43 @@ function NP.DotBind(P)
     NP.DotUpdate(P)
 end
 
+-- Where the number of the forecast stands on plates: "right" of the kill mark (the default), "inside" the bar or "above" the
+-- kill mark; nil while no number is shown on plates. NP.Style makes room for it (and moves the forecast behind the icons
+-- that stand right of the bar).
+local PLACES = { right = true, inside = true, above = true }
+
+function NP.DotNumberPlace()
+    local Dots = ns.Dots
+    local profile = ns.DB.profile
+    local cfg = profile and profile.modules and profile.modules.dots
+    if not (Dots and Dots.Widget and Dots.Active and Dots.Active()) or type(cfg) ~= "table" then
+        return nil
+    end
+    if cfg.plates == false or cfg.number ~= true then
+        return nil
+    end
+    return PLACES[cfg.plateNumber] and cfg.plateNumber or "right"
+end
+
+-- The widget stands behind what is on the right of the bar (NP.Style: P.dotShift).
+local function place(P, w)
+    local shift = P.dotShift or 0
+    if w.shiftX ~= shift then
+        w.shiftX = shift
+        w.styleVer = nil -- the window is anchored again with the next style
+    end
+end
+
 local function create(P, W)
     -- The client draws the children of a clipping frame on that frame's own level, so the frame of the strips itself has to lie
     -- above the bar: the widget's default, one level above the bar (below the border at + 5). The kill mark lies above the
     -- target highlight (+ 15).
-    local w = W.New(P, P.bar, { place = "right", kind = "plate", iconLevel = P:GetFrameLevel() + 16 })
+    local w = W.New(P, P.bar, { place = "right", kind = "plate", iconLevel = P:GetFrameLevel() + 16,
+        numKey = "plateNumber", shiftX = P.dotShift })
     if w then
         local db = NP.M.db
         W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
+        place(P, w)
         W.Style(w)
         P.dotW = w
     end
@@ -94,6 +123,8 @@ function NP.DotStyle(P, width, height)
     end
     local W = ns.Dots.Widget
     W.Size(w, width, height)
+    place(P, w)
+    W.Style(w)
     if not P.barOn then
         W.Hide(w)
     end
@@ -108,6 +139,19 @@ function NP.DotAll()
     for _, P in pairs(M.bound) do
         NP.DotUpdate(P)
     end
+end
+
+-- The settings or the module of the forecast changed: when that moves the number, the plates make room for it again.
+function NP.DotRestyle()
+    local M = NP.M
+    if M and (NP.DotNumberPlace() or false) ~= NP.dotSig then
+        NP.version = NP.version + 1
+        for _, P in pairs(M.bound) do
+            NP.Style(P)
+            NP.ApplyHit(P, true)
+        end
+    end
+    NP.DotAll()
 end
 
 local function getPlate(unit)
