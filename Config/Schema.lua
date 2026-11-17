@@ -166,6 +166,31 @@ function Schema.Add(pageId, controls)
     index = nil
 end
 
+-- Preview strip of a page (Config/WindowPreview.lua). spec = { height = 56..150, build(stage), update(stage, state),
+-- states = { { key, label }, ... }, parts(stage) -> { { frame, path }, ... }, release(stage) }. The window calls build once
+-- (out of combat) and update whenever the page is shown or a setting changes; a failing call hides the strip.
+local PREVIEW_MIN, PREVIEW_MAX = 56, 150
+local previews = {}
+
+function Schema.Preview(pageId, spec)
+    assert(pages[pageId], "preview for an unknown page: " .. tostring(pageId))
+    assert(type(spec) == "table" and type(spec.height) == "number", "preview needs a height: " .. pageId)
+    assert(type(spec.build) == "function" and type(spec.update) == "function", "preview needs build and update: " .. pageId)
+    assert(spec.parts == nil or type(spec.parts) == "function", "preview parts must be a function: " .. pageId)
+    assert(spec.release == nil or type(spec.release) == "function", "preview release must be a function: " .. pageId)
+    for i = 1, #(spec.states or {}) do
+        local state = spec.states[i]
+        assert(type(state) == "table" and type(state[1]) == "string" and type(state[2]) == "string",
+            "preview state needs a key and a label: " .. pageId)
+    end
+    spec.height = math.max(PREVIEW_MIN, math.min(PREVIEW_MAX, spec.height))
+    previews[pageId] = spec
+end
+
+function Schema.GetPreview(pageId)
+    return previews[pageId]
+end
+
 -- The controls of a page in order. Treat the list as read-only.
 function Schema.Controls(pageId)
     local page = pages[pageId]

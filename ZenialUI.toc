@@ -57,6 +57,8 @@ Config\WindowScroll.lua
 Config\Window.lua
 Config\WindowPage.lua
 Config\WindowLane.lua
+Config\WindowPreview.lua
+Config\PreviewBoxes.lua
 Config\WindowNav.lua
 Config\Search.lua
 Config\Pages.lua
@@ -98,6 +100,7 @@ Modules\UnitFrames\Blizzard.lua
 Modules\UnitFrames\PreviewMode.lua
 Modules\UnitFrames\Module.lua
 Modules\UnitFrames\Pages.lua
+Modules\UnitFrames\PagePreview.lua
 Modules\ActionBars\Defaults.lua
 Modules\ActionBars\Secure.lua
 Modules\ActionBars\Cooldown.lua
@@ -114,6 +117,7 @@ Modules\ActionBars\BagBar.lua
 Modules\ActionBars\TotemBar.lua
 Modules\ActionBars\Blizzard.lua
 Modules\ActionBars\Pages.lua
+Modules\ActionBars\PagePreview.lua
 Modules\ActionBars\Module.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
@@ -121,6 +125,7 @@ Modules\Castbars\Art.lua
 Modules\Castbars\Cast.lua
 Modules\Castbars\Blizzard.lua
 Modules\Castbars\Pages.lua
+Modules\Castbars\PagePreview.lua
 Modules\Castbars\Module.lua
 Modules\Auras\Defaults.lua
 Modules\Auras\Flow.lua
@@ -131,6 +136,7 @@ Modules\Auras\Warn.lua
 Modules\Auras\Blizzard.lua
 Modules\Auras\Module.lua
 Modules\Auras\Pages.lua
+Modules\Auras\PagePreview.lua
 Modules\ClassBar\Defaults.lua
 Modules\ClassBar\Combo.lua
 Modules\ClassBar\Totems.lua
@@ -167,6 +173,7 @@ Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua
 Modules\GroupFrames\Pages.lua
+Modules\GroupFrames\PagePreview.lua
 Modules\GroupFrames\ClicksPage.lua
 Modules\GroupFrames\Module.lua
 Modules\DataBars\Defaults.lua

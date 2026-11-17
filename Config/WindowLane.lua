@@ -8,6 +8,7 @@ local Config = ns.Config
 -- It applies to the whole window until it is changed or the window closes, and is never stored.
 
 local STRIP_H = 28
+Config.LANE_STRIP_H = STRIP_H
 local SELECT_W, SELECT_LANE_W, LIST_W = 180, 250, 220 -- the box is narrower at "Default"; the list is wide enough for every entry
 local SIDE_W, HEADER_H = 220, 64
 
@@ -175,12 +176,9 @@ function Config.ApplyLane()
     if lane then
         strip.text:SetText(stripText())
     end
-    if (lane ~= nil) ~= (W.stripOn == true) then
-        W.stripOn = lane ~= nil
-        W.view:ClearAllPoints()
-        W.view:SetPoint("TOPLEFT", W.frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - (lane and STRIP_H or 0))
-        W.view:SetPoint("BOTTOMRIGHT", W.frame, "BOTTOMRIGHT", 0, Config.FOOTER_H)
-    end
+    W.stripOn = lane ~= nil
+    -- the preview strip stands under the lane strip, the content under both
+    Config.ApplyPreview()
     -- the title stops before the select, or before the layout button when there is none
     local right = schemaPage and sel.frame or W.editor.frame
     W.title:ClearAllPoints()

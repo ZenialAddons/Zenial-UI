@@ -80,19 +80,26 @@ end
 
 local listeners = {
     ZUI_SETTING_CHANGED = function(event, path)
+        Config.PreviewSoon()
         return Config.OnSetting(path)
     end,
     ZUI_PROFILE_CHANGED = function()
         return Config.OnProfile()
     end,
     ZUI_ADJUST_CHANGED = function(event, kind, key, path)
+        Config.PreviewSoon()
         return Config.OnAdjust(kind, key, path)
     end,
     ZUI_ROLE_CHANGED = function()
+        Config.PreviewSoon()
         return Config.OnLaneSwitch()
     end,
     ZUI_SITUATION_CHANGED = function()
+        Config.PreviewSoon()
         return Config.OnLaneSwitch()
+    end,
+    ZUI_THEME_CHANGED = function()
+        Config.PreviewSoon()
     end,
     ZUI_SCALE_CHANGED = function()
         applyGeometry()
@@ -101,6 +108,7 @@ local listeners = {
         return Config.OnCombat()
     end,
     PLAYER_REGEN_ENABLED = function()
+        Config.PreviewCombat()
         return Config.OnCombat()
     end,
 }
@@ -274,6 +282,7 @@ local function build()
     Config.UpdateEditorButton()
     Config.BuildPage(W, frame)
     Config.BuildLane(W, frame, header)
+    Config.BuildPreview(W, frame)
 
     -- resize grip
     local grip = CreateFrame("Button", nil, frame)
@@ -393,6 +402,7 @@ function Config.OnHide()
     Controls.CloseAll()
     Controls.suspended = true
     Config.HideCustom()
+    Config.PreviewHide()
 end
 
 -- Public API ----------------------------------------------------------------------------------------------------------------

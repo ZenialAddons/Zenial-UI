@@ -1,0 +1,476 @@
+local ADDON, ns = ...
+
+local C, E, D, L, Schema, Controls = ns.C, ns.E, ns.D, ns.L, ns.Schema, ns.Controls
+local Config = ns.Config
+
+-- The preview strip of a settings page: a fixed band between the header (or the lane strip) and the scrolling content.
+-- A module registers it with Schema.Preview(pageId, spec); this file builds the band, calls spec.build once (out of combat)
+-- and spec.update whenever the page is shown, a setting changes or a chip is switched. Nothing runs while the window is
+-- closed or the page is not shown. A failing call hides the strip and goes the way of every other page error.
+
+local SIDE_W, HEADER_H = Config.SIDE_W, Config.HEADER_H
+local PAD, GAP, CHIP_H, CHIP_GAP, CHIP_MIN, CHIP_MAX = 16, 16, 22, 4, 60, 150
+local SHADE = 0.3
+
+local max, min = math.max, math.min
+
+local function window()
+    return Config.W
+end
+
+-- Build ------------------------------------------------------------------------------------------------------------------------
+
+local function paintChip(chip)
+    local on = chip.frame.zuiGold == true
+    chip.text:SetTextColor(D.color(on and "accent" or "text"))
+    Controls.StyleField(chip.frame, nil)
+end
+
+local function newChip(p, i)
+    local frame = CreateFrame("Button", nil, p.frame)
+    frame:SetHeight(CHIP_H)
+    Controls.Field(frame)
+    local chip = { frame = frame, key = nil }
+    chip.text = D.text(frame, "body", "tiny")
+    chip.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    frame:SetScript("OnEnter", function()
+        if frame.zuiGold ~= true then
+            Controls.StyleField(frame, "hover")
+        end
+    end)
+    frame:SetScript("OnLeave", function()
+        Controls.StyleField(frame, nil)
+    end)
+    frame:SetScript("OnClick", function()
+        Config.PreviewChip(chip.key)
+    end)
+    D.register(frame, function()
+        if not Controls.suspended then
+            paintChip(chip)
+        end
+    end)
+    p.chips[i] = chip
+    return chip
+end
+
+local function newHit(p, i)
+    local frame = CreateFrame("Button", nil, p.frame)
+    local hit = { frame = frame, edges = {} }
+    for k = 1, 4 do
+        local edge = frame:CreateTexture(nil, "OVERLAY")
+        edge:Hide()
+        hit.edges[k] = edge
+    end
+    local e = hit.edges
+    e[1]:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    e[1]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    e[1]:SetHeight(1)
+    e[2]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    e[2]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    e[2]:SetHeight(1)
+    e[3]:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    e[3]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    e[3]:SetWidth(1)
+    e[4]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    e[4]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    e[4]:SetWidth(1)
+    local function mark(on)
+        for k = 1, 4 do
+            if on then
+                e[k]:SetColorTexture(D.color("accent"))
+            end
+            e[k]:SetShown(on)
+        end
+    end
+    frame:SetScript("OnEnter", function()
+        mark(true)
+    end)
+    frame:SetScript("OnLeave", function()
+        mark(false)
+    end)
+    frame:SetScript("OnClick", function()
+        Config.PreviewJump(hit.path)
+    end)
+    frame:SetScript("OnHide", function()
+        mark(false)
+    end)
+    p.hits[i] = hit
+    return hit
+end
+
+function Config.BuildPreview(W, frame)
+    local strip = CreateFrame("Frame", nil, frame)
+    strip:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1)
+    strip:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H - 1)
+    strip:SetHeight(1)
+    strip:Hide()
+    local p = { frame = strip, chips = {}, hits = {}, entries = {} }
+    D.panel(strip, { surface = "bg", alpha = 1, border = false, shadow = false })
+    -- darker than the content around it
+    local shade = strip:CreateTexture(nil, "BACKGROUND", nil, -6)
+    shade:SetAllPoints(strip)
+    shade:SetColorTexture(D.color("black"))
+    shade:SetAlpha(SHADE)
+    local line = D.line(strip)
+    line:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
+    line:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, 0)
+    p.notice = D.text(strip, "body", "small")
+    p.notice:SetPoint("CENTER", strip, "CENTER", 0, 0)
+    p.notice:SetText(L("Die Vorschau erscheint nach dem Kampf.", "The preview appears after combat."))
+    p.notice:Hide()
+    p.hint = D.text(strip, "body", "tiny")
+    p.hint:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", PAD, 6)
+    p.hint:SetText(L("Vorschau zeigt den aktuellen Stand.", "The preview shows the current state."))
+    p.hint:Hide()
+    local function paint()
+        p.notice:SetTextColor(D.color("muted"))
+        p.hint:SetTextColor(D.color("muted"))
+        p.hint:SetAlpha(0.7)
+    end
+    paint()
+    D.register(strip, paint)
+    -- a new window width changes the room of the stage
+    strip:SetScript("OnSizeChanged", function(_, width)
+        if p.width ~= width then
+            p.width = width
+            Config.PreviewSoon()
+        end
+    end)
+    W.preview = p
+end
+
+-- Placement ------------------------------------------------------------------------------------------------------------------------
+
+-- The strip stands under the header, or under the lane strip; the content view starts under both.
+function Config.PlaceView()
+    local W = window()
+    local p = W and W.preview
+    if not p then
+        return
+    end
+    local lane = W.stripOn and Config.LANE_STRIP_H or 0
+    local height = W.previewH or 0
+    local key = lane * 1000 + height
+    if W.viewKey == key then
+        return
+    end
+    W.viewKey = key
+    p.frame:ClearAllPoints()
+    p.frame:SetPoint("TOPLEFT", W.frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - lane)
+    p.frame:SetPoint("TOPRIGHT", W.frame, "TOPRIGHT", 0, -HEADER_H - 1 - lane)
+    if height > 0 then
+        p.frame:SetHeight(height)
+    end
+    W.view:ClearAllPoints()
+    W.view:SetPoint("TOPLEFT", W.frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - lane - height)
+    W.view:SetPoint("BOTTOMRIGHT", W.frame, "BOTTOMRIGHT", 0, Config.FOOTER_H)
+end
+
+-- Stage ----------------------------------------------------------------------------------------------------------------------------
+
+-- Puts the content of the stage in the middle of it, smaller when it is larger than the room, never larger. Returns the
+-- frame to build in (scaled) and the scale.
+local function fit(stage, w, h)
+    local scale = min(1, stage.width / max(1, w), stage.height / max(1, h))
+    local canvas = stage.canvas
+    canvas:SetSize(w, h)
+    canvas:SetScale(scale)
+    canvas:ClearAllPoints()
+    canvas:SetPoint("CENTER", stage.frame, "CENTER", 0, 0)
+    stage.scale = scale
+    return canvas, scale
+end
+
+local function newStage(p, pageId)
+    local frame = CreateFrame("Frame", nil, p.frame)
+    frame:SetClipsChildren(true)
+    local canvas = CreateFrame("Frame", nil, frame)
+    canvas:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    canvas:SetSize(1, 1)
+    return { frame = frame, canvas = canvas, width = 1, height = 1, pageId = pageId, scale = 1, Fit = fit }
+end
+
+-- Errors -----------------------------------------------------------------------------------------------------------------------
+
+local function fail(entry, err)
+    entry.failed = true
+    C.LogFailure("config.preview:" .. entry.pageId, err)
+    geterrorhandler()(err)
+    local W = window()
+    local p = W.preview
+    if p.entry == entry then
+        Config.PreviewDeactivate()
+        p.frame:Hide()
+        W.previewH = 0
+        Config.PlaceView()
+    end
+end
+
+local function run(entry, name, ...)
+    local ok, err = pcall(entry.spec[name], ...)
+    if not ok then
+        fail(entry, err)
+        return false
+    end
+    return true
+end
+
+-- Chips, parts, hint ---------------------------------------------------------------------------------------------------------
+
+local function chipWidth(chip)
+    local w = chip.text:GetStringWidth()
+    if type(w) ~= "number" or w <= 0 then
+        w = #chip.text:GetText() * 6
+    end
+    return max(CHIP_MIN, min(CHIP_MAX, w + 20))
+end
+
+-- The chips in columns from the right edge; as many per column as the strip is high.
+local function layoutChips(entry)
+    local p = window().preview
+    local states = entry.spec.states or {}
+    local perColumn = max(1, math.floor((entry.spec.height - 12 + CHIP_GAP) / (CHIP_H + CHIP_GAP)))
+    local columns, widths = math.ceil(#states / perColumn), {}
+    for i = 1, #states do
+        local chip = p.chips[i] or newChip(p, i)
+        chip.key = states[i][1]
+        chip.text:SetText(states[i][2])
+        local col = math.floor((i - 1) / perColumn) + 1
+        widths[col] = max(widths[col] or 0, chipWidth(chip))
+    end
+    local x = PAD
+    local starts = {}
+    for col = 1, columns do
+        starts[col] = x
+        x = x + widths[col] + CHIP_GAP
+    end
+    local used = columns > 0 and (x - CHIP_GAP - PAD) or 0
+    for i = 1, #states do
+        local chip = p.chips[i]
+        local col = math.floor((i - 1) / perColumn) + 1
+        local row = (i - 1) % perColumn
+        local count = min(perColumn, #states - (col - 1) * perColumn)
+        local top = (entry.spec.height - (count * CHIP_H + (count - 1) * CHIP_GAP)) / 2
+        chip.frame:ClearAllPoints()
+        chip.frame:SetPoint("TOPRIGHT", p.frame, "TOPRIGHT", -starts[col], -(top + row * (CHIP_H + CHIP_GAP)))
+        chip.frame:SetWidth(widths[col])
+        chip.frame.zuiGold = entry.state == chip.key
+        paintChip(chip)
+        chip.frame:Show()
+    end
+    for i = #states + 1, #p.chips do
+        p.chips[i].frame:Hide()
+    end
+    return used
+end
+
+local function hideHits(p, from)
+    for i = from, #p.hits do
+        p.hits[i].frame:Hide()
+        p.hits[i].path = nil
+    end
+end
+
+local function placeParts(entry)
+    local p = window().preview
+    local n = 0
+    if entry.spec.parts then
+        local ok, list = pcall(entry.spec.parts, entry.stage)
+        if not ok then
+            fail(entry, list)
+            return
+        end
+        for i = 1, #(list or {}) do
+            local part = list[i]
+            if part.frame and part.path and part.frame:IsShown() then
+                n = n + 1
+                local hit = p.hits[n] or newHit(p, n)
+                hit.path = part.path
+                hit.frame:SetParent(entry.stage.frame)
+                hit.frame:SetFrameLevel(entry.stage.frame:GetFrameLevel() + 50)
+                hit.frame:ClearAllPoints()
+                hit.frame:SetPoint("TOPLEFT", part.frame, "TOPLEFT", 0, 0)
+                hit.frame:SetPoint("BOTTOMRIGHT", part.frame, "BOTTOMRIGHT", 0, 0)
+                hit.frame:Show()
+            end
+        end
+    end
+    hideHits(p, n + 1)
+end
+
+local function laneHint()
+    local lane = Config.lane
+    if not lane then
+        return false
+    end
+    local situation, role = ns.DB.Adjust.Active()
+    if lane.kind == "roles" then
+        return lane.key ~= role
+    end
+    return lane.key ~= situation
+end
+
+-- Update --------------------------------------------------------------------------------------------------------------------------
+
+local function refresh(entry)
+    local W = window()
+    local p = W.preview
+    local stage = entry.stage
+    local used = layoutChips(entry)
+    local total = max(1, W.frame:GetWidth() - SIDE_W - 1)
+    stage.width = max(80, total - 2 * PAD - used - (used > 0 and GAP or 0))
+    stage.height = max(1, entry.spec.height - 8)
+    stage.frame:ClearAllPoints()
+    stage.frame:SetPoint("TOPLEFT", p.frame, "TOPLEFT", PAD, -4)
+    stage.frame:SetSize(stage.width, stage.height)
+    stage.frame:Show()
+    p.hint:SetShown(laneHint())
+    if run(entry, "update", stage, entry.state) then
+        placeParts(entry)
+    end
+end
+
+local function activate(entry)
+    local W = window()
+    local p = W.preview
+    p.entry = entry
+    W.previewH = entry.spec.height
+    p.frame:Show()
+    if not entry.built then
+        if C.inCombat() then
+            p.notice:Show()
+            p.hint:Hide()
+            for i = 1, #p.chips do
+                p.chips[i].frame:Hide()
+            end
+            hideHits(p, 1)
+            Config.PlaceView()
+            return
+        end
+        entry.stage = newStage(p, entry.pageId)
+        entry.built = true
+        if not run(entry, "build", entry.stage) then
+            return
+        end
+    end
+    p.notice:Hide()
+    Config.PlaceView()
+    refresh(entry)
+end
+
+-- The page left, the window closed or the preview failed: the module lets go of what it holds.
+function Config.PreviewDeactivate()
+    local W = window()
+    local p = W and W.preview
+    local entry = p and p.entry
+    if not entry then
+        return
+    end
+    p.entry = nil
+    if entry.stage then
+        entry.stage.frame:Hide()
+        for i = 1, #p.hits do
+            p.hits[i].frame:Hide()
+        end
+        if entry.spec.release then
+            local ok, err = pcall(entry.spec.release, entry.stage)
+            if not ok then
+                C.LogFailure("config.preview:" .. entry.pageId, err)
+                geterrorhandler()(err)
+            end
+        end
+    end
+end
+
+-- Called by ApplyLane on every render, after the lane strip is decided.
+function Config.ApplyPreview()
+    local W = window()
+    local p = W and W.preview
+    if not p then
+        return
+    end
+    local pageId = Config.GetPage()
+    local spec = not W.searching and not Config.custom[pageId] and Schema.GetPreview(pageId) or nil
+    local entry
+    if spec then
+        entry = p.entries[pageId]
+        if not entry then
+            entry = { pageId = pageId, spec = spec }
+            p.entries[pageId] = entry
+        end
+        entry.spec = spec
+    end
+    if p.entry ~= entry then
+        Config.PreviewDeactivate()
+    end
+    if not entry or entry.failed then
+        p.frame:Hide()
+        W.previewH = 0
+        Config.PlaceView()
+        return
+    end
+    activate(entry)
+end
+
+function Config.PreviewHide()
+    Config.PreviewDeactivate()
+    local W = window()
+    if W and W.preview then
+        W.preview.frame:Hide()
+    end
+end
+
+-- A chip was clicked: at most one state is on, a second click switches it off.
+function Config.PreviewChip(key)
+    local W = window()
+    local entry = W and W.preview.entry
+    if not entry or not entry.built then
+        return
+    end
+    entry.state = entry.state ~= key and key or nil
+    refresh(entry)
+end
+
+-- One update in the next frame, however many settings changed.
+function Config.PreviewSoon()
+    local W = window()
+    if not (W and W.preview and W.preview.entry and W.frame:IsShown()) then
+        return
+    end
+    E.NextFrame("config.preview", function()
+        local W2 = window()
+        local entry = W2 and W2.frame:IsShown() and W2.preview.entry
+        if entry and entry.built and not entry.failed then
+            refresh(entry)
+        end
+    end)
+end
+
+-- Combat ended: a preview that waited is built now.
+function Config.PreviewCombat()
+    local W = window()
+    local entry = W and W.frame:IsShown() and W.preview.entry
+    if entry and not entry.built and not C.inCombat() then
+        activate(entry)
+    end
+end
+
+-- A click on a part of the preview: to the setting of this page, its card opens.
+function Config.PreviewJump(path)
+    local W = window()
+    if not (W and path) then
+        return
+    end
+    local pageId = Config.GetPage()
+    local list = Schema.Controls(pageId)
+    for i = 1, #list do
+        if list[i].path == path then
+            Config.ScrollToControl(list[i])
+            return
+        end
+    end
+    local other, def = Schema.Find(path)
+    if other then
+        Config.HighlightControl(other, def)
+    end
+end
