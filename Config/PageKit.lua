@@ -7,13 +7,15 @@ local C, E, D, L, Controls, Config = ns.C, ns.E, ns.D, ns.L, ns.Controls, ns.Con
 -- setting, header, button, select, switch, text field) are in PageKitInputs.lua and are the ones of the schema
 -- pages (Controls); PageKitBlocks.lua holds what only system pages have: cards, list rows, tables, forms.
 -- Nothing here creates a frame before a page is first shown.
-local Kit = { PAD = Controls.PAD, ROW_H = Controls.ROW_H, HEADER_H = Controls.HEADER_H, TOP = 6,
+local Kit = { PAD = Controls.PAD, ROW_H = Controls.ROW_H, HEADER_H = Controls.HEADER_H, TOP = 16,
     BUTTON_H = Controls.Button.H }
 Config.Kit = Kit
 
 local floor, max, min, ceil = math.floor, math.max, math.min, math.ceil
 
 local PAD = Kit.PAD
+local CARD_X, CARD_INSET = Controls.CARD_X, Controls.CARD_INSET
+local CARD_PAD = 16 -- space between the edge of a section card and what stands in it
 
 -- Text -----------------------------------------------------------------------------------------------------------
 
@@ -101,40 +103,74 @@ local Flow = {}
 Flow.__index = Flow
 
 function Kit.Flow(scroll)
-    return setmetatable({ scroll = scroll, child = scroll.child, y = 0, gap = 0, width = 700, inner = 700 - 2 * PAD }, Flow)
+    return setmetatable({ scroll = scroll, child = scroll.child, y = 0, gap = 0, width = 700, inner = 700 - 2 * CARD_X,
+        edge = CARD_X, cards = Controls.CardPool(scroll.child), cardEnd = 0 }, Flow)
 end
 
 function Flow:Begin()
-    self.y, self.gap, self.first = Kit.TOP, 0, nil
+    self.y, self.gap, self.first = 0, 0, nil
+    self.cards:Reset()
+    self.card, self.cardEnd = nil, 0
     local w = self.scroll.frame:GetWidth()
     if type(w) ~= "number" or w < 200 then
         w = 700
     end
-    self.width, self.inner = w, w - 2 * PAD
+    self.width, self.edge, self.inner = w, CARD_X, w - 2 * CARD_X
+end
+
+-- A header starts a section card that holds everything up to the next header (or the end of the page). Inside it the
+-- free items stand CARD_PAD from the card edge and `inner` is that much narrower; the pages read `inner` for the
+-- width of what they put next.
+function Flow:CloseCard()
+    local card = self.card
+    if card then
+        self.cards:Close(card, self.cardEnd + Controls.CARD_BOTTOM)
+        self.card = nil
+    end
+    self.edge, self.inner = CARD_X, self.width - 2 * CARD_X
+end
+
+function Flow:OpenCard(top)
+    self.card = self.cards:Open(top)
+    self.edge = CARD_X + CARD_PAD
+    self.inner = self.width - 2 * self.edge
 end
 
 -- One item over the full width. Settings rows and headers (frame.zuiFlat = their natural height) are laid out
--- like on the schema pages: edge to edge, they inset their own content; a header takes back the gap that was
--- added before it, because the headers of the schema pages carry their own space above.
+-- like on the schema pages: they stand CARD_INSET from the edge and inset their own content; a header carries the
+-- gap above its card, so it takes back the gap that was added before it. Other items stand at the edge of the
+-- section card they are in (or of the page).
 function Flow:Row(frame, height, inset)
+    local flat = frame.zuiFlat
+    if not self.first and not frame.zuiHeader then
+        self.y = self.y + Kit.TOP -- top margin of a page that does not start with a header (a header has its own)
+    end
     self.first = self.first or frame
     frame:ClearAllPoints()
-    local flat = frame.zuiFlat
+    if frame.zuiHeader then
+        self:CloseCard()
+        self.y = self.y - self.gap
+    elseif flat and not self.card then
+        self:OpenCard(self.y)
+    end
     if flat then
-        if frame.zuiHeader then
-            self.y = self.y - self.gap
-        end
         height = flat
-        frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -self.y)
-        frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", 0, -self.y)
+        frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", CARD_INSET, -self.y)
+        frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", -CARD_INSET, -self.y)
     else
-        frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", PAD + (inset or 0), -self.y)
-        frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", -PAD, -self.y)
+        frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", self.edge + (inset or 0), -self.y)
+        frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", -self.edge, -self.y)
     end
     frame.zuiY = self.y -- where the row starts; a search result scrolls to it
     frame:SetHeight(height)
+    if frame.zuiHeader then
+        self:OpenCard(self.y + Controls.CARD_TOP)
+    end
     self.y = self.y + height
     self.gap = 0
+    if self.card then
+        self.cardEnd = self.y
+    end
 end
 
 -- Items of equal width in as many columns as fit; returns the column width.
@@ -151,12 +187,15 @@ function Flow:Cols(items, height, minWidth, gap)
         local col, row = (i - 1) % cols, floor((i - 1) / cols)
         local f = items[i]
         f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", self.child, "TOPLEFT", PAD + col * (cw + gap), -(self.y + row * (height + gap)))
+        f:SetPoint("TOPLEFT", self.child, "TOPLEFT", self.edge + col * (cw + gap), -(self.y + row * (height + gap)))
         f:SetSize(cw, height)
     end
     local rows = ceil(n / cols)
     self.y = self.y + rows * height + (rows - 1) * gap
     self.gap = 0
+    if self.card then
+        self.cardEnd = self.y
+    end
     return cw
 end
 
@@ -166,6 +205,7 @@ function Flow:Gap(n)
 end
 
 function Flow:End()
+    self:CloseCard()
     self.scroll:SetContentHeight(self.y + PAD)
 end
 

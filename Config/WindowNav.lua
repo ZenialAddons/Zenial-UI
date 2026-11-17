@@ -5,9 +5,10 @@ local Config = ns.Config
 
 -- Sidebar navigation, the search field and the search results page.
 
-local NAV_TOP, NAV_BOTTOM = 106, 58
+local NAV_TOP, NAV_BOTTOM = 106, 76
 local SEARCH_TOP = 62
 local ITEM_H = 34
+local GROUP_H = 30
 local RESULT_H = 68
 
 -- Navigation -------------------------------------------------------------------------------------------------------
@@ -44,7 +45,7 @@ end
 local function paintItem(item)
     local selected = item.selected
     local r, g, b = D.color("raised")
-    item.bg:SetColorTexture(r, g, b, selected and 1 or (item.hot and 0.6 or 0))
+    item.bg:SetColorTexture(r, g, b, selected and 0.8 or (item.hot and 0.5 or 0))
     item.bg:SetShown(selected or item.hot == true)
     item.edge:SetColorTexture(D.color("accent"))
     item.edge:SetShown(selected)
@@ -67,7 +68,7 @@ local function getItem(W, i)
     item.edge = item:CreateTexture(nil, "ARTWORK")
     item.edge:SetPoint("TOPLEFT", item, "TOPLEFT", 0, -4)
     item.edge:SetPoint("BOTTOMLEFT", item, "BOTTOMLEFT", 0, 4)
-    item.edge:SetWidth(ns.Pixel.px(2))
+    item.edge:SetWidth(ns.Pixel.px(3))
     item.icon = item:CreateTexture(nil, "OVERLAY")
     item.icon:SetSize(16, 16)
     item.title = D.text(item, "strong", "body")
@@ -96,21 +97,79 @@ local function getItem(W, i)
     return item
 end
 
+-- A group row: small capitals, dimmed, a plain frame (no mouse, no click) so that nothing can select it.
+local function getGroup(W, i)
+    local nav = W.nav
+    local group = nav.groups[i]
+    if group then
+        return group
+    end
+    group = CreateFrame("Frame", nil, nav.scroll.child)
+    group:SetHeight(GROUP_H)
+    group.text = D.text(group, "strong", "tiny")
+    group.text:SetJustifyH("LEFT")
+    group.text:SetPoint("BOTTOMLEFT", group, "BOTTOMLEFT", 16, 6)
+    group.text:SetPoint("RIGHT", group, "RIGHT", -12, 0)
+    group.text:SetWordWrap(false)
+    group.text.zuiColor = "muted"
+    Controls.Paint(group.text)
+    D.register(group, function()
+        if not Controls.suspended then
+            Controls.Paint(group.text)
+        end
+    end)
+    nav.groups[i] = group
+    return group
+end
+
+-- The top-level pages have no group of their own. The pages of the modules (page.module) are the group "Module",
+-- everything before them is "Einstellungen", everything after them "System"; a page without a module between two
+-- module pages (Notifications) belongs to the modules.
+local GROUP_TITLES = {
+    settings = function() return L("Einstellungen", "Settings") end,
+    modules = function() return L("Module", "Modules") end,
+    system = function() return L("System", "System") end,
+}
+
+local function groupIds(roots)
+    local first, last
+    for i = 1, #roots do
+        if roots[i].module then
+            first, last = first or i, i
+        end
+    end
+    local ids = {}
+    for i = 1, #roots do
+        ids[i] = (first and i >= first and i <= last) and "modules" or (first and i > last and "system" or "settings")
+    end
+    return ids
+end
+
 -- Rebuilds the visible entries from the schema (module pages appear and disappear with their module).
 function Config.RefreshNav()
     local W = Config.W
     local nav = W.nav
     local list = {}
-    local roots = Schema.Pages()
+    local roots = {}
+    local allRoots = Schema.Pages()
+    for i = 1, #allRoots do
+        if Schema.IsVisible(allRoots[i].id) then
+            roots[#roots + 1] = allRoots[i]
+        end
+    end
+    local ids = groupIds(roots)
+    local lastGroup
     for i = 1, #roots do
         local root = roots[i]
-        if Schema.IsVisible(root.id) then
-            local kids = visibleChildren(root)
-            list[#list + 1] = { page = root, depth = 0, kids = #kids }
-            if #kids > 0 and isExpanded(W, root) then
-                for k = 1, #kids do
-                    list[#list + 1] = { page = kids[k], depth = 1, kids = 0 }
-                end
+        if ids[i] ~= lastGroup then
+            lastGroup = ids[i]
+            list[#list + 1] = { group = ids[i] }
+        end
+        local kids = visibleChildren(root)
+        list[#list + 1] = { page = root, depth = 0, kids = #kids }
+        if #kids > 0 and isExpanded(W, root) then
+            for k = 1, #kids do
+                list[#list + 1] = { page = kids[k], depth = 1, kids = 0 }
             end
         end
     end
@@ -118,40 +177,56 @@ function Config.RefreshNav()
     for i = 1, #nav.items do
         nav.items[i]:Hide()
     end
+    for i = 1, #nav.groups do
+        nav.groups[i]:Hide()
+    end
     local y = 6
+    local count, groups = 0, 0
     for i = 1, #list do
         local entry = list[i]
-        local item = getItem(W, i)
-        local page = entry.page
-        item.pageId = page.id
-        item.selected = not W.searching and page.id == selected
-        item:ClearAllPoints()
-        item:SetPoint("TOPLEFT", nav.scroll.child, "TOPLEFT", 0, -y)
-        item:SetPoint("TOPRIGHT", nav.scroll.child, "TOPRIGHT", 0, -y)
-        item.icon:ClearAllPoints()
-        item.title:ClearAllPoints()
-        if entry.depth == 0 then
-            D.setIcon(item.icon, page.icon or "settings")
-            item.icon:SetPoint("LEFT", item, "LEFT", 16, 0)
-            item.icon:Show()
-            item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
+        if entry.group then
+            groups = groups + 1
+            local group = getGroup(W, groups)
+            group.text:SetText(Controls.Upper(GROUP_TITLES[entry.group]()))
+            group:ClearAllPoints()
+            group:SetPoint("TOPLEFT", nav.scroll.child, "TOPLEFT", 0, -y)
+            group:SetPoint("TOPRIGHT", nav.scroll.child, "TOPRIGHT", 0, -y)
+            group:Show()
+            y = y + GROUP_H
         else
-            item.icon:Hide()
-            item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
+            count = count + 1
+            local item = getItem(W, count)
+            local page = entry.page
+            item.pageId = page.id
+            item.selected = not W.searching and page.id == selected
+            item:ClearAllPoints()
+            item:SetPoint("TOPLEFT", nav.scroll.child, "TOPLEFT", 0, -y)
+            item:SetPoint("TOPRIGHT", nav.scroll.child, "TOPRIGHT", 0, -y)
+            item.icon:ClearAllPoints()
+            item.title:ClearAllPoints()
+            if entry.depth == 0 then
+                D.setIcon(item.icon, page.icon or "settings")
+                item.icon:SetPoint("LEFT", item, "LEFT", 16, 0)
+                item.icon:Show()
+                item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
+            else
+                item.icon:Hide()
+                item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
+            end
+            item.title:SetPoint("RIGHT", item, "RIGHT", -32, 0)
+            item.title:SetText(page.title or page.id)
+            if entry.kids > 0 then
+                D.setIcon(item.chevron, isExpanded(W, page) and "down" or "right")
+                item.chevron:Show()
+            else
+                item.chevron:Hide()
+            end
+            paintItem(item)
+            item:Show()
+            y = y + ITEM_H
         end
-        item.title:SetPoint("RIGHT", item, "RIGHT", -32, 0)
-        item.title:SetText(page.title or page.id)
-        if entry.kids > 0 then
-            D.setIcon(item.chevron, isExpanded(W, page) and "down" or "right")
-            item.chevron:Show()
-        else
-            item.chevron:Hide()
-        end
-        paintItem(item)
-        item:Show()
-        y = y + ITEM_H
     end
-    nav.count = #list
+    nav.count = count
     nav.scroll:SetContentHeight(y + 8)
 end
 
@@ -176,7 +251,7 @@ function Config.BuildNav(W, side)
     local scroll = Config.NewScroll(side)
     scroll.frame:SetPoint("TOPLEFT", side, "TOPLEFT", 0, -NAV_TOP)
     scroll.frame:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -1, NAV_BOTTOM)
-    W.nav = { scroll = scroll, items = {}, count = 0 }
+    W.nav = { scroll = scroll, items = {}, groups = {}, count = 0 }
 end
 
 -- Search ---------------------------------------------------------------------------------------------------------------
@@ -368,9 +443,8 @@ function Config.RenderResults()
     local W = Config.W
     local results = Schema.Search(W.searchText or "")
     W.results = results
-    W.crumb:SetText("ZENIAL UI")
     W.title:SetText(L("Suche", "Search"))
-    W.subtitle:SetText(string.format(L("%d Treffer für „%s“", "%d results for \"%s\""), #results, W.searchText or ""))
+    Config.SetSubtitle(string.format(L("%d Treffer für „%s“", "%d results for \"%s\""), #results, W.searchText or ""))
     local child, y = W.scroll.child, 6
     for i = 1, #results do
         local item = getResult(W, i)

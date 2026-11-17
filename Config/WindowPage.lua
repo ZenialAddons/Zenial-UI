@@ -6,8 +6,8 @@ local Config = ns.Config
 -- The content area of the settings window: scrolling page rows, the reset footer, module status,
 -- custom pages and the live updates while the window is open.
 
-local FOOTER_H = 52
-local TOP_PAD = 6
+local FOOTER_H = 40
+local CARD_INSET, CARD_TOP, CARD_BOTTOM = Controls.CARD_INSET, Controls.CARD_TOP, Controls.CARD_BOTTOM
 local CONFIRM_SECONDS = 4
 
 local function window()
@@ -51,7 +51,7 @@ local function buildFooter(W, frame)
     line:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
     line:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
     local btn = CreateFrame("Button", nil, footer)
-    btn:SetSize(190, 28)
+    btn:SetSize(190, Controls.Button.H)
     btn:SetPoint("RIGHT", footer, "RIGHT", -24, 0)
     Controls.Field(btn)
     local text = D.text(btn, "strong", "body")
@@ -103,6 +103,7 @@ function Config.BuildPage(W, frame)
     W.view = view
     W.scroll = Config.NewScroll(view)
     W.scroll.frame:SetAllPoints(view)
+    W.cardPool = Controls.CardPool(W.scroll.child)
     W.host = CreateFrame("Frame", nil, frame)
     W.host:SetAllPoints(view)
     W.host:Hide()
@@ -122,24 +123,56 @@ local function releaseRows(W)
     W.byPath, W.watchers, W.conditional, W.rowByDef = {}, {}, {}, {}
 end
 
+-- Lays the rows out in section cards: a header and the rows up to the next header share one card, rows before the
+-- first header and the rows after the module head form cards without a title. A card stands CARD_TOP below the end of
+-- the card before it, which is CARD_BOTTOM deeper than its last row; rows and headers are inset by CARD_INSET.
 function Config.Layout()
     local W = window()
-    local child, y = W.scroll.child, TOP_PAD
+    local child, y = W.scroll.child, 0
+    local pool, card = W.cardPool, nil
+    pool:Reset()
+    W.cards = {}
+    local function open(top)
+        card = pool:Open(top)
+        card.rows = {}
+        W.cards[#W.cards + 1] = card
+    end
+    local function close()
+        if card then
+            pool:Close(card, y + CARD_BOTTOM)
+            card = nil
+        end
+    end
     for i = 1, #W.rows do
         local c = W.rows[i]
         local f = c.frame
+        c.card = nil
         if c.hiddenNow then
             f:Hide()
         else
+            if c.kind == "header" then
+                close()
+                open(y + CARD_TOP)
+            elseif not card then
+                y = y + CARD_TOP
+                open(y)
+                y = y + CARD_BOTTOM
+            end
+            card.rows[#card.rows + 1] = c
+            c.card = card
             f:ClearAllPoints()
-            f:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-            f:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -y)
+            f:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
+            f:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
             f:Show()
             c.y = y
             y = y + (c.height or Controls.Height(c.kind))
+            if c.cardLast then
+                close()
+            end
         end
     end
-    W.scroll:SetContentHeight(y + 20)
+    close()
+    W.scroll:SetContentHeight(y + CARD_BOTTOM + 20)
 end
 
 local function short(text)
@@ -189,8 +222,9 @@ function Config.ModuleDef(m)
     }
 end
 
-local function bindRow(W, def)
+local function bindRow(W, def, cardLast)
     local c = Controls.Acquire(def.type, W.scroll.child)
+    c.cardLast = cardLast == true
     c:Bind(def)
     W.rows[#W.rows + 1] = c
     W.rowByDef[def] = c
@@ -213,15 +247,16 @@ end
 
 -- Header ---------------------------------------------------------------------------------------------------------------
 
+-- Title left; the subtitle is the description of the page, a page without one shows its parent page.
 local function updateHeader(W, page)
     local crumb = Schema.Crumb(page.id)
-    local names = {}
-    for i = 1, #crumb - 1 do
-        names[#names + 1] = crumb[i].title
+    local sub = page.desc
+    if sub == nil or sub == "" then
+        local parent = crumb[#crumb - 1]
+        sub = parent and parent.title or ""
     end
-    W.crumb:SetText(#names > 0 and table.concat(names, "  ›  ") or "ZENIAL UI")
     W.title:SetText(page.title or page.id)
-    W.subtitle:SetText(page.desc or "")
+    Config.SetSubtitle(sub)
 end
 
 -- Custom pages ------------------------------------------------------------------------------------------------------------------
@@ -332,7 +367,7 @@ function Config.Render(keepScroll)
     W.host:Hide()
     W.footer:Show()
     if page.module and ns.Modules and ns.Modules.Get(page.module) then
-        bindRow(W, Config.ModuleDef(ns.Modules.Get(page.module)))
+        bindRow(W, Config.ModuleDef(ns.Modules.Get(page.module)), true) -- the module head is a card of its own
     end
     local list = Schema.Controls(pageId)
     for i = 1, #list do

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, L, Anim = ns.D, ns.L, ns.Anim
+local D, L = ns.D, ns.L
 local Controls = ns.Controls
 local PAD = Controls.PAD
 local resolve = Controls.Resolve
@@ -24,33 +24,38 @@ local function label(h, parent, role, size, key)
     return fs
 end
 
--- Switch ---------------------------------------------------------------------------------------------------------------
+-- Check box ------------------------------------------------------------------------------------------------------------
+-- The switch of the settings rows, the system pages, the wizard and the layout editor: an 18 x 18 box with the surface
+-- of an input field. Chosen: the check mark of the icon set (Icons.tga) in the accent colour and a border in dimmed
+-- gold; not chosen: empty with a visible border (lineStrong); mouse over: lighter border. The names (Switch, Build, Set, Paint) are kept from the slide
+-- switch it replaced.
 
 local Switch = {}
 Controls.Switch = Switch
 
-local SW_W, SW_H, KNOB, KNOB_GAP = 44, 24, 18, 3
-local KNOB_ON = SW_W - KNOB - KNOB_GAP
-Switch.W, Switch.H = SW_W, SW_H
+local SIZE, MARK = Controls.CHECK, 14
+Switch.W, Switch.H = SIZE, SIZE
 
--- Builds track and knob on `h`: h.input (the 44x24 button the caller anchors, it calls `onClick` itself: a frame
--- with hover hooks takes the mouse in the client and the click would not reach the row), h.track, h.trackBorder,
--- h.knob (a child frame without scripts and without mouse).
+-- Builds the box on `h`: h.input (the 18 x 18 button the caller anchors, it calls `onClick` itself: a frame with
+-- hover hooks takes the mouse in the client and the click would not reach the row) and h.mark (the check mark).
 function Switch.Build(h, parent, onClick)
     local sw = CreateFrame("Button", nil, parent)
-    sw:SetSize(SW_W, SW_H)
+    sw:SetSize(SIZE, SIZE)
     sw:RegisterForClicks("LeftButtonUp")
     sw:SetScript("OnClick", onClick)
+    Controls.Field(sw)
     h.input = sw
-    h.trackBorder = D.Slice(sw, "ARTWORK", 0)
-    h.trackBorder:Configure(D.tex.RoundBorder6, 12, 32, 0)
-    h.track = D.Slice(sw, "ARTWORK", -1)
-    h.track:Configure(D.tex.Round6, 12, 32, 0)
-    h.knob = CreateFrame("Frame", nil, sw)
-    h.knob:SetSize(KNOB, KNOB)
-    h.knob:EnableMouse(false)
-    h.knobSlice = D.Slice(h.knob, "OVERLAY", 0)
-    h.knobSlice:Configure(D.tex.Round3, 8, 32, 0)
+    h.mark = Controls.Icon(sw, "check", MARK, "accent")
+    h.mark:SetPoint("CENTER", sw, "CENTER", 0, 0)
+    h.mark:Hide()
+    sw:SetScript("OnEnter", function()
+        h.hot = true
+        Switch.Paint(h)
+    end)
+    sw:SetScript("OnLeave", function()
+        h.hot = false
+        Switch.Paint(h)
+    end)
     return sw
 end
 
@@ -58,50 +63,50 @@ function Switch.Paint(h)
     if h.on == nil then
         return
     end
+    local panel = h.input.zuiPanel
+    local r, g, b = D.color("accent")
     if h.on then
-        local r, g, b = D.color("accent")
-        h.track:SetColor(r, g, b, 1)
-        h.trackBorder:SetColor(r, g, b, 1)
-        h.knobSlice:SetColor(D.color("bg"))
+        panel:SetBorderColor(r, g, b, h.hot and 0.95 or 0.6)
+    elseif h.hot then
+        panel:SetBorderColor(D.color("muted"))
     else
-        h.track:SetColor(D.color("raised"))
-        h.trackBorder:SetColor(D.color("lineStrong"))
-        h.knobSlice:SetColor(D.color("muted"))
+        panel:SetBorderColor(D.color("lineStrong"))
     end
+    h.mark:SetShown(h.on == true)
+    h.mark:SetVertexColor(r, g, b)
 end
 
--- Sets the state; `animate` slides the knob from where it was.
-function Switch.Set(h, on, animate)
+-- Sets the state. `animate` stays for the callers of the slide switch and does nothing.
+function Switch.Set(h, on)
     h.on = on
-    local x = on and KNOB_ON or KNOB_GAP
-    h.knob:ClearAllPoints()
-    h.knob:SetPoint("LEFT", h.input, "LEFT", x, 0)
-    if animate then
-        Anim.slide(h.knob, (on and KNOB_GAP or KNOB_ON) - x, 0, 0.12)
-    end
     Switch.Paint(h)
 end
 
 Controls.Class("toggle", {
     frameType = "Button",
-    inputWidth = SW_W,
+    inputWidth = 0,
+    inputLeft = true,
     create = function(c)
         local function click()
             if c.def and not c.disabled then
-                c.animate = true
                 c:Commit(not (Controls.Read(c.def) == true))
             end
         end
         Switch.Build(c, c.frame, click)
-        c.input:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
         c.frame:RegisterForClicks("LeftButtonUp")
         c.frame:SetScript("OnClick", click)
     end,
+    -- the box stands left of the label: on the label line of a full row, centred in the lower row
+    place = function(c, compact)
+        c.input:ClearAllPoints()
+        if compact then
+            c.input:SetPoint("LEFT", c.frame, "LEFT", PAD, 0)
+        else
+            c.input:SetPoint("TOPLEFT", c.frame, "TOPLEFT", PAD, -PAD + 2)
+        end
+    end,
     refresh = function(c)
-        local on = Controls.Read(c.def) == true
-        local animate = c.animate and c.on ~= nil and c.on ~= on
-        c.animate = false
-        Switch.Set(c, on, animate)
+        Switch.Set(c, Controls.Read(c.def) == true)
     end,
     restyle = Switch.Paint,
 })

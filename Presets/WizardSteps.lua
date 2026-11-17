@@ -129,9 +129,9 @@ local function modeStep(parent)
     end
     step.switch = Kit.Switch(parent)
     step.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -250)
-    step.switchTitle = Cards.Line(parent, 56, -250, 700, "strong", "label", "text")
+    step.switchTitle = Cards.Line(parent, 28, -250, 700, "strong", "label", "text")
     step.switchTitle:SetText(L("Layout automatisch an die Situation anpassen", "Adapt the layout to the situation automatically"))
-    step.switchDesc = Cards.Line(parent, 56, -272, 700, "body", "small", "muted")
+    step.switchDesc = Cards.Line(parent, 28, -272, 700, "body", "small", "muted")
     step.switchDesc:SetText(L("Beim Wechsel zwischen Solo, Gruppe, Raid und PvP wird das passende Layout aktiv.",
         "The matching layout becomes active when you switch between solo, group, raid and PvP."))
     function step:Refresh()
@@ -294,9 +294,9 @@ local function summaryStep(parent)
     end
     step.cautious = Kit.Switch(parent)
     step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -356)
-    step.cautiousTitle = Cards.Line(parent, 412, -356, 400, "strong", "label", "text")
+    step.cautiousTitle = Cards.Line(parent, 384, -356, 400, "strong", "label", "text")
     step.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
-    step.cautiousDesc = Cards.Line(parent, 412, -378, 400, "body", "small", "muted")
+    step.cautiousDesc = Cards.Line(parent, 384, -378, 400, "body", "small", "muted")
     step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie im Dashboard einschaltest.",
         "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on in the dashboard."))
     function step:Refresh()

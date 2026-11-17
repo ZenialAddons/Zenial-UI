@@ -7,8 +7,13 @@ local C, E, D, DB, L, Anim = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Anim
 -- Kinds register their behaviour with Controls.Class; ControlsWidgets.lua adds toggle, select and action (and the
 -- switch, select box and button the system pages share), ControlsInput.lua slider and input, ControlsPickers.lua
 -- the list popup and colour.
+-- Sections are cards: a card stands CARD_X from the edge of the content, its rows (and the header) are inset by
+-- CARD_INSET, so that the text of a row sits 16 from the card edge (row padding PAD 12 plus the 4 of the inset).
+-- A header frame is HEADER_H high and carries the gap above its card (CARD_TOP); a card reaches CARD_BOTTOM below its
+-- last row, so two cards are CARD_TOP - CARD_BOTTOM apart.
 local Controls = { classes = {}, free = {}, all = {}, serial = 0, restyleCount = 0, suspended = false, stale = false,
-    ROW_H = 60, COMPACT_H = 40, HEADER_H = 40, TEXT_H = 52, PAD = 12 }
+    ROW_H = 60, COMPACT_H = 40, HEADER_H = 52, TEXT_H = 52, PAD = 12,
+    CARD_X = 16, CARD_INSET = 20, CARD_TOP = 18, CARD_BOTTOM = 6, CHECK = 18, CHECK_GAP = 10 }
 ns.Controls = Controls
 
 local ROW_H, HEADER_H, TEXT_H, PAD = Controls.ROW_H, Controls.HEADER_H, Controls.TEXT_H, Controls.PAD
@@ -115,6 +120,59 @@ function Controls.Field(frame)
     return D.panel(frame, { surface = "raised", shadow = false })
 end
 
+-- Upper case including the German umlauts and the sharp s. string.upper must not see the two-byte UTF-8 letters: with a
+-- Windows locale it changes their second byte (the capital Ü turns into another letter), so only a-z is raised.
+local UMLAUTS = { ["\195\164"] = "\195\132", ["\195\182"] = "\195\150", ["\195\188"] = "\195\156" }
+function Controls.Upper(text)
+    text = string.gsub(tostring(text or ""), "[a-z]", string.upper)
+    text = string.gsub(text, "\195[\164\182\188]", UMLAUTS)
+    return (string.gsub(text, "\195\159", "SS"))
+end
+
+-- Cards -----------------------------------------------------------------------------------------------------
+
+local CardPool = {}
+CardPool.__index = CardPool
+
+-- A pool of card backdrops under `parent` (the scroll child of a page). Cards sit one level below the rows, which
+-- are children of the same frame, so they never cover them and never take the mouse.
+function Controls.CardPool(parent)
+    return setmetatable({ parent = parent, items = {}, used = 0 }, CardPool)
+end
+
+function CardPool:Reset()
+    for i = 1, #self.items do
+        self.items[i].frame:Hide()
+    end
+    self.used = 0
+end
+
+-- Starts a card whose top edge is `top` below the top of the parent; Close sets its bottom edge.
+function CardPool:Open(top)
+    local n = self.used + 1
+    self.used = n
+    local card = self.items[n]
+    if not card then
+        local frame = CreateFrame("Frame", nil, self.parent)
+        frame:SetFrameLevel(self.parent:GetFrameLevel())
+        D.panel(frame, { surface = "panel", alpha = 1, shadow = false })
+        card = { frame = frame }
+        self.items[n] = card
+    end
+    card.top, card.bottom = top, top
+    card.frame:ClearAllPoints()
+    card.frame:SetPoint("TOPLEFT", self.parent, "TOPLEFT", Controls.CARD_X, -top)
+    card.frame:SetPoint("TOPRIGHT", self.parent, "TOPRIGHT", -Controls.CARD_X, -top)
+    card.frame:SetHeight(1)
+    card.frame:Show()
+    return card
+end
+
+function CardPool:Close(card, bottom)
+    card.bottom = bottom
+    card.frame:SetHeight(math.max(1, bottom - card.top))
+end
+
 function Controls.Icon(parent, name, size, colorKey)
     local t = parent:CreateTexture(nil, "OVERLAY")
     D.setIcon(t, name)
@@ -184,9 +242,11 @@ local function build(kind, parent)
         c.flash = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
         c.flash:SetAllPoints(frame)
         c.flash:SetAlpha(0)
+        -- rows of one card are not separated by hairlines; the line stays for the code that anchors to it
         c.sep = D.line(frame)
         c.sep:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD, 0)
         c.sep:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PAD, 0)
+        c.sep:Hide()
         frame:SetScript("OnEnter", function()
             c.hl:Show()
         end)
@@ -200,12 +260,13 @@ local function build(kind, parent)
         c.note = Controls.Text(c, frame, "body", "small", "warning")
         c.note:SetJustifyH("RIGHT")
         c.note:SetPoint("TOPRIGHT", c.zone, "TOPLEFT", 0, -PAD)
+        local left = PAD + (cls.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
         c.label = Controls.Text(c, frame, "strong", "label", "text")
-        c.label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD + 1)
+        c.label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
         c.label:SetPoint("TOPRIGHT", c.note, "TOPLEFT", -8, 0)
         c.label:SetWordWrap(false)
         c.desc = Controls.Text(c, frame, "body", "small", "muted")
-        c.desc:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD - 19)
+        c.desc:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD - 19)
         c.desc:SetPoint("TOPRIGHT", c.zone, "TOPLEFT", 0, -PAD - 19)
         c.desc:SetHeight(28)
         c.desc:SetJustifyV("TOP")
@@ -219,7 +280,9 @@ local function build(kind, parent)
     if not cls.bare then
         c.reset = CreateFrame("Button", nil, frame)
         c.reset:SetSize(RESET_W, RESET_W)
-        c.reset:SetPoint("RIGHT", c.input or frame, c.input and "LEFT" or "RIGHT", c.input and -8 or -PAD, 0)
+        -- a control at the left (the check mark) leaves the right edge to the reset symbol
+        local beside = c.input and not cls.inputLeft
+        c.reset:SetPoint("RIGHT", beside and c.input or frame, beside and "LEFT" or "RIGHT", beside and -8 or -PAD, 0)
         c.resetIcon = Controls.Icon(c.reset, "reset", 14, "muted")
         c.resetIcon:SetPoint("CENTER", c.reset, "CENTER", 0, 0)
         c.reset:SetScript("OnClick", function()
@@ -351,6 +414,7 @@ function Control:SetCompact(compact)
     end
     self.compact = compact
     local frame, label, note = self.frame, self.label, self.note
+    local left = PAD + (self.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
     self.height = compact and COMPACT_H or ROW_H
     frame:SetHeight(self.height)
     self.desc:SetShown(not compact)
@@ -358,12 +422,15 @@ function Control:SetCompact(compact)
     note:ClearAllPoints()
     if compact then
         note:SetPoint("RIGHT", self.zone, "LEFT", 0, 0)
-        label:SetPoint("LEFT", frame, "LEFT", PAD, 0)
+        label:SetPoint("LEFT", frame, "LEFT", left, 0)
         label:SetPoint("RIGHT", note, "LEFT", -8, 0)
     else
         note:SetPoint("TOPRIGHT", self.zone, "TOPLEFT", 0, -PAD)
-        label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD + 1)
+        label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
         label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
+    end
+    if self.class.place then
+        self.class.place(self, compact)
     end
 end
 
@@ -442,25 +509,23 @@ end
 
 -- Header and text ---------------------------------------------------------------------------------------------------
 
+-- The title of a section card: small capitals in dimmed gold, 16 below the card edge. The frame carries the gap above
+-- the card (CARD_TOP), see Config.Layout and Flow:Row.
 Controls.Class("header", {
     height = HEADER_H,
     bare = true,
     create = function(c)
-        c.mark = c.frame:CreateTexture(nil, "ARTWORK")
-        c.mark:SetSize(px(2), 12)
-        c.mark:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", PAD, 9)
-        c.title = Controls.Text(c, c.frame, "strong", "body", "text")
-        c.title:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", PAD + 8, 8)
-        c.title:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -PAD, 8)
-        c.line = D.line(c.frame)
-        c.line:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", PAD, 0)
-        c.line:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -PAD, 0)
+        c.title = Controls.Text(c, c.frame, "strong", "tiny", "accent")
+        c.title:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", PAD, 5)
+        c.title:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -PAD, 5)
+        c.title:SetWordWrap(false)
     end,
     refresh = function(c)
-        c.title:SetText(resolve(c.def.label))
+        c.title:SetText(Controls.Upper(resolve(c.def.label)))
     end,
     restyle = function(c)
-        c.mark:SetColorTexture(D.color("accent"))
+        local r, g, b = D.color("accent")
+        c.title:SetTextColor(r, g, b, 0.72)
     end,
 })
 

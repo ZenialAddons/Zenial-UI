@@ -7,7 +7,7 @@ local Config = ns.Config
 -- the navigation, search and page rendering live in WindowNav.lua and WindowPage.lua.
 
 local DEFAULT_W, DEFAULT_H, MIN_W, MIN_H = 980, 640, 820, 520
-local SIDE_W, HEADER_H = 220, 72
+local SIDE_W, HEADER_H = 220, 64
 Config.SIDE_W, Config.HEADER_H = SIDE_W, HEADER_H
 
 local W -- window state, nil until the first Open
@@ -131,7 +131,12 @@ local function build()
     side:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
     side:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
     side:SetWidth(SIDE_W)
-    D.panel(side, { surface = "panel", alpha = 1, border = false, shadow = false })
+    D.panel(side, { surface = "bg", alpha = 1, border = false, shadow = false })
+    -- the sidebar is the darkest surface of the window: the cards of the content are one step above the content
+    local shade = side:CreateTexture(nil, "BACKGROUND", nil, -6)
+    shade:SetAllPoints(side)
+    shade:SetColorTexture(D.color("black"))
+    shade:SetAlpha(0.22)
     local divider = D.line(side, true)
     divider:SetPoint("TOPRIGHT", side, "TOPRIGHT", 0, 0)
     divider:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", 0, 0)
@@ -140,24 +145,41 @@ local function build()
     mark:SetTexture(D.tex.Brand)
     mark:SetSize(28, 28)
     mark:SetPoint("TOPLEFT", side, "TOPLEFT", 16, -16)
+    -- brand: "ZENIAL" in gold, the name of the addon small and dimmed below it
     local brand = D.text(side, "strong", "title")
-    brand:SetPoint("TOPLEFT", side, "TOPLEFT", 52, -16)
-    brand:SetText("ZENIAL UI")
-    local version = D.text(side, "body", "small")
-    version:SetPoint("TOPLEFT", side, "TOPLEFT", 52, -37)
-    version:SetText(ns.version)
-    W.brand, W.version = brand, version
+    brand:SetPoint("TOPLEFT", side, "TOPLEFT", 52, -15)
+    brand:SetText("ZENIAL")
+    local brandSub = D.text(side, "body", "tiny")
+    brandSub:SetPoint("TOPLEFT", side, "TOPLEFT", 52, -34)
+    brandSub:SetText("UI")
+    local function paintBrand()
+        brand:SetTextColor(D.color("accent"))
+        brandSub:SetTextColor(D.color("muted"))
+    end
+    paintBrand()
+    D.register(brand, paintBrand)
+    W.brand, W.brandSub = brand, brandSub
+    -- bottom left: the version under the active profile
     local profileLine = D.line(side)
-    profileLine:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 12, 52)
-    profileLine:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -12, 52)
+    profileLine:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 12, 70)
+    profileLine:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -12, 70)
     local profileTitle = D.text(side, "body", "tiny")
-    profileTitle:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 32)
+    profileTitle:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 50)
     profileTitle:SetText(L("Aktives Profil", "Active profile"))
     local profileName = D.text(side, "strong", "body")
-    profileName:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 14)
+    profileName:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 32)
     profileName:SetPoint("RIGHT", side, "RIGHT", -12, 0)
     profileName:SetJustifyH("LEFT")
-    W.profileTitle, W.profileName = profileTitle, profileName
+    local version = D.text(side, "body", "tiny")
+    version:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", 16, 12)
+    version:SetText("v" .. tostring(ns.version))
+    local function paintVersion()
+        version:SetTextColor(D.color("muted"))
+        profileTitle:SetTextColor(D.color("muted"))
+    end
+    paintVersion()
+    D.register(version, paintVersion)
+    W.profileTitle, W.profileName, W.version = profileTitle, profileName, version
 
     -- header (drag handle for the whole top edge)
     local header = CreateFrame("Frame", nil, frame)
@@ -174,15 +196,57 @@ local function build()
         saveGeometry()
     end)
     W.header = header
+    header:SetScript("OnSizeChanged", function()
+        if W.subtitleFull then
+            Config.SetSubtitle(W.subtitleFull)
+        end
+    end)
     local headerLine = D.line(frame)
     headerLine:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W, -HEADER_H)
     headerLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H)
-    W.crumb = D.text(header, "body", "small")
-    W.crumb:SetPoint("TOPLEFT", header, "TOPLEFT", SIDE_W + 24, -14)
-    W.title = D.text(header, "strong", "title")
-    W.title:SetPoint("TOPLEFT", header, "TOPLEFT", SIDE_W + 24, -30)
+    -- title left and large, the subtitle (description of the page, or the parent page) below it
+    W.title = D.text(header, "strong", "display")
+    W.title:SetPoint("TOPLEFT", header, "TOPLEFT", SIDE_W + 24, -10)
+    W.title:SetWordWrap(false)
+    W.title:SetJustifyH("LEFT")
     W.subtitle = D.text(header, "body", "small")
-    W.subtitle:SetPoint("TOPLEFT", header, "TOPLEFT", SIDE_W + 24, -52)
+    W.subtitle:SetPoint("TOPLEFT", header, "TOPLEFT", SIDE_W + 24, -38)
+    W.subtitle:SetWordWrap(false)
+    W.subtitle:SetJustifyH("LEFT")
+    local function paintSubtitle()
+        W.subtitle:SetTextColor(D.color("muted"))
+    end
+    paintSubtitle()
+    D.register(W.subtitle, paintSubtitle)
+    -- over the subtitle, only while it is cut: the full text as a tooltip (the header stays the drag handle)
+    local hit = CreateFrame("Frame", nil, header)
+    hit:SetPoint("TOPLEFT", W.subtitle, "TOPLEFT", 0, 2)
+    hit:SetPoint("BOTTOMRIGHT", W.subtitle, "BOTTOMRIGHT", 0, -2)
+    hit:EnableMouse(true)
+    hit:RegisterForDrag("LeftButton")
+    hit:SetScript("OnDragStart", function()
+        frame:StartMoving()
+    end)
+    hit:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        saveGeometry()
+    end)
+    hit:SetScript("OnEnter", function(self)
+        local tip = _G.GameTooltip
+        if tip and W.subtitleFull and W.subtitleCut then
+            tip:SetOwner(self, "ANCHOR_BOTTOM")
+            tip:SetText(W.subtitleFull, 1, 1, 1, 1, true)
+            tip:Show()
+        end
+    end)
+    hit:SetScript("OnLeave", function()
+        local tip = _G.GameTooltip
+        if tip and tip.Hide then
+            tip:Hide()
+        end
+    end)
+    hit:Hide()
+    W.subtitleHit = hit
     W.close = Config.IconButton(header, "close", 28)
     W.close:SetPoint("TOPRIGHT", header, "TOPRIGHT", -14, -22)
     W.close:SetScript("OnClick", function()
@@ -196,11 +260,8 @@ local function build()
     local editor = Config.Kit.Button(header)
     editor.frame:SetPoint("RIGHT", W.close, "LEFT", -10, 0)
     W.editor = editor
-    -- crumb and title stop before the button; the subtitle sits below it
-    W.crumb:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 8)
-    W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, -8)
-    W.crumb:SetWordWrap(false)
-    W.title:SetWordWrap(false)
+    -- title and subtitle stop before the button
+    W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
     Config.UpdateEditorButton()
     Config.BuildPage(W, frame)
 
@@ -247,6 +308,41 @@ local function build()
     end)
     UISpecialFrames[#UISpecialFrames + 1] = "ZenialUIConfig"
     return W
+end
+
+-- Sets the subtitle: one line, cut with an ellipsis where the header ends (the room before the layout button).
+function Config.SetSubtitle(text)
+    if not W then
+        return
+    end
+    text = tostring(text or "")
+    W.subtitleFull, W.subtitleCut = text, false
+    local fs, hit = W.subtitle, W.subtitleHit
+    fs:SetText(text)
+    local editor = W.editor and W.editor.frame
+    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14)
+    if room > 60 and (fs:GetStringWidth() or 0) > room then
+        local starts = {}
+        for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
+            starts[#starts + 1] = pos
+        end
+        local function prefix(n)
+            return string.sub(text, 1, (starts[n + 1] or (#text + 1)) - 1) .. "…"
+        end
+        local lo, hi = 0, #starts -- the most characters that fit before the ellipsis
+        while lo < hi do
+            local mid = math.ceil((lo + hi) / 2)
+            fs:SetText(prefix(mid))
+            if (fs:GetStringWidth() or 0) <= room then
+                lo = mid
+            else
+                hi = mid - 1
+            end
+        end
+        fs:SetText(prefix(lo))
+        W.subtitleCut = true
+    end
+    hit:SetShown(W.subtitleCut)
 end
 
 -- Enabled while the layout editor can be opened (not in combat, editor loaded).
