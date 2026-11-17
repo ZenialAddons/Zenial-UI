@@ -364,6 +364,33 @@ function Situation.Start()
     end
 end
 
+-- The roles a class can take, as a new list in the fixed order TANK, HEALER, DAMAGER (`class` defaults to the
+-- player's). A Feral tree counts as tank and damage; an unknown class can take all three.
+function Situation.PossibleRoles(class)
+    class = class or playerClass()
+    local can = {}
+    if DAMAGE_ONLY[class] then
+        can.DAMAGER = true
+    elseif TREES[class] then
+        for _, tree in pairs(TREES[class]) do
+            if tree[2] == "FERAL" then
+                can.TANK, can.DAMAGER = true, true
+            else
+                can[tree[2]] = true
+            end
+        end
+    else
+        can.TANK, can.HEALER, can.DAMAGER = true, true, true
+    end
+    local out = {}
+    for _, role in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
+        if can[role] then
+            out[#out + 1] = role
+        end
+    end
+    return out
+end
+
 -- nil clears the manual choice and returns to automatic detection.
 function Situation.SetRole(role)
     if role ~= nil and not ROLES[role] then

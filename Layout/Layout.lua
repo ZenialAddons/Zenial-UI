@@ -443,7 +443,8 @@ end
 
 -- Activation -------------------------------------------------------------------------------------------------------------
 
--- Manual choice unless the situation mapping names an existing layout.
+-- Manual choice unless the situation mapping names an existing layout. The second value is true when the name comes
+-- from the mapping (per role or per situation).
 local function desired()
     local profile = DB.profile
     local layouts = profile.layouts
@@ -452,11 +453,11 @@ local function desired()
         local roles = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
         local name = type(roles) == "table" and roles[ns.Situation.current]
         if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
+            return name, true
         end
         name = auto[ns.Situation.current]
         if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
+            return name, true
         end
     end
     local manual = profile.activeLayout
@@ -472,12 +473,18 @@ local function commit()
     local name = explicit
     local force = forced
     explicit, forced = nil, false
+    local fromMapping = false
     if not name or not DB.profile.layouts[name] then
-        name = desired()
+        name, fromMapping = desired()
     end
     if name ~= Layout.active then
+        local first = Layout.active == nil
         Layout.active = name
         Layout.Refresh()
+        -- only a switch by the mapping says so: not the first evaluation, not a profile change, not a chosen layout
+        if fromMapping and not first and not force then
+            ns.Print(string.format(L("Layout gewechselt: %s", "Layout switched: %s"), name))
+        end
     elseif force then
         Layout.Apply() -- same layout name in a new profile: positions follow, modules re-read through the profile message
     end
@@ -531,7 +538,8 @@ local function hasRoleMapping()
 end
 
 E.On("ZUI_ROLE_CHANGED", function()
-    if hasRoleMapping() then
+    -- a chosen layout that still waits for the end of combat is not replaced by the evaluation of the role
+    if explicit == nil and hasRoleMapping() then
         Layout.Reevaluate()
     end
 end, "layout")

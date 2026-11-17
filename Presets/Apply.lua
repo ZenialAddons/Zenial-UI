@@ -46,12 +46,9 @@ Presets.ROLE_SETTINGS = {
 Presets.CLASS_SETTINGS = {
     ROGUE = { { "modules.classbar.combo.enabled", true } },
     DRUID = { { "modules.classbar.combo.enabled", true }, { "modules.classbar.mana.enabled", true } },
-    SHAMAN = { { "modules.classbar.totems.enabled", true }, { "modules.classbar.mana.enabled", true } },
+    SHAMAN = { { "modules.classbar.totems.enabled", true } },
     HUNTER = { { "modules.classbar.happiness.enabled", true }, { "modules.databars.pet.enabled", true } },
     WARLOCK = { { "modules.classbar.shards.enabled", true } },
-    PALADIN = { { "modules.classbar.mana.enabled", true } },
-    PRIEST = { { "modules.classbar.mana.enabled", true } },
-    MAGE = { { "modules.classbar.mana.enabled", true } },
 }
 
 -- The PvP emphasis switches (style tactical or mode pvp).
@@ -166,28 +163,67 @@ local function pickName(layouts, name, base)
     end
 end
 
+-- The roles that get layouts: those the class can take plus the chosen one; only the chosen one for a class with
+-- a single possible role.
+local function layoutRoles(c)
+    local possible = ns.Situation.PossibleRoles(c.class or ns.Situation.class)
+    if #possible < 2 then
+        return { c.role }
+    end
+    local found = false
+    for _, role in ipairs(possible) do
+        found = found or role == c.role
+    end
+    if not found then
+        possible[#possible + 1] = c.role
+    end
+    return possible
+end
+
+-- One layout per situation and possible role, mapped through auto.roles; auto.<situation> and the activated layout
+-- follow the chosen role. With several roles the names carry the role ("Solo (Tank)"), with one they stay plain.
 local function applyLayouts(report, c)
     local names = layoutNames()
     local layouts = DB.profile.layouts
-    report.layouts = {}
-    for _, situation in ipairs(Presets.SITUATIONS) do
-        local base = c.style .. ":" .. situation .. ":" .. c.role
-        local name, reuse = pickName(layouts, names[situation], base)
-        if not reuse then
-            local ok = ns.Layout.Create(name, base)
-            if not ok then
-                report.ok, report.error = false, "layout:" .. name
-                return false
+    local roles = layoutRoles(c)
+    report.layouts, report.roleLayouts = {}, {}
+    local Layout = ns.Layout
+    local failed
+    for _, role in ipairs(roles) do
+        for _, situation in ipairs(Presets.SITUATIONS) do
+            local base = c.style .. ":" .. situation .. ":" .. role
+            local plain = names[situation]
+            if #roles > 1 then
+                plain = plain .. " (" .. ns.Config.Kit.RoleName(role) .. ")"
+            end
+            local name, reuse = pickName(layouts, plain, base)
+            if not reuse and not Layout.Create(name, base) then
+                failed = name
+                break
             end
             layouts = DB.profile.layouts
+            local entry = { name = name, base = base, created = not reuse }
+            if role == c.role then
+                report.layouts[situation] = entry
+                write(report, "auto." .. situation, name)
+            else
+                report.roleLayouts[role] = report.roleLayouts[role] or {}
+                report.roleLayouts[role][situation] = entry
+            end
+            write(report, "auto.roles." .. role .. "." .. situation, name)
         end
-        report.layouts[situation] = { name = name, base = base, created = not reuse }
-        write(report, "auto." .. situation, name)
+        if failed then
+            break
+        end
     end
-    write(report, "auto.enabled", c.autoSwitch == true)
-    local active = report.layouts[c.mode].name
-    ns.Layout.Activate(active)
-    report.activeLayout = active
+    if not failed then
+        write(report, "auto.enabled", c.autoSwitch == true)
+    end
+    if failed then
+        report.ok, report.error = false, "layout:" .. failed
+        return false
+    end
+    report.activeLayout = report.layouts[c.mode].name
     return true
 end
 
@@ -253,7 +289,12 @@ function Presets.Apply(choice)
     write(report, "general.hudAspect", choice.hudAspect)
     write(report, "general.perfProfile", choice.perfProfile)
 
+    -- the automatic switch waits until everything is written, then the layout of the chosen mode is activated
+    local Layout = ns.Layout
+    Layout.suspended = Layout.suspended + 1
     if not applyLayouts(report, choice) then
+        Layout.suspended = Layout.suspended - 1
+        Layout.Reevaluate()
         return report
     end
 
@@ -274,5 +315,7 @@ function Presets.Apply(choice)
     if choice.role ~= (choice.detectedRole or ns.Situation.role) then
         report.rolePinned = ns.Situation.SetRole(choice.role) == true
     end
+    Layout.suspended = Layout.suspended - 1
+    Layout.Activate(report.activeLayout)
     return report
 end
