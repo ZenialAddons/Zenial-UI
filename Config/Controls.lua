@@ -13,7 +13,7 @@ local C, E, D, DB, L, Anim = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Anim
 -- last row, so two cards are CARD_TOP - CARD_BOTTOM apart.
 local Controls = { classes = {}, free = {}, all = {}, serial = 0, restyleCount = 0, suspended = false, stale = false,
     ROW_H = 60, COMPACT_H = 40, HEADER_H = 52, TEXT_H = 52, PAD = 12,
-    CARD_X = 16, CARD_INSET = 20, CARD_TOP = 18, CARD_BOTTOM = 6, CHECK = 18, CHECK_GAP = 10 }
+    CARD_X = 16, CARD_INSET = 20, CARD_TOP = 18, CARD_BOTTOM = 6, CHECK = 18, CHECK_GAP = 10, LINK_GAP = 12 }
 ns.Controls = Controls
 
 local ROW_H, HEADER_H, TEXT_H, PAD = Controls.ROW_H, Controls.HEADER_H, Controls.TEXT_H, Controls.PAD
@@ -305,6 +305,13 @@ local function build(kind, parent)
             c.hl:Hide()
             Controls.TipOff()
         end)
+        -- the room "Default: ..." has next to the link depends on the width of the row (ControlsLane.lua)
+        frame:SetScript("OnSizeChanged", function(_, width)
+            if c.linkOn and Controls.lane and type(width) == "number" and width > 100 then
+                Controls.rowWidth = width
+                c:UpdateLane()
+            end
+        end)
         c.zone = CreateFrame("Frame", nil, frame)
         c.zone:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
         c.zone:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
@@ -317,6 +324,11 @@ local function build(kind, parent)
         c.label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
         c.label:SetPoint("TOPRIGHT", c.note, "TOPLEFT", -8, 0)
         c.label:SetWordWrap(false)
+        -- the text link "Settings" of a row with `link` (shown by Bind, placed by PlaceLabel)
+        c.link = Controls.Link(frame, function()
+            Controls.OpenLink(c)
+        end)
+        c.link.frame:Hide()
         c.desc = Controls.Text(c, frame, "body", "small", "muted")
         c.desc:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD - 19)
         c.desc:SetPoint("TOPRIGHT", c.zone, "TOPLEFT", 0, -PAD - 19)
@@ -424,6 +436,17 @@ function Control:Bind(def)
     self.def, self.pending, self.hiddenNow = def, nil, false
     self.adjustable = Controls.CanAdjust(def)
     self.layoutBound = def.path ~= nil and DB.Adjust.Denied(def.path)
+    if self.link then
+        -- a reused row loses the link of its last setting
+        self.linkOn = def.link ~= nil
+        self.stdRoom = nil
+        self.link.focused = false
+        self.link.frame:SetShown(self.linkOn)
+        if self.linkOn then
+            self.link:Set(L("Einstellungen", "Settings"))
+        end
+        Controls.PlaceLabel(self)
+    end
     if self.zone then
         self.zone:SetWidth((self.class.inputWidth or 0) + RESET_W + 3 * PAD)
     end
@@ -447,15 +470,62 @@ function Control:UpdateNote()
         if ok then
             text, color = t, key
         end
-    elseif def.protected and C.inCombat() then
-        text, color = L("Wird nach dem Kampf angewendet", "Applies after combat"), "warning"
-    elseif def.reload then
-        text, color = L("Benötigt /reload", "Needs a /reload"), "warning"
+    end
+    -- a badge without text leaves the notes of the locks (protected, reload)
+    if not (text and text ~= "") then
+        if def.protected and C.inCombat() then
+            text, color = L("Wird nach dem Kampf angewendet", "Applies after combat"), "warning"
+        elseif def.reload then
+            text, color = L("Benötigt /reload", "Needs a /reload"), "warning"
+        end
     end
     self.note.zuiColor = color or "warning"
     Controls.Paint(self.note)
     self.note:SetText(text or "")
     self.noteText = text
+end
+
+-- Label, note and link of a row. The note stands left of the control zone, the link left of the note (the gap is LINK_GAP,
+-- ControlsLane.lua), and the label ends 8 before the link, or before the note in a row without a link, which looks as it
+-- always did. The two lines of a full row put the link on the line of the label.
+function Controls.PlaceLabel(c)
+    local frame, label, note, link = c.frame, c.label, c.note, c.link
+    local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
+    label:ClearAllPoints()
+    note:ClearAllPoints()
+    link.frame:ClearAllPoints()
+    -- a row with a link: the link stands at the right edge of the room of the control zone of the widest row of the page
+    -- (Controls.linkZone, set by Config.Layout), plus the room of "Default: ..." while a lane is chosen, so the links of a page
+    -- line up; the note stands left of it
+    local reach = 0
+    if c.linkOn then
+        reach = (Controls.linkZone or Controls.RowZone(c)) + (Controls.lane and c.stdRoom ~= false and Controls.STD_W or 0)
+    end
+    local noteAt = c.linkOn and reach + link.frame:GetWidth() + Controls.LINK_GAP or nil
+    if c.compact then
+        if c.linkOn then
+            link.frame:SetPoint("RIGHT", frame, "RIGHT", -reach, 0)
+            note:SetPoint("RIGHT", frame, "RIGHT", -noteAt, 0)
+        else
+            note:SetPoint("RIGHT", c.zone, "LEFT", 0, 0)
+        end
+        label:SetPoint("LEFT", frame, "LEFT", left, 0)
+        label:SetPoint("RIGHT", note, "LEFT", -8, 0)
+    else
+        if c.linkOn then
+            link.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -reach, -PAD + 4)
+            note:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -noteAt, -PAD)
+        else
+            note:SetPoint("TOPRIGHT", c.zone, "TOPLEFT", 0, -PAD)
+        end
+        label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
+        label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
+    end
+end
+
+-- The room a row keeps at its right edge for control, reset symbol and padding (the zone frame, without "Default: ...").
+function Controls.RowZone(c)
+    return (c.class.inputWidth or 0) + RESET_W + 3 * PAD
 end
 
 -- A setting without a description is a lower row with the label on the centre line: a description is there to
@@ -468,22 +538,10 @@ function Control:SetCompact(compact)
         return
     end
     self.compact = compact
-    local frame, label, note = self.frame, self.label, self.note
-    local left = PAD + (self.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
     self.height = compact and COMPACT_H or ROW_H
-    frame:SetHeight(self.height)
+    self.frame:SetHeight(self.height)
     self.desc:SetShown(not compact)
-    label:ClearAllPoints()
-    note:ClearAllPoints()
-    if compact then
-        note:SetPoint("RIGHT", self.zone, "LEFT", 0, 0)
-        label:SetPoint("LEFT", frame, "LEFT", left, 0)
-        label:SetPoint("RIGHT", note, "LEFT", -8, 0)
-    else
-        note:SetPoint("TOPRIGHT", self.zone, "TOPLEFT", 0, -PAD)
-        label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
-        label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
-    end
+    Controls.PlaceLabel(self)
     if self.class.place then
         self.class.place(self, compact)
     end

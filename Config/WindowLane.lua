@@ -198,7 +198,7 @@ local function adjusted(pageId)
     local list = Schema.Controls(pageId)
     for i = 1, #list do
         local ctl = list[i]
-        if ctl.path and not seen[ctl.path] and Controls.CanAdjust(ctl)
+        if ctl.path and not ctl.noSearch and not seen[ctl.path] and Controls.CanAdjust(ctl)
             and DB.Adjust.Get(lane.kind, lane.key, ctl.path) ~= nil then
             seen[ctl.path] = true
             out[#out + 1] = ctl.path

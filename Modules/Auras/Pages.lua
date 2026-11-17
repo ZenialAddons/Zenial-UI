@@ -2,28 +2,82 @@ local ADDON, ns = ...
 
 local L, Schema = ns.L, ns.Schema
 
--- Settings pages of the auras module: one page with the shared options and one child page per display.
+-- Settings pages of the auras module: one page that shows where buffs and debuffs appear, and one child page per display.
 -- Every default below modules.auras has exactly one control here (modules.auras.enabled is the module switch on
--- the modules page).
+-- the modules page); the overview rows repeat a setting of its own row (`like`, `noSearch`), see Config/Schema.lua.
+
+local DB = ns.DB
 
 Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
     title = L("Auren", "Auras"),
-    desc = L("Buffs und Debuffs von Spieler, Ziel, Fokus und Bossen.",
-        "Buffs and debuffs of player, target, focus and bosses.") })
+    desc = L("Wo Buffs und Debuffs erscheinen.", "Where buffs and debuffs show.") })
+
+-- One row of the overview: the setting at `path`, shown again with a link to the page of its own row. A setting of another
+-- module (`module`) is locked while that module is off and the row disappears with its page. The row takes its values and
+-- locks from the own row (Schema `like`), so both rows read and write alike.
+local function moduleOff(module)
+    return DB.Base("modules." .. module .. ".enabled") ~= true
+end
+
+local function overview(kind, path, label, link, module)
+    local row = { type = kind, path = path, like = path, noSearch = true, label = label, link = link }
+    if module then
+        row.disabled = function()
+            return moduleOff(module)
+        end
+        row.badge = function()
+            if moduleOff(module) then
+                return L("Modul aus", "Module off"), "muted"
+            end
+        end
+        row.hidden = function()
+            return not Schema.IsVisible(link.page)
+        end
+    end
+    return row
+end
 
 Schema.Add("auras", {
-    { type = "header", label = L("Darstellung", "Appearance") },
+    { type = "header", label = L("Überall", "Everywhere") },
     { type = "select", path = "modules.auras.expiry",
         label = L("Ablaufanzeige", "Expiry display"),
         desc = L("Gilt auch für Namensplaketten und Gruppenframes.",
             "Also applies to nameplates and group frames."),
         values = { { "clock", L("Uhr", "Clock") }, { "top", L("Von oben nach unten", "Top to bottom") },
             { "off", L("Aus", "Off") } } },
-    { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.auras.pvpEmphasis",
         label = L("Kontrolleffekte hervorheben", "Emphasise control effects"),
         desc = L("Zeigt Kontrolleffekte und wichtige Auren an Ziel und Fokus als zusätzliche größere Gruppe.",
             "Shows control effects and important auras on target and focus as an additional larger group.") },
+
+    { type = "header", label = L("An dir", "On you") },
+    overview("toggle", "modules.auras.buffs.enabled", L("Buffs", "Buffs"), { page = "auras.buffs" }),
+    overview("toggle", "modules.auras.debuffs.enabled", L("Debuffs", "Debuffs"), { page = "auras.debuffs" }),
+
+    { type = "header", label = L("An Ziel und Fokus", "On target and focus") },
+    overview("toggle", "modules.auras.target.enabled", L("Debuffs am Ziel", "Debuffs on target"), { page = "auras.target" }),
+    overview("toggle", "modules.auras.targetBuffs.enabled", L("Buffs am Ziel", "Buffs on target"),
+        { page = "auras.targetBuffs" }),
+    overview("toggle", "modules.auras.focus.enabled", L("Fokus", "Focus"), { page = "auras.focus" }),
+    overview("toggle", "modules.auras.boss.enabled", L("Bosse", "Bosses"), { page = "auras.boss" }),
+
+    { type = "header", label = L("An Namensplaketten", "On nameplates") },
+    overview("select", "modules.nameplates.auras.debuffs", L("Schwächungen", "Debuffs"),
+        { page = "nameplates", path = "modules.nameplates.auras.debuffs" }, "nameplates"),
+    overview("toggle", "modules.nameplates.pvpAuras", L("Kontrolleffekte", "Crowd control"),
+        { page = "nameplates", path = "modules.nameplates.pvpAuras" }, "nameplates"),
+
+    { type = "header", label = L("In Gruppe und Raid", "In party and raid") },
+    overview("toggle", "modules.groupframes.party.debuffs.enabled", L("Debuffs in der Gruppe", "Debuffs in party"),
+        { page = "groupframes.party", path = "modules.groupframes.party.debuffs.enabled" }, "groupframes"),
+    overview("toggle", "modules.groupframes.raid.debuffs.enabled", L("Debuffs im Raid", "Debuffs in raids"),
+        { page = "groupframes.raid", path = "modules.groupframes.raid.debuffs.enabled" }, "groupframes"),
+    overview("toggle", "modules.groupframes.party.dispel.enabled",
+        L("Bannbarer Debuff in der Gruppe", "Dispellable debuff in party"),
+        { page = "groupframes.party", path = "modules.groupframes.party.dispel.enabled" }, "groupframes"),
+    overview("toggle", "modules.groupframes.raid.dispel.enabled",
+        L("Bannbarer Debuff im Raid", "Dispellable debuff in raids"),
+        { page = "groupframes.raid", path = "modules.groupframes.raid.dispel.enabled" }, "groupframes"),
 })
 
 local GROWTH = {

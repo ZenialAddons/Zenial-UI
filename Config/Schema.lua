@@ -50,6 +50,16 @@ local function validate(ctl, where, allowFunction)
     if PATH_TYPES[kind] and not ctl.path and not (ctl.get and ctl.set) then
         error(where .. ": " .. kind .. " " .. name .. " needs a path or get and set", 3)
     end
+    -- link = { page = page id, path = path of a row there (optional) }: a text link in the row to the page of the setting
+    local link = ctl.link
+    if link ~= nil then
+        if type(link) ~= "table" or type(link.page) ~= "string" or link.page == "" then
+            error(where .. ": " .. kind .. " " .. name .. " link needs a page (string)", 3)
+        end
+        if link.path ~= nil and type(link.path) ~= "string" then
+            error(where .. ": " .. kind .. " " .. name .. " link path must be a string", 3)
+        end
+    end
     if kind == "slider" then
         if type(ctl.min) ~= "number" or type(ctl.max) ~= "number" or ctl.min >= ctl.max then
             error(where .. ": slider " .. name .. " needs min < max", 3)
@@ -58,7 +68,7 @@ local function validate(ctl, where, allowFunction)
             error(where .. ": slider " .. name .. " needs a step", 3)
         end
     elseif kind == "select" then
-        if type(ctl.values) ~= "table" and type(ctl.values) ~= "function" then
+        if type(ctl.values) ~= "table" and type(ctl.values) ~= "function" and not ctl.like then
             error(where .. ": select " .. name .. " needs values", 3)
         end
     elseif kind == "action" then
@@ -158,12 +168,37 @@ function Schema.Add(pageId, controls)
             page.lastHeader = ctl.label
         end
         ctl.section = page.lastHeader
-        if ctl.path and not byPath[ctl.path] then
+        -- a repeated row (noSearch) is never the row a path belongs to
+        if ctl.path and not ctl.noSearch and not byPath[ctl.path] then
             byPath[ctl.path] = { pageId = pageId, control = ctl }
+        end
+        if ctl.like then
+            page.hasLike = true
         end
         page.controls[#page.controls + 1] = ctl
     end
     index = nil
+end
+
+-- A row that repeats a setting of another page: `path` is that setting, `noSearch = true` keeps it out of the search, of the
+-- list of changes and of Schema.Find, `like = path` takes what the own row of the setting says (the values of a choice, the
+-- locks protected and reload, own get and set) when the rows of the page are asked for, so that both rows react alike. The own
+-- row may be registered after this one, hence nothing is copied before the first request.
+local LIKE = { "values", "protected", "reload", "get", "set", "reset", "isDefault" }
+
+local function adopt(ctl)
+    if not ctl.like or ctl.liked then
+        return
+    end
+    local _, own = Schema.Find(ctl.like)
+    if own then
+        ctl.liked = true
+        for i = 1, #LIKE do
+            if ctl[LIKE[i]] == nil then
+                ctl[LIKE[i]] = own[LIKE[i]]
+            end
+        end
+    end
 end
 
 -- Preview strip of a page (Config/WindowPreview.lua). spec = { height = 56..150, build(stage), update(stage, state),
@@ -196,6 +231,11 @@ function Schema.Controls(pageId)
     local page = pages[pageId]
     if not page then
         return {}
+    end
+    if page.hasLike then
+        for i = 1, #page.controls do
+            adopt(page.controls[i])
+        end
     end
     if not page.build then
         return page.controls
@@ -239,7 +279,9 @@ function Schema.ResetPage(pageId)
     local list = Schema.Controls(pageId)
     for i = 1, #list do
         local ctl = list[i]
-        if ctl.reset then
+        if ctl.noSearch then
+            -- a row that repeats a setting of another page: the reset of this page leaves it alone
+        elseif ctl.reset then
             ctl.reset()
         elseif ctl.path then
             DB.Reset(ctl.path)
@@ -251,7 +293,7 @@ function Schema.PageModified(pageId)
     local list = Schema.Controls(pageId)
     for i = 1, #list do
         local ctl = list[i]
-        if ctl.path and not DB.IsDefault(ctl.path) then
+        if ctl.path and not ctl.noSearch and not DB.IsDefault(ctl.path) then
             return true
         end
     end
@@ -289,7 +331,7 @@ local function buildIndex()
     local function walk(page)
         for i = 1, #page.controls do
             local ctl = page.controls[i]
-            if ctl.type ~= "header" and ctl.type ~= "text" then
+            if ctl.type ~= "header" and ctl.type ~= "text" and not ctl.noSearch then
                 list[#list + 1] = { pageId = page.id, control = ctl, label = plain(ctl.label), desc = plain(ctl.desc),
                     page = plain(page.title), section = plain(ctl.section), seq = #list }
             end
@@ -348,7 +390,7 @@ function Schema.Modified()
             local list = Schema.Controls(page.id)
             for i = 1, #list do
                 local ctl = list[i]
-                if ctl.path and ctl.type ~= "header" and ctl.type ~= "text" and not seen[ctl.path]
+                if ctl.path and ctl.type ~= "header" and ctl.type ~= "text" and not seen[ctl.path] and not ctl.noSearch
                     and not hiddenControl(ctl) and ns.Controls.IsModified(ctl) then
                     seen[ctl.path] = true
                     out[#out + 1] = { pageId = page.id, control = ctl, section = ctl.section }

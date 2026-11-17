@@ -316,6 +316,35 @@ function Config.Layout()
     local child, y = W.scroll.child, 0
     local pool, card = W.cardPool, nil
     local all = W.details == true
+    -- the width of a row: "Default: ..." next to a link depends on it (Controls.StdFits)
+    local rowW = (child:GetWidth() or 0) - 2 * CARD_INSET
+    if rowW > 100 then
+        Controls.rowWidth = rowW
+    end
+    -- the links of the page line up at the widest control of a row with a link (nil: no links, nothing changes)
+    local zone
+    for i = 1, #W.rows do
+        local c = W.rows[i]
+        if c.linkOn and not c.hiddenNow then
+            zone = math.max(zone or 0, Controls.RowZone(c))
+        end
+    end
+    Controls.linkZone = zone
+    Controls.linkRoom = nil
+    if zone then
+        local room = true
+        for i = 1, #W.rows do
+            if W.rows[i].linkOn and not W.rows[i].hiddenNow and not Controls.RowFits(W.rows[i]) then
+                room = false
+            end
+        end
+        Controls.linkRoom = room
+    end
+    for i = 1, #W.rows do
+        if W.rows[i].linkOn then
+            Controls.PlaceLabel(W.rows[i])
+        end
+    end
     local moreRows = {}
     for i = 1, #W.rows do
         local c = W.rows[i]
@@ -394,6 +423,13 @@ function Config.Layout()
         end
     end
     close()
+    if Controls.lane then
+        for i = 1, #W.rows do
+            if W.rows[i].linkOn and not W.rows[i].hiddenNow then
+                W.rows[i]:UpdateLane()
+            end
+        end
+    end
     for k = linkCount + 1, #(W.links or {}) do
         W.links[k].frame:Hide()
         W.links[k].card = nil
@@ -654,7 +690,7 @@ function Config.Render(keepScroll)
     Config.ReleaseResults()
     Controls.CloseAll()
     W.scroll.frame:Show()
-    W.focusSec = nil
+    W.focusSec, W.focusRow = nil, nil
     Config.ApplyLane()
     if W.searching then
         W.footer:Hide()
@@ -803,7 +839,8 @@ function Config.OnCombat()
     end
 end
 
--- The places Tab visits, in page order: the edit fields of the shown rows and the link of each card that has one.
+-- The places Tab visits, in page order: the edit fields of the shown rows, the link of a row that has one ("Settings") and the
+-- link of each card that has one.
 local function tabStops(W)
     local stops = {}
     for i = 1, #(W.cards or {}) do
@@ -813,6 +850,9 @@ local function tabStops(W)
             if row.edit and not row.hiddenNow and not row.disabled then
                 stops[#stops + 1] = { row = row }
             end
+            if row.linkOn and not row.hiddenNow then
+                stops[#stops + 1] = { rowLink = row }
+            end
         end
         if card.link then
             stops[#stops + 1] = { link = card.link }
@@ -821,7 +861,24 @@ local function tabStops(W)
     return stops
 end
 
+-- The row whose link has the focus (nil: none). A card link and a row link never have it together.
+local function setRowFocus(W, row)
+    if W.focusRow and W.focusRow.link then
+        W.focusRow.link.focused = false
+        W.focusRow.link:Paint()
+    end
+    W.focusRow = row
+    if row then
+        W.focusSec = nil
+        row.link.focused = true
+        row.link:Paint()
+    end
+end
+
 local function setLinkFocus(W, sec)
+    if sec ~= nil then
+        setRowFocus(W, nil)
+    end
     W.focusSec = sec
     for i = 1, #(W.cards or {}) do
         local link = W.cards[i].link
@@ -848,9 +905,10 @@ local function walkTo(W, at, backwards)
     end
     local target = stops[nextIndex]
     local top, bottom
-    if target.row then
-        top = target.row.y or 0
-        bottom = top + (target.row.height or Controls.Height(target.row.kind))
+    local row = target.row or target.rowLink
+    if row then
+        top = row.y or 0
+        bottom = top + (row.height or Controls.Height(row.kind))
     else
         top, bottom = target.link.y, target.link.y + LINK_H
     end
@@ -862,7 +920,11 @@ local function walkTo(W, at, backwards)
     end
     if target.row then
         setLinkFocus(W, nil)
+        setRowFocus(W, nil)
         target.row.edit:SetFocus()
+    elseif target.rowLink then
+        setLinkFocus(W, nil)
+        setRowFocus(W, target.rowLink)
     else
         setLinkFocus(W, target.link.sec)
     end
@@ -895,11 +957,16 @@ function Config.OnKey(key)
         local at
         local stops = tabStops(W)
         for i = 1, #stops do
-            if stops[i].link and stops[i].link.sec == W.focusSec then
+            if (stops[i].link and W.focusSec ~= nil and stops[i].link.sec == W.focusSec)
+                or (stops[i].rowLink and stops[i].rowLink == W.focusRow) then
                 at = i
             end
         end
         return walkTo(W, at, IsShiftKeyDown and IsShiftKeyDown() or false)
+    end
+    if (key == "ENTER" or key == "SPACE") and W.focusRow ~= nil then
+        Controls.OpenLink(W.focusRow)
+        return true
     end
     if (key == "ENTER" or key == "SPACE") and W.focusSec ~= nil and cardOf(W, W.focusSec) and cardOf(W, W.focusSec).link then
         Config.ToggleMore(W.focusSec)

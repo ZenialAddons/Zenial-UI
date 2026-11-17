@@ -13,6 +13,8 @@ local PAD = Controls.PAD
 -- The chosen lane itself is Controls.lane = { kind, key } (Config/WindowLane.lua), nil for the default.
 
 local STD_W = 130 -- the room "Default: ..." takes at the right of the description
+Controls.STD_W = STD_W
+local MIN_LABEL = 100 -- the room the label keeps in a row with a link; "Default: ..." gives way first
 local RESET_W = 18
 local MARK = 8
 
@@ -173,6 +175,34 @@ function Controls.PaintLane(c)
     c.laneMarkTex:SetColorTexture(r, g, b, c.laneState == "std" and 0.5 or 1)
 end
 
+-- Whether "Default: ..." has room next to the link: the label keeps MIN_LABEL after the link, the note and the control zone with
+-- the room of "Default: ...". Rows without a link, and a width that is not known yet, always have it. At the default window
+-- width (a row 719 wide) a choice row has it, at the minimum width (559) it does not and the text is left out: the link
+-- stays, the zone does not widen.
+-- The answer is one for the whole page (Controls.linkRoom, set by Config.Layout from the row that has the least room), so the
+-- links of a page stay in line.
+function Controls.StdFits(c)
+    if not c.linkOn then
+        return true
+    end
+    if Controls.linkRoom ~= nil then
+        return Controls.linkRoom
+    end
+    return Controls.RowFits(c)
+end
+
+function Controls.RowFits(c)
+    local width = Controls.rowWidth
+    if not c.linkOn or type(width) ~= "number" or width < 200 then
+        return true
+    end
+    local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
+    local note = (c.note:GetText() or "") ~= "" and c.note:GetStringWidth() or 0
+    local used = left + (Controls.linkZone or Controls.RowZone(c)) + STD_W + note + Controls.LINK_GAP
+        + c.link.frame:GetWidth() + 8
+    return width - used >= MIN_LABEL
+end
+
 -- Reads the state of the row again: lane chosen (a row with an adjustment is marked) or not (a row that some lane
 -- adjusts carries the diamond).
 function Control:UpdateLane()
@@ -190,6 +220,14 @@ function Control:UpdateLane()
         end
     elseif not lane and path and DB.Adjust.Has(path) then
         state = DB.Adjust.IsActive(path) and "active" or "std"
+    end
+    local room = Controls.StdFits(self)
+    if not room then
+        text = nil
+    end
+    if self.linkOn and (self.stdRoom ~= false) ~= room then
+        self.stdRoom = room
+        Controls.PlaceLabel(self) -- the link stands left of the room of "Default: ..."
     end
     self.laneState = state
     local edge = self.laneEdge
@@ -212,7 +250,7 @@ function Control:UpdateLane()
         self.laneStd:Hide()
     end
     if self.zone then
-        local wide = lane ~= nil and self.adjustable
+        local wide = lane ~= nil and self.adjustable and room
         self.zone:SetWidth((self.class.inputWidth or 0) + RESET_W + 3 * PAD + (wide and STD_W or 0))
     end
     Controls.PaintLane(self)
@@ -237,7 +275,7 @@ function Controls.Link(parent, onClick)
     link.mark:SetPoint("TOPRIGHT", link.text, "BOTTOMRIGHT", 0, -1)
     local function paint()
         local r, g, b = D.color("accent")
-        local lit = link.hot == true
+        local lit = link.hot == true or link.focused == true
         link.text:SetTextColor(r, g, b, lit and 1 or 0.72)
         link.mark:SetColorTexture(r, g, b, 0.9)
         link.mark:SetShown(lit)
@@ -260,10 +298,29 @@ function Controls.Link(parent, onClick)
             paint()
         end
     end)
+    link.Paint = paint
     function link:Set(text)
         link.text:SetText(text or "")
         f:SetWidth(math.max(24, (link.text:GetStringWidth() or 0) + 4))
     end
     paint()
     return link
+end
+
+-- The link of a row with `link = { page, path }`: opens the page and, with a path, jumps to that row (its card opens, the row
+-- is marked).
+function Controls.OpenLink(c)
+    local link = c.def and c.def.link
+    local Config = ns.Config
+    if not (link and Config) then
+        return
+    end
+    if link.path then
+        local _, target = ns.Schema.Find(link.path)
+        if target and target.page == link.page then
+            Config.HighlightControl(link.page, target)
+            return
+        end
+    end
+    Config.Select(link.page)
 end
