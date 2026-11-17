@@ -85,7 +85,8 @@ local function color(unit)
 end
 
 -- key: path below modules.unitframes.<unit>; big/small: slider limits as the layout item of the unit allows them
--- (Module.lua holderSpec); hidden: function(unit) returning true when the control does not apply.
+-- (Module.lua holderSpec); hidden: function(unit) returning true when the control does not apply; more: behind
+-- "More options" of its card.
 local SPEC = {
     { section = "general", type = "toggle", key = "enabled", protected = true,
         label = L("Frame anzeigen", "Show frame"),
@@ -101,7 +102,7 @@ local SPEC = {
             "Tall frames show name and health in two lines."),
         descBoss = L("Hohe Frames zeigen Name und Lebenswert in zwei Zeilen.",
             "Tall frames show name and health in two lines.") },
-    { section = "general", type = "toggle", key = "mirror",
+    { section = "general", type = "toggle", more = true, key = "mirror",
         label = L("Gespiegelt", "Mirrored"),
         desc = L("Porträt, Name und Zahlen stehen auf der anderen Seite.",
             "Portrait, name and numbers sit on the other side.") },
@@ -114,21 +115,21 @@ local SPEC = {
             { "static", L("Feste Farbe", "Fixed colour") },
             { "gradient", L("Verlauf nach Leben", "Gradient by health") },
         } },
-    { section = "health", type = "toggle", key = "health.staticAccent",
+    { section = "health", type = "toggle", more = true, key = "health.staticAccent",
         label = L("Akzentfarbe verwenden", "Use accent colour"),
         desc = L("Ersetzt die eigene Farbe.", "Replaces the own colour."),
         hidden = function(unit) return color(unit) ~= "static" end },
-    { section = "health", type = "color", key = "health.staticColor", alpha = false,
+    { section = "health", type = "color", more = true, key = "health.staticColor", alpha = false,
         label = L("Eigene Farbe", "Own colour"),
         hidden = function(unit) return color(unit) ~= "static" end,
         disabled = function(unit) return DB.Get(ROOT .. unit .. ".health.staticAccent") == true end },
     { section = "health", type = "select", key = "health.text",
         label = L("Lebenstext", "Health text"),
         values = valueFormats(L("Fehlendes Leben", "Missing health")) },
-    { section = "health", type = "toggle", key = "lowHealth.enabled",
+    { section = "health", type = "toggle", more = true, key = "lowHealth.enabled",
         label = L("Warnung bei wenig Leben", "Low health warning"),
         desc = L("Der Rand des Frames leuchtet auf.", "The border of the frame glows.") },
-    { section = "health", type = "slider", key = "lowHealth.threshold", min = 0.05, max = 0.9, step = 0.05,
+    { section = "health", type = "slider", more = true, key = "lowHealth.threshold", min = 0.05, max = 0.9, step = 0.05,
         format = "%.2f",
         label = L("Schwelle der Warnung", "Warning threshold"),
         desc = L("0,35 bedeutet 35 Prozent.", "0.35 means 35 percent."),
@@ -136,18 +137,18 @@ local SPEC = {
 
     { section = "power", type = "toggle", key = "power.enabled",
         label = L("Ressourcenbalken", "Resource bar") },
-    { section = "power", type = "slider", key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
+    { section = "power", type = "slider", more = true, key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
         desc = L("Zahlen erscheinen erst ab 9.", "Numbers only show from 9 on."),
         hidden = function(unit) return DB.Get(ROOT .. unit .. ".power.enabled") ~= true end },
-    { section = "power", type = "select", key = "power.text",
+    { section = "power", type = "select", more = true, key = "power.text",
         label = L("Ressourcentext", "Resource text"),
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
         hidden = function(unit) return DB.Get(ROOT .. unit .. ".power.enabled") ~= true end },
 
     { section = "name", type = "toggle", key = "name.enabled",
         label = L("Name anzeigen", "Show name") },
-    { section = "name", type = "select", key = "name.color",
+    { section = "name", type = "select", more = true, key = "name.color",
         label = L("Farbe des Namens", "Name colour"),
         desc = L("Nur Spielernamen lassen sich nach Klasse färben.", "Only player names can be coloured by class."),
         values = {
@@ -155,7 +156,7 @@ local SPEC = {
             { "white", L("Standard-Textfarbe", "Default text colour") },
         },
         hidden = function(unit) return DB.Get(ROOT .. unit .. ".name.enabled") ~= true end },
-    { section = "name", type = "toggle", key = "level",
+    { section = "name", type = "toggle", more = true, key = "level",
         label = L("Stufe anzeigen", "Show level"),
         desc = L("Auf Frames unter 40 Höhe ist dafür kein Platz.",
             "Frames below a height of 40 have no room for it.") },
@@ -169,31 +170,31 @@ local SPEC = {
             { "none", L("Kein Porträt", "No portrait") },
         } },
 
-    { section = "show", type = "toggle", key = "threat",
+    { section = "show", type = "toggle", more = true, key = "threat",
         label = L("Bedrohung", "Threat"),
         desc = L("Ein farbiger Rand zeigt Bedrohung an.", "A coloured border shows threat.") },
-    { section = "show", type = "toggle", key = "raidTarget",
+    { section = "show", type = "toggle", more = true, key = "raidTarget",
         label = L("Schlachtzugssymbol", "Raid marker") },
-    { section = "show", type = "toggle", key = "role",
+    { section = "show", type = "toggle", more = true, key = "role",
         label = L("Rollensymbol", "Role icon"),
         hidden = function(unit) return not groupMember(unit) end },
-    { section = "show", type = "toggle", key = "status.combat",
+    { section = "show", type = "toggle", more = true, key = "status.combat",
         label = L("Kampfsymbol", "Combat icon"),
         hidden = function(unit) return unit ~= "player" end },
-    { section = "show", type = "toggle", key = "status.resting",
+    { section = "show", type = "toggle", more = true, key = "status.resting",
         label = L("Ruhesymbol", "Resting icon"),
         hidden = function(unit) return unit ~= "player" end },
-    { section = "show", type = "toggle", key = "status.leader",
+    { section = "show", type = "toggle", more = true, key = "status.leader",
         label = L("Gruppenleiter", "Group leader"),
         hidden = function(unit) return not groupMember(unit) end },
-    { section = "show", type = "toggle", key = "status.assist",
+    { section = "show", type = "toggle", more = true, key = "status.assist",
         label = L("Assistent", "Assistant"),
         hidden = function(unit) return not groupMember(unit) end },
-    { section = "show", type = "toggle", key = "status.state",
+    { section = "show", type = "toggle", more = true, key = "status.state",
         label = L("Tot und Offline", "Dead and offline") },
-    { section = "show", type = "toggle", key = "status.pvp",
+    { section = "show", type = "toggle", more = true, key = "status.pvp",
         label = L("PvP-Status", "PvP status") },
-    { section = "show", type = "toggle", key = "healPrediction",
+    { section = "show", type = "toggle", more = true, key = "healPrediction",
         label = L("Heilungsvorschau", "Heal prediction") },
 }
 
@@ -228,7 +229,7 @@ local function controls(unit)
                 last = s.section
                 out[#out + 1] = { type = "header", label = SECTION[s.section] }
             end
-            local ctl = { type = s.type, path = ROOT .. unit .. "." .. s.key, label = s.label,
+            local ctl = { type = s.type, more = s.more, path = ROOT .. unit .. "." .. s.key, label = s.label,
                 desc = (unit == "boss" and s.descBoss) or s.desc, protected = s.protected, alpha = s.alpha,
                 step = s.step, unit = s.unit, format = s.format, values = s.values, min = s.min, max = s.max }
             if s.hidden then

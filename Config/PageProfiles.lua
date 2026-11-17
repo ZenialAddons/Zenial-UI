@@ -45,6 +45,7 @@ local function build(content)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local rows = Kit.Pool(function() return Kit.ListRow(child) end)
     local bar = Kit.Bar(child)
+    local changesBar = Kit.Bar(child)
     local form = Kit.Form(child)
     local exportRow = Kit.Setting(child)
     local exportArea = Kit.TextArea(child, { readOnly = true })
@@ -228,6 +229,19 @@ local function build(content)
         end
         flow:Gap(8)
 
+        -- the settings that differ from the default; the list opens where the search shows its results
+        header(L("Meine Änderungen", "My changes"))
+        local changed = #Schema.Modified()
+        note(changed == 0 and L("Alle Einstellungen stehen auf dem Standard.", "All settings are at their default.")
+            or changed == 1 and L("Eine Einstellung weicht vom Standard ab.", "1 setting differs from the default.")
+            or string.format(L("%d Einstellungen weichen vom Standard ab.", "%d settings differ from the default."), changed),
+            "muted")
+        changesBar:Set({ { label = L("Anzeigen", "Show"), enabled = changed > 0, run = function()
+            Config.ShowChanges()
+        end } })
+        flow:Row(changesBar.frame, Kit.BUTTON_H)
+        flow:Gap(10)
+
         header(L("Exportieren", "Export"))
         local chosen = S.exportName or DB.profileName
         local text, err = DB.Export(chosen)
@@ -284,7 +298,7 @@ local function build(content)
     page.onHide = function()
         S.message, S.importMessage = nil, nil
     end
-    page.ui = { rows = rows, notes = notes, bar = bar, form = form, exportRow = exportRow, exportArea = exportArea,
+    page.ui = { rows = rows, notes = notes, bar = bar, changesBar = changesBar, form = form, exportRow = exportRow, exportArea = exportArea,
         importArea = importArea, nameEdit = nameEdit, overwriteRow = overwriteRow, importBar = importBar, state = S }
     return page
 end

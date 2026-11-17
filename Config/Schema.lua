@@ -314,6 +314,33 @@ local function hiddenControl(ctl)
     return ok and result == true
 end
 
+-- The settings with a path whose value differs from the default (the test of the reset symbol of a row), in the order of
+-- the pages: { { pageId, control, section }, ... }. A setting that is hidden by its own rule is left out, a path is listed once.
+function Schema.Modified()
+    local out, seen = {}, {}
+    local function walk(page)
+        if Schema.IsVisible(page.id) then
+            local list = Schema.Controls(page.id)
+            for i = 1, #list do
+                local ctl = list[i]
+                if ctl.path and ctl.type ~= "header" and ctl.type ~= "text" and not seen[ctl.path]
+                    and not hiddenControl(ctl) and ns.Controls.IsModified(ctl) then
+                    seen[ctl.path] = true
+                    out[#out + 1] = { pageId = page.id, control = ctl, section = ctl.section }
+                end
+            end
+        end
+        for i = 1, #page.children do
+            walk(page.children[i])
+        end
+    end
+    local roots = Schema.Pages()
+    for i = 1, #roots do
+        walk(roots[i])
+    end
+    return out
+end
+
 -- Returns { { pageId, control, score }, ... }, best first, at most 40.
 function Schema.Search(text)
     local terms = {}

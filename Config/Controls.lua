@@ -64,6 +64,8 @@ local function isModified(def)
     end
     return false
 end
+-- The test of the reset symbol: the setting differs from its default.
+Controls.IsModified = isModified
 
 function Controls.Values(def)
     local values = def.values

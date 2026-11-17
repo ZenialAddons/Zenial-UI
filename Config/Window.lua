@@ -301,6 +301,8 @@ local function build()
         if key == "F" and IsControlKeyDown and IsControlKeyDown() then
             handled = true
             W.search:SetFocus()
+        elseif Config.OnKey(key) then
+            handled = true
         end
         if self.SetPropagateKeyboardInput then
             C.call(self.SetPropagateKeyboardInput, self, not handled)
@@ -367,11 +369,13 @@ function Config.OnShow()
     if Controls.stale then
         Controls.Restyle()
     end
+    Config.SyncDetails()
     W.profileName:SetText(DB.profileName or "")
     Config.RefreshNav()
 end
 
 function Config.OnHide()
+    W.focusSec = nil
     listen(false)
     Controls.CloseAll()
     Controls.suspended = true

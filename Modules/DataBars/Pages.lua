@@ -28,15 +28,15 @@ local function section(key, hidden, controls)
     end
     add({ type = "toggle", path = base .. "enabled",
         label = L("Leiste anzeigen", "Show bar") })
-    add({ type = "slider", path = base .. "width", min = 80, max = 1920, step = 1, unit = "px",
+    add({ type = "slider", more = true, path = base .. "width", min = 80, max = 1920, step = 1, unit = "px",
         label = L("Breite", "Width"),
         desc = L("Im Layout-Editor lässt sich die Breite auch ziehen.", "You can also drag the width in the layout editor.") })
-    add({ type = "slider", path = base .. "height", min = 3, max = 60, step = 1, unit = "px",
+    add({ type = "slider", more = true, path = base .. "height", min = 3, max = 60, step = 1, unit = "px",
         label = L("Höhe", "Height") })
-    add({ type = "select", path = base .. "text",
+    add({ type = "select", more = key == "pet", path = base .. "text",
         label = L("Text", "Text"),
         values = DBars.TEXT_MODES })
-    add({ type = "toggle", path = base .. "textOnHover",
+    add({ type = "toggle", more = true, path = base .. "textOnHover",
         label = L("Text nur bei Mausover", "Text on mouse-over only") })
     for i = 1, #controls do
         add(controls[i])
@@ -62,13 +62,13 @@ add({
 })
 
 add(section("xp", nil, {
-    { type = "toggle", path = "modules.databars.xp.showAtMax",
+    { type = "toggle", more = true, path = "modules.databars.xp.showAtMax",
         label = L("Auch auf Maximalstufe anzeigen", "Show at maximum level"),
         desc = L("Die Leiste ist dann voll.", "The bar is then full.") },
 }))
 
 add(section("rep", nil, {
-    { type = "toggle", path = "modules.databars.rep.colorByStanding",
+    { type = "toggle", more = true, path = "modules.databars.rep.colorByStanding",
         label = L("Nach Ansehen färben", "Colour by standing") },
 }))
 

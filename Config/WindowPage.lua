@@ -7,8 +7,14 @@ local Config = ns.Config
 -- custom pages and the live updates while the window is open.
 
 local FOOTER_H = 40
+local LINK_H = 34 -- the link "More options" at the end of a card
+local PAD = Controls.PAD
 local CARD_INSET, CARD_TOP, CARD_BOTTOM = Controls.CARD_INSET, Controls.CARD_TOP, Controls.CARD_BOTTOM
 local CONFIRM_SECONDS = 4
+
+-- The cards that were opened with their link, for this session: Config.moreOpen[pageId][section] = true. A section is the
+-- number of its header on the page (0: the rows before the first header). "Show all details" opens every card.
+Config.moreOpen = {}
 
 local function window()
     return Config.W
@@ -42,6 +48,44 @@ function Config.UpdateFooter()
     paintReset(W)
 end
 
+-- Count and "Show all details" stand left, the reset button right. The count is dropped when the footer is too narrow for
+-- both; the box stays.
+local function layoutFooter(W)
+    if not W.footer or not W.detailsBox then
+        return
+    end
+    local box, count = W.detailsBox.input, W.countText
+    local width = W.footer:GetWidth()
+    local need = 24 + (count:GetStringWidth() or 0) + 24 + Controls.CHECK + 8 + (W.detailsLabel:GetStringWidth() or 0)
+        + 24 + 190 + 24
+    local showCount = count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need)
+    count:SetShown(showCount)
+    box:ClearAllPoints()
+    if showCount then
+        box:SetPoint("LEFT", count, "RIGHT", 24, 0)
+    else
+        box:SetPoint("LEFT", W.footer, "LEFT", 24, 0)
+    end
+end
+
+-- "x von y Einstellungen sichtbar": the setting rows of the page that can be shown (not hidden by their own rule) and
+-- those that are shown now. Headers and texts are not settings.
+local function updateCount(W)
+    local total, visible = 0, 0
+    for i = 1, #W.rows do
+        local c = W.rows[i]
+        if c.kind ~= "header" and c.kind ~= "text" and not c.hiddenNow then
+            total = total + 1
+            if not c.collapsed then
+                visible = visible + 1
+            end
+        end
+    end
+    W.countText:SetText(total > 0 and string.format(L("%d von %d Einstellungen sichtbar", "%d of %d settings visible"),
+        visible, total) or "")
+    layoutFooter(W)
+end
+
 local function buildFooter(W, frame)
     local footer = CreateFrame("Frame", nil, frame)
     footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", Config.SIDE_W, 0)
@@ -57,6 +101,42 @@ local function buildFooter(W, frame)
     local text = D.text(btn, "strong", "body")
     text:SetPoint("CENTER", btn, "CENTER", 0, 0)
     W.footer, W.resetButton, W.resetText = footer, btn, text
+    local count = D.text(footer, "body", "small")
+    count:SetPoint("LEFT", footer, "LEFT", 24, 0)
+    count:SetJustifyH("LEFT")
+    count.zuiColor = "muted"
+    Controls.Paint(count)
+    W.countText = count
+    local box = { on = W.details == true }
+    Controls.Switch.Build(box, footer, function()
+        Config.SetDetails(not (W.details == true))
+    end)
+    box.input:RegisterForClicks("LeftButtonUp")
+    local label = D.text(footer, "body", "body")
+    label:SetPoint("LEFT", box.input, "RIGHT", 8, 0)
+    label:SetJustifyH("LEFT")
+    label.zuiColor = "text"
+    Controls.Paint(label)
+    label:SetText(L("Alle Details zeigen", "Show all details"))
+    local hit = CreateFrame("Button", nil, footer)
+    hit:SetPoint("TOPLEFT", label, "TOPLEFT", 0, 6)
+    hit:SetPoint("BOTTOMRIGHT", label, "BOTTOMRIGHT", 0, -6)
+    hit:SetScript("OnClick", function()
+        Config.SetDetails(not (W.details == true))
+    end)
+    W.detailsBox, W.detailsLabel = box, label
+    Controls.Switch.Set(box, W.details == true)
+    footer:SetScript("OnSizeChanged", function()
+        layoutFooter(W)
+    end)
+    D.register(count, function()
+        if not Controls.suspended then
+            Controls.Paint(count)
+            Controls.Paint(label)
+            Controls.Switch.Paint(box)
+        end
+    end)
+    layoutFooter(W)
     btn:SetScript("OnEnter", function()
         if W.resetEnabled and not W.resetConfirming then
             Controls.StyleField(btn, "hover")
@@ -123,22 +203,129 @@ local function releaseRows(W)
     W.byPath, W.watchers, W.conditional, W.rowByDef = {}, {}, {}, {}
 end
 
+-- The link "More options (n)" at the end of a card: a plain text button in dimmed gold. It carries the section it belongs to
+-- (link.sec); one is made per card that needs it and reused.
+local function paintLink(link)
+    local r, g, b = D.color("accent")
+    local lit = link.hot == true or link.focused == true
+    link.text:SetTextColor(r, g, b, lit and 1 or 0.72)
+    link.mark:SetColorTexture(r, g, b, 0.9)
+    link.mark:SetShown(lit)
+end
+
+local function getLink(W, k)
+    local list = W.links
+    if not list then
+        list = {}
+        W.links = list
+    end
+    local link = list[k]
+    if link then
+        return link
+    end
+    local f = CreateFrame("Button", nil, W.scroll.child)
+    f:SetHeight(LINK_H)
+    f:RegisterForClicks("LeftButtonUp")
+    link = { frame = f }
+    link.text = D.text(f, "strong", "small")
+    link.text:SetJustifyH("LEFT")
+    link.text:SetPoint("LEFT", f, "LEFT", PAD, 0)
+    link.text:SetWordWrap(false)
+    link.mark = f:CreateTexture(nil, "OVERLAY")
+    link.mark:SetHeight(1)
+    link.mark:SetPoint("TOPLEFT", link.text, "BOTTOMLEFT", 0, -1)
+    link.mark:SetPoint("TOPRIGHT", link.text, "BOTTOMRIGHT", 0, -1)
+    f:SetScript("OnEnter", function()
+        link.hot = true
+        paintLink(link)
+    end)
+    f:SetScript("OnLeave", function()
+        link.hot = false
+        paintLink(link)
+    end)
+    f:SetScript("OnClick", function()
+        W.focusSec = link.sec
+        Config.ToggleMore(link.sec)
+    end)
+    D.register(link, function()
+        if not Controls.suspended then
+            paintLink(link)
+        end
+    end)
+    list[k] = link
+    return link
+end
+
+local function isOpen(sec)
+    local page = Config.moreOpen[Config.GetPage()]
+    return page ~= nil and page[sec] == true
+end
+
+local function linkText(card)
+    if card.open then
+        return L("Weniger Optionen", "Fewer options")
+    end
+    local changed = 0
+    for i = 1, #card.moreRows do
+        if Controls.IsModified(card.moreRows[i].def) then
+            changed = changed + 1
+        end
+    end
+    if changed > 0 then
+        return string.format(L("Mehr Optionen (%d, %d geändert)", "More options (%d, %d changed)"), #card.moreRows, changed)
+    end
+    return string.format(L("Mehr Optionen (%d)", "More options (%d)"), #card.moreRows)
+end
+
 -- Lays the rows out in section cards: a header and the rows up to the next header share one card, rows before the
 -- first header and the rows after the module head form cards without a title. A card stands CARD_TOP below the end of
 -- the card before it, which is CARD_BOTTOM deeper than its last row; rows and headers are inset by CARD_INSET.
+-- Rows marked `more` are left out while their card is folded (c.collapsed) and a link of LINK_H closes a card that has
+-- some; with "Show all details" every card is open and there are no links.
 function Config.Layout()
     local W = window()
     local child, y = W.scroll.child, 0
     local pool, card = W.cardPool, nil
+    local all = W.details == true
+    local moreRows = {}
+    for i = 1, #W.rows do
+        local c = W.rows[i]
+        if c.def and c.def.more and not c.hiddenNow then
+            local list = moreRows[c.sec]
+            if not list then
+                list = {}
+                moreRows[c.sec] = list
+            end
+            list[#list + 1] = c
+        end
+    end
     pool:Reset()
     W.cards = {}
-    local function open(top)
+    local linkCount = 0
+    local function open(top, sec)
         card = pool:Open(top)
-        card.rows = {}
+        card.rows, card.sec = {}, sec
+        card.moreRows = moreRows[sec] or {}
+        card.open = all or isOpen(sec)
+        card.link = nil
         W.cards[#W.cards + 1] = card
     end
     local function close()
         if card then
+            if not all and #card.moreRows > 0 and card.sec >= 0 then
+                linkCount = linkCount + 1
+                local link = getLink(W, linkCount)
+                link.sec, link.focused = card.sec, W.focusSec == card.sec
+                link.card, link.y = card, y
+                link.text:SetText(linkText(card))
+                link.frame:ClearAllPoints()
+                link.frame:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
+                link.frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
+                link.frame:Show()
+                paintLink(link)
+                card.link = link
+                y = y + LINK_H
+            end
             pool:Close(card, y + CARD_BOTTOM)
             card = nil
         end
@@ -147,32 +334,132 @@ function Config.Layout()
         local c = W.rows[i]
         local f = c.frame
         c.card = nil
+        c.collapsed = false
         if c.hiddenNow then
             f:Hide()
         else
             if c.kind == "header" then
                 close()
-                open(y + CARD_TOP)
+                open(y + CARD_TOP, c.sec)
             elseif not card then
                 y = y + CARD_TOP
-                open(y)
+                open(y, c.sec)
                 y = y + CARD_BOTTOM
             end
-            card.rows[#card.rows + 1] = c
-            c.card = card
-            f:ClearAllPoints()
-            f:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
-            f:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
-            f:Show()
-            c.y = y
-            y = y + (c.height or Controls.Height(c.kind))
+            if c.def and c.def.more and not card.open then
+                c.collapsed = true
+                f:Hide()
+            else
+                card.rows[#card.rows + 1] = c
+                c.card = card
+                f:ClearAllPoints()
+                f:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
+                f:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
+                f:Show()
+                c.y = y
+                y = y + (c.height or Controls.Height(c.kind))
+            end
             if c.cardLast then
                 close()
             end
         end
     end
     close()
+    for k = linkCount + 1, #(W.links or {}) do
+        W.links[k].frame:Hide()
+        W.links[k].card = nil
+    end
     W.scroll:SetContentHeight(y + CARD_BOTTOM + 20)
+    updateCount(W)
+end
+
+-- The numbers in the links after a setting changed (no new layout: only what is counted as changed moves).
+function Config.UpdateLinks()
+    local W = window()
+    for i = 1, #(W and W.cards or {}) do
+        local card = W.cards[i]
+        if card.link then
+            card.link.text:SetText(linkText(card))
+        end
+    end
+end
+
+-- Brings a stretch of the page into view (top and bottom in page units), moving as little as possible.
+local function reveal(W, top, bottom)
+    local scroll = W.scroll
+    local at, view = scroll:GetScroll(), scroll.frame:GetHeight()
+    if top < at then
+        scroll:SetScroll(top - 8)
+    elseif bottom > at + view then
+        scroll:SetScroll(math.min(top - 8, bottom - view + 8))
+    end
+end
+
+local function cardOf(W, sec)
+    for i = 1, #W.cards do
+        if W.cards[i].sec == sec then
+            return W.cards[i]
+        end
+    end
+end
+
+-- Opens or folds the card of a section; keeps the link or the first new row in view.
+function Config.SetMoreOpen(sec, on)
+    local W = window()
+    local page = Config.GetPage()
+    local open = Config.moreOpen[page]
+    if not open then
+        open = {}
+        Config.moreOpen[page] = open
+    end
+    open[sec] = on and true or nil
+    Config.Layout()
+    local card = cardOf(W, sec)
+    if not card then
+        return
+    end
+    local first = card.moreRows[1]
+    if on and first and first.y and not first.collapsed then
+        reveal(W, first.y, first.y + (first.height or Controls.Height(first.kind)))
+    elseif card.link then
+        reveal(W, card.link.y, card.link.y + LINK_H)
+    end
+end
+
+function Config.ToggleMore(sec)
+    Config.SetMoreOpen(sec, not isOpen(sec))
+end
+
+-- "Show all details": every card of every page open, without links. Stored with the window geometry.
+function Config.GetDetails()
+    return DB.global ~= nil and DB.global.windowDetails == true
+end
+
+function Config.SyncDetails()
+    local W = window()
+    if not W then
+        return
+    end
+    W.details = Config.GetDetails()
+    Controls.Switch.Set(W.detailsBox, W.details)
+end
+
+function Config.SetDetails(on)
+    local W = window()
+    on = on == true
+    if DB.global then
+        DB.global.windowDetails = on
+    end
+    if not W then
+        return
+    end
+    W.details = on
+    Controls.Switch.Set(W.detailsBox, on)
+    if #W.rows > 0 and not W.searching and not W.active then
+        local scroll = W.scroll:GetScroll()
+        Config.Layout()
+        W.scroll:SetScroll(scroll)
+    end
 end
 
 local function short(text)
@@ -338,6 +625,7 @@ function Config.Render(keepScroll)
     Config.ReleaseResults()
     Controls.CloseAll()
     W.scroll.frame:Show()
+    W.focusSec = nil
     if W.searching then
         W.footer:Hide()
         Config.RenderResults()
@@ -367,11 +655,15 @@ function Config.Render(keepScroll)
     W.host:Hide()
     W.footer:Show()
     if page.module and ns.Modules and ns.Modules.Get(page.module) then
-        bindRow(W, Config.ModuleDef(ns.Modules.Get(page.module)), true) -- the module head is a card of its own
+        bindRow(W, Config.ModuleDef(ns.Modules.Get(page.module)), true).sec = -1 -- the module head is a card of its own
     end
     local list = Schema.Controls(pageId)
+    local sec = 0 -- the number of the header the row stands under; the rows before the first header are section 0
     for i = 1, #list do
-        bindRow(W, list[i])
+        if list[i].type == "header" then
+            sec = sec + 1
+        end
+        bindRow(W, list[i]).sec = sec
     end
     Config.Layout()
     W.scroll:SetScroll(offset)
@@ -388,6 +680,9 @@ end
 function Config.ScrollToControl(def)
     local W = window()
     local c = W and W.rowByDef[def]
+    if c and c.collapsed and not c.hiddenNow then
+        Config.SetMoreOpen(c.sec, true) -- a folded setting: its card opens first
+    end
     if c and not c.hiddenNow and c.y then
         W.scroll:SetScroll(c.y - 56)
         c:Flash()
@@ -448,6 +743,7 @@ function Config.OnSetting(path)
     if relayout then
         Config.Layout()
     end
+    Config.UpdateLinks()
     Config.UpdateFooter()
 end
 
@@ -477,40 +773,107 @@ function Config.OnCombat()
     end
 end
 
--- Tab walks over the edit fields of the page.
-function Controls.OnTab(c, backwards)
-    local W = window()
-    if not W then
-        return
-    end
-    local fields, at = {}, nil
-    for i = 1, #W.rows do
-        local row = W.rows[i]
-        if row.edit and not row.hiddenNow and not row.disabled then
-            fields[#fields + 1] = row
-            if row == c then
-                at = #fields
+-- The places Tab visits, in page order: the edit fields of the shown rows and the link of each card that has one.
+local function tabStops(W)
+    local stops = {}
+    for i = 1, #(W.cards or {}) do
+        local card = W.cards[i]
+        for k = 1, #card.rows do
+            local row = card.rows[k]
+            if row.edit and not row.hiddenNow and not row.disabled then
+                stops[#stops + 1] = { row = row }
             end
         end
+        if card.link then
+            stops[#stops + 1] = { link = card.link }
+        end
     end
-    if #fields == 0 then
-        return
+    return stops
+end
+
+local function setLinkFocus(W, sec)
+    W.focusSec = sec
+    for i = 1, #(W.cards or {}) do
+        local link = W.cards[i].link
+        if link then
+            link.focused = sec ~= nil and link.sec == sec
+            paintLink(link)
+        end
+    end
+end
+
+-- Moves to the next (or previous) stop after `at` (nil: before the first); true when there is one.
+local function walkTo(W, at, backwards)
+    local stops = tabStops(W)
+    if #stops == 0 then
+        return false
     end
     local nextIndex
     if not at then
-        nextIndex = backwards and #fields or 1
+        nextIndex = backwards and #stops or 1
     elseif backwards then
-        nextIndex = at == 1 and #fields or at - 1
+        nextIndex = at == 1 and #stops or at - 1
     else
-        nextIndex = at == #fields and 1 or at + 1
+        nextIndex = at == #stops and 1 or at + 1
     end
-    local target = fields[nextIndex]
-    local top, bottom = target.y or 0, (target.y or 0) + (target.height or Controls.Height(target.kind))
+    local target = stops[nextIndex]
+    local top, bottom
+    if target.row then
+        top = target.row.y or 0
+        bottom = top + (target.row.height or Controls.Height(target.row.kind))
+    else
+        top, bottom = target.link.y, target.link.y + LINK_H
+    end
     local scroll = W.scroll
     if top < scroll:GetScroll() then
         scroll:SetScroll(top - 8)
     elseif bottom > scroll:GetScroll() + scroll.frame:GetHeight() then
         scroll:SetScroll(bottom - scroll.frame:GetHeight() + 8)
     end
-    target.edit:SetFocus()
+    if target.row then
+        setLinkFocus(W, nil)
+        target.row.edit:SetFocus()
+    else
+        setLinkFocus(W, target.link.sec)
+    end
+    return true
+end
+
+-- Tab walks over the edit fields of the page and the links of the cards.
+function Controls.OnTab(c, backwards)
+    local W = window()
+    if not W then
+        return
+    end
+    local stops, at = tabStops(W), nil
+    for i = 1, #stops do
+        if stops[i].row == c then
+            at = i
+        end
+    end
+    walkTo(W, at, backwards)
+end
+
+-- Keys of the window itself (no edit field has the focus): Tab enters the stops, Enter and Space open or fold the card of the
+-- link that has the focus. Returns true when the key was used.
+function Config.OnKey(key)
+    local W = window()
+    if not W or W.searching or W.active or not W.frame:IsShown() then
+        return false
+    end
+    if key == "TAB" then
+        local at
+        local stops = tabStops(W)
+        for i = 1, #stops do
+            if stops[i].link and stops[i].link.sec == W.focusSec then
+                at = i
+            end
+        end
+        return walkTo(W, at, IsShiftKeyDown and IsShiftKeyDown() or false)
+    end
+    if (key == "ENTER" or key == "SPACE") and W.focusSec ~= nil and cardOf(W, W.focusSec) and cardOf(W, W.focusSec).link then
+        Config.ToggleMore(W.focusSec)
+        return true
+    end
+    return false
 end

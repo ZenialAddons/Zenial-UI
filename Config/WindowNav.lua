@@ -335,14 +335,16 @@ function Config.BuildSearch(W, side)
     end)
 end
 
--- Typing shows the results page; clearing the text returns to the page that was open.
-function Config.SetSearch(text)
+-- Typing shows the results page; clearing the text returns to the page that was open. `changes`: the list of the settings that
+-- differ from the default instead of a search (Config.ShowChanges); the field holds its name, editing it makes it a search.
+function Config.SetSearch(text, changes)
     local W = Config.W
     if not W then
         return
     end
     local trimmed = string.match(text or "", "^%s*(.-)%s*$")
     chrome(W)
+    W.changes = changes == true and trimmed ~= ""
     if trimmed == "" then
         if W.searching then
             W.searching, W.searchText = false, nil
@@ -357,6 +359,17 @@ function Config.SetSearch(text)
     if first then
         Config.RefreshNav()
     end
+end
+
+-- "My changes": the results page lists the settings that differ from the default, the search field names the list.
+function Config.ShowChanges()
+    local W = Config.W
+    if not W then
+        return
+    end
+    local name = L("Meine Änderungen", "My changes")
+    W.search:SetText(name)
+    Config.SetSearch(name, true)
 end
 
 local function getResult(W, i)
@@ -441,10 +454,16 @@ end
 
 function Config.RenderResults()
     local W = Config.W
-    local results = Schema.Search(W.searchText or "")
+    local results = W.changes and Schema.Modified() or Schema.Search(W.searchText or "")
     W.results = results
-    W.title:SetText(L("Suche", "Search"))
-    Config.SetSubtitle(string.format(L("%d Treffer für „%s“", "%d results for \"%s\""), #results, W.searchText or ""))
+    if W.changes then
+        W.title:SetText(L("Meine Änderungen", "My changes"))
+        Config.SetSubtitle(#results == 1 and L("Eine Einstellung weicht vom Standard ab.", "1 setting differs from the default.")
+            or string.format(L("%d Einstellungen weichen vom Standard ab.", "%d settings differ from the default."), #results))
+    else
+        W.title:SetText(L("Suche", "Search"))
+        Config.SetSubtitle(string.format(L("%d Treffer für „%s“", "%d results for \"%s\""), #results, W.searchText or ""))
+    end
     local child, y = W.scroll.child, 6
     for i = 1, #results do
         local item = getResult(W, i)
@@ -468,9 +487,14 @@ function Config.RenderResults()
             W.emptyHint.zuiColor = "muted"
             Controls.Paint(W.emptyHint)
         end
-        W.emptyTitle:SetText(L("Nichts gefunden", "Nothing found"))
-        W.emptyHint:SetText(L("Versuche einen anderen Begriff, zum Beispiel „Größe“ oder „Animation“.",
-            "Try another word, for example \"size\" or \"animation\"."))
+        if W.changes then
+            W.emptyTitle:SetText(L("Alle Einstellungen stehen auf dem Standard.", "All settings are at their default."))
+            W.emptyHint:SetText("")
+        else
+            W.emptyTitle:SetText(L("Nichts gefunden", "Nothing found"))
+            W.emptyHint:SetText(L("Versuche einen anderen Begriff, zum Beispiel „Größe“ oder „Animation“.",
+                "Try another word, for example \"size\" or \"animation\"."))
+        end
         W.emptyTitle:Show()
         W.emptyHint:Show()
         y = 160
