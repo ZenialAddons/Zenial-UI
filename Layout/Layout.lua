@@ -149,6 +149,18 @@ function Layout.Get(id)
     return resolve(item)
 end
 
+-- True when item `id` is hidden in the active layout (false for an unknown id).
+function Layout.IsHidden(id)
+    local _, _, _, _, _, _, _, hidden = Layout.Get(id)
+    return hidden == true
+end
+
+-- Shows item `id` in the active layout: the stored effect of showing it in the editor. Layout.Set applies the item at once, a
+-- protected one after combat.
+function Layout.Show(id)
+    return Layout.Set(id, { hidden = false })
+end
+
 -- True when `value` is what the preset (or, without an entry, the item default) already says.
 function Layout.EqualsBase(id, key, value, presetKey)
     local preset = Layout.presets[presetKey]

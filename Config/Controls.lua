@@ -418,6 +418,7 @@ end
 function Control:Release()
     self:Cancel()
     self.def, self.pending = nil, nil
+    self:SetHint(false)
     self.frame:Hide()
     self.frame:ClearAllPoints()
     if self.hl then
@@ -436,6 +437,7 @@ function Control:Bind(def)
     self.def, self.pending, self.hiddenNow = def, nil, false
     self.adjustable = Controls.CanAdjust(def)
     self.layoutBound = def.path ~= nil and DB.Adjust.Denied(def.path)
+    self:SetHint(false)
     if self.link then
         -- a reused row loses the link of its last setting
         self.linkOn = def.link ~= nil
@@ -511,6 +513,14 @@ function Controls.PlaceLabel(c)
         end
         label:SetPoint("LEFT", frame, "LEFT", left, 0)
         label:SetPoint("RIGHT", note, "LEFT", -8, 0)
+        if c.hintOn then
+            -- the hint of a row with `layoutItem` stands left of the note, the label ends before it
+            c.hintLink.frame:ClearAllPoints()
+            c.hintLink.frame:SetPoint("RIGHT", note, "LEFT", -8, 0)
+            c.hintText:ClearAllPoints()
+            c.hintText:SetPoint("RIGHT", c.hintLink.frame, "LEFT", -4, 0)
+            label:SetPoint("RIGHT", c.hintText, "LEFT", -8, 0)
+        end
     else
         if c.linkOn then
             link.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -reach, -PAD + 4)
@@ -520,8 +530,68 @@ function Controls.PlaceLabel(c)
         end
         label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
         label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
+        if c.hintOn then
+            c.hintLink.frame:ClearAllPoints()
+            c.hintLink.frame:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 4)
+            c.hintText:ClearAllPoints()
+            c.hintText:SetPoint("TOPRIGHT", c.hintLink.frame, "TOPLEFT", -4, -4)
+            label:SetPoint("TOPRIGHT", c.hintText, "TOPLEFT", -8, 0)
+        end
     end
 end
+
+-- The hint of a row with `layoutItem` ------------------------------------------------------------------------------------------
+
+-- Shows or hides the hint "Hidden in the active layout. Show" on the label line of the row (built when first needed).
+function Control:SetHint(on)
+    on = on == true
+    if on == (self.hintOn == true) then
+        return
+    end
+    self.hintOn = on
+    if on and not self.hintText then
+        self.hintText = Controls.Text(self, self.frame, "body", "small", "muted")
+        self.hintText:SetJustifyH("RIGHT")
+        self.hintText:SetWordWrap(false)
+        self.hintLink = Controls.Link(self.frame, function()
+            local id = self.def and self.def.layoutItem
+            if id and ns.Layout then
+                ns.Layout.Show(id)
+            end
+            self:UpdateHint()
+        end)
+    end
+    if on then
+        self.hintText:SetText(L("Im aktiven Layout ausgeblendet.", "Hidden in the active layout."))
+        self.hintLink:Set(L("Einblenden", "Show"))
+    end
+    if self.hintText then
+        self.hintText:SetShown(on)
+        self.hintLink.frame:SetShown(on)
+        self.hintLink.focused = false
+    end
+    if self.link then
+        Controls.PlaceLabel(self)
+    end
+end
+
+-- On while the row is on and its layout item is hidden in the active layout. What the row shows counts (a lane, the profile).
+function Control:UpdateHint()
+    local def = self.def
+    local id = def and def.layoutItem
+    local Layout = ns.Layout
+    self:SetHint(id ~= nil and Layout ~= nil and not self.hiddenNow and Controls.Read(def) == true and Layout.IsHidden(id))
+end
+
+-- The layout changed (edited, another layout, role or situation): the rows on show look again.
+E.On("ZUI_LAYOUT_CHANGED", function()
+    for i = 1, #Controls.all do
+        local c = Controls.all[i]
+        if c.def and c.def.layoutItem and c.frame:IsShown() then
+            c:UpdateHint()
+        end
+    end
+end, "config")
 
 -- The room a row keeps at its right edge for control, reset symbol and padding (the zone frame, without "Default: ...").
 function Controls.RowZone(c)
@@ -568,6 +638,7 @@ function Control:Refresh()
         self.desc:SetText(desc or "")
         self:SetCompact(desc == nil or desc == "")
         self:UpdateNote()
+        self:UpdateHint()
         self.frame:SetAlpha(self.disabled and 0.5 or 1)
     end
     if cls.refresh then

@@ -24,7 +24,7 @@ Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "
 
 Schema.Add("cooldowns.procs", {
     { type = "header", label = L("Hinweisreihe", "Alert row") },
-    { type = "toggle", path = "modules.cooldowns.procs.enabled",
+    { type = "toggle", path = "modules.cooldowns.procs.enabled", layoutItem = "procs",
         label = L("Hinweisreihe verwenden", "Use the alert row") },
     { type = "slider", path = "modules.cooldowns.procs.size", min = 24, max = 96, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
@@ -44,7 +44,7 @@ local function groupControls(n)
     local base = "modules.cooldowns.groups." .. CD.KEY[n] .. "."
     return {
         { type = "header", label = L("Gruppe", "Group") },
-        { type = "toggle", path = base .. "enabled",
+        { type = "toggle", path = base .. "enabled", layoutItem = "cooldowns" .. n,
             label = L("Gruppe verwenden", "Use this group") },
         { type = "input", more = true, path = base .. "title", maxLength = 24,
             label = L("Name", "Name"),

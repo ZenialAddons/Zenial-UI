@@ -39,9 +39,9 @@ local function rowSpecs()
     for n = 1, 4 do
         local base = "modules.cooldowns.groups." .. n .. "."
         out[#out + 1] = { id = "group" .. n, module = "cooldowns", on = base .. "enabled", visibility = base .. "visibility",
-            title = function() return groupTitle(n) end }
+            layoutItem = "cooldowns" .. n, title = function() return groupTitle(n) end }
     end
-    out[#out + 1] = { id = "procs", module = "cooldowns", on = "modules.cooldowns.procs.enabled",
+    out[#out + 1] = { id = "procs", module = "cooldowns", on = "modules.cooldowns.procs.enabled", layoutItem = "procs",
         visibility = "modules.cooldowns.procs.visibility", title = function() return L("Hinweisreihe", "Alert row") end }
     -- the page of the forecast is a page of its own, the schema does not list its settings
     out[#out + 1] = { id = "dots", module = "dots", page = "dots", on = "modules.dots.target",
@@ -111,6 +111,7 @@ function Row:Set(spec)
                 DB.Set(path, value)
             end,
             protected = schemaDef and schemaDef.protected or nil, reload = schemaDef and schemaDef.reload or nil,
+            layoutItem = spec.layoutItem, -- the hint "Hidden in the active layout" (Controls.lua)
             disabled = off and function() return true end or nil })
         c.frame:ClearAllPoints()
         c.frame:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)

@@ -234,6 +234,9 @@ local function controls(unit)
             local ctl = { type = s.type, more = s.more, path = ROOT .. unit .. "." .. s.key, label = s.label,
                 desc = (unit == "boss" and s.descBoss) or s.desc, protected = s.protected, alpha = s.alpha,
                 step = s.step, unit = s.unit, format = s.format, values = s.values, min = s.min, max = s.max }
+            if s.key == "enabled" then
+                ctl.layoutItem = unit
+            end
             if s.hidden then
                 local fn = s.hidden
                 ctl.hidden = function() return fn(unit) end

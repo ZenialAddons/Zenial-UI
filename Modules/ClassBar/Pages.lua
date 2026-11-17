@@ -43,7 +43,7 @@ add({
 })
 
 add(section("combo", {
-    { type = "toggle", path = "modules.classbar.combo.enabled",
+    { type = "toggle", path = "modules.classbar.combo.enabled", layoutItem = "classbar",
         label = L("Combopunkte anzeigen", "Show combo points") },
     { type = "slider", path = "modules.classbar.combo.width", min = 40, max = 400, step = 1, unit = "px",
         label = L("Breite", "Width") },
@@ -54,7 +54,7 @@ add(section("combo", {
 }))
 
 add(section("totems", {
-    { type = "toggle", path = "modules.classbar.totems.enabled",
+    { type = "toggle", path = "modules.classbar.totems.enabled", layoutItem = "classbar",
         label = L("Totems anzeigen", "Show totems") },
     { type = "slider", path = "modules.classbar.totems.size", min = 16, max = 64, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
@@ -73,7 +73,7 @@ add(section("totems", {
 }))
 
 add(section("mana", {
-    { type = "toggle", path = "modules.classbar.mana.enabled",
+    { type = "toggle", path = "modules.classbar.mana.enabled", layoutItem = "classbar",
         label = L("Zusatz-Mana anzeigen", "Show extra mana"),
         desc = L("Zeigt in Katzen- und Bärengestalt eine schmale Manaleiste an.",
             "Shows a slim mana bar while you are in cat or bear form.") },
@@ -84,13 +84,13 @@ add(section("mana", {
 }))
 
 add(section("happiness", {
-    { type = "toggle", path = "modules.classbar.happiness.enabled",
+    { type = "toggle", path = "modules.classbar.happiness.enabled", layoutItem = "classbar",
         label = L("Zufriedenheit anzeigen", "Show happiness"),
         desc = L("Zeigt eine Markierung neben dem Begleiterframe.", "Shows a marker next to the pet frame.") },
 }))
 
 add(section("shards", {
-    { type = "toggle", path = "modules.classbar.shards.enabled",
+    { type = "toggle", path = "modules.classbar.shards.enabled", layoutItem = "classbar",
         label = L("Seelensplitter anzeigen", "Show soul shards"), },
 }))
 

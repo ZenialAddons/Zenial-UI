@@ -26,7 +26,7 @@ local function section(key, hidden, controls)
         ctl.hidden = hidden
         out[#out + 1] = ctl
     end
-    add({ type = "toggle", path = base .. "enabled",
+    add({ type = "toggle", path = base .. "enabled", layoutItem = ({ xp = "xpbar", rep = "repbar", pet = "petxpbar" })[key],
         label = L("Leiste anzeigen", "Show bar") })
     add({ type = "select", more = true, path = base .. "visibility",
         label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) })

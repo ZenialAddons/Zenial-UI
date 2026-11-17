@@ -60,6 +60,11 @@ local function validate(ctl, where, allowFunction)
             error(where .. ": " .. kind .. " " .. name .. " link path must be a string", 3)
         end
     end
+    -- layoutItem = id of the layout item of the element the row switches on: the row says so while it is on and the
+    -- item is hidden in the active layout (Controls.lua). Part of the row, no setting of its own.
+    if ctl.layoutItem ~= nil and (type(ctl.layoutItem) ~= "string" or ctl.layoutItem == "") then
+        error(where .. ": " .. kind .. " " .. name .. " layoutItem must be a string", 3)
+    end
     if kind == "slider" then
         if type(ctl.min) ~= "number" or type(ctl.max) ~= "number" or ctl.min >= ctl.max then
             error(where .. ": slider " .. name .. " needs min < max", 3)

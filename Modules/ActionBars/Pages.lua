@@ -27,7 +27,7 @@ local function barControls(n)
     local base = "modules.actionbars.bar" .. n .. "."
     return {
         { type = "header", label = L("Leiste", "Bar") },
-        { type = "toggle", path = base .. "enabled", protected = true,
+        { type = "toggle", path = base .. "enabled", protected = true, layoutItem = "actionbar" .. n,
             label = L("Leiste verwenden", "Use this bar"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
@@ -78,7 +78,7 @@ local function specialControls(key)
     local base = "modules.actionbars." .. key .. "."
     return {
         { type = "header", label = L("Leiste", "Bar") },
-        { type = "toggle", path = base .. "enabled", protected = true,
+        { type = "toggle", path = base .. "enabled", protected = true, layoutItem = key,
             label = L("Leiste verwenden", "Use this bar"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
@@ -138,7 +138,7 @@ local function microControls()
     local base = "modules.actionbars.micromenu."
     return {
         { type = "header", label = L("Mikromenü", "Micro menu") },
-        { type = "toggle", path = base .. "enabled", protected = true, reload = true,
+        { type = "toggle", path = base .. "enabled", protected = true, reload = true, layoutItem = "micromenu",
             label = L("Eigenes Mikromenü verwenden", "Use own micro menu"),
             desc = L("Macht das Mikromenü im Layout-Editor verschiebbar.", "Makes the micro menu movable in the layout editor.") },
         -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
@@ -160,7 +160,7 @@ local function bagControls()
     local base = "modules.actionbars.bagbar."
     return {
         { type = "header", label = L("Taschenleiste", "Bag bar") },
-        { type = "toggle", path = base .. "enabled", protected = true, reload = true,
+        { type = "toggle", path = base .. "enabled", protected = true, reload = true, layoutItem = "bagbar",
             label = L("Eigene Taschenleiste verwenden", "Use own bag bar") },
         { type = "select", path = base .. "buttons", protected = true,
             label = L("Aufbau", "Layout"),
