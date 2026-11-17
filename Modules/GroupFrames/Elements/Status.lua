@@ -113,9 +113,9 @@ local function placeCentre(frame, withWord)
     if mode == "word" then
         tex:SetPoint("RIGHT", frame.zuiWord, "LEFT", -2, 0)
     elseif mode == "bottom" then
-        tex:SetPoint("BOTTOM", frame.zuiHealth, "BOTTOM", frame.zuiMarkInset and frame.zuiMarkInset / 2 or 0, 2)
+        tex:SetPoint("BOTTOM", frame.zuiHealth, "BOTTOM", frame.zuiMarkShift or 0, 2)
     else
-        tex:SetPoint("CENTER", frame.zuiHealth, "CENTER", frame.zuiMarkInset and frame.zuiMarkInset / 2 or 0, 0)
+        tex:SetPoint("CENTER", frame.zuiHealth, "CENTER", frame.zuiMarkShift or 0, 0)
     end
 end
 
@@ -323,7 +323,7 @@ UF.Element("groupstatus", {
 
     Layout = function(frame)
         local word, hb = frame.zuiWord, frame.zuiHealth
-        local shift = (frame.zuiMarkInset or 0) / 2
+        local shift = frame.zuiMarkShift or 0
         word:ClearAllPoints()
         if frame.zuiTwoLine then
             word:SetPoint("BOTTOM", hb, "BOTTOM", shift, 2)

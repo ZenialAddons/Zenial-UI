@@ -182,7 +182,7 @@ UF.Element("grouptext", {
         local geo, hb = frame.zuiGeo, frame.zuiHealth
         local inset = frame.zuiMarkInset or 0
         local width = math.max(geo.barWidth - inset - 6, 16)
-        local shift = inset / 2
+        local shift = frame.zuiMarkShift or 0
         local main, sub = frame.zuiMain, frame.zuiSub
         local _, size = main:GetFont()
         frame.zuiNameChars = math.max(3, floor(width / ((type(size) == "number" and size > 0 and size or 11) * GLYPH)))

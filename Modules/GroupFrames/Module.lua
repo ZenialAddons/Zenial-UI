@@ -176,6 +176,9 @@ local PROTECTED = { width = true, height = true, spacing = true, orientation = t
     groupGrowth = true, sort = true, sizes = true, layoutMode = true, hideEmptyGroups = true, memberTarget = true,
     memberCast = true }
 local PARTY_WIDE = { showPlayer = true, showSolo = true, useRaidStyle = true }
+-- The places of the role icon, the raid marker and the debuff row: child regions only, but a move of the icons waits for the end
+-- of combat like the other changes of the arrangement.
+local SLOT_SETTING = { rolePosition = true, raidTargetPosition = true }
 
 function M:OnSettings(path)
     -- the clock of the member targets follows the settings at once, in combat too (it touches nothing protected)
@@ -212,6 +215,16 @@ function M:OnSettings(path)
         return
     end
     local head = string.match(rest, "^([^%.]+)")
+    if SLOT_SETTING[head] or rest == "debuffs.position" then
+        if C.inCombat() then
+            E.AfterCombat("zui_gf_slots_" .. kind, function()
+                restyle(kind)
+            end)
+        else
+            restyle(kind)
+        end
+        return
+    end
     if head == "enabled" then
         applyEnabled(kind)
     elseif PROTECTED[head] then

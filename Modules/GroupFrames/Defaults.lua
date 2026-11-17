@@ -41,9 +41,12 @@ local function kind(over)
         power = { mode = "healers", height = 3 },
         range = { enabled = true, alpha = 0.45 },
         role = true, leader = true, raidTarget = true, threat = true, targetHighlight = true,
+        -- where the role icon, the raid marker and the debuff row sit: topleft, topright, bottomleft, bottomright; the
+        -- raid marker also "top" (on the top edge)
+        rolePosition = "topleft", raidTargetPosition = "top",
         readyCheck = true, resurrect = true, summon = true,
         dispel = { enabled = true, size = 18 },
-        debuffs = { enabled = true, max = 3, size = 14 },
+        debuffs = { enabled = true, max = 3, size = 14, position = "bottomleft" },
         ownBuffs = { enabled = true, max = 3, size = 12 },
         healPrediction = true, lowHealth = true,
     }, over or {})

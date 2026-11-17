@@ -9,8 +9,10 @@ local pcall, type = pcall, type
 -- indicators, each switched off on its own; the client filters (native filter strings), the display limits the
 -- number by the performance profile (kind = "group"):
 --   dispel    one larger icon at the centre right with a border by dispel type, harmful auras the player can dispel
---   debuffs   small icons at the bottom left, harmful auras relevant for raids
+--   debuffs   small icons in a corner (settings debuffs.position, the bottom left by default), harmful auras relevant for
+--             raids; the row grows from its corner towards the middle
 --   ownBuffs  small icons at the top right, the player's own helpful auras (healing effects) relevant for raids
+-- The places in a corner are shared with the role icon and the markers (GF.IconSlots in Elements/Marks.lua).
 -- Without ns.Auras nothing is created. A frame that gets its unit in combat (a new raid member) gets its indicators
 -- after combat: creating the displays is not a job for a lockdown.
 
@@ -21,6 +23,8 @@ local FILTER = {
     ownBuffs = "HELPFUL|PLAYER|RAID",
 }
 local PREVIEW_UNIT = "preview" -- a token no event ever carries: preview displays never read real auras
+-- the growth of a row that starts in a corner: along the bar towards the middle, then away from the edge
+local CORNER_GROWTH = { topleft = "RIGHT_DOWN", topright = "LEFT_DOWN", bottomleft = "RIGHT_UP", bottomright = "LEFT_UP" }
 
 local function available()
     local Auras = ns.Auras
@@ -36,7 +40,7 @@ local function specFor(frame, which)
     end
     local border = which == "debuffs"
     return { filter = FILTER[which], max = cfg.max, size = cfg.size, spacing = 2, perRow = cfg.max,
-        growth = which == "debuffs" and "RIGHT_UP" or "LEFT_DOWN", showDuration = true, showTime = false,
+        growth = which == "debuffs" and (CORNER_GROWTH[cfg.position] or "RIGHT_UP") or "LEFT_DOWN", showDuration = true, showTime = false,
         showStacks = true, dispelBorder = border, tooltips = false, kind = "group" }
 end
 
@@ -48,10 +52,10 @@ local function place(frame, which)
     local gs, powerH = frame.zuiGS, frame.zuiGeo.powerH or 0
     if which == "dispel" then
         d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - gs.dispel.size) / 2, 2))
-    elseif which == "debuffs" then
-        d:SetAnchor(frame, "BOTTOMLEFT", 3, 3 + (powerH > 0 and powerH + 1 or 0))
     else
-        d:SetAnchor(frame, "TOPRIGHT", -3, -3)
+        local s = GF.IconSlots(frame)[which]
+        local info = GF.CORNER[s.corner]
+        d:SetAnchor(frame, info[1], info[2] * s.x, info[3] < 0 and -3 or 3 + (powerH > 0 and powerH + 1 or 0))
     end
 end
 

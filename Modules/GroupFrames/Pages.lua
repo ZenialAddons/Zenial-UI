@@ -35,6 +35,86 @@ local function size(path, kindLabel, min, max)
         label = kindLabel[1], desc = kindLabel[2] }
 end
 
+-- The size slider of the raid: not a setting of its own but the six sizes (three brackets, width and height) together, as a
+-- percentage of their defaults. It shows the setting of the profile (never an adjustment in force) and, when the six do not
+-- follow one ratio, the ratio of the width of the middle bracket with a note.
+local SIZE_STEP, SIZE_MIN, SIZE_MAX = 5, 50, 150
+local SIZE_LIMITS = { width = { 40, 240 }, height = { 16, 120 } }
+
+local function sizeValue(bracket, dim, percent)
+    local value = math.floor(GF.defaults.raid.sizes[bracket][dim] * percent / 100 + 0.5)
+    return math.max(SIZE_LIMITS[dim][1], math.min(SIZE_LIMITS[dim][2], value))
+end
+
+local function sizePath(bracket, dim)
+    return ROOT .. "raid.sizes." .. bracket .. "." .. dim
+end
+
+-- the percentage the six sizes follow, or nil
+local function commonSize()
+    for percent = SIZE_MIN, SIZE_MAX, SIZE_STEP do
+        local same = true
+        for _, bracket in ipairs(GF.BRACKETS) do
+            for _, dim in ipairs({ "width", "height" }) do
+                same = same and ns.Controls.Value(sizePath(bracket, dim)) == sizeValue(bracket, dim, percent)
+            end
+        end
+        if same then
+            return percent
+        end
+    end
+end
+
+local function sizeRatio()
+    local common = commonSize()
+    if common then
+        return common, true
+    end
+    local width = ns.Controls.Value(sizePath("medium", "width"))
+    local percent = math.floor(width / GF.defaults.raid.sizes.medium.width * 100 / SIZE_STEP + 0.5) * SIZE_STEP
+    return math.max(SIZE_MIN, math.min(SIZE_MAX, percent)), false
+end
+
+local function sizeRow()
+    local text = L("Stellt alle drei Raidgrößen gemeinsam ein. Die einzelnen Maße stehen unter „Mehr Optionen“.",
+        "Sets all three raid sizes together. The single values are under \"More options\".")
+    local note = L("Einzelne Maße weichen ab.", "Single values differ.")
+    return { type = "slider", min = SIZE_MIN, max = SIZE_MAX, step = SIZE_STEP, unit = "%", protected = true,
+        label = L("Größe", "Size"),
+        desc = function()
+            local _, shared = sizeRatio()
+            return shared and text or (text .. " " .. note)
+        end,
+        watch = ROOT .. "raid.sizes",
+        get = function()
+            return (sizeRatio())
+        end,
+        set = function(percent)
+            for _, bracket in ipairs(GF.BRACKETS) do
+                for _, dim in ipairs({ "width", "height" }) do
+                    ns.DB.Set(sizePath(bracket, dim), sizeValue(bracket, dim, percent))
+                end
+            end
+        end,
+        isDefault = function()
+            for _, bracket in ipairs(GF.BRACKETS) do
+                for _, dim in ipairs({ "width", "height" }) do
+                    if not ns.DB.IsDefault(sizePath(bracket, dim)) then
+                        return false
+                    end
+                end
+            end
+            return true
+        end,
+        reset = function()
+            for _, bracket in ipairs(GF.BRACKETS) do
+                for _, dim in ipairs({ "width", "height" }) do
+                    ns.DB.Reset(sizePath(bracket, dim))
+                end
+            end
+        end }
+end
+
 -- Size and arrangement ------------------------------------------------------------------------------------------------
 
 local function arrangement(kind)
@@ -73,13 +153,12 @@ local function arrangement(kind)
                     "Applies with up to 40 players.") },
             },
         }
+        -- the size slider is the main option; the six single sizes sit behind "More options"
+        out[#out + 1] = sizeRow()
         for _, bracket in ipairs(GF.BRACKETS) do
             out[#out + 1] = size(base .. "sizes." .. bracket .. ".width", TEXT[bracket][1], 40, 240)
             out[#out + 1] = size(base .. "sizes." .. bracket .. ".height", TEXT[bracket][2], 16, 120)
-            -- the size of the middle bracket is the main option; the other two sit behind "More options"
-            if bracket ~= "medium" then
-                out[#out - 1].more, out[#out].more = true, true
-            end
+            out[#out - 1].more, out[#out].more = true, true
         end
     end
     out[#out + 1] = { type = "slider", more = true, path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
@@ -147,6 +226,23 @@ local function arrangement(kind)
     return out
 end
 
+-- Places of the icons -------------------------------------------------------------------------------------------------------
+
+local CORNERS = {
+    { "topleft", L("Oben links", "Top left") }, { "topright", L("Oben rechts", "Top right") },
+    { "bottomleft", L("Unten links", "Bottom left") }, { "bottomright", L("Unten rechts", "Bottom right") },
+}
+local MARKER_PLACES = { { "top", L("Oben", "Top") }, CORNERS[1], CORNERS[2], CORNERS[3], CORNERS[4] }
+local SHARED_CORNER = L("Symbole in derselben Ecke stehen nebeneinander.", "Icons in the same corner sit side by side.")
+
+-- A row for the place of a symbol: only while its switch is on.
+local function place(path, switch, values, label, desc)
+    return { type = "select", more = true, path = path, protected = true, values = values, label = label, desc = desc,
+        disabled = function()
+            return ns.Controls.Value(switch) ~= true
+        end }
+end
+
 -- Display --------------------------------------------------------------------------------------------------------------
 
 local function display(kind)
@@ -194,10 +290,14 @@ local function display(kind)
         { type = "header", label = L("Symbole und Hervorhebungen", "Icons and highlights") },
         { type = "toggle", more = true, path = base .. "role",
             label = L("Rollensymbol", "Role icon") },
+        place(base .. "rolePosition", base .. "role", CORNERS, L("Platz des Rollensymbols", "Role icon position"),
+            SHARED_CORNER),
         { type = "toggle", more = true, path = base .. "leader",
             label = L("Anführer und Assistenten", "Leader and assistants") },
         { type = "toggle", more = true, path = base .. "raidTarget",
             label = L("Zielmarkierung", "Raid marker") },
+        place(base .. "raidTargetPosition", base .. "raidTarget", MARKER_PLACES,
+            L("Platz der Zielmarkierung", "Raid marker position")),
         { type = "toggle", more = true, path = base .. "threat",
             label = L("Bedrohungsrahmen", "Threat outline") },
         { type = "toggle", more = true, path = base .. "targetHighlight",
@@ -226,6 +326,9 @@ local function auras(kind)
             label = L("Debuffs", "Debuffs"),
             desc = L("Zeigt nur Debuffs, die für den Raid wichtig sind.",
                 "Shows only debuffs that matter for the raid.") },
+        place(base .. "debuffs.position", base .. "debuffs.enabled", CORNERS,
+            L("Platz der Debuffs", "Debuff position"),
+            L("Die Reihe wächst von der Ecke zur Mitte.", "The row grows from the corner towards the middle.")),
         { type = "slider", more = true, path = base .. "debuffs.max", min = 1, max = 6, step = 1,
             label = L("Anzahl der Debuffs", "Number of debuffs"),
             desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",

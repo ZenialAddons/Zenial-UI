@@ -103,6 +103,145 @@ local function readableTrue(value)
     return not secret(value) and value == true
 end
 
+-- Places of the icons ---------------------------------------------------------------------------------------------------------
+
+-- The role icon, the raid marker and the debuff row each choose a corner (rolePosition, raidTargetPosition, debuffs.position);
+-- the raid marker may also stay on the top edge ("top"). The leader marker (top left) and the own effects (top right) are fixed.
+-- Symbols of one corner stand side by side, from the edge towards the middle, in this order:
+--   top left      role icon, leader marker, raid marker, debuffs
+--   top right     own effects, role icon, raid marker, debuffs
+--   bottom        role icon, raid marker, debuffs
+-- A fixed symbol keeps its place; a chosen one steps inward. The dispellable debuff sits at the right edge: a chosen symbol of a
+-- right corner that would touch it moves inward too. Computed when a frame is styled or laid out, never per event.
+local CORNER = {
+    topleft = { "TOPLEFT", 1, -1 }, topright = { "TOPRIGHT", -1, -1 },
+    bottomleft = { "BOTTOMLEFT", 1, 1 }, bottomright = { "BOTTOMRIGHT", -1, 1 },
+}
+GF.CORNER = CORNER
+GF.CORNERS = { "topleft", "topright", "bottomleft", "bottomright" }
+local STACK = {
+    topleft = { "role", "leader", "raidTarget", "debuffs" },
+    topright = { "ownBuffs", "role", "raidTarget", "debuffs" },
+    bottomleft = { "role", "raidTarget", "debuffs" },
+    bottomright = { "role", "raidTarget", "debuffs" },
+}
+local FIXED = { leader = true, ownBuffs = true }
+
+-- what each symbol is right now: switched on, its corner (nil: not in a corner), the room it takes, and whether it is an icon
+-- on the health bar (with a plate) or an aura row; reused, one fill per call
+local ITEM = { role = {}, leader = {}, raidTarget = {}, debuffs = {}, ownBuffs = {} }
+local SUM = { topleft = 0, topright = 0, bottomleft = 0, bottomright = 0 }
+
+local function raidSize(frame)
+    return math.min(14, math.max(10, math.floor(frame.zuiH * 0.34)))
+end
+
+local function rowWidth(frame, which, cfg)
+    local d = frame.zuiAura and frame.zuiAura[which]
+    if d and d.width then
+        return d.width
+    end
+    return cfg.max * cfg.size + (cfg.max - 1) * 2
+end
+
+local function fill(frame)
+    local gs, size = frame.zuiGS, iconSize(frame)
+    local it = ITEM.role
+    it.on, it.w, it.h, it.icon = gs.role == true, size + 2 * PLATE_PAD, size, true
+    it.corner = CORNER[gs.rolePosition] and gs.rolePosition or "topleft"
+    it = ITEM.leader
+    it.on, it.w, it.h, it.icon, it.corner = gs.leader == true, size + 2 * PLATE_PAD, size, true, "topleft"
+    it = ITEM.raidTarget
+    local rs = raidSize(frame)
+    it.on, it.w, it.h, it.icon = gs.raidTarget == true, rs, rs, true
+    it.corner = CORNER[gs.raidTargetPosition] and gs.raidTargetPosition or nil
+    it = ITEM.debuffs
+    it.on, it.w, it.h, it.icon = gs.debuffs.enabled == true, rowWidth(frame, "debuffs", gs.debuffs), gs.debuffs.size, false
+    it.corner = CORNER[gs.debuffs.position] and gs.debuffs.position or "bottomleft"
+    it = ITEM.ownBuffs
+    it.on, it.w, it.h, it.icon, it.corner = gs.ownBuffs.enabled == true, rowWidth(frame, "ownBuffs", gs.ownBuffs),
+        gs.ownBuffs.size, false, "topright"
+end
+
+-- The room the icons take at the left and at the right edge (the text gives way): the widest of the two corners of a side,
+-- each with one more gap after the last icon; 0 when nothing stands there. Aura rows do not count.
+function GF.MarkInsets(frame)
+    fill(frame)
+    for corner in pairs(SUM) do
+        SUM[corner] = 0
+    end
+    for _, it in pairs(ITEM) do
+        if it.on and it.icon and it.corner then
+            SUM[it.corner] = SUM[it.corner] + it.w + ICON_GAP
+        end
+    end
+    local left = math.max(SUM.topleft, SUM.bottomleft)
+    local right = math.max(SUM.topright, SUM.bottomright)
+    return left > 0 and left + ICON_GAP or 0, right > 0 and right + ICON_GAP or 0
+end
+
+-- The places of every symbol of this frame: frame.zuiSlot[id] = { corner, x }, x the distance of the symbol's near edge from the
+-- edge of the frame (an icon sits on the health bar: its edge is inside the bar). A symbol that is off still gets the place it
+-- would take, without using room.
+function GF.IconSlots(frame)
+    fill(frame)
+    local slot = frame.zuiSlot
+    if not slot then
+        slot = { role = {}, leader = {}, raidTarget = {}, debuffs = {}, ownBuffs = {} }
+        frame.zuiSlot = slot
+    end
+    local gs, geo = frame.zuiGS, frame.zuiGeo
+    local dispel = gs.dispel
+    local dSize = dispel.size
+    local dOn = dispel.enabled == true
+    local dTop = math.max((frame.zuiH - dSize) / 2, 2)
+    local dReach = 3 + dSize + ICON_GAP
+    local bottom = 3 + (geo.bottom or 0) + ((geo.powerH or 0) > 0 and geo.powerH + 1 or 0)
+    for c = 1, #GF.CORNERS do
+        local corner = GF.CORNERS[c]
+        local info = CORNER[corner]
+        local right, top = info[2] < 0, info[3] < 0
+        local side = right and (geo.barRight or 0) or (geo.barLeft or 0)
+        local list, cursor = STACK[corner], nil
+        for i = 1, #list do
+            local id = list[i]
+            local it = ITEM[id]
+            if it.corner == corner then
+                local x = cursor or (it.icon and side + 2 + PLATE_PAD or 3)
+                if right and dOn and it.on and not FIXED[id] then
+                    -- does the symbol stand at the height of the dispellable debuff? then it keeps clear of it
+                    local lo = top and 0 or frame.zuiH - bottom - it.h - 1
+                    local hi = top and (geo.top or 0) + 3 + it.h + 1 or frame.zuiH
+                    local reach = dReach + (it.icon and PLATE_PAD or 0)
+                    if lo < dTop + dSize and hi > dTop and x < reach then
+                        x = reach
+                    end
+                end
+                local s = slot[id]
+                s.corner, s.x = corner, x
+                if it.on then
+                    cursor = x + it.w + ICON_GAP + (it.icon and 0 or PLATE_PAD)
+                end
+            end
+        end
+    end
+    for id, it in pairs(ITEM) do
+        if not it.corner then
+            slot[id].corner, slot[id].x = nil, nil
+        end
+    end
+    return slot
+end
+
+-- An icon of the health bar at its place: from the corner of the bar, inward by the distance of the slot.
+local function placeIcon(region, frame, s)
+    local info, geo = CORNER[s.corner], frame.zuiGeo
+    local side = info[2] > 0 and geo.barLeft or geo.barRight
+    region:ClearAllPoints()
+    region:SetPoint(info[1], frame.zuiHealth, info[1], info[2] * (s.x - side), info[3] * (2 + PLATE_PAD))
+end
+
+
 local function showLeader(frame, which)
     if which == frame.zuiLeaderShown then
         return
@@ -146,17 +285,11 @@ UF.Element("groupmarks", {
         frame.zuiRolePlate = plate(frame)
     end,
 
-    -- the width the text area gives up on the left for the icons that may show there
+    -- the width the text area gives up at the sides for the icons that may show there; the text moves by the shift
     Style = function(frame)
         local gs, size = frame.zuiGS, iconSize(frame)
-        local inset = 0
-        if gs.role then
-            inset = inset + size + ICON_GAP + 2 * PLATE_PAD
-        end
-        if gs.leader then
-            inset = inset + size + ICON_GAP + 2 * PLATE_PAD
-        end
-        frame.zuiMarkInset = inset > 0 and inset + ICON_GAP or 0
+        local left, right = GF.MarkInsets(frame)
+        frame.zuiMarkInset, frame.zuiMarkShift = left + right, (left - right) / 2
         frame.zuiLeader:SetSize(size, size)
         paintPlate(frame.zuiLeaderPlate)
         paintPlate(frame.zuiRolePlate)
@@ -174,29 +307,29 @@ UF.Element("groupmarks", {
         end
     end,
 
-    -- role icon and leader marker side by side in the top left corner; the raid marker straddles the top edge
+    -- role icon, leader marker and raid marker at their places (see above); the raid marker may straddle the top edge
     Layout = function(frame)
-        local gs, hb, size = frame.zuiGS, frame.zuiHealth, iconSize(frame)
-        local x = 2 + PLATE_PAD
+        local size = iconSize(frame)
+        local slot = GF.IconSlots(frame)
         local role = frame.zuiRole
         if role then
-            role:ClearAllPoints()
             role:SetSize(size, size)
-            role:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2 - PLATE_PAD)
+            placeIcon(role, frame, slot.role)
             placePlate(frame.zuiRolePlate, role, size)
         end
-        if gs.role then
-            x = x + size + ICON_GAP + 2 * PLATE_PAD
-        end
-        frame.zuiLeader:ClearAllPoints()
-        frame.zuiLeader:SetPoint("TOPLEFT", hb, "TOPLEFT", x, -2 - PLATE_PAD)
+        frame.zuiLeader:SetSize(size, size)
+        placeIcon(frame.zuiLeader, frame, slot.leader)
         placePlate(frame.zuiLeaderPlate, frame.zuiLeader, size)
         local raid = frame.zuiRaid
         if raid then
-            local rs = math.min(14, math.max(10, math.floor(frame.zuiH * 0.34)))
-            raid:ClearAllPoints()
+            local rs = raidSize(frame)
             raid:SetSize(rs, rs)
-            raid:SetPoint("CENTER", frame, "TOP", 0, 0)
+            if slot.raidTarget.corner then
+                placeIcon(raid, frame, slot.raidTarget)
+            else
+                raid:ClearAllPoints()
+                raid:SetPoint("CENTER", frame, "TOP", 0, 0)
+            end
         end
     end,
 
