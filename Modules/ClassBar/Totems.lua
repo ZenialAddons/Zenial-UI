@@ -94,7 +94,9 @@ local function updateSlot(slot)
     return true
 end
 
--- changed: the client slot of PLAYER_TOTEM_UPDATE (a plain number); without it every slot is read.
+-- Every slot is read on every call, as Blizzard's own display does (TotemFrame.lua, TotemFrameMixin:Update): the
+-- event names one slot, and a totem that went without an event of its own would keep icon and timer until the next
+-- full pass. changed: the client slot of PLAYER_TOTEM_UPDATE (a plain number) or nil; it only serves the note below.
 function comp.update(changed)
     local slots, active = comp.slots, comp.slotActive
     if not slots or comp.previewing then
@@ -103,8 +105,13 @@ function comp.update(changed)
     local single = CBar.Number(changed)
     local any = false
     for i = 1, #slots do
-        if not single or slots[i].index == changed then
-            active[i] = updateSlot(slots[i])
+        local was = active[i]
+        active[i] = updateSlot(slots[i])
+        -- evidence for the diagnostics page, once per session: a totem was gone although the client announced
+        -- another slot (readable values only; a secret slot always counts as active)
+        if single and was and not active[i] and slots[i].index ~= changed and not comp.unannounced then
+            comp.unannounced = true
+            C.LogFailure("classbar.totem.unannounced", "slot " .. slots[i].index .. " empty, event for slot " .. changed)
         end
         any = any or active[i]
     end
