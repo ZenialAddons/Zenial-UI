@@ -36,10 +36,8 @@ add({
                 "There is no class display for your character's class.")
         end },
     { type = "header", label = L("Allgemein", "General"), hidden = function() return not CBar.AnyApplies() end },
-    { type = "toggle", path = "modules.classbar.hideOutOfCombat", hidden = function() return not CBar.AnyApplies() end,
-        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat"),
-        desc = L("Nur solange die Leiste nichts anzeigt, zum Beispiel bei null Combopunkten.",
-            "Only while the bar has nothing to show, for example with no combo points.") },
+    { type = "select", more = true, path = "modules.classbar.visibility", hidden = function() return not CBar.AnyApplies() end,
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { type = "toggle", more = true, path = "modules.classbar.background", hidden = function() return not CBar.AnyApplies() end,
         label = L("Hintergrund", "Background") },
 })
@@ -95,3 +93,6 @@ add(section("shards", {
     { type = "toggle", path = "modules.classbar.shards.enabled",
         label = L("Seelensplitter anzeigen", "Show soul shards"), },
 }))
+
+-- The choice also stands in the layout editor's side bar.
+ns.Visibility.RegisterPanel("classbar", "modules.classbar.visibility", { "always", "combat", "nocombat", "mouseover" }, "classbar")

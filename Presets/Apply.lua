@@ -36,7 +36,7 @@ Presets.ROLE_SETTINGS = {
     DAMAGER = {
         { "modules.unitframes.target.health.text", "current-percent" },
         { "modules.auras.target.ownFirst", true },                      -- own debuffs on the target first and large
-        { "modules.classbar.hideOutOfCombat", false },                  -- the class resource stays central
+        { "modules.classbar.visibility", "always" },                    -- the class resource stays central
         { "modules.cooldowns.procs.enabled", true },
         { "modules.nameplates.threat.role", "auto" },
         { "modules.groupframes.party.orientation", "vertical" },        -- the party frames as a column at the left

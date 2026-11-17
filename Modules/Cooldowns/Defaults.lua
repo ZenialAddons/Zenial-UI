@@ -29,13 +29,13 @@ CD.GROWTH = { "RIGHT", "LEFT", "DOWN", "UP" }
 local function group(enabled)
     return {
         enabled = enabled, title = "", mode = "all", size = 36, spacing = 4, perRow = 8, growth = "RIGHT",
-        showSwipe = true, showCountdown = true, desaturate = true, flashOnReady = true, hideOutOfCombat = false,
+        showSwipe = true, showCountdown = true, desaturate = true, flashOnReady = true, visibility = "always",
     }
 end
 
 CD.defaults = {
     groups = { ["1"] = group(true), ["2"] = group(true), ["3"] = group(false), ["4"] = group(false) },
-    procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, hideOutOfCombat = false },
+    procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always" },
 }
 
 DB.RegisterDefaults("modules.cooldowns", CD.defaults)

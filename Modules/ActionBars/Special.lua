@@ -45,12 +45,14 @@ local DRIVERS = {
     petbar = {
         always = PET .. " show; hide",
         combat = "[pet,combat] show; hide",
+        nocombat = "[pet,nocombat] show; hide",
         mouseover = PET .. " show; hide", -- the alpha does the hiding, a protected frame cannot follow the mouse
         hidden = "hide",
     },
     stancebar = {
         always = OTHER_BAR .. "show",
         combat = OTHER_BAR .. "[combat] show; hide",
+        nocombat = OTHER_BAR .. "[combat] hide; show",
         mouseover = OTHER_BAR .. "show",
         hidden = "hide",
     },

@@ -19,6 +19,7 @@ Core\DB.lua
 Core\Modules.lua
 Core\Situation.lua
 Core\Adjust.lua
+Core\Visibility.lua
 Core\Serialize.lua
 Core\ProbeChecks.lua
 Core\ProbeContext.lua

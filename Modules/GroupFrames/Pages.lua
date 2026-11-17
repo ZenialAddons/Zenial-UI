@@ -45,6 +45,8 @@ local function arrangement(kind)
                 or L("Raidframes verwenden", "Use the raid frames"),
             desc = L("Blizzards Frames kehren erst nach einem Neustart zurück.",
                 "Blizzard's frames only return after a restart.") },
+        { type = "select", more = true, path = base .. "visibility",
+            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
     }
     if kind == "party" then
@@ -281,4 +283,9 @@ for _, def in ipairs(PAGES) do
         end
     end
     Schema.Add(id, controls)
+end
+
+-- The choice also stands in the layout editor's side bar.
+for _, kind in ipairs(GF.KINDS) do
+    ns.Visibility.RegisterPanel(kind, ROOT .. kind .. ".visibility", { "always", "combat", "nocombat", "mouseover" }, "groupframes." .. kind)
 end

@@ -32,14 +32,7 @@ local function barControls(n)
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
-            label = L("Sichtbarkeit", "Visibility"),
-            values = {
-                { "always", L("Immer", "Always") },
-                { "combat", L("Nur im Kampf", "Only in combat") },
-                { "nocombat", L("Nur außerhalb des Kampfes", "Only out of combat") },
-                { "mouseover", L("Bei Mausberührung", "On mouse-over") },
-                { "hidden", L("Versteckt", "Hidden") },
-            } },
+            label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.VISIBILITY) },
         { type = "slider", more = true, path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Deckkraft", "Opacity") },
         { type = "slider", more = true, path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
@@ -90,13 +83,7 @@ local function specialControls(key)
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
-            label = L("Sichtbarkeit", "Visibility"),
-            values = {
-                { "always", L("Immer", "Always") },
-                { "combat", L("Nur im Kampf", "Only in combat") },
-                { "mouseover", L("Bei Mausberührung", "On mouse-over") },
-                { "hidden", L("Versteckt", "Hidden") },
-            } },
+            label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.SPECIAL_VISIBILITY) },
         { type = "slider", more = true, path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Deckkraft", "Opacity") },
         { type = "slider", more = true, path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
@@ -142,9 +129,9 @@ local function spacing(base, more)
         label = L("Abstand der Tasten", "Button spacing") }
 end
 
-local function mouseover(base, more)
-    return { type = "toggle", more = more, path = base .. "mouseover",
-        label = L("Nur bei Mausberührung zeigen", "Show only on mouse-over") }
+local function visibility(base)
+    return { type = "select", more = true, path = base .. "visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.EXTRA_VISIBILITY) }
 end
 
 local function microControls()
@@ -165,7 +152,7 @@ local function microControls()
             end },
         orientation(base),
         spacing(base),
-        mouseover(base),
+        visibility(base),
     }
 end
 
@@ -194,7 +181,7 @@ local function bagControls()
             end },
         orientation(base),
         spacing(base, true),
-        mouseover(base, true),
+        visibility(base),
 
         { type = "header", label = L("Inhalt", "Content") },
         { type = "toggle", more = true, path = base .. "freeSlots",
@@ -244,8 +231,12 @@ do
                 entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, 12),
                 entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
                 entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
+                ns.Visibility.PanelEntry(base .. "visibility", AB.VISIBILITY),
             }
         end, "actionbars.bar" .. n)
+    end
+    for _, key in ipairs({ "micromenu", "bagbar" }) do
+        ns.Visibility.RegisterPanel(key, "modules.actionbars." .. key .. ".visibility", AB.EXTRA_VISIBILITY, "actionbars." .. key)
     end
     for _, key in ipairs(AB.SPECIAL_KEYS) do
         local base = "modules.actionbars." .. key .. "."
@@ -254,6 +245,7 @@ do
                 entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, AB.SPECIAL[key].max),
                 entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
                 entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
+                ns.Visibility.PanelEntry(base .. "visibility", AB.SPECIAL_VISIBILITY),
             }
         end, "actionbars." .. key)
     end

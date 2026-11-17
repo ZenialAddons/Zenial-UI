@@ -59,6 +59,13 @@ local function create(n)
     content:SetAllPoints(g.holder)
     g.content = content
     groups[n] = g
+    ns.Visibility.Attach(g.id, {
+        frame = content, preview = function() return g.preview end,
+        read = function()
+            local own = CD.Cfg(n)
+            return own and own.visibility or "always"
+        end,
+    })
     return g
 end
 
@@ -93,17 +100,9 @@ local function place(g, cfg)
     end
 end
 
--- Alpha only: out of combat the group can fade out (never while it is being placed in the editor).
+-- Alpha only (ns.Visibility steers the content frame; never while the group is being placed in the editor).
 function CD.ApplyAlpha(g)
-    local cfg = CD.Cfg(g.n)
-    local alpha = 1
-    if cfg and cfg.hideOutOfCombat == true and not g.preview and not C.fighting() then
-        alpha = 0
-    end
-    if g.alpha ~= alpha then
-        g.alpha = alpha
-        g.content:SetAlpha(alpha)
-    end
+    ns.Visibility.Refresh(g.id)
 end
 
 -- Update ----------------------------------------------------------------------------------------------------------------
@@ -250,7 +249,7 @@ function CD.GroupSetting(n, key)
     if not g or not g.on then
         return
     end
-    if key == "hideOutOfCombat" then
+    if key == "visibility" then
         CD.ApplyAlpha(g)
     else
         CD.RebuildGroup(g)

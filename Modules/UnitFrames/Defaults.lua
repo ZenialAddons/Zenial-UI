@@ -85,6 +85,11 @@ UF.defaults = {
     }),
 }
 
+-- When the frame shows (ns.Visibility): everything but the boss frames.
+for _, name in ipairs({ "player", "target", "targettarget", "pet", "focus", "focustarget" }) do
+    UF.defaults[name].visibility = "always"
+end
+
 DB.RegisterDefaults("modules.unitframes", copy(UF.defaults))
 -- Elite, rare and boss units are marked on the frames of target, focus, their targets and the bosses (one switch).
 DB.RegisterDefaults("modules.unitframes.highlightElite", true)

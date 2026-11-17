@@ -52,6 +52,15 @@ local function ensure(cfg)
     local content = CreateFrame("Frame", nil, P.holder)
     content:SetAllPoints(P.holder)
     P.content = content
+    -- held hints are only asked for out of combat: the row stays visible while it has some
+    ns.Visibility.Attach("cooldowns.procs", {
+        frame = content, preview = function() return P.preview end,
+        keep = function() return #P.holds > 0 end,
+        read = function()
+            local own = CD.Procs()
+            return own and own.visibility or "always"
+        end,
+    })
 end
 
 -- Icons ------------------------------------------------------------------------------------------------------------------
@@ -361,18 +370,8 @@ function CD.ProcsReconcile()
 end
 
 function CD.ProcsAlpha()
-    local cfg = CD.Procs()
-    if not cfg or not P.content then
-        return
-    end
-    local alpha = 1
-    -- held hints are only asked for out of combat: the row stays visible while it has some
-    if cfg.hideOutOfCombat == true and not P.preview and not C.fighting() and #P.holds == 0 then
-        alpha = 0
-    end
-    if P.alpha ~= alpha then
-        P.alpha = alpha
-        P.content:SetAlpha(alpha)
+    if P.content then
+        ns.Visibility.Refresh("cooldowns.procs")
     end
 end
 

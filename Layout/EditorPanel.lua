@@ -248,7 +248,7 @@ local function build()
             Editor.SetScale(id, round(Geo.clampScale(item, n / 100) * 100) / 100, true)
         end
     end)
-    local hidden = newRow("hidden", L("Ausblenden", "Hide"))
+    local hidden = newRow("hidden", L("In diesem Layout ausblenden", "Hide in this layout"))
     hidden.widget = Kit.Switch(frame)
     hidden.frame = hidden.widget.frame
 
@@ -321,7 +321,7 @@ local function hideContent()
     takeButton.frame:Hide()
     resetButton.frame:Hide()
     if Panel.Settings then
-        Panel.Settings.Arrange(nil, 0)
+        Panel.Settings.Prepare(nil)
     end
 end
 
@@ -370,6 +370,9 @@ local function arrange(id, item, st)
     title:Show()
     message:Hide()
     local y = PAD + 24
+    if Panel.Settings then
+        Panel.Settings.Prepare(id)
+    end
     for _, section in ipairs(SECTIONS) do
         local list = {}
         for _, key in ipairs(section.keys) do
@@ -383,8 +386,12 @@ local function arrange(id, item, st)
                 list[#list + 1] = rows[key]
             end
         end
+        local choice = section.name == "visibility" and Panel.Settings and Panel.Settings.HasVisibility()
         if #list > 0 then
             y = heading(section.name, L(section.de, section.en), y)
+            if choice then
+                y = Panel.Settings.ArrangeVisibility(y)
+            end
             for _, r in ipairs(list) do
                 showRow(r, true, y)
                 y = y + ROW_H + GAP

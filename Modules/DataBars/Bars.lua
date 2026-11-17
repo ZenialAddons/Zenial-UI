@@ -242,13 +242,16 @@ function Bars.Create(key, onSize)
             DBars.OnBarUpdated(b)
         end
     end
+    local vid = "databars." .. key
     f:SetScript("OnEnter", function()
         b.hover = true
+        ns.Visibility.Hover(vid, true)
         Bars.Text(b)
         Bars.Tooltip(b)
     end)
     f:SetScript("OnLeave", function()
         b.hover = false
+        ns.Visibility.Hover(vid, false)
         Bars.Text(b)
         if _G.GameTooltip then
             _G.GameTooltip:Hide()
@@ -257,5 +260,13 @@ function Bars.Create(key, onSize)
     Bars.Style(b)
     Bars.byKey[key] = b
     Bars.list[#Bars.list + 1] = b
+    -- the bar itself reports the mouse (enter and leave of its frame); a faded bar still takes them
+    ns.Visibility.Attach(vid, {
+        frame = holder, push = true, preview = function() return b.preview == true end,
+        read = function()
+            local own = DBars.Cfg(key)
+            return own and own.visibility or "always"
+        end,
+    })
     return b
 end

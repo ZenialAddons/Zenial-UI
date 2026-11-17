@@ -31,7 +31,7 @@ CBar.SHARD_ITEM_ID = 6265
 local hasItemCount = type(C_Item) == "table" and type(C_Item.GetItemCount) == "function"
 
 CBar.defaults = {
-    hideOutOfCombat = false,
+    visibility = "always",
     background = false,
     combo = { enabled = true, height = 14, width = CBar.WIDTH, colorFull = color("accent") },
     totems = { enabled = true, size = 28, spacing = 4, showTimer = true, destroyOnRightClick = true,

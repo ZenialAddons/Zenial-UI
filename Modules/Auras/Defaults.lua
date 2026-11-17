@@ -31,9 +31,10 @@ Auras.defaults = {
     pvpEmphasis = false,
     -- timeBelow: the remaining time under the icon (the cell grows by one text line); the displays above the unit
     -- frames keep it inside at the bottom edge because their rows must not grow
-    buffs = display({ size = 28, spacing = 6, perRow = 10, max = 20, growth = "LEFT_DOWN", timeBelow = true }),
+    buffs = display({ size = 28, spacing = 6, perRow = 10, max = 20, growth = "LEFT_DOWN", timeBelow = true,
+        visibility = "always" }),
     debuffs = display({ size = 36, spacing = 6, perRow = 8, max = 16, growth = "LEFT_DOWN", dispelBorder = true,
-        timeBelow = true }),
+        timeBelow = true, visibility = "always" }),
     -- target and focus: everything above the frame in single rows (own debuffs first, then the other debuffs in the same
     -- row; the buffs one row above); perRow does not apply to them, max is clamped to what one row holds
     target = display({ size = 22, spacing = 3, perRow = 8, max = 16, growth = "RIGHT_UP", dispelBorder = true,

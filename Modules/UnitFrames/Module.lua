@@ -167,6 +167,17 @@ function M.Create(unit)
     local cfg = M.db[unit]
     local holder = ns.Layout.Register(unit, holderSpec(unit))
     M.holders[unit] = holder
+    if unit ~= "boss" then
+        -- the layout holder carries the choice: the range, dead and offline alpha of the frames below it stay theirs
+        ns.Visibility.Attach("unitframes." .. unit, {
+            frame = holder,
+            preview = function() return UF.PreviewMode.shown > 0 end,
+            read = function()
+                local own = M.db and M.db[unit]
+                return own and own.visibility or "always"
+            end,
+        })
+    end
     local keys = { unit }
     if unit == "boss" then
         keys = {}

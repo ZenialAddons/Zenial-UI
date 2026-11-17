@@ -229,6 +229,7 @@ end
 function GF.StopPreview()
     local was = GF.previewActive
     GF.previewActive, GF.previewGroup = false, nil
+    ns.Visibility.RefreshAll() -- the holders follow the choice again
     for _, kind in ipairs(GF.KINDS) do
         local frames = GF.previews[kind]
         for i = 1, #frames do

@@ -36,8 +36,8 @@ Schema.Add("cooldowns.procs", {
     { type = "toggle", path = "modules.cooldowns.procs.pulse",
         label = L("Leuchten pulsiert", "Pulsing glow"),
         desc = L("Wirkt nur, wenn Leuchteffekte aktiv sind.", "Only takes effect while glow effects are on.") },
-    { type = "toggle", path = "modules.cooldowns.procs.hideOutOfCombat",
-        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
+    { type = "select", more = true, path = "modules.cooldowns.procs.visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
 })
 
 local function groupControls(n)
@@ -73,8 +73,8 @@ local function groupControls(n)
             label = L("Abgedunkelt bei Abklingzeit", "Dimmed on cooldown") },
         { type = "toggle", more = true, path = base .. "flashOnReady",
             label = L("Aufblitzen bei Bereitschaft", "Flash when ready") },
-        { type = "toggle", more = true, path = base .. "hideOutOfCombat",
-            label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
+        { type = "select", more = true, path = base .. "visibility",
+            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = base .. "size", min = 24, max = 64, step = 1, unit = "px",
@@ -116,6 +116,7 @@ do
             return {
                 Panel.PathEntry("size", L("Symbolgröße", "Icon size"), base .. "size", 24, 64),
                 Panel.PathEntry("perRow", L("Symbole pro Reihe", "Icons per row"), base .. "perRow", 1, CD.MAX_SPELLS),
+                ns.Visibility.PanelEntry(base .. "visibility", { "always", "combat", "nocombat" }),
             }
         end, "cooldowns.group" .. n)
     end

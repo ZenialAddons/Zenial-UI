@@ -50,6 +50,7 @@ local function recount(frames)
         end
     end
     PM.shown = n
+    ns.Visibility.RefreshAll() -- a frame with a preview is fully visible
 end
 
 -- Brings every frame in line with the preview state: preview when wanted, real data otherwise.
@@ -79,4 +80,5 @@ function PM.Stop(frames)
         end
     end
     PM.shown = 0
+    ns.Visibility.RefreshAll()
 end

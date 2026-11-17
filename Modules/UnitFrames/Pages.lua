@@ -92,6 +92,8 @@ local SPEC = {
         label = L("Frame anzeigen", "Show frame"),
         desc = L("Auch bei ausgeschaltetem Frame bleibt Blizzards Frame verborgen.",
             "Blizzard's frame stays hidden even when this frame is off.") },
+    { section = "general", type = "select", more = true, key = "visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { section = "general", type = "slider", key = "width", protected = true, step = 1, unit = "px",
         min = { 120, 80 }, max = { 480, 400 },
         label = L("Breite", "Width") },
@@ -260,4 +262,9 @@ for i, def in ipairs(UNITS) do
     Schema.Page({ id = id, parent = "unitframes", order = i * 10, icon = "units", module = "unitframes",
         title = def[2] })
     Schema.Add(id, controls(unit))
+end
+
+-- The choice also stands in the layout editor's side bar (the bosses have none).
+for _, unit in ipairs({ "player", "target", "targettarget", "focus", "focustarget", "pet" }) do
+    ns.Visibility.RegisterPanel(unit, ROOT .. unit .. ".visibility", { "always", "combat", "nocombat", "mouseover" }, "unitframes." .. unit)
 end

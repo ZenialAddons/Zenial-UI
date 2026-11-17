@@ -88,8 +88,13 @@ local function controls(name, ownOptions)
         { type = "select", more = true, path = p .. "growth", values = GROWTH,
             label = L("Wachstumsrichtung", "Growth direction") },
     }
+    if TIME_BELOW[name] then
+        -- the two displays of the player's own auras are holders of their own: their alpha can follow the choice
+        table.insert(list, 2, { type = "select", more = true, path = p .. "visibility",
+            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) })
+    end
     if not SINGLE_ROW[name] then
-        table.insert(list, 5, { type = "slider", more = true, path = p .. "perRow", min = 1, max = 20, step = 1,
+        table.insert(list, TIME_BELOW[name] and 6 or 5, { type = "slider", more = true, path = p .. "perRow", min = 1, max = 20, step = 1,
             label = L("Symbole pro Zeile", "Icons per row") })
     end
     if ownOptions then
@@ -163,6 +168,7 @@ do
             return {
                 Panel.PathEntry("size", L("Symbolgröße", "Icon size"), base .. "size", 12, 64),
                 Panel.PathEntry("perRow", L("Symbole pro Zeile", "Icons per row"), base .. "perRow", 1, 20),
+                ns.Visibility.PanelEntry(base .. "visibility", { "always", "combat", "nocombat" }),
             }
         end, "auras." .. name)
     end

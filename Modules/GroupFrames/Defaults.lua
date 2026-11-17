@@ -33,6 +33,7 @@ end
 local function kind(over)
     return merge({
         enabled = true,
+        visibility = "always",
         spacing = 3,
         orientation = "vertical", growth = "DOWN",
         healthColor = "class", healthSingle = { 0.26, 0.55, 0.78 },

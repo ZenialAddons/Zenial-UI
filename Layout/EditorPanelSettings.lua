@@ -73,15 +73,22 @@ local function clampNumber(e, n)
     return n
 end
 
-local function newRow(index)
+local function makeRow(index)
     local S = shared()
-    local Kit = S.kit()
-    local frame = S.frame()
     local r = { index = index }
-    r.label = Kit.Text(frame, "body", "small", "muted", "LEFT")
+    r.label = S.kit().Text(S.frame(), "body", "small", "muted", "LEFT")
+    return r
+end
+
+local function newRow(index)
+    local r = makeRow(index)
     pool[index] = r
     return r
 end
+
+-- The visibility choice of the element has a row of its own: the side bar puts it into its section "Visibility".
+local visRow
+local prepared = { id = false, vis = nil, rest = {} }
 
 local function numberWidget(r)
     if r.number then
@@ -138,8 +145,13 @@ local function widgetOf(r)
 end
 
 local function hideAll()
+    local all = {}
     for i = 1, #pool do
-        local r = pool[i]
+        all[i] = pool[i]
+    end
+    all[#all + 1] = visRow
+    for i = 1, #all do
+        local r = all[i]
         r.entry = nil
         r.label:Hide()
         for _, w in ipairs({ "number", "toggle", "select" }) do
@@ -207,29 +219,62 @@ local function collect(id)
     return list
 end
 
--- Lays the section out from `y` (top offset in the bar) and returns the offset below it. Nothing registered, or
--- nothing to show: no section and `y` comes back unchanged.
-function Settings.Arrange(id, y)
-    local S = shared()
-    local frame = S.frame()
+-- Collects what the element registered and hides every row. Called once for each arrangement of the bar, first.
+function Settings.Prepare(id)
     hideAll()
     shownCount = 0
-    local list = collect(id)
+    prepared = { id = id, vis = nil, rest = {} }
+    local list = id and collect(id) or {}
+    for _, e in ipairs(list) do
+        if e.key == "visibility" and not prepared.vis then
+            prepared.vis = e
+        else
+            prepared.rest[#prepared.rest + 1] = e
+        end
+    end
+end
+
+function Settings.HasVisibility()
+    return prepared.vis ~= nil
+end
+
+local function place(r, e, y)
+    local S = shared()
+    r.entry = e
+    r.label:SetText(e.label or e.key or "")
+    r.label:Show()
+    r.label:ClearAllPoints()
+    r.label:SetPoint("TOPLEFT", S.frame(), "TOPLEFT", S.PAD, -(y + 6))
+    local w = widgetOf(r)
+    w.frame:Show()
+    w.frame:ClearAllPoints()
+    w.frame:SetPoint("TOPRIGHT", S.frame(), "TOPRIGHT", -S.PAD, -y)
+end
+
+-- The row of the visibility choice at `y`; returns the offset below it.
+function Settings.ArrangeVisibility(y)
+    if not prepared.vis then
+        return y
+    end
+    visRow = visRow or makeRow("visibility")
+    place(visRow, prepared.vis, y)
+    return y + shared().ROW_H + shared().GAP
+end
+
+-- Lays the section out from `y` (top offset in the bar) and returns the offset below it. Nothing registered, or
+-- nothing to show besides the visibility choice: no section and `y` comes back unchanged.
+function Settings.Arrange(id, y)
+    local S = shared()
+    if prepared.id ~= id then
+        Settings.Prepare(id)
+    end
+    local list = prepared.rest
     if #list == 0 then
         return y
     end
     y = S.heading("settings", L("Einstellungen", "Settings"), y)
     for i, e in ipairs(list) do
-        local r = pool[i] or newRow(i)
-        r.entry = e
-        r.label:SetText(e.label or e.key or "")
-        r.label:Show()
-        r.label:ClearAllPoints()
-        r.label:SetPoint("TOPLEFT", frame, "TOPLEFT", S.PAD, -(y + 6))
-        local w = widgetOf(r)
-        w.frame:Show()
-        w.frame:ClearAllPoints()
-        w.frame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -S.PAD, -y)
+        place(pool[i] or newRow(i), e, y)
         y = y + S.ROW_H + S.GAP
     end
     shownCount = #list
@@ -243,9 +288,9 @@ end
 
 -- Shows the current values.
 function Settings.Refresh()
-    for i = 1, shownCount do
-        local r = pool[i]
-        local e = r.entry
+    for i = 0, shownCount do
+        local r = i == 0 and (prepared.vis and visRow) or pool[i]
+        local e = r and r.entry
         local value = e and e.get()
         if value ~= nil then
             if e.kind == "number" then
@@ -269,12 +314,12 @@ end
 -- A value that is still being typed is applied, an open list is closed (the panel goes away).
 function Settings.Blur()
     local Select = ns.Controls and ns.Controls.Select
-    for i = 1, shownCount do
-        local r = pool[i]
-        if r.number and r.number.frame:IsShown() and r.number.edit.HasFocus and r.number.edit:HasFocus() then
+    for i = 0, shownCount do
+        local r = i == 0 and visRow or pool[i]
+        if r and r.number and r.number.frame:IsShown() and r.number.edit.HasFocus and r.number.edit:HasFocus() then
             r.number.edit:ClearFocus()
         end
-        if r.select and Select then
+        if r and r.select and Select then
             Select.Cancel(r.select)
         end
     end
@@ -286,5 +331,6 @@ function Settings.Parts()
     for i = 1, shownCount do
         rows[i] = pool[i]
     end
-    return { rows = rows, header = shared().headings.settings, all = allLink, shown = shownCount }
+    return { rows = rows, header = shared().headings.settings, all = allLink, shown = shownCount,
+        visibility = prepared.vis and visRow and visRow.entry and visRow or nil }
 end

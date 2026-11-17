@@ -292,7 +292,7 @@ function M:OnSettings(path)
     key = string.match(path, "^modules%.cooldowns%.procs%.(.+)$")
     if key == "enabled" then
         syncProcs()
-    elseif key == "hideOutOfCombat" then
+    elseif key == "visibility" then
         CD.ProcsAlpha()
     elseif key and CD.ProcState.on then
         CD.ProcsStyle()

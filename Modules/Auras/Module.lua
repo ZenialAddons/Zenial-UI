@@ -212,6 +212,14 @@ local function createHolderDisplay(name)
     -- path A containers are protected-adjacent: the holder is then applied out of combat only
     registerHolder(name, d.engine == "container")
     placeHolderDisplay(name)
+    -- the holder (a parent of the display, alpha only): no script is set on any aura button
+    ns.Visibility.Attach("auras." .. name, {
+        frame = holder,
+        read = function()
+            local own = M.db and M.db[name]
+            return own and own.visibility or "always"
+        end,
+    })
     if d.engine ~= "none" then
         Auras.DisableBlizzard(name)
     end

@@ -28,6 +28,8 @@ local function section(key, hidden, controls)
     end
     add({ type = "toggle", path = base .. "enabled",
         label = L("Leiste anzeigen", "Show bar") })
+    add({ type = "select", more = true, path = base .. "visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) })
     add({ type = "slider", more = true, path = base .. "width", min = 80, max = 1920, step = 1, unit = "px",
         label = L("Breite", "Width"),
         desc = L("Im Layout-Editor lässt sich die Breite auch ziehen.", "You can also drag the width in the layout editor.") })
@@ -73,3 +75,8 @@ add(section("rep", nil, {
 }))
 
 add(section("pet", petHidden, {}))
+
+-- The choice also stands in the layout editor's side bar (the layout ids of the bars).
+for key, id in pairs({ xp = "xpbar", rep = "repbar", pet = "petxpbar" }) do
+    ns.Visibility.RegisterPanel(id, "modules.databars." .. key .. ".visibility", { "always", "combat", "nocombat", "mouseover" }, "databars")
+end

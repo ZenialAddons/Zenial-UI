@@ -103,14 +103,15 @@ DB.RegisterDefaults("modules.actionbars", {
     bar4 = bar(true, 1, false), bar5 = bar(true, 1, false),
     bar6 = bar(false, 1, true), bar7 = bar(false, 1, true), bar8 = bar(false, 1, true),
     petbar = special(10), stancebar = special(10),
-    micromenu = { enabled = true, orientation = "horizontal", spacing = -5, mouseover = false },
+    micromenu = { enabled = true, orientation = "horizontal", spacing = -5, visibility = "always" },
     bagbar = { enabled = true, orientation = "horizontal", spacing = 2, freeSlots = true, ammo = true, money = true,
-        mouseover = false, buttons = "all" },
+        visibility = "always", buttons = "all" },
     totembar = { enabled = true },
 })
 
 AB.VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }
-AB.SPECIAL_VISIBILITY = { "always", "combat", "mouseover", "hidden" }
+AB.SPECIAL_VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }
+AB.EXTRA_VISIBILITY = { "always", "combat", "nocombat", "mouseover" }
 
 -- The settings of one bar; always the current profile's table.
 function AB.Cfg(n)

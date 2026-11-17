@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, Anim, AB = ns.C, ns.E, ns.Anim, ns.AB
+local C, E, AB = ns.C, ns.E, ns.AB
 
 -- What the micro menu, the bag bar and the totem bar share (MicroMenu.lua, BagBar.lua, TotemBar.lua). Each of them is
 -- Blizzard's own set of frames: nothing is created for them, their buttons are only gathered under a layout holder
@@ -83,14 +83,14 @@ function AB.ExtraTheme()
     end
 end
 
--- A setting of one element changed (`opt` nil: all of them). The mouse-over option only fades, which is allowed in
+-- A setting of one element changed (`opt` nil: all of them). The visibility only fades, which is allowed in
 -- combat; everything else waits for the end of it.
 function AB.ExtraSetting(key, opt)
     local el = AB.extras[key]
     if not el then
         return
     end
-    if opt == "mouseover" then
+    if opt == "visibility" then
         AB.ExtraAlpha(el)
     else
         AB.Defer("zui_ab_extra_" .. key, el.apply)
@@ -103,20 +103,40 @@ function AB.ExtraSettingAll()
     end
 end
 
--- Show only on mouse-over ----------------------------------------------------------------------------------------------
+-- Visibility ---------------------------------------------------------------------------------------------------------------
 
--- The alpha of the holder: 0 while the option is on and the mouse is elsewhere. Alpha is not protected: allowed in combat.
+-- The alpha of the holder follows the choice (ns.Visibility, Core/Visibility.lua). Alpha is not protected: allowed in
+-- combat. The mouse is reported from the buttons (enter and leave), not polled.
+local function visibilityOf(el)
+    local cfg = AB.Cfg(el.key)
+    if el.active and cfg and type(cfg.visibility) == "string" then
+        return cfg.visibility
+    end
+    return "always"
+end
+
+local function isPreview()
+    return AB.preview == true
+end
+
 function AB.ExtraAlpha(el)
     local holder = el.holder
     if not holder then
         return
     end
-    local cfg = AB.Cfg(el.key)
-    local alpha = 1
-    if el.active and cfg and cfg.mouseover == true and not AB.preview and not el.hovered then
-        alpha = 0
+    local id = "actionbars." .. el.key
+    if not el.hovered and ns.Visibility.IsHovered(id) then
+        ns.Visibility.Hover(id, false) -- the element let go of the mouse (released)
     end
-    Anim.fade(holder, alpha, 0.15)
+    if el.visFrame ~= holder then
+        el.visFrame = holder
+        el.visRead = el.visRead or function()
+            return visibilityOf(el)
+        end
+        ns.Visibility.Attach(id, { frame = holder, read = el.visRead, push = true, preview = isPreview })
+    else
+        ns.Visibility.Refresh(id)
+    end
 end
 
 function AB.ExtraAlphaAll()
@@ -138,7 +158,7 @@ local function leavePass()
         local el = AB.extras[AB.EXTRA_KEYS[i]]
         if el and el.hovered and not C.guard("actionbars.extra.mouse", mouseOver, el.holder) then
             el.hovered = false
-            AB.ExtraAlpha(el)
+            ns.Visibility.Hover("actionbars." .. el.key, false)
         end
     end
 end
@@ -153,7 +173,7 @@ function AB.ExtraHook(el, button)
         button:HookScript("OnEnter", function()
             if el.active and not el.hovered then
                 el.hovered = true
-                AB.ExtraAlpha(el)
+                ns.Visibility.Hover("actionbars." .. el.key, true)
             end
         end)
         button:HookScript("OnLeave", function()

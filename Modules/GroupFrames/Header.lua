@@ -125,6 +125,15 @@ function GF.RegisterHolder(kind)
         default = { point = place.point, anchor = place.anchor, x = place.x, y = place.y },
         resizable = false, protected = true,
     })
+    -- the layout holder carries the choice (alpha only): the range, dead and offline alpha of the frames stay theirs
+    ns.Visibility.Attach("groupframes." .. kind, {
+        frame = GF.holders[kind],
+        preview = function() return GF.previewActive == true end,
+        read = function()
+            local own = GF.module.db and GF.module.db[kind]
+            return own and own.visibility or "always"
+        end,
+    })
     return GF.holders[kind]
 end
 

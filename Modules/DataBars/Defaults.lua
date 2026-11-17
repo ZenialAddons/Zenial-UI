@@ -10,12 +10,13 @@ ns.DBars = DBars
 
 DBars.defaults = {
     -- slim bar across the bottom of the HUD canvas, below the action bars (their lowest row starts at y = 28)
-    xp = { enabled = true, width = 960, height = 8, text = "value-percent", textOnHover = true, showAtMax = false },
+    xp = { enabled = true, width = 960, height = 8, text = "value-percent", textOnHover = true, showAtMax = false,
+        visibility = "always" },
     -- directly above the experience bar
     rep = { enabled = true, width = 960, height = 8, text = "value-percent", textOnHover = true,
-        colorByStanding = true },
+        colorByStanding = true, visibility = "always" },
     -- hunters only; off by default
-    pet = { enabled = false, width = 320, height = 6, text = "value-percent", textOnHover = true },
+    pet = { enabled = false, width = 320, height = 6, text = "value-percent", textOnHover = true, visibility = "always" },
 }
 
 DB.RegisterDefaults("modules.databars", DBars.defaults)

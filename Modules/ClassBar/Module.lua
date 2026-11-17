@@ -103,6 +103,8 @@ local function holderSpec(w, h)
     }
 end
 
+local anyBusy, visibilityMode, isPreviewing -- defined with the fade below
+
 local function build()
     if state.holder then
         return
@@ -112,6 +114,7 @@ local function build()
     local content = CreateFrame("Frame", nil, state.holder)
     content:SetAllPoints(state.holder)
     state.content = content
+    ns.Visibility.Attach(ID, { frame = content, read = visibilityMode, keep = anyBusy, preview = isPreviewing })
     local bg = CreateFrame("Frame", nil, content)
     bg:SetPoint("TOPLEFT", content, "TOPLEFT", -PAD, PAD)
     bg:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", PAD, -PAD)
@@ -208,27 +211,30 @@ end
 
 -- Fade out of combat ------------------------------------------------------------------------------------------------------
 
--- Alpha only. A component keeps the bar visible unless it says it is idle, which it can only know for readable values.
-function CBar.Fade()
-    local content = state.content
-    if not content then
-        return
-    end
-    local alpha = 1
-    local cfg = sharedCfg()
-    if cfg and cfg.hideOutOfCombat == true and not state.previewing and not C.fighting() then
-        alpha = 0
-        for i = 1, #CBar.comps do
-            local comp = CBar.comps[i]
-            if comp.inLayout and not comp.idle() then
-                alpha = 1
-                break
-            end
+-- Alpha only (ns.Visibility steers the content frame). In the mode "combat" a component keeps the bar visible unless it
+-- says it is idle, which it can only know for readable values.
+function anyBusy()
+    for i = 1, #CBar.comps do
+        local comp = CBar.comps[i]
+        if comp.inLayout and not comp.idle() then
+            return true
         end
     end
-    if alpha ~= state.alpha then
-        state.alpha = alpha
-        content:SetAlpha(alpha)
+    return false
+end
+
+function visibilityMode()
+    local cfg = sharedCfg()
+    return cfg and cfg.visibility or "always"
+end
+
+function isPreviewing()
+    return state.previewing
+end
+
+function CBar.Fade()
+    if state.content then
+        ns.Visibility.Refresh(ID)
     end
 end
 
@@ -482,7 +488,7 @@ function M:OnSettings(path)
             comp.attach(state.content)
         end
         reflow()
-    elseif key == "hideOutOfCombat" or key == "background" then
+    elseif key == "visibility" or key == "background" then
         reflow()
     end
 end
