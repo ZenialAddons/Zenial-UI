@@ -73,6 +73,9 @@ local function fillColor(b, cfg)
     return D.color("accent")
 end
 
+-- Read-only: the fill colour of a bar { key, data } for the settings (the preview of the settings page draws with it).
+Bars.FillColor = fillColor
+
 -- Text and tooltip ------------------------------------------------------------------------------------------------------
 
 function Bars.Text(b)

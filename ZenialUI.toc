@@ -149,6 +149,7 @@ Modules\ClassBar\Mana.lua
 Modules\ClassBar\Pet.lua
 Modules\ClassBar\Shards.lua
 Modules\ClassBar\Pages.lua
+Modules\ClassBar\PagePreview.lua
 Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
 Modules\Nameplates\Frame.lua
@@ -184,6 +185,7 @@ Modules\DataBars\Sources.lua
 Modules\DataBars\Bars.lua
 Modules\DataBars\Blizzard.lua
 Modules\DataBars\Pages.lua
+Modules\DataBars\PagePreview.lua
 Modules\DataBars\Module.lua
 Modules\Minimap\Defaults.lua
 Modules\Minimap\Frame.lua
@@ -207,6 +209,7 @@ Modules\Cooldowns\Group.lua
 Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Tracked.lua
 Modules\Cooldowns\Pages.lua
+Modules\Cooldowns\PagePreview.lua
 Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
 Modules\DotForecast\Defaults.lua

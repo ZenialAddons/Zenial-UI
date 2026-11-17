@@ -44,6 +44,10 @@ local function variant(stage, unit, state)
         local base = ns.Preview.Unit(PREVIEW_KEY[unit])
         fake = copy(base)
         fake.threat = state == "combat" and 3 or 0
+        -- the sample of the combat symbol (own frame only) and of the group leader symbol (not for pet and bosses); the
+        -- status element shows them only while the settings are on
+        fake.combat = unit == "player"
+        fake.leader = unit ~= "pet" and unit ~= "boss"
         if state == "low" then
             fake.health = 0.18
         end

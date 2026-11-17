@@ -179,6 +179,9 @@ UF.Element("status", {
         for i = 1, #ORDER do
             wanted[ORDER[i]] = false
         end
+        -- combat and group leader show as samples when the preview unit says so (the settings page of the unit)
+        wanted.combat = s.combat == true and fake.combat == true
+        wanted.leader = s.leader == true and fake.leader == true
         wanted.dead = s.state and fake.dead == true
         wanted.offline = s.state and fake.offline == true
         frame.zuiStatusMask = nil
