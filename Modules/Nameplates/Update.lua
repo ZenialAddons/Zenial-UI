@@ -5,6 +5,7 @@ local C, D, Perf, NP = ns.C, ns.D, ns.Perf, ns.NP
 local UnitHealth, UnitHealthMax, UnitClass = UnitHealth, UnitHealthMax, UnitClass
 local UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled = UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled
 local UnitReaction, UnitAffectingCombat, UnitThreatSituation = UnitReaction, UnitAffectingCombat, UnitThreatSituation
+local UnitGroupRolesAssigned = UnitGroupRolesAssigned
 local UnitLevel, UnitClassification, UnitExists, UnitIsUnit = UnitLevel, UnitClassification, UnitExists, UnitIsUnit
 local GetRaidTargetIndex = GetRaidTargetIndex
 local UnitShouldDisplaySpellTargetName, UnitSpellTargetName = UnitShouldDisplaySpellTargetName, UnitSpellTargetName
@@ -47,10 +48,32 @@ local function tankRole()
     return ns.Situation.role == "TANK"
 end
 
+-- True when the target of the enemy is a group member with the assigned role of a tank. The role is secret for units
+-- outside the own group; the enemy's target then counts as unknown (the caller keeps the colour it had).
+local function heldByTank(token)
+    if not UnitExists(token) then
+        return false
+    end
+    local role = UnitGroupRolesAssigned(token)
+    return not secret(role) and role == "TANK"
+end
+
+-- Another tank holds the enemy: the target of the enemy is a tank who is not the player (the player does not hold it,
+-- or the threat status would say so). Anything unreadable is "no".
+local function otherTankHolds(P, unit)
+    local token = P.targetToken
+    if P.targetTokenOf ~= unit then
+        token = unit .. "target"
+        P.targetToken, P.targetTokenOf = token, unit
+    end
+    return C.guard("plates.threatTarget", heldByTank, token) == true
+end
+
 -- Threat status of the player on the unit: 3 securely tanking, 2 insecurely tanking, 1 not tanking but higher
 -- threat than the tank, 0 lower threat, nil not on the threat table. The first colour is "has aggro", the second
--- "losing or gaining", the third "no aggro"; a tank wants the aggro, everyone else does not.
-local function threatColor(unit)
+-- "losing or gaining", the third "no aggro"; a tank wants the aggro, everyone else does not. A tank without aggro sees
+-- red, unless another tank holds the enemy: then it is the calm colour "info".
+local function threatColor(P, unit)
     if not UnitAffectingCombat(unit) then
         return nil
     end
@@ -64,7 +87,10 @@ local function threatColor(unit)
     elseif status >= 1 then
         return D.color("warning")
     end
-    return D.color(tank and "danger" or "success")
+    if tank then
+        return D.color(otherTankHolds(P, unit) and "info" or "danger")
+    end
+    return D.color("success")
 end
 
 local function paint(P, r, g, b)
@@ -85,7 +111,7 @@ function NP.UpdateColor(P)
         return
     end
     if P.threatOn then
-        local r, g, b = threatColor(unit)
+        local r, g, b = threatColor(P, unit)
         if r then
             paint(P, r, g, b)
             return

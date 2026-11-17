@@ -39,6 +39,38 @@ local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
 -- Displays whose rows may grow by a text line: the time can sit below the icons.
 local TIME_BELOW = { buffs = true, debuffs = true }
 
+-- The unit frame whose width the row of a one-row display has.
+local ROW_UNIT = { target = "target", targetBuffs = "target", focus = "focus" }
+
+-- The "Maximum" slider of a one-row display offers only what fits in the row: the limit follows the width of the unit
+-- frame, the icon size and the spacing (the control watches them). A larger stored value shows as the limit; the
+-- stored value stays as it is, the display clamps it the same way.
+local function rowMaximum(name, p)
+    local ctl = { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
+        label = L("Höchstzahl", "Maximum"),
+        desc = L("Höchstens so viele, wie in die Reihe passen. Das Leistungsprofil kann die Höchstzahl weiter begrenzen.",
+            "At most as many as fit in the row. The performance profile may limit the maximum further."),
+        watch = { p, "modules.auras.pvpEmphasis", "modules.unitframes." .. ROW_UNIT[name] .. ".width" } }
+    ctl.get = function()
+        local stored = ns.DB.Get(ctl.path)
+        local limit = ns.Auras.RowLimit(name)
+        if type(limit) ~= "number" then
+            return stored
+        end
+        -- a slider needs room between its ends: a row of one icon leaves the control without choice
+        ctl.max = math.max(limit, ctl.min + 1)
+        if type(stored) == "number" then
+            return math.min(stored, limit)
+        end
+        return stored
+    end
+    ctl.disabled = function()
+        local limit = ns.Auras.RowLimit(name)
+        return type(limit) == "number" and limit <= ctl.min
+    end
+    return ctl
+end
+
 local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
     local list = {
@@ -49,7 +81,7 @@ local function controls(name, ownOptions)
             label = L("Symbolgröße", "Icon size") },
         { type = "slider", path = p .. "spacing", min = 0, max = 16, step = 1,
             label = L("Abstand", "Spacing") },
-        { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
+        SINGLE_ROW[name] and rowMaximum(name, p) or { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
             label = L("Höchstzahl", "Maximum"),
             desc = L("Das Leistungsprofil kann die Höchstzahl weiter begrenzen.",
                 "The performance profile may limit the maximum further.") },

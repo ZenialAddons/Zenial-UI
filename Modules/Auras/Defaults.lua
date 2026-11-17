@@ -44,9 +44,20 @@ Auras.defaults = {
 }
 
 -- Attached displays of target and focus are ONE row each (the number of shown icons cannot be read in combat, so
--- nothing may depend on it): a row as wide as the unit frame. Default width of those frames (modules.unitframes
--- defaults); the capacity of a row is computed from it.
+-- nothing may depend on it): a row as wide as the unit frame it hangs on. ROW_WIDTH is the default width of those
+-- frames (modules.unitframes defaults), used only while the setting cannot be read.
 Auras.ROW_WIDTH = { target = 240, targetBuffs = 240, focus = 180 }
+local ROW_UNIT = { target = "target", targetBuffs = "target", focus = "focus" }
+
+-- The width of the row of one display (settings key): the width set for its unit frame.
+function Auras.RowWidth(cfgName)
+    local unit = ROW_UNIT[cfgName]
+    local w = unit and DB.Get("modules.unitframes." .. unit .. ".width")
+    if type(w) == "number" and w > 0 then
+        return w
+    end
+    return Auras.ROW_WIDTH[cfgName]
+end
 
 -- Edge of the emphasised (pvp) group on target and focus: the own size when set, else 1.3 times the icon size.
 function Auras.EmphasisSize(cfg)
@@ -56,6 +67,33 @@ end
 -- How many icons of `size` fit in one row of `width` (at least one).
 function Auras.RowCap(width, spacing, size)
     return math.max(1, math.floor((width + spacing) / (size + spacing)))
+end
+
+-- The largest icon of a debuff row.
+function Auras.LargestIcon(cfg, withEmphasis)
+    local s = cfg.size
+    if cfg.ownFirst and type(cfg.ownSize) == "number" and cfg.ownSize > s then
+        s = cfg.ownSize
+    end
+    if withEmphasis and Auras.EmphasisSize(cfg) > s then
+        s = Auras.EmphasisSize(cfg)
+    end
+    return s
+end
+
+-- The most icons the row of a display holds with its current settings: the width of its unit frame, the spacing and the
+-- largest icon of the display decide (the icons of any mix share one line). nil for displays that are not one row.
+function Auras.RowLimit(cfgName)
+    if not ROW_UNIT[cfgName] then
+        return nil
+    end
+    local cfg = DB.Get("modules.auras." .. cfgName)
+    if type(cfg) ~= "table" then
+        return nil
+    end
+    local pvp = DB.Get("modules.auras.pvpEmphasis") == true
+    local big = Auras.LargestIcon(cfg, pvp and cfgName ~= "targetBuffs")
+    return Auras.RowCap(Auras.RowWidth(cfgName), cfg.spacing, big)
 end
 
 -- Heights (root units) of the two rows above the target or focus frame at the defaults, largest case (pvp

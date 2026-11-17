@@ -13,8 +13,8 @@ Schema.Add("castbars", {
     { type = "header", label = L("PvP", "PvP") },
     { type = "toggle", path = "modules.castbars.emphasizeEnemy",
         label = L("Gegnerische Zauber hervorheben", "Emphasise enemy casts"),
-        desc = L("Zeichnet die Castbars feindlicher Ziele und Fokusziele mit stärkerem Rahmen und größerem Namen.",
-            "Draws the cast bars of enemy targets and focus targets with a stronger border and a larger name.") },
+        desc = L("Stärkerer Rahmen und größerer Name an Ziel, Fokus und Namensplaketten.",
+            "Stronger border and larger name on target, focus and nameplates.") },
 })
 
 local TITLE = {
@@ -78,8 +78,12 @@ local function controls(key)
             label = L("Schild bei nicht unterbrechbaren Zaubern", "Shield for uninterruptible casts") },
         { type = "toggle", path = base .. "flashOnInterrupt",
             label = L("Unterbrechung anzeigen", "Show interruptions"),
-            desc = L("Die Leiste wird rot und zeigt kurz „Unterbrochen“ oder „Fehlgeschlagen“.",
-                "The bar turns red and briefly shows \"Interrupted\" or \"Failed\".") },
+            desc = (key == "player" or key == "pet")
+                and L("Die Leiste wird rot und zeigt kurz „Unterbrochen“ oder „Fehlgeschlagen“.",
+                    "The bar turns red and briefly shows \"Interrupted\" or \"Failed\".")
+                -- other units: only an interruption the game reports (a channel that just stops fades out)
+                or L("Die Leiste wird rot und zeigt kurz „Unterbrochen“, wenn das Spiel die Unterbrechung meldet.",
+                    "The bar turns red and briefly shows \"Interrupted\" when the game reports the interruption.") },
         { type = "header", label = L("Farben", "Colours") },
         { type = "color", path = base .. "colorCast", alpha = false,
             label = L("Farbe: Zauber", "Colour: cast"),

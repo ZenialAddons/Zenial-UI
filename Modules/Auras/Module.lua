@@ -57,10 +57,11 @@ local function gap()
 end
 
 -- Target and focus show ONE row above the frame (the number of icons shown cannot be read in combat, so nothing may
--- follow it). The row is as wide as the frame at its default width; `max` is clamped to what fits when every icon
--- has the largest size of the display, so the icons of any mix share one line. Returns the effective maximum.
+-- follow it). The row is as wide as the unit frame (its set width); `max` is clamped to what fits when every icon
+-- has the largest size of the display, so the icons of any mix share one line. The stored `max` is not changed.
+-- Returns the effective maximum.
 local function rowMax(cfgName, cfg, largest)
-    local cap = Auras.RowCap(Auras.ROW_WIDTH[cfgName], cfg.spacing, largest)
+    local cap = Auras.RowCap(Auras.RowWidth(cfgName), cfg.spacing, largest)
     local m = type(cfg.max) == "number" and cfg.max or cap
     return math.max(1, math.min(m, cap))
 end
@@ -80,17 +81,7 @@ local function emphasis(groups, cfg, total)
     return total - 2 * each
 end
 
--- The largest icon of a debuff row.
-local function largest(cfg, withEmphasis)
-    local s = cfg.size
-    if cfg.ownFirst and type(cfg.ownSize) == "number" and cfg.ownSize > s then
-        s = cfg.ownSize
-    end
-    if withEmphasis and Auras.EmphasisSize(cfg) > s then
-        s = Auras.EmphasisSize(cfg)
-    end
-    return s
-end
+local largest = Auras.LargestIcon
 
 local SPECS = {
     buffs = function(cfg)
@@ -108,7 +99,7 @@ local SPECS = {
         local spec, groups = common(cfg), {}
         local extra = pvp() and "|!CROWD_CONTROL" or ""
         local rest = rowMax("target", cfg, largest(cfg, pvp()))
-        spec.max, spec.rowWidth = rest, Auras.ROW_WIDTH.target
+        spec.max, spec.rowWidth = rest, Auras.RowWidth("target")
         if pvp() then
             rest = emphasis(groups, cfg, rest)
         end
@@ -127,7 +118,7 @@ local SPECS = {
     targetBuffs = function(cfg)
         local spec = common(cfg)
         spec.filter, spec.sort = pvp() and "HELPFUL|!IMPORTANT" or "HELPFUL", "Default"
-        spec.max, spec.rowWidth = rowMax("targetBuffs", cfg, cfg.size), Auras.ROW_WIDTH.targetBuffs
+        spec.max, spec.rowWidth = rowMax("targetBuffs", cfg, cfg.size), Auras.RowWidth("targetBuffs")
         return spec
     end,
     -- Own debuffs by the source of the aura (PLAYER) show nothing on a map with addon restrictions (a dungeon): the second
@@ -147,7 +138,7 @@ local SPECS = {
 SPECS.focus = function(cfg)
     local spec, groups = common(cfg), {}
     local rest = rowMax("focus", cfg, largest(cfg, pvp()))
-    spec.max, spec.rowWidth = rest, Auras.ROW_WIDTH.focus
+    spec.max, spec.rowWidth = rest, Auras.RowWidth("focus")
     if pvp() then
         rest = emphasis(groups, cfg, rest)
     end
@@ -473,9 +464,25 @@ local function onEngage()
     end
 end
 
+-- The rows above target and focus are as wide as their unit frame: a new width (settings page, layout editor, a whole
+-- table reset or imported) sets them again, out of combat like the frame itself.
+local ROW_DISPLAYS = { target = { "target", "targetBuffs" }, focus = { "focus" } }
+
 local function onSettingElsewhere(_, path)
-    if type(path) == "string" and string.find(path, "^modules%.unitframes%.[^%.]+%.enabled$") then
+    if type(path) ~= "string" then
+        return
+    end
+    if string.find(path, "^modules%.unitframes%.[^%.]+%.enabled$") then
         E.AfterCombat("zui_auras_sync_attached", syncAttached)
+        return
+    end
+    local unit = string.match(path, "^modules%.unitframes%.([^%.]+)%.width$") or string.match(path, "^modules%.unitframes%.([^%.]+)$")
+    if unit and ROW_DISPLAYS[unit] then
+        E.AfterCombat("zui_auras_rowwidth_" .. unit, function()
+            for _, cfgName in ipairs(ROW_DISPLAYS[unit]) do
+                restyle(cfgName)
+            end
+        end)
     end
 end
 

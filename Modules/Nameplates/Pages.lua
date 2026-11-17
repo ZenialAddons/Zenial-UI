@@ -54,9 +54,9 @@ Schema.Add("nameplates", {
     { type = "toggle", path = P .. "target.arrows",
         label = L("Pfeile am Ziel", "Target arrows") },
     { type = "slider", path = P .. "nonTargetAlpha", min = 0.1, max = 1, step = 0.05, format = "%.2f",
-        label = L("Deckkraft ohne Ziel", "Opacity of other plates"),
-        desc = L("Gilt, solange du ein Ziel hast. Bei 1 bleibt alles unverändert.",
-            "Applies while you have a target. At 1 nothing changes.") },
+        label = L("Andere Plaketten abdunkeln", "Dim other plates"),
+        desc = L("Deckkraft der Plaketten, die nicht dein Ziel sind. Bei 1 bleibt alles unverändert.",
+            "Opacity of the plates that are not your target. At 1 nothing changes.") },
 
     { type = "header", label = L("Bedrohung", "Threat") },
     { type = "toggle", path = P .. "threat.enabled",
@@ -74,10 +74,16 @@ Schema.Add("nameplates", {
     { type = "slider", path = P .. "castbar.height", min = 4, max = 30, step = 1, unit = "px",
         label = L("Höhe der Castbar", "Cast bar height"),
         desc = L("Das Symbol ist so groß wie die Höhe.", "The icon is as large as the height.") },
+    -- "Emphasise enemy casts" of the cast bars covers the plates as well: while it is on, this switch shows on and locked
     { type = "toggle", path = P .. "castbar.large",
         label = L("Gegnerische Castbars hervorheben", "Emphasise enemy cast bars"),
-        desc = L("Zeichnet die Castbars feindlicher Einheiten mit stärkerem Rahmen und größerem Namen.",
-            "Draws the cast bars of enemy units with a stronger border and a larger name.") },
+        desc = L("Stärkerer Rahmen und größerer Name. Immer an, solange „Gegnerische Zauber hervorheben“ bei den Castbars an ist.",
+            "Stronger border and larger name. Always on while \"Emphasise enemy casts\" of the cast bars is on."),
+        watch = { P .. "castbar.large", "modules.castbars.emphasizeEnemy" },
+        get = function()
+            return ns.DB.Get("modules.castbars.emphasizeEnemy") == true or ns.DB.Get(P .. "castbar.large") == true
+        end,
+        disabled = function() return ns.DB.Get("modules.castbars.emphasizeEnemy") == true end },
     { type = "toggle", path = P .. "castbar.targetName",
         label = L("Ziel des Zaubers", "Cast target") },
 

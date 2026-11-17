@@ -50,6 +50,12 @@ Schema.Add("unitframes", {
             "Colours the edge and outline and shows a badge beside the level; target, focus and bosses.") },
 })
 
+-- Group leader, assistant and role icon show something only for a unit that can be a member of the group. A pet and
+-- the bosses never are; the other frames can show a group member (a focus, a target of the target).
+local function groupMember(unit)
+    return unit ~= "pet" and unit ~= "boss"
+end
+
 -- Shared value lists ---------------------------------------------------------------------------------------------
 
 local function valueFormats(missing)
@@ -169,7 +175,8 @@ local SPEC = {
     { section = "show", type = "toggle", key = "raidTarget",
         label = L("Schlachtzugssymbol", "Raid marker") },
     { section = "show", type = "toggle", key = "role",
-        label = L("Rollensymbol", "Role icon") },
+        label = L("Rollensymbol", "Role icon"),
+        hidden = function(unit) return not groupMember(unit) end },
     { section = "show", type = "toggle", key = "status.combat",
         label = L("Kampfsymbol", "Combat icon"),
         hidden = function(unit) return unit ~= "player" end },
@@ -177,9 +184,11 @@ local SPEC = {
         label = L("Ruhesymbol", "Resting icon"),
         hidden = function(unit) return unit ~= "player" end },
     { section = "show", type = "toggle", key = "status.leader",
-        label = L("Gruppenleiter", "Group leader") },
+        label = L("Gruppenleiter", "Group leader"),
+        hidden = function(unit) return not groupMember(unit) end },
     { section = "show", type = "toggle", key = "status.assist",
-        label = L("Assistent", "Assistant") },
+        label = L("Assistent", "Assistant"),
+        hidden = function(unit) return not groupMember(unit) end },
     { section = "show", type = "toggle", key = "status.state",
         label = L("Tot und Offline", "Dead and offline") },
     { section = "show", type = "toggle", key = "status.pvp",
@@ -248,6 +257,6 @@ for i, def in ipairs(UNITS) do
     local unit = def[1]
     local id = "unitframes." .. unit
     Schema.Page({ id = id, parent = "unitframes", order = i * 10, icon = "units", module = "unitframes",
-        title = def[2], desc = def[3] })
+        title = def[2] })
     Schema.Add(id, controls(unit))
 end
