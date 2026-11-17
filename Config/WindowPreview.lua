@@ -89,7 +89,7 @@ local function newHit(p, i)
         mark(false)
     end)
     frame:SetScript("OnClick", function()
-        Config.PreviewJump(hit.path)
+        Config.PreviewJump(hit.path, hit.page)
     end)
     frame:SetScript("OnHide", function()
         mark(false)
@@ -267,7 +267,7 @@ end
 local function hideHits(p, from)
     for i = from, #p.hits do
         p.hits[i].frame:Hide()
-        p.hits[i].path = nil
+        p.hits[i].path, p.hits[i].page = nil, nil
     end
 end
 
@@ -282,10 +282,10 @@ local function placeParts(entry)
         end
         for i = 1, #(list or {}) do
             local part = list[i]
-            if part.frame and part.path and part.frame:IsShown() then
+            if part.frame and (part.path or part.page) and part.frame:IsShown() then
                 n = n + 1
                 local hit = p.hits[n] or newHit(p, n)
-                hit.path = part.path
+                hit.path, hit.page = part.path, part.page
                 hit.frame:SetParent(entry.stage.frame)
                 hit.frame:SetFrameLevel(entry.stage.frame:GetFrameLevel() + 50)
                 hit.frame:ClearAllPoints()
@@ -455,9 +455,13 @@ function Config.PreviewCombat()
     end
 end
 
--- A click on a part of the preview: to the setting of this page, its card opens.
-function Config.PreviewJump(path)
+-- A click on a part of the preview: to the setting of this page, its card opens. A part can name a page instead (part.page).
+function Config.PreviewJump(path, page)
     local W = window()
+    if W and page and not path then
+        Config.Select(page)
+        return
+    end
     if not (W and path) then
         return
     end

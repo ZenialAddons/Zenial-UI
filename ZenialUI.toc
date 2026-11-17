@@ -157,6 +157,7 @@ Modules\Nameplates\Click.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Designs.lua
 Modules\Nameplates\Pages.lua
+Modules\Nameplates\PagePreview.lua
 Modules\GroupFrames\Defaults.lua
 Modules\GroupFrames\Geometry.lua
 Modules\GroupFrames\Style.lua

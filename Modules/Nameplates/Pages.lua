@@ -27,9 +27,75 @@ local BAR_ABOVE_BELOW = function()
     return { { "above", L("Über dem Balken", "Above the bar") }, { "below", L("Unter dem Balken", "Below the bar") } }
 end
 
+-- The design picker. A design replaces the shaping settings in one go (NP.ApplyDesign). While the settings match a design the
+-- select applies the choice at once. An own build is not replaced silently: the select only chooses (`chosen`) and the button
+-- below it, which asks once more, applies it.
+local chosen
+
+local function designValues()
+    local list = {}
+    for i = 1, #ns.NP.DESIGNS do
+        local d = ns.NP.DESIGNS[i]
+        list[i] = { d.key, d.title, d.desc }
+    end
+    list[#list + 1] = { "custom", L("Eigenes", "Custom") }
+    return list
+end
+
+-- The button and the select follow `chosen`, which is no setting: the window is told like after a setting.
+local function chosenChanged()
+    local Config = ns.Config
+    if Config and Config.OnSetting then
+        Config.OnSetting(P .. "design")
+    end
+end
+
+local function designGet()
+    local key = ns.NP.DesignOf()
+    if key then
+        chosen = nil
+        return key
+    end
+    return chosen or "custom"
+end
+
+local function designSet(key)
+    if key == "custom" then
+        if chosen then
+            chosen = nil
+            chosenChanged()
+        end
+        return
+    end
+    if ns.NP.DesignOf() then
+        ns.NP.ApplyDesign(key)
+    else
+        chosen = key
+        chosenChanged()
+    end
+end
+
 Schema.Add("nameplates", {
     { type = "text", text = L("Welche Namensplaketten sichtbar sind, regelt das Spiel.",
         "The game controls which nameplates are visible.") },
+
+    { type = "header", label = L("Design", "Design") },
+    { type = "select", label = L("Design", "Design"), watch = P, values = designValues, get = designGet, set = designSet,
+        desc = L("Setzt Größe, Plätze und Texte der Plakette. Welche Auren erscheinen, bleibt.",
+            "Sets size, places and texts of the plate. Which auras show stays.") },
+    { type = "action", button = L("Design anwenden", "Apply design"), watch = P,
+        confirm = L("Eigenen Aufbau ersetzen?", "Replace your own build?"),
+        label = L("Eigener Aufbau", "Own build"),
+        desc = L("Deine Einstellungen passen zu keinem Design.", "Your settings match no design."),
+        hidden = function() return ns.NP.DesignOf() ~= nil end,
+        disabled = function() return chosen == nil end,
+        run = function()
+            local key = chosen
+            chosen = nil
+            if key then
+                ns.NP.ApplyDesign(key)
+            end
+        end },
 
     { type = "header", label = L("Lebensbalken", "Health bar") },
     { type = "slider", path = P .. "width", min = 40, max = 400, step = 1, unit = "px",

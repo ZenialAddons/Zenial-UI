@@ -183,6 +183,12 @@ function NP.ApplyScale(P)
     if P.scaledUp then
         s = s * P.tscale -- the plate of the target is drawn larger (UpdateTarget)
     end
+    if P.preview then
+        -- the example plate of the settings page stands in a canvas that has its own scale
+        P.pscale = s
+        P:SetScale(s)
+        return
+    end
     local root = ns.Root
     local base = P.ignoreScale and root:GetEffectiveScale() or root:GetScale()
     if type(base) ~= "number" or base <= 0 then
@@ -288,6 +294,9 @@ end
 -- A display needs a unit token to be created with; a plate without a unit suspends it at once (IDLE_UNIT is only that
 -- placeholder, a suspended display listens to nothing).
 local function createAuras(P)
+    if P.preview then
+        return NP.NewPreviewAuras(P) -- the example plate of the settings page draws its rows itself (PagePreview.lua)
+    end
     local d = ns.Auras.Attach(P, P.unit or NP.IDLE_UNIT, NP.AuraSpec(P))
     if d and not P.unit then
         d:Suspend()
@@ -1045,6 +1054,15 @@ function NP.Style(P)
     extent:ClearAllPoints()
     extent:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", side0 > 0 and -side0 or 0, -bottom)
     extent:SetPoint("TOPRIGHT", P, "TOPRIGHT", side0, top)
+    -- what the plate draws around the bar on every side (the example plate of the settings page fits itself to it)
+    local right = math.max(side0, rightEnd)
+    if P.questOn then
+        right = math.max(right, questNear + qsize)
+    end
+    if dotPlace == "right" or dotPlace == "above" then
+        right = math.max(right, rightEnd + px(2) + NUM_W + 24)
+    end
+    P.extL, P.extR, P.extT, P.extB = math.max(side0, leftEnd), right, top, bottom
     if NP.DotStyle then
         NP.DotStyle(P, w, h)
     end
