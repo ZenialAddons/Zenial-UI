@@ -162,18 +162,37 @@ local function build(n, content)
             end } }
     end
 
-    local function templateButton(label, kind, class)
-        return { label = label, confirm = L("Liste ersetzen?", "Replace the list?"), run = function()
-            local ok = CD.ApplyTemplate(n, kind)
-            if ok then
-                S.message = { L("Die Liste wurde durch die Vorlage ersetzt.", "The list was replaced by the template."),
-                    "success" }
-            else
+    -- The template adds what is missing and leaves the entries and their order alone, so nothing is lost and nothing is asked.
+    local function templateButton(label, kind)
+        return { label = label, run = function()
+            local r = CD.ApplyTemplate(n, kind)
+            if r == nil then
                 S.message = { L("Dein Charakter kennt keinen Zauber dieser Vorlage. Die Liste bleibt unverändert.",
                     "Your character does not know any spell of this template. The list stays unchanged."), "danger" }
+            elseif r == false then
+                S.message = { L("Die Liste konnte nicht gespeichert werden.", "The list could not be saved."), "danger" }
+            elseif r.added > 0 and r.skipped > 0 then
+                S.message = { string.format(L("Aus der Vorlage hinzugefügt: %d. Weitere passen nicht mehr in die Liste (höchstens %d).",
+                    "Added from the template: %d. More do not fit in the list (at most %d)."), r.added, CD.MAX_SPELLS), "muted" }
+            elseif r.added > 0 then
+                S.message = { string.format(L("Aus der Vorlage hinzugefügt: %d.", "Added from the template: %d."), r.added),
+                    "success" }
+            elseif r.skipped > 0 then
+                S.message = { string.format(L("Die Liste ist voll (höchstens %d). Weitere Zauber der Vorlage passen nicht mehr.",
+                    "The list is full (at most %d). More spells of the template do not fit."), CD.MAX_SPELLS), "muted" }
+            else
+                S.message = { L("Die Liste enthält die Zauber der Vorlage schon.",
+                    "The list already holds the spells of the template."), "muted" }
             end
             refresh()
         end }
+    end
+
+    local function clearButton(list, class)
+        return { label = L("Liste leeren", "Clear list"), confirm = L("Liste leeren?", "Clear the list?"),
+            enabled = #list > 0, run = function()
+                store({}, class, { L("Die Liste wurde geleert.", "The list was cleared."), "success" })
+            end }
     end
 
     page.build = function(p)
@@ -200,8 +219,9 @@ local function build(n, content)
             "The list applies to all characters of this class in this profile. Unknown spells do not show in the group."),
             "muted")
         bar:Set({
-            templateButton(L("Vorlage Offensiv", "Template offensive"), "offensive", class),
-            templateButton(L("Vorlage Defensiv", "Template defensive"), "defensive", class),
+            templateButton(L("Vorlage Offensiv", "Template offensive"), "offensive"),
+            templateButton(L("Vorlage Defensiv", "Template defensive"), "defensive"),
+            clearButton(list, class),
         })
         flow:Row(bar.frame, Kit.BUTTON_H)
         flow:Gap(8)

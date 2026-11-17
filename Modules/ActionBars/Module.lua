@@ -6,8 +6,8 @@ local C, E, AB, L = ns.C, ns.E, ns.AB, ns.L
 -- of Blizzard's main and multi bars. Turning the module off needs a reload (no OnDisable).
 local M = ns.Modules.New("actionbars", {
     title = L("Aktionsleisten", "Action bars"),
-    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Tastenanzeige, Abklingzeiten und Proc-Hervorhebung.",
-        "Up to eight own action bars with paging, key display, cooldowns and proc highlights."),
+    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Tastenanzeige und Abklingzeiten.",
+        "Up to eight own action bars with paging, key display and cooldowns."),
     group = "combat",
     default = true,
     conflicts = { "Bartender4", "Dominos", "ElvUI" },
@@ -58,11 +58,22 @@ local function setProc(spell, on)
     end
 end
 
+-- The glow events never arrive on the current client (probe P-27), so the highlight on the keys stays dark there; the path
+-- stays for clients that send them. Seeing one is noted for the settings that depend on it (CD.ProcEventsSeen).
+local function noteEvent()
+    local CD = ns.CD
+    if type(CD) == "table" and type(CD.NoteProcEvent) == "function" then
+        CD.NoteProcEvent()
+    end
+end
+
 local function onGlowShow(_, spell)
+    noteEvent()
     setProc(spell, true)
 end
 
 local function onGlowHide(_, spell)
+    noteEvent()
     setProc(spell, false)
 end
 

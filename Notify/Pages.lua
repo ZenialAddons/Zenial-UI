@@ -14,14 +14,14 @@ local CARD_H = 64
 
 Schema.Page({ id = "notify", order = 55, icon = "cooldowns",
     title = L("Benachrichtigungen", "Notifications"),
-    desc = L("Hinweise bei zurückgesetzten Abklingzeiten, Procs und ablaufenden Stärkungen.",
-        "Alerts for reset cooldowns, procs and expiring buffs.") })
+    desc = L("Hinweise bei zurückgesetzten Abklingzeiten und ablaufenden Stärkungen.",
+        "Alerts for reset cooldowns and expiring buffs.") })
 Schema.Page({ id = "notify.cooldowns", parent = "notify", order = 10, icon = "cooldowns",
     title = L("Abklingzeiten & Resets", "Cooldowns & resets"),
     desc = L("Ein Reset erscheint als Symbol in der Hinweisreihe.", "A reset shows as an icon in the alert row.") })
 Schema.Page({ id = "notify.procs", parent = "notify", order = 20, icon = "cooldowns",
     title = L("Procs", "Procs"),
-    desc = L("Hinweise, wenn ein Proc auslöst.", "Alerts when a proc triggers.") })
+    desc = L("Ton und Effekt, wenn das Spiel einen Proc meldet.", "Sound and effect when the game reports a proc.") })
 Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras",
     title = L("Stärkungen & Schwächungen", "Buffs & debuffs"),
     desc = L("Bald ablaufende Auren färben ihre Zeit, fehlende Dauer-Stärkungen stehen in der Hinweisreihe.",
@@ -309,7 +309,7 @@ local function newPage(id, content, layout)
                 update(p, path)
             end
         end)
-        p:Listen({ "ZUI_WATCH_CHANGED", "ZUI_WARN_BUFFS_CHANGED" }, function()
+        p:Listen({ "ZUI_WATCH_CHANGED", "ZUI_WARN_BUFFS_CHANGED", "ZUI_PROC_EVENTS" }, function()
             p:Refresh()
         end)
     end
@@ -427,7 +427,15 @@ end
 
 -- Child pages ------------------------------------------------------------------------------------------------------------------
 
--- def: id, mode (path), kind (the preview), slot (stand-in icon), list (source and empty sentence), advanced(page) -> items.
+-- Whether the game has reported a proc in this session. The client of this game does not send the proc events (probe
+-- P-27): a sound or effect for procs is possible only after one came, so the settings stay hidden until then.
+local function procEvents()
+    local CD = ns.CD
+    return type(CD) == "table" and type(CD.ProcEventsSeen) == "function" and CD.ProcEventsSeen() == true
+end
+
+-- def: id, mode (path), kind (the preview), slot (stand-in icon), list (source and empty sentence), advanced(page) -> items,
+-- gate (optional): returns false while the page has nothing that works; the page then shows def.gateText only.
 local function buildChild(def, content)
     local page
     local function layout(p)
@@ -435,6 +443,18 @@ local function buildChild(def, content)
         if p.blocked then
             p.banner:Set(p.needs)
             p.flow:Row(p.banner.frame, 34)
+        end
+        local gated = def.gate ~= nil and not def.gate()
+        p.gateNote.frame:SetShown(gated)
+        p.section.frame:SetShown(not gated)
+        if gated then
+            if p.list then
+                p.list.rows:Reset()
+                p.list.note.frame:Hide()
+                p.list.banner.frame:Hide()
+            end
+            p.flow:Row(p.gateNote.frame, p.gateNote:Set(def.gateText, "muted", p.flow.inner) + 4)
+            return
         end
         place(p, p.mode)
         paintTest(p)
@@ -465,6 +485,9 @@ local function buildChild(def, content)
     page.banner = newBanner(page.scroll.child)
     page.banner.frame:Hide()
     page.ui.banner = page.banner
+    page.gateNote = Kit.Note(page.scroll.child)
+    page.gateNote.frame:Hide()
+    page.ui.gateNote = page.gateNote
     page.mode = modeItem(page, def.mode, def.kind, def.slot)
     if def.list then
         page.list = newList(page, def.list)
@@ -493,7 +516,9 @@ local CHILDREN = {
                     L("Rot außerhalb der Reichweite, blau ohne Ressource.", "Red out of range, blue without resource.")),
             }
         end },
-    { id = "notify.procs", mode = "notify.procs.mode", kind = "proc", slot = 2, needs = "cooldowns",
+    { id = "notify.procs", mode = "notify.procs.mode", kind = "proc", slot = 2, needs = "cooldowns", gate = procEvents,
+        gateText = L("Das Spiel meldet Procs nicht an Addons. Ton und Effekt sind deshalb nicht möglich. Die Procs in der Hinweisreihe zeigt das Spiel selbst.",
+            "The game does not report procs to addons, so a sound or effect is not possible. The game itself shows the procs in the alert row."),
         list = { category = "procs", title = L("Erkannte Procs", "Detected procs"), source = detected("Procs"),
             empty = L("Hier erscheinen Procs, nachdem sie einmal ausgelöst haben.",
                 "Procs appear here after they have triggered once.") },

@@ -7,8 +7,8 @@ local L, Schema, AB = ns.L, ns.Schema, ns.AB
 
 Schema.Page({ id = "actionbars", order = 40, icon = "actionbars", module = "actionbars",
     title = L("Aktionsleisten", "Action bars"),
-    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel, Abklingzeiten und Proc-Hervorhebung.",
-        "Up to eight own action bars with paging, cooldowns and proc highlights.") })
+    desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel und Abklingzeiten.",
+        "Up to eight own action bars with paging and cooldowns.") })
 
 Schema.Add("actionbars", {
     { type = "header", label = L("Anzeige", "Display") },

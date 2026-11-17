@@ -4,48 +4,11 @@ local DB, CD = ns.DB, ns.CD
 
 local type, ipairs = type, ipairs
 
--- Class templates: per class the signature cooldowns of Classic, once for offensive and once for defensive use.
--- The ids are Classic spell ids written down from memory. They have NOT been verified for this game: a wrong or
--- missing id simply never appears, because a template is only ever applied through the "is known" check
--- (CD.Known). Ranked spells carry the id of one rank; a character that only knows another rank does not see it.
-CD.templates = {
-    WARRIOR = {
-        offensive = { 1719, 12292, 2687, 18499, 12328 },    -- Recklessness, Death Wish, Bloodrage, Berserker Rage, Sweeping Strikes
-        defensive = { 871, 12975, 20230, 2565, 1161 },      -- Shield Wall, Last Stand, Retaliation, Shield Block, Challenging Shout
-    },
-    PALADIN = {
-        offensive = { 20216, 20473, 853, 20271 },           -- Divine Favor, Holy Shock, Hammer of Justice, Judgement
-        defensive = { 642, 633, 1022, 498, 1044 },          -- Divine Shield, Lay on Hands, Blessing of Protection, Divine Protection, Blessing of Freedom
-    },
-    PRIEST = {
-        offensive = { 14751, 10060, 34433, 15286 },         -- Inner Focus, Power Infusion, Shadowfiend, Vampiric Embrace
-        defensive = { 586, 8122, 19236, 17 },               -- Fade, Psychic Scream, Desperate Prayer, Power Word: Shield
-    },
-    SHAMAN = {
-        offensive = { 16166, 17364, 16188, 8042 },          -- Elemental Mastery, Stormstrike, Nature's Swiftness, Earth Shock
-        defensive = { 8177, 8143, 2062, 20608, 16190 },     -- Grounding Totem, Tremor Totem, Earth Elemental Totem, Reincarnation, Mana Tide Totem
-    },
-    DRUID = {
-        offensive = { 29166, 17116, 5217, 5229, 16979 },    -- Innervate, Nature's Swiftness, Tiger's Fury, Enrage, Feral Charge
-        defensive = { 22812, 22842, 5211, 20484, 1850 },    -- Barkskin, Frenzied Regeneration, Bash, Rebirth, Dash
-    },
-    ROGUE = {
-        offensive = { 13750, 13877, 14177, 14185, 408 },    -- Adrenaline Rush, Blade Flurry, Cold Blood, Preparation, Kidney Shot
-        defensive = { 5277, 1856, 2983, 1966 },             -- Evasion, Vanish, Sprint, Feint
-    },
-    MAGE = {
-        offensive = { 12042, 12043, 11129, 12472, 11958 },  -- Arcane Power, Presence of Mind, Combustion, Icy Veins, Cold Snap
-        defensive = { 45438, 122, 1953, 12051, 11426 },     -- Ice Block, Frost Nova, Blink, Evocation, Ice Barrier
-    },
-    WARLOCK = {
-        offensive = { 18288, 18708, 17962, 17877 },         -- Amplify Curse, Fel Domination, Conflagrate, Shadowburn
-        defensive = { 6229, 6789, 5484, 18708 },            -- Shadow Ward, Death Coil, Howl of Terror, Fel Domination
-    },
-    HUNTER = {
-        offensive = { 3045, 19574, 23989, 19577 },          -- Rapid Fire, Bestial Wrath, Readiness, Intimidation
-        defensive = { 5384, 19263, 781, 1499, 13809 },      -- Feign Death, Deterrence, Disengage, Freezing Trap, Frost Trap
-    },
-}
+-- Class templates: per class the signature cooldowns of Classic, once for offensive and once for defensive use. The data
+-- is generated from the game's tables by _dev/tools/zui_cd_data.py (TemplateData.lua): per class and kind a list of rank
+-- families, each one the ids of all ranks of one spell, ascending. A template is only ever applied through the "is known"
+-- check (CD.Known): of a family the highest rank the character knows is taken, a family it knows nothing of is skipped.
+CD.templates = CD.TemplateData.classes
 
 -- The template kind group n gets on a first enable: the first group follows the role (tanks start defensive), the
 -- second one is the other kind; further groups have no template.
@@ -59,7 +22,18 @@ function CD.TemplateKind(n, role)
     return nil
 end
 
--- The ids of a template the character knows, in the order of the template (a new table).
+-- The highest known rank of a family, or nil.
+local function topKnown(family)
+    for i = #family, 1, -1 do
+        if CD.Known(family[i]) then
+            return family[i]
+        end
+    end
+    return nil
+end
+
+-- The ids of a template the character knows (the highest known rank of each family), in the order of the template (a new
+-- table).
 function CD.KnownTemplate(class, kind)
     local out = {}
     local set = CD.templates[class]
@@ -67,26 +41,62 @@ function CD.KnownTemplate(class, kind)
     if not list then
         return out
     end
-    for _, id in ipairs(list) do
-        if CD.Known(id) and #out < CD.MAX_SPELLS then
+    for _, family in ipairs(list) do
+        local id = topKnown(family)
+        if id and #out < CD.MAX_SPELLS then
             out[#out + 1] = id
         end
     end
     return out
 end
 
--- Replaces the list of group n for the player's class by a template. Returns false (and writes nothing) when the
--- character knows none of its spells.
+local function inList(list, family)
+    for _, id in ipairs(family) do
+        for i = 1, #list do
+            if list[i] == id then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Adds the spells of a template that the character knows and that group n does not hold yet (any rank of a spell counts as
+-- held) to the end of the list; entries and their order stay as they are. What no longer fits under CD.MAX_SPELLS is not
+-- added. Returns nil when the template does not exist or the character knows none of its spells (nothing is written),
+-- else a table { added = n, skipped = n (known, but no room), present = n (known and held already) }; false when the
+-- list could not be stored.
 function CD.ApplyTemplate(n, kind)
     local class = CD.Class()
     if not class or not CD.templates[class] or not CD.templates[class][kind] then
+        return nil
+    end
+    local out = {}
+    for _, id in ipairs(CD.List(n, class) or {}) do
+        out[#out + 1] = id
+    end
+    local known, added, skipped, present = 0, 0, 0, 0
+    for _, family in ipairs(CD.templates[class][kind]) do
+        local id = topKnown(family)
+        if id then
+            known = known + 1
+            if inList(out, family) then
+                present = present + 1
+            elseif #out >= CD.MAX_SPELLS then
+                skipped = skipped + 1
+            else
+                out[#out + 1] = id
+                added = added + 1
+            end
+        end
+    end
+    if known == 0 then
+        return nil
+    end
+    if added > 0 and CD.SetList(n, out, class) ~= true then
         return false
     end
-    local ids = CD.KnownTemplate(class, kind)
-    if #ids == 0 then
-        return false
-    end
-    return CD.SetList(n, ids, class) == true
+    return { added = added, skipped = skipped, present = present }
 end
 
 -- First enable for a class: group 1 and 2 get a template unless a list is stored already. A group whose template

@@ -183,6 +183,7 @@ Modules\Tooltip\Pages.lua
 Modules\Tooltip\Module.lua
 Modules\Cooldowns\Defaults.lua
 Modules\Cooldowns\Spells.lua
+Modules\Cooldowns\TemplateData.lua
 Modules\Cooldowns\Templates.lua
 Modules\Cooldowns\Watch.lua
 Modules\Cooldowns\Icon.lua

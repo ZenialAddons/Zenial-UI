@@ -408,8 +408,24 @@ local function indexOf(id)
     end
 end
 
+-- Whether the glow events have arrived on this client in this session (they never did in the probe, P-27). Settings and
+-- texts that only make sense with the events ask this; the message ZUI_PROC_EVENTS goes out once, at the first event.
+local eventsSeen = false
+
+function CD.ProcEventsSeen()
+    return eventsSeen
+end
+
+function CD.NoteProcEvent()
+    if not eventsSeen then
+        eventsSeen = true
+        ns.E.Fire("ZUI_PROC_EVENTS")
+    end
+end
+
 -- Spell ids come with the events; a secret or odd payload is ignored.
 function CD.ProcShow(_, spellId)
+    CD.NoteProcEvent()
     if not P.on or C.secret(spellId) or not CD.ValidId(spellId) then
         return
     end
@@ -431,6 +447,7 @@ function CD.ProcShow(_, spellId)
 end
 
 function CD.ProcHide(_, spellId)
+    CD.NoteProcEvent()
     if not P.on or C.secret(spellId) or not CD.ValidId(spellId) then
         return
     end
