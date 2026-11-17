@@ -201,10 +201,10 @@ local function adopt(ctl)
     end
 end
 
--- Preview strip of a page (Config/WindowPreview.lua). spec = { height = 56..150, build(stage), update(stage, state),
+-- Preview strip of a page (Config/WindowPreview.lua). spec = { height = 56..200, build(stage), update(stage, state),
 -- states = { { key, label }, ... }, parts(stage) -> { { frame, path }, ... }, release(stage) }. The window calls build once
 -- (out of combat) and update whenever the page is shown or a setting changes; a failing call hides the strip.
-local PREVIEW_MIN, PREVIEW_MAX = 56, 150
+local PREVIEW_MIN, PREVIEW_MAX = 56, 200
 local previews = {}
 
 function Schema.Preview(pageId, spec)

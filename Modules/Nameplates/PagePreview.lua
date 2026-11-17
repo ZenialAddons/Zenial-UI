@@ -11,7 +11,7 @@ local C, D, L, Schema, NP = ns.C, ns.D, ns.L, ns.Schema, ns.NP
 
 local ROOT = "modules.nameplates."
 local ICONS = "Interface\\Icons\\"
-local HEIGHT = 140
+local HEIGHT = 187   -- tall enough for the default design to be shown at 1.4 times its size
 local MARGIN = 8
 local ZOOM = 2   -- the plate is shown up to twice as large
 local SIDES = { "top", "bottom", "left", "right" }
