@@ -67,6 +67,7 @@ Config\PageKit.lua
 Config\PageKitInputs.lua
 Config\PageKitBlocks.lua
 Config\PageDashboard.lua
+Config\PageHud.lua
 Config\PageRoles.lua
 Config\PageProfiles.lua
 Config\PageLayouts.lua
@@ -245,6 +246,7 @@ Presets\Catalog.lua
 Presets\LayoutRules.lua
 Presets\Layouts.lua
 Presets\Check.lua
+Presets\Density.lua
 Presets\Apply.lua
 Presets\WizardPreview.lua
 Presets\WizardCards.lua

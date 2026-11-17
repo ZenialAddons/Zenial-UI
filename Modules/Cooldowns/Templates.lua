@@ -99,6 +99,30 @@ function CD.ApplyTemplate(n, kind)
     return { added = added, skipped = skipped, present = present }
 end
 
+-- "Take over my main abilities" (page HUD): switches group 1 on and adds the known spells of the offensive and of the
+-- defensive template (tanks: defensive first) to its list, the way ApplyTemplate does: held spells and their order stay.
+-- Returns nil when the class has no template, false when the list could not be stored, else the number of spells added
+-- and the numbers that did not fit and that were held already.
+function CD.SetupMain()
+    local class = CD.Class()
+    if not class or not CD.templates[class] then
+        return nil
+    end
+    local role = ns.Situation and ns.Situation.role
+    local kinds = role == "TANK" and { "defensive", "offensive" } or { "offensive", "defensive" }
+    local added, skipped, present = 0, 0, 0
+    for _, kind in ipairs(kinds) do
+        local r = CD.ApplyTemplate(1, kind)
+        if r == false then
+            return false
+        elseif r then
+            added, skipped, present = added + r.added, skipped + r.skipped, present + r.present
+        end
+    end
+    DB.Set("modules.cooldowns.groups.1.enabled", true)
+    return added, skipped, present
+end
+
 -- First enable for a class: group 1 and 2 get a template unless a list is stored already. A group whose template
 -- yields nothing yet (nothing learned so far) stays open and is tried again later; the class is marked as
 -- initialised once no group is open any more. Never overwrites a list, an empty one included.

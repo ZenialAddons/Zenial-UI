@@ -1,10 +1,11 @@
 local ADDON, ns = ...
 
-local C, L, Config, Schema = ns.C, ns.L, ns.Config, ns.Schema
+local C, DB, L, Config, Schema = ns.C, ns.DB, ns.L, ns.Config, ns.Schema
 local Kit = Config.Kit
 
--- Diagnostics: client capabilities, switched-off checks, the failure log, the probe and conflicting addons.
--- Nothing here runs by itself; the page reads its data when it is shown or after one of its own actions.
+-- Diagnostics: the status (version, profile, layout, performance level), client capabilities, switched-off checks, the
+-- failure log, the probe and conflicting addons. Nothing here runs by itself; the page reads its data when it is shown,
+-- after one of its own actions and while one of the values of the status changes.
 
 Schema.Page({ id = "diagnostics", order = 950, icon = "warning",
     title = L("Diagnose", "Diagnostics"),
@@ -60,6 +61,20 @@ local function capabilityRows()
     return rows
 end
 
+local function settingValues(path)
+    local _, def = Schema.Find(path)
+    return def and def.values or {}
+end
+
+local function valueLabel(values, current)
+    for i = 1, #values do
+        if values[i][1] == current then
+            return values[i][2]
+        end
+    end
+    return tostring(current)
+end
+
 local function brokenKeys()
     local keys = {}
     for key in pairs(C.broken) do
@@ -102,6 +117,7 @@ local function build(content)
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local guards = Kit.Pool(function() return Kit.ListRow(child) end)
+    local cards = Kit.Pool(function() return Kit.Card(child) end)
     local capTable = Kit.Table(child, { {}, { width = 190, align = "LEFT" }, { width = 90 } })
     local failTable = Kit.Table(child, { {}, { width = 320, align = "LEFT" } })
     local conflictTable = Kit.Table(child, { {}, { width = 220, align = "LEFT" } })
@@ -134,6 +150,45 @@ local function build(content)
         headers:Reset()
         notes:Reset()
         guards:Reset()
+        cards:Reset()
+
+        header(L("Stand", "Status"))
+        local char = DB.Char()
+        local manualLayout = DB.Get("activeLayout")
+        local activeLayout = ns.Layout and ns.Layout.active or manualLayout
+        local auto = DB.Get("auto.enabled") == true
+        local info = {}
+        local card = cards:Next()
+        card:HideSelect()
+        card:Set(L("Version", "Version"), ns.version,
+            char.setupDone and L("Oberfläche aktiv", "Interface active") or L("Blizzard-Oberfläche aktiv", "Blizzard interface active"),
+            "text")
+        info[#info + 1] = card.frame
+        card = cards:Next()
+        card:HideSelect()
+        card:Set(L("Aktives Profil", "Active profile"), DB.profileName, L("für diesen Charakter", "for this character"))
+        info[#info + 1] = card.frame
+        card = cards:Next()
+        card:HideSelect()
+        local sub = auto and L("Automatischer Wechsel: an", "Automatic switching: on")
+            or L("Automatischer Wechsel: aus", "Automatic switching: off")
+        if auto and activeLayout ~= manualLayout then
+            sub = L("Durch den automatischen Wechsel gewählt", "Chosen by automatic switching")
+        end
+        card:Set(L("Aktives Layout", "Active layout"), tostring(activeLayout), sub)
+        info[#info + 1] = card.frame
+        card = cards:Next()
+        local perfSelect = card:Select(150)
+        local perfValues = settingValues("general.perfProfile")
+        local perf = DB.Base("general.perfProfile")
+        card:Set(L("Leistungsstufe", "Performance level"), valueLabel(perfValues, perf), L("Effekte und Details", "Effects and details"))
+        perfSelect:Configure({ values = perfValues, current = perf, onPick = function(value)
+            DB.Set("general.perfProfile", value)
+        end })
+        info[#info + 1] = card.frame
+        local cw = flow:Cols(info, 110, 150)
+        perfSelect:SetWidth(math.max(80, cw - 28))
+        flow:Gap(12)
 
         header(L("Fähigkeiten des Spiels", "Game capabilities"))
         local height = capTable:Set({ L("Fähigkeit", "Capability"), L("Technischer Name", "Technical name"),
@@ -237,10 +292,20 @@ local function build(content)
         end
     end
 
-    page.onShow = function()
+    page.onShow = function(p)
         S.probeMessage = nil
+        local function refresh()
+            p:Refresh()
+        end
+        p:Listen({ "ZUI_LAYOUT_CHANGED", "ZUI_PROFILE_CHANGED" }, refresh)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if type(path) ~= "string" or path == "general.perfProfile" or path == "activeLayout" or path == "layouts"
+                or string.sub(path, 1, 5) == "auto." then
+                p:Refresh()
+            end
+        end)
     end
-    page.ui = { guards = guards, notes = notes, capTable = capTable, failTable = failTable,
+    page.ui = { headers = headers, cards = cards, guards = guards, notes = notes, capTable = capTable, failTable = failTable,
         conflictTable = conflictTable, failBar = failBar, probeBar = probeBar, autoRow = autoRow, state = S }
     return page
 end
