@@ -306,7 +306,9 @@ end
 
 local function startFade(bar)
     bar.zuiEnding, bar.zuiDim = "fade", true
-    Anim.fade(bar, 0, FADE)
+    -- the bar is at full alpha here (present and hardHide put it back); under a party member the client would
+    -- hand out its alpha as a secret number
+    Anim.fade(bar, 0, FADE, 1)
     bar.zuiDue = GetTime() + FADE
     C_Timer.After(FADE + 0.05, bar.zuiTick)
 end

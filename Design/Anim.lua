@@ -1,6 +1,7 @@
 local ADDON, ns = ...
 
 local E, Perf = ns.E, ns.Perf
+local secret = ns.C.secret
 
 -- Alpha and translation animations only. No helper shows, hides, anchors or resizes anything, so they work on
 -- protected frames in combat. Level 0 sets end states directly and never creates an animation object;
@@ -28,7 +29,10 @@ local function stop(group)
     end
 end
 
-function Anim.fade(region, toAlpha, seconds)
+-- `from`: the alpha the region has now, for a caller that knows it; without it the alpha is read. The client returns
+-- a secret number for a region below a frame whose alpha came from a secret value (a party member that fades by
+-- range); that can neither be compared nor animated from, so the end state is then set at once.
+function Anim.fade(region, toAlpha, seconds, from)
     local st = states[region]
     if Anim.level < 1 or type(seconds) ~= "number" or seconds <= 0 then
         if st and st.fade then
@@ -37,8 +41,10 @@ function Anim.fade(region, toAlpha, seconds)
         region:SetAlpha(toAlpha)
         return
     end
-    local from = region:GetAlpha()
-    if from == toAlpha then
+    if from == nil then
+        from = region:GetAlpha()
+    end
+    if secret(from) or from == toAlpha then
         if st and st.fade then
             stop(st.fade.group)
         end
