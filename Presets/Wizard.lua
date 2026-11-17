@@ -3,27 +3,26 @@ local ADDON, ns = ...
 local C, E, D, DB, L, Presets = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Presets
 local Kit = ns.Config.Kit
 
--- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The six steps are
--- built in WizardSteps.lua. Nothing is created before the first Begin; until "Fertig" no setting or layout is written
+-- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The three steps
+-- (style and density, role and play, done) are built in WizardSteps.lua. Nothing is created before the first Begin; until "Fertig" no setting or layout is written
 -- and nothing of the Blizzard interface is replaced.
 
 local Setup = { choice = nil, step = 1, steps = {} }
 ns.Setup = Setup
 
-local STEPS = 6
-local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 860, 560, 64, 60, 24
+local STEPS = 3
+local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 860, 668, 64, 60, 24
 Setup.WIDTH, Setup.HEIGHT = WIDTH, HEIGHT
 
 local ui -- the frames, nil before the first Begin
 
 function Setup.StepTitles()
-    return { L("Stil", "Style"), L("Rolle", "Role"), L("Situation", "Situation"), L("Größe", "Size"),
-        L("Bildschirm", "Screen"), L("Zusammenfassung", "Summary") }
+    return { L("Stil und Dichte", "Style and density"), L("Rolle und Spielweise", "Role and play"), L("Fertig", "Done") }
 end
 
 local function laterHint()
-    ns.Print(L("Der Einrichtungsassistent bleibt zu. Starte ihn mit /zui setup oder im Dashboard.",
-        "The setup assistant stays closed. Start it with /zui setup or from the dashboard."))
+    ns.Print(L("Der Einrichtungsassistent bleibt zu. Starte ihn mit /zui setup oder auf der Startseite.",
+        "The setup assistant stays closed. Start it with /zui setup or from the start page."))
 end
 
 -- Choice ---------------------------------------------------------------------------------------------------------
@@ -33,6 +32,9 @@ function Setup.ProfileHasChanges()
     local saved = ZenialUIDB and ZenialUIDB.profiles and ZenialUIDB.profiles[DB.profileName]
     return type(saved) == "table" and next(saved) ~= nil
 end
+
+-- The fields of "More options": the assistant determines them itself (Presets.Suggest) unless they are opened.
+local MORE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "cautious" }
 
 -- Lowers the size step until the four layouts of the choice are valid at the screen.
 function Setup.Fit()
@@ -49,10 +51,60 @@ function Setup.Choose(field, value)
         return
     end
     c[field] = value
-    if field == "style" or field == "role" or field == "hudAspect" then
+    if field == "mode" then
+        Setup.previewMode = value
+    end
+    if field == "style" or field == "role" or field == "hudAspect" or field == "density" then
         Setup.Fit()
     end
     Setup.Refresh()
+end
+
+-- The situation the miniature of step 1 shows; it only changes the view.
+function Setup.SetPreviewMode(mode)
+    Setup.previewMode = mode
+    Setup.Refresh()
+end
+
+-- Opens or folds "More options". Folded, the values of the suggestion apply; the changes made while open are kept for
+-- the next opening.
+function Setup.SetMore(open)
+    local c = Setup.choice
+    open = open == true
+    if not c or (Setup.moreOpen == true) == open then
+        return
+    end
+    Setup.moreOpen = open
+    if open then
+        for field, value in pairs(Setup.stash or {}) do
+            c[field] = value
+        end
+        Setup.stash = nil
+    else
+        local stash, changed = {}, false
+        for _, field in ipairs(MORE_FIELDS) do
+            stash[field] = c[field]
+            changed = changed or c[field] ~= Setup.base[field]
+            c[field] = Setup.base[field]
+        end
+        Setup.stash = changed and stash or nil
+        Setup.Fit()
+    end
+    Setup.Refresh()
+end
+
+-- A fresh pending choice: the suggestion, "More options" folded, the miniature on the detected situation.
+local function newChoice()
+    local c = Presets.Suggest()
+    if Setup.ProfileHasChanges() then
+        c.target = "newProfile" -- the safer target, preselected in the summary
+    end
+    Setup.choice = c
+    Setup.base = {}
+    for _, field in ipairs(MORE_FIELDS) do
+        Setup.base[field] = c[field]
+    end
+    Setup.moreOpen, Setup.stash, Setup.previewMode = false, nil, c.mode
 end
 
 -- Window ------------------------------------------------------------------------------------------------------------
@@ -90,15 +142,15 @@ local function build()
     local brand = Kit.Text(header, "strong", "title", "text")
     brand:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 38, -12)
     brand:SetText("ZENIAL UI")
-    local sub = Kit.Text(header, "body", "small", "muted")
-    sub:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 38, -34)
-    sub:SetText(L("Einrichtung", "Setup"))
+    ui.sub = Kit.Text(header, "body", "small", "muted")
+    ui.sub:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 38, -34)
+    ui.sub:SetText(L("Einrichtung", "Setup"))
     ui.stepText = Kit.Text(header, "body", "small", "muted", "RIGHT")
     ui.stepText:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD, -14)
     for i = 1, STEPS do
         local pill = header:CreateTexture(nil, "ARTWORK")
-        pill:SetSize(34, 4)
-        pill:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD - (STEPS - i) * 40, -38)
+        pill:SetSize(52, 4)
+        pill:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD - (STEPS - i) * 58, -38)
         ui.pills[i] = pill
     end
     local line = D.line(frame)
@@ -118,11 +170,11 @@ local function build()
     ui.note:SetText("")
     local b = ui.buttons
     b.back = Kit.Button(footer)
-    b.skip = Kit.Button(footer)
+    b.take = Kit.Button(footer)
     b.later = Kit.Button(footer)
     b.next = Kit.Button(footer)
     b.back.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
-    b.skip.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
+    b.take.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
     b.next.frame:SetPoint("RIGHT", footer, "RIGHT", -PAD, 0)
     b.later.frame:SetPoint("RIGHT", b.next.frame, "LEFT", -10, 0)
 
@@ -164,7 +216,8 @@ function Setup.Refresh()
     end
     local n = Setup.step
     local titles = Setup.StepTitles()
-    ui.stepText:SetText(string.format(L("Schritt %d von %d: %s", "Step %d of %d: %s"), n, STEPS, titles[n]))
+    ui.stepText:SetText(titles[n])
+    ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), n, STEPS))
     for i = 1, STEPS do
         local r, g, b = D.color(i <= n and "accent" or "lineStrong")
         ui.pills[i]:SetColorTexture(r, g, b, 1)
@@ -182,20 +235,21 @@ function Setup.Refresh()
     end
     ui.containers[n]:Show()
     ui.objects[n]:Refresh()
+    ui.frame:SetHeight(HEIGHT + (ui.objects[n].extra or 0))
     local b = ui.buttons
-    -- all four are labelled on every refresh: a label set only once while the window was built at login stayed
+    -- all of them are labelled on every refresh: a label set only once while the window was built at login stayed
     -- empty in the client, the one set here did not
     b.back:Configure({ label = L("Zurück", "Back"), run = function()
         Setup.Back()
     end })
-    b.skip:Configure({ label = L("Überspringen", "Skip"), run = function()
-        Setup.Skip()
+    b.take:Configure({ label = L("Vorschlag übernehmen", "Take the suggestion"), run = function()
+        Setup.TakeSuggestion()
     end })
     b.later:Configure({ label = L("Später", "Later"), run = function()
         Setup.Later()
     end })
     b.back.frame:SetShown(n > 1)
-    b.skip.frame:SetShown(n == 1)
+    b.take.frame:SetShown(n == 1)
     b.next:Configure({ label = n == STEPS and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
         Setup.Next()
     end })
@@ -247,10 +301,7 @@ function Setup.Begin()
         build()
     end
     if not Setup.choice then
-        Setup.choice = Presets.Suggest()
-        if Setup.ProfileHasChanges() then
-            Setup.choice.target = "newProfile" -- the safer target, preselected in the summary
-        end
+        newChoice()
     end
     Setup.step = 1
     ui.frame:Show()
@@ -300,8 +351,8 @@ function Setup.Finish()
     ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen. Den Layout-Editor findest du unter „Layouts“.",
         "Done. Type /zui for the settings. The layout editor is on the “Layouts” page."))
     if #report.modulesOff > 0 then
-        ns.Print(L("Die übrigen Module schaltest du im Dashboard ein.",
-            "You can switch on the remaining modules on the dashboard."))
+        ns.Print(L("Die übrigen Module schaltest du auf der Startseite ein.",
+            "You can switch on the remaining modules on the start page."))
     end
     if combat then
         ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
@@ -310,10 +361,14 @@ function Setup.Finish()
     return true
 end
 
--- "Überspringen": the detected suggestion as it is.
-function Setup.Skip()
-    Setup.choice = Presets.Suggest()
-    return Setup.Finish()
+-- "Vorschlag übernehmen": the suggested values, straight to the last step (nothing is written before "Fertig").
+function Setup.TakeSuggestion()
+    if not Setup.choice then
+        return false
+    end
+    newChoice()
+    Setup.Go(STEPS)
+    return true
 end
 
 function Setup.Frame()

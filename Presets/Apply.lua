@@ -10,6 +10,25 @@ local HUD_ASPECTS = { ["16:9"] = true, ["21:9"] = true, full = true }
 local PERF = { performance = true, balanced = true, visual = true }
 local MODES = { solo = true, party = true, raid = true, pvp = true }
 
+-- With a chosen density the density owns its paths: an entry of the role, class or PvP tables whose path is in the set of
+-- the density is not written, unless it carries `keep = true` (the third field of the entry).
+local function withoutDensityPaths(list, density)
+    if not density then
+        return list
+    end
+    local owned = {}
+    for _, v in ipairs(Presets.DensityValues(density) or {}) do
+        owned[v[1]] = true
+    end
+    local out = {}
+    for i = 1, #list do
+        if not owned[list[i][1]] or list[i].keep == true or list[i][3] == true then
+            out[#out + 1] = list[i]
+        end
+    end
+    return out
+end
+
 -- Role settings, one table per role (paths below `modules.`; only keys that exist in the defaults are written).
 -- The group frames get the sizes and texts of GroupFrames.ApplyRoleStyle(role) on top. A class with several possible
 -- roles gets the settings of every one of them as the adjustments of that role (Core/Adjust.lua), a class with one role
@@ -19,7 +38,7 @@ Presets.ROLE_SETTINGS = {
         { "modules.unitframes.player.health.text", "current-percent" }, -- large own health with the percentage
         { "modules.unitframes.player.threat", true },
         { "modules.unitframes.target.threat", true },
-        { "modules.unitframes.targettarget.enabled", true },            -- target of target always shown
+        { "modules.unitframes.targettarget.enabled", true, keep = true }, -- target of target always shown, also with a density
         { "modules.nameplates.threat.enabled", true },
         { "modules.nameplates.threat.role", "TANK" },                   -- enemy plates coloured by aggro
         { "modules.cooldowns.groups.1.enabled", true },                 -- the defensive group
@@ -81,13 +100,18 @@ end
 Presets.LayoutNames = layoutNames
 
 -- The choice from the detected role, class, situation and screen. The cautious start is off: every module is active.
+-- The density is "standard" on the first run (the setup was never done) and the one the settings show afterwards; a
+-- profile that matches none of the three reads as "own" (`densityCustom`) and also starts at "standard".
 function Presets.Suggest()
     local S, P = ns.Situation, ns.Pixel
     local state = P and P.state or {}
     local pw, ph = state.physicalW or 1920, state.physicalH or 1080
+    local done = DB.Char().setupDone == true
+    local current = done and Presets.DensityOf and Presets.DensityOf() or nil
     local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.current or "solo",
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
-        target = "current", cautious = false, detectedRole = S.role or "DAMAGER", width = pw, height = ph }
+        target = "current", cautious = false, detectedRole = S.role or "DAMAGER", width = pw, height = ph,
+        density = current or "standard", densityCustom = done and current == nil }
     -- never propose a size at which one of the four layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
@@ -101,7 +125,7 @@ end
 function Presets.CheckChoice(choice, step)
     local pw, ph = choice.width or 1920, choice.height or 1080
     for _, situation in ipairs(Presets.SITUATIONS) do
-        local key = choice.style .. ":" .. situation .. ":" .. choice.role
+        local key = Presets.Key(choice.style, situation, choice.role, choice.density)
         if not Presets.Check(key, pw, ph, choice.hudAspect or "16:9", step or choice.sizeStep or 2) then
             return false
         end
@@ -125,6 +149,8 @@ local function validate(c)
         return false, "hudAspect"
     elseif not PERF[c.perfProfile] then
         return false, "perfProfile"
+    elseif c.density ~= nil and not Presets.isDensity[c.density] then
+        return false, "density"
     end
     return true
 end
@@ -204,6 +230,34 @@ local function layoutRoles(c)
     end
     return possible
 end
+Presets.LayoutRoles = layoutRoles
+
+-- What Presets.Apply(choice) replaces in the current profile, as the keys of the groups that apply, in the order of the
+-- writing: style (theme, colours, size, performance level), density (the elements of the density), role (the settings
+-- of the role; as adjustments per role when the class can take several), class (class bar switches, only for classes
+-- with an entry), pvp (the PvP emphasis: style tactical or situation PvP), layouts (the mapping of the layouts per
+-- situation and role: only with the automatic switch). A new profile replaces nothing of the current one. Writes nothing.
+function Presets.Overwrites(choice)
+    local out = {}
+    if type(choice) ~= "table" or choice.target == "newProfile" then
+        return out
+    end
+    out[#out + 1] = "style"
+    if choice.density ~= nil then
+        out[#out + 1] = "density"
+    end
+    out[#out + 1] = "role"
+    if Presets.CLASS_SETTINGS[choice.class or ns.Situation.class] then
+        out[#out + 1] = "class"
+    end
+    if choice.style == "tactical" or choice.mode == "pvp" then
+        out[#out + 1] = "pvp"
+    end
+    if choice.autoSwitch == true then
+        out[#out + 1] = "layouts"
+    end
+    return out
+end
 
 -- One layout per situation and possible role, mapped through auto.roles; auto.<situation> and the activated layout
 -- follow the chosen role. With several roles the names carry the role ("Solo (Tank)"), with one they stay plain.
@@ -216,7 +270,7 @@ local function applyLayouts(report, c)
     local failed
     for _, role in ipairs(roles) do
         for _, situation in ipairs(Presets.SITUATIONS) do
-            local base = c.style .. ":" .. situation .. ":" .. role
+            local base = Presets.Key(c.style, situation, role, c.density)
             local plain = names[situation]
             if #roles > 1 then
                 plain = plain .. " (" .. ns.Config.Kit.RoleName(role) .. ")"
@@ -294,7 +348,9 @@ end
 
 -- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
 -- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
--- class with several roles), rolePinned, modulesOff = { module ids left off } }.
+-- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
+-- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
+-- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
 -- `choice.cautious` (boolean) also sets the enabled flags of the modules; without it they are not touched.
 function Presets.Apply(choice)
     local report = { ok = true, set = {}, skipped = {} }
@@ -324,6 +380,12 @@ function Presets.Apply(choice)
         return report
     end
 
+    -- the density owns its paths: role, class and PvP entries on them are skipped (except entries with keep = true)
+    report.density = choice.density
+    if choice.density then
+        writeList(report, Presets.DensityValues(choice.density))
+    end
+
     local GF = ns.GroupFrames
     report.adjust = {}
     local roles = layoutRoles(choice)
@@ -337,17 +399,17 @@ function Presets.Apply(choice)
             if role == choice.role then
                 report.groupStyle = style ~= nil
             end
-            adjustList(report, choice, role, Presets.ROLE_SETTINGS[role])
+            adjustList(report, choice, role, withoutDensityPaths(Presets.ROLE_SETTINGS[role], choice.density))
         end
     else
         if GF and GF.ApplyRoleStyle then
             report.groupStyle = GF.ApplyRoleStyle(choice.role) == true
         end
-        writeList(report, Presets.ROLE_SETTINGS[choice.role])
+        writeList(report, withoutDensityPaths(Presets.ROLE_SETTINGS[choice.role], choice.density))
     end
-    writeList(report, Presets.CLASS_SETTINGS[choice.class or ns.Situation.class] or {})
+    writeList(report, withoutDensityPaths(Presets.CLASS_SETTINGS[choice.class or ns.Situation.class] or {}, choice.density))
     if choice.style == "tactical" or choice.mode == "pvp" then
-        writeList(report, Presets.PVP_SETTINGS)
+        writeList(report, withoutDensityPaths(Presets.PVP_SETTINGS, choice.density))
     end
     report.modulesOff = {}
     if type(choice.cautious) == "boolean" then

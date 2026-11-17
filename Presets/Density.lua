@@ -8,7 +8,8 @@ local type = type
 -- nameplates: every density writes the same list of paths, so it gives the same state whatever was set before.
 --   Presets.DENSITIES          the list { key, title, desc } in the order of the picker
 --   Presets.DensityValues(key) the list { path, value } of a density
---   Presets.ApplyDensity(key)  writes the set (DB.Set per path; the modules apply protected changes after combat)
+--   Presets.ApplyDensity(key)  writes the set (DB.Set per path; the modules apply protected changes after combat) and moves
+--                              the layouts on a template of version 2 to the density (after combat when in combat)
 --   Presets.DensityOf()        the key of the density whose values all hold in the profile right now, else nil ("own")
 -- "extended" is the default of every path, so a profile nobody changed reads as "extended" and existing players see
 -- no change. Not part of the set: module switches and everything that needs a reload; the density only shows or
@@ -105,7 +106,38 @@ function Presets.DensityValues(key)
     return out
 end
 
--- Writes the set. Every path is written on its own; a value equal to the default removes the saved override.
+-- The layouts of the active profile that stand on a template of version 2 (a four-part base) move to the template of
+-- the same style, situation and role in the new density. Their own deviations stay (Layout.SetBase drops only those
+-- that now equal the new template). Layouts on a template of version 1 (three-part base) are not touched.
+local function switchLayouts(key)
+    local layouts = DB.profile and DB.profile.layouts
+    if type(layouts) ~= "table" or not ns.Layout then
+        return
+    end
+    local todo = {}
+    for name, layout in pairs(layouts) do
+        local style, situation, role, density = Presets.Parse(type(layout) == "table" and layout.base or nil)
+        if density and density ~= key then
+            todo[#todo + 1] = { name, Presets.Key(style, situation, role, key) }
+        end
+    end
+    if #todo == 0 then
+        return
+    end
+    table.sort(todo, function(a, b)
+        return a[1] < b[1]
+    end)
+    local Layout = ns.Layout
+    Layout.suspended = Layout.suspended + 1
+    for i = 1, #todo do
+        Layout.SetBase(todo[i][1], todo[i][2])
+    end
+    Layout.suspended = Layout.suspended - 1
+    Layout.Reevaluate()
+end
+
+-- Writes the set. Every path is written on its own; a value equal to the default removes the saved override. The
+-- layouts on a template of version 2 follow the density; in combat that waits for its end, like the other layout switches.
 function Presets.ApplyDensity(key)
     local values = Presets.DensityValues(key)
     if not values or not DB.profile then
@@ -114,6 +146,9 @@ function Presets.ApplyDensity(key)
     for i = 1, #values do
         DB.Set(values[i][1], values[i][2])
     end
+    ns.E.AfterCombat("zui_density_layouts", function()
+        switchLayouts(key)
+    end)
     return true
 end
 

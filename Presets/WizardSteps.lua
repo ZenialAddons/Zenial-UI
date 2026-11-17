@@ -3,15 +3,17 @@ local ADDON, ns = ...
 local D, L, Presets, Setup = ns.D, ns.L, ns.Presets, ns.Setup
 local Kit, Cards, Preview = ns.Config.Kit, ns.SetupCards, ns.SetupPreview
 
--- The six steps of the setup wizard. Every step is built on its first visit and returns { frame, Refresh }. A step
--- reads and changes only Setup.choice (through Setup.Choose); nothing here writes the database.
+-- The three steps of the setup wizard: 1 style and density, 2 role and play (with the folded "More options"), 3 done.
+-- Every step is built on its first visit and returns { frame, Refresh }. A step reads and changes only Setup.choice
+-- (through Setup.Choose); nothing here writes the database.
 
 local function choice()
     return Setup.choice
 end
 
-local function key(c, style, mode, role)
-    return (style or c.style) .. ":" .. (mode or c.mode) .. ":" .. (role or c.role)
+-- The preset key of version 2 of the choice (style, situation, role, density); without a density the one of version 1.
+local function key(c, style, mode, role, density)
+    return Presets.Key(style or c.style, mode or c.mode, role or c.role, density or c.density)
 end
 
 local function options(c, over)
@@ -28,7 +30,16 @@ local function pick(field, value)
     end
 end
 
--- 1. Style -------------------------------------------------------------------------------------------------------------
+-- A row of text buttons at fixed places; `primary` marks the chosen one.
+local function buttonRow(parent, count)
+    local row = {}
+    for i = 1, count do
+        row[i] = Kit.Button(parent)
+    end
+    return row
+end
+
+-- 1. Style and density ------------------------------------------------------------------------------------------------------
 
 local STYLE_TEXT = {
     modern = L("Ausgewogen. Der Standard für alle Rollen.",
@@ -45,10 +56,14 @@ local STYLE_TEXT = {
 -- The situation in which the five arrangements differ most (the same one for every card).
 local STYLE_SITUATION = "party"
 
+local function situationNames()
+    return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
+end
+
 local function styleStep(parent)
-    Cards.Heading(parent, L("Wähle einen Stil", "Choose a style"),
-        L("Die Vorschau zeigt die Anordnung in der Gruppe und darunter Rahmen und Castbar.",
-            "The preview shows the group arrangement and, below it, frame and cast bar."))
+    Cards.Heading(parent, L("Stil und Dichte", "Style and density"),
+        L("Der Stil bestimmt das Aussehen, die Dichte, wie viel zu sehen ist.",
+            "The style sets the look, the density how much is shown."))
     local step = { frame = parent, cards = {} }
     for i, id in ipairs(Presets.STYLES) do
         local card = Cards.New(parent, { id = id, w = 152, h = 254, preview = { w = 140, h = 150, style = true },
@@ -56,19 +71,52 @@ local function styleStep(parent)
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 165, -64)
         step.cards[id] = card
     end
+    step.densityTitle = Cards.Line(parent, 0, -330, 300, "strong", "label", "text")
+    step.densityTitle:SetText(L("Dichte", "Density"))
+    step.density = buttonRow(parent, 3)
+    for i, button in ipairs(step.density) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -352)
+    end
+    step.densityDesc = Cards.Line(parent, 0, -388, 424, "body", "small", "muted")
+    step.densityCustom = Cards.Line(parent, 0, -434, 424, "body", "small", "warning")
+    step.previewTitle = Cards.Line(parent, 0, -458, 424, "strong", "label", "text")
+    step.previewTitle:SetText(L("Vorschau", "Preview"))
+    step.modes = buttonRow(parent, 4)
+    for i, button in ipairs(step.modes) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -478)
+    end
+    step.preview = Preview.New(parent, 320, 180)
+    step.preview.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -334)
     function step:Refresh()
         local c = choice()
+        local names = situationNames()
         for _, id in ipairs(Presets.STYLES) do
             local card = self.cards[id]
             card:SetText(ns.Themes.presets[id].title, STYLE_TEXT[id])
             card:SetSelected(c.style == id)
             card.preview:Set(id, key(c, id, STYLE_SITUATION, c.role or "DAMAGER"), options(c))
         end
+        for i, def in ipairs(Presets.DENSITIES) do
+            self.density[i]:Configure({ label = def.title, width = 100, primary = c.density == def.key,
+                run = pick("density", def.key) })
+            if c.density == def.key then
+                self.densityDesc:SetText(def.desc)
+            end
+        end
+        self.densityCustom:SetText(c.densityCustom and L("Deine eigene Auswahl wird ersetzt.",
+            "Your own selection will be replaced.") or "")
+        for i, id in ipairs(Presets.SITUATIONS) do
+            self.modes[i]:Configure({ label = names[id], width = 100, primary = Setup.previewMode == id,
+                run = function()
+                    Setup.SetPreviewMode(id)
+                end })
+        end
+        self.preview:Set(key(c, nil, Setup.previewMode), options(c, { labels = true }))
     end
     return step
 end
 
--- 2. Role --------------------------------------------------------------------------------------------------------------
+-- 2. Role and play -----------------------------------------------------------------------------------------------------------
 
 local ROLE_TEXT = {
     TANK = { L("Tank", "Tank"), "tank", L("Großes eigenes Leben, Bedrohung, Ziel des Ziels und defensive Abklingzeiten neben dir.",
@@ -80,33 +128,6 @@ local ROLE_TEXT = {
 }
 Setup.ROLE_TEXT = ROLE_TEXT
 
-local function roleStep(parent)
-    Cards.Heading(parent, L("Welche Rolle spielst du?", "Which role do you play?"),
-        L("Die Rolle bestimmt die Anordnung.",
-            "The role decides the arrangement."))
-    local step = { frame = parent, cards = {} }
-    for i, id in ipairs(Presets.ROLES) do
-        local card = Cards.New(parent, { id = id, w = 260, h = 190, icon = ROLE_TEXT[id][2], iconColor = id,
-            onClick = pick("role", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 276, -72)
-        step.cards[id] = card
-    end
-    step.hint = Cards.Line(parent, 0, -290, 800, "body", "small", "muted")
-    function step:Refresh()
-        local c = choice()
-        for _, id in ipairs(Presets.ROLES) do
-            local card = self.cards[id]
-            card:SetText(ROLE_TEXT[id][1], ROLE_TEXT[id][3], c.detectedRole == id and L("erkannt", "detected") or "")
-            card:SetSelected(c.role == id)
-        end
-        self.hint:SetText(string.format(L("Erkannt: %s. Du kannst die Rolle später in den Einstellungen festlegen.",
-            "Detected: %s. You can pin the role later in the settings."), ROLE_TEXT[c.detectedRole][1]))
-    end
-    return step
-end
-
--- 3. Situation ----------------------------------------------------------------------------------------------------------
-
 local MODE_TEXT = {
     solo = { L("Solo / Leveln", "Solo / levelling"), "units", L("Kompakte Frames, Platz für Quests und Welt.",
         "Compact frames, room for quests and the world.") },
@@ -115,39 +136,6 @@ local MODE_TEXT = {
     raid = { L("Raid", "Raid"), "layout", L("Platzsparende Raidframes, ein kompaktes HUD.", "Space-saving raid frames and a compact HUD.") },
     pvp = { L("PvP", "PvP"), "pvp", L("Große Ziel-, Fokus- und Gegner-Castbars.", "Large target, focus and enemy cast bars.") },
 }
-local MODES = { "solo", "party", "raid", "pvp" }
-
-local function modeStep(parent)
-    Cards.Heading(parent, L("Wie spielst du am häufigsten?", "How do you play most of the time?"),
-        L("Dieses Layout ist zuerst aktiv. Alle vier Layouts werden angelegt.",
-            "This layout is active first. All four layouts are created."))
-    local step = { frame = parent, cards = {} }
-    for i, id in ipairs(MODES) do
-        local card = Cards.New(parent, { id = id, w = 192, h = 150, icon = MODE_TEXT[id][2], onClick = pick("mode", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 207, -72)
-        step.cards[id] = card
-    end
-    step.switch = Kit.Switch(parent)
-    step.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -250)
-    step.switchTitle = Cards.Line(parent, 28, -250, 700, "strong", "label", "text")
-    step.switchTitle:SetText(L("Layout automatisch an die Situation anpassen", "Adapt the layout to the situation automatically"))
-    step.switchDesc = Cards.Line(parent, 28, -272, 700, "body", "small", "muted")
-    step.switchDesc:SetText(L("Beim Wechsel zwischen Solo, Gruppe, Raid und PvP wird das passende Layout aktiv.",
-        "The matching layout becomes active when you switch between solo, group, raid and PvP."))
-    function step:Refresh()
-        local c = choice()
-        for _, id in ipairs(MODES) do
-            self.cards[id]:SetText(MODE_TEXT[id][1], MODE_TEXT[id][3])
-            self.cards[id]:SetSelected(c.mode == id)
-        end
-        self.switch:Configure({ on = c.autoSwitch == true, onChange = function(value)
-            Setup.Choose("autoSwitch", value)
-        end })
-    end
-    return step
-end
-
--- 4. Size and performance ----------------------------------------------------------------------------------------------------
 
 local SIZE_TEXT = { { L("Klein", "Small"), "85 %" }, { L("Normal", "Normal"), "100 %" }, { L("Groß", "Large"), "115 %" },
     { L("Sehr groß", "Very large"), "130 %" } }
@@ -160,42 +148,6 @@ local PERF_TEXT = {
     visual = { L("Visual", "Visual"), L("Zusätzlich Leuchteffekte und Animationen überall.",
         "Adds glow effects and animations everywhere.") },
 }
-
-local function sizeStep(parent)
-    Cards.Heading(parent, L("Größe der Bedienelemente", "Size of the controls"), "")
-    local step = { frame = parent, sizes = {}, perf = {} }
-    for i = 1, 4 do
-        local card = Cards.New(parent, { id = i, w = 188, h = 66, onClick = pick("sizeStep", i) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", ((i - 1) % 2) * 198, -64 - math.floor((i - 1) / 2) * 76)
-        step.sizes[i] = card
-    end
-    step.perfTitle = Cards.Line(parent, 0, -230, 380, "strong", "label", "text")
-    step.perfTitle:SetText(L("Leistungsstufe", "Performance level"))
-    for i, id in ipairs(PERF) do
-        local card = Cards.New(parent, { id = id, w = 386, h = 56, onClick = pick("perfProfile", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -254 - (i - 1) * 62)
-        step.perf[id] = card
-    end
-    step.preview = Preview.New(parent, 400, 250)
-    step.preview.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -64)
-    function step:Refresh()
-        local c = choice()
-        for i = 1, 4 do
-            local card = self.sizes[i]
-            card:SetText(SIZE_TEXT[i][1], SIZE_TEXT[i][2])
-            card:SetSelected(c.sizeStep == i)
-            card:SetEnabled(Presets.CheckChoice(c, i))
-        end
-        for _, id in ipairs(PERF) do
-            self.perf[id]:SetText(PERF_TEXT[id][1], PERF_TEXT[id][2])
-            self.perf[id]:SetSelected(c.perfProfile == id)
-        end
-        self.preview:Set(key(c), options(c, { labels = true }))
-    end
-    return step
-end
-
--- 5. Screen --------------------------------------------------------------------------------------------------------------------
 
 local KNOWN_ASPECTS = { { "4:3", 4 / 3 }, { "16:10", 1.6 }, { "16:9", 16 / 9 }, { "21:9", 2.37 }, { "32:9", 32 / 9 } }
 
@@ -226,106 +178,252 @@ local HUD_TEXT = {
 }
 local HUD_IDS = { "16:9", "21:9", "full" }
 
-local function screenStep(parent)
-    Cards.Heading(parent, L("Dein Bildschirm", "Your screen"),
-        L("Die Oberfläche passt sich der Auflösung an.", "The interface adapts to the resolution."))
-    local step = { frame = parent, cards = {} }
-    step.info = Cards.Line(parent, 0, -64, 800, "strong", "label", "text")
-    step.text = Cards.Line(parent, 0, -88, 800, "body", "body", "muted")
-    for i, id in ipairs(HUD_IDS) do
-        local card = Cards.New(parent, { id = id, w = 260, h = 210, preview = { w = 236, h = 88 }, onClick = pick("hudAspect", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 276, -124)
+-- The sentence under the closed "More options": the values that apply then.
+local function moreSentence(c)
+    local text = string.format(L("Größe %s, Leistungsstufe %s.", "Size %s, performance level %s."),
+        SIZE_TEXT[c.sizeStep][1], PERF_TEXT[c.perfProfile][1])
+    if Setup.IsWide(c.width, c.height) then
+        text = string.format(L("Größe %s, HUD-Breite %s, Leistungsstufe %s.", "Size %s, HUD width %s, performance level %s."),
+            SIZE_TEXT[c.sizeStep][1], HUD_TEXT[c.hudAspect][1], PERF_TEXT[c.perfProfile][1])
+    end
+    return text
+end
+
+local EXTRA = 100 -- the window grows by this much while "More options" is open
+
+local function roleStep(parent)
+    Cards.Heading(parent, L("Rolle und Spielweise", "Role and play"),
+        L("Rolle und Situation bestimmen, welches Layout zuerst aktiv ist.",
+            "Role and situation decide which layout is active first."))
+    local step = { frame = parent, cards = {}, modes = {}, extra = 0 }
+    for i, id in ipairs(Presets.ROLES) do
+        local card = Cards.New(parent, { id = id, w = 260, h = 140, icon = ROLE_TEXT[id][2], iconColor = id,
+            onClick = pick("role", id) })
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 276, -64)
         step.cards[id] = card
     end
-    step.preview = Preview.New(parent, 420, 236)
-    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -124)
+    step.hint = Cards.Line(parent, 0, -210, 812, "body", "small", "muted")
+    step.switch = Kit.Switch(parent)
+    step.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -242)
+    step.switchTitle = Cards.Line(parent, 28, -242, 700, "strong", "label", "text")
+    step.switchTitle:SetText(L("Automatisch umstellen", "Switch automatically"))
+    step.switchDesc = Cards.Line(parent, 28, -264, 780, "body", "small", "muted")
+    step.switchDesc:SetText(L("Layout und Anpassungen wechseln mit Rolle und Situation, nach dem Kampf.",
+        "Layout and adjustments change with role and situation, after combat."))
+    step.modeTitle = Cards.Line(parent, 0, -294, 700, "strong", "label", "text")
+    step.modeTitle:SetText(L("Situation, für die jetzt eingerichtet wird", "Situation to set up now"))
+    for i, id in ipairs(Presets.SITUATIONS) do
+        local card = Cards.New(parent, { id = id, w = 191, h = 76, onClick = pick("mode", id) })
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 207, -318)
+        step.modes[id] = card
+    end
+    step.more = Kit.Button(parent)
+    step.more.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -410)
+    step.moreSentence = Cards.Line(parent, 150, -416, 660, "body", "small", "muted")
+    -- the folded part: size, performance level, HUD width, the step-by-step start
+    local open = {}
+    step.open = open
+    open.sizeTitle = Cards.Line(parent, 0, -450, 400, "strong", "label", "text")
+    open.sizeTitle:SetText(L("Größe der Oberfläche", "Size of the interface"))
+    open.sizes = buttonRow(parent, 4)
+    for i, button in ipairs(open.sizes) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 102, -472)
+    end
+    open.perfTitle = Cards.Line(parent, 430, -450, 380, "strong", "label", "text")
+    open.perfTitle:SetText(L("Leistungsstufe", "Performance level"))
+    open.perf = buttonRow(parent, 3)
+    for i, button in ipairs(open.perf) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 430 + (i - 1) * 104, -472)
+    end
+    open.perfDesc = Cards.Line(parent, 430, -508, 380, "body", "small", "muted")
+    open.hudTitle = Cards.Line(parent, 0, -508, 400, "strong", "label", "text")
+    open.hudTitle:SetText(L("HUD-Breite", "HUD width"))
+    open.huds = buttonRow(parent, 3)
+    for i, button in ipairs(open.huds) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 126, -530)
+    end
+    open.cautious = Kit.Switch(parent)
+    open.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -566)
+    open.cautiousTitle = Cards.Line(parent, 28, -566, 700, "strong", "label", "text")
+    open.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
+    open.cautiousDesc = Cards.Line(parent, 28, -588, 780, "body", "small", "muted")
+    open.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie auf der Startseite einschaltest.",
+        "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on on the start page."))
     function step:Refresh()
         local c = choice()
-        local wide = Setup.IsWide(c.width, c.height)
-        self.info:SetText(string.format(L("Erkannt: %d × %d, Seitenverhältnis %s", "Detected: %d × %d, aspect ratio %s"),
-            c.width, c.height, Setup.AspectName(c.width, c.height)))
-        if wide then
-            self.text:SetText(L("Dein Bildschirm ist breiter als 16:9. Wähle, wie breit das HUD sein soll.",
-                "Your screen is wider than 16:9. Choose how wide the HUD should be."))
-        else
-            self.text:SetText(L("Die Oberfläche nutzt die ganze Breite, hier ist nichts einzustellen.",
-                "The interface uses the whole width, nothing to set here."))
-        end
-        for _, id in ipairs(HUD_IDS) do
+        for _, id in ipairs(Presets.ROLES) do
             local card = self.cards[id]
-            card.frame:SetShown(wide)
-            if wide then
-                card:SetText(HUD_TEXT[id][1], HUD_TEXT[id][2])
-                card:SetSelected(c.hudAspect == id)
-                card.preview:Set(key(c), options(c, { hudAspect = id }))
+            card:SetText(ROLE_TEXT[id][1], ROLE_TEXT[id][3], c.detectedRole == id and L("erkannt", "detected") or "")
+            card:SetSelected(c.role == id)
+        end
+        self.hint:SetText(string.format(L("Erkannt: %s (%s). Du kannst die Rolle später in den Einstellungen festlegen.",
+            "Detected: %s (%s). You can pin the role later in the settings."), ROLE_TEXT[c.detectedRole][1],
+            Kit.RoleSource()))
+        self.switch:Configure({ on = c.autoSwitch == true, onChange = function(value)
+            Setup.Choose("autoSwitch", value)
+        end })
+        for _, id in ipairs(Presets.SITUATIONS) do
+            self.modes[id]:SetText(MODE_TEXT[id][1], MODE_TEXT[id][3])
+            self.modes[id]:SetSelected(c.mode == id)
+        end
+        local isOpen = Setup.moreOpen == true
+        self.extra = isOpen and EXTRA or 0
+        self.more:Configure({ label = isOpen and L("Weniger Optionen", "Fewer options") or L("Mehr Optionen", "More options"),
+            run = function()
+                Setup.SetMore(not Setup.moreOpen)
+            end })
+        self.moreSentence:SetShown(not isOpen)
+        self.moreSentence:SetText(moreSentence(c))
+        local wide = Setup.IsWide(c.width, c.height)
+        for _, w in ipairs({ open.sizeTitle, open.perfTitle, open.perfDesc, open.cautious.frame, open.cautiousTitle,
+            open.cautiousDesc }) do
+            w:SetShown(isOpen)
+        end
+        open.hudTitle:SetShown(isOpen and wide)
+        for i = 1, 4 do
+            open.sizes[i].frame:SetShown(isOpen)
+            if isOpen then
+                open.sizes[i]:Configure({ label = SIZE_TEXT[i][1], width = 98, primary = c.sizeStep == i,
+                    enabled = Presets.CheckChoice(c, i), run = pick("sizeStep", i) })
             end
         end
-        self.preview.frame:SetShown(not wide)
-        if not wide then
-            self.preview:Set(key(c), options(c, { labels = true }))
+        for i, id in ipairs(PERF) do
+            open.perf[i].frame:SetShown(isOpen)
+            if isOpen then
+                open.perf[i]:Configure({ label = PERF_TEXT[id][1], width = 100, primary = c.perfProfile == id,
+                    run = pick("perfProfile", id) })
+            end
+        end
+        open.perfDesc:SetText(PERF_TEXT[c.perfProfile][2])
+        for i, id in ipairs(HUD_IDS) do
+            open.huds[i].frame:SetShown(isOpen and wide)
+            if isOpen and wide then
+                open.huds[i]:Configure({ label = HUD_TEXT[id][1], width = 120, primary = c.hudAspect == id,
+                    run = pick("hudAspect", id) })
+            end
+        end
+        if isOpen then
+            open.cautious:Configure({ on = c.cautious == true, onChange = function(value)
+                Setup.Choose("cautious", value)
+            end })
         end
     end
     return step
 end
 
--- 6. Summary -----------------------------------------------------------------------------------------------------------------------
+-- 3. Done --------------------------------------------------------------------------------------------------------------------------
+
+local OVERWRITE_TEXT = {
+    style = function()
+        return L("Stil und Farben der Oberfläche", "Style and colours of the interface")
+    end,
+    density = function()
+        return L("Aktionsleisten, Cooldown-Gruppen, Klassenleiste, Hinweise", "Action bars, cooldown groups, class bar, alerts")
+    end,
+    role = function(c)
+        if #Presets.LayoutRoles(c) > 1 then
+            return L("Einstellungen der Rollen, als Anpassung je Rolle", "Role settings, as an adjustment per role")
+        end
+        return string.format(L("Einstellungen der Rolle %s", "Settings of the %s role"), ROLE_TEXT[c.role][1])
+    end,
+    class = function()
+        return L("Schalter der Klassenleiste deiner Klasse", "Class bar switches of your class")
+    end,
+    pvp = function()
+        return L("PvP-Hervorhebungen an Castbars, Auren, Plaketten", "PvP emphasis on cast bars, auras, nameplates")
+    end,
+    layouts = function()
+        return L("Zuordnung der Layouts je Situation und Rolle", "Assignment of layouts per situation and role")
+    end,
+}
+
+-- The lines of the block "This will be overwritten": { { keys = { group keys of Presets.Overwrites }, text } }, at most
+-- five. Class bar and PvP emphasis share a line when all six groups apply.
+function Setup.OverwriteRows(c)
+    local keys = Presets.Overwrites(c)
+    local rows = {}
+    for _, k in ipairs(keys) do
+        rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c) }
+    end
+    if #rows > 5 then
+        local pvp
+        for i, row in ipairs(rows) do
+            if row.keys[1] == "pvp" then
+                pvp = i
+            end
+        end
+        for i, row in ipairs(rows) do
+            if row.keys[1] == "class" and pvp == i + 1 then
+                row.keys[2] = "pvp"
+                row.text = L("Klassenleiste und PvP-Hervorhebungen", "Class bar and PvP emphasis")
+                table.remove(rows, pvp)
+                break
+            end
+        end
+    end
+    return rows
+end
 
 local function summaryStep(parent)
-    Cards.Heading(parent, L("Zusammenfassung", "Summary"),
+    Cards.Heading(parent, L("Fertig", "Done"),
         L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt deine Oberfläche unverändert.",
-            "“Finish” creates everything. Until then your interface stays as it is."))
-    local step = { frame = parent, lines = {}, cards = {}, previews = {}, captions = {} }
-    for i = 1, 8 do
-        step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 20, 330, "body", "body", "text")
+            "“Done” creates everything. Until then your interface stays as it is."))
+    local step = { frame = parent, lines = {}, cards = {}, rows = {} }
+    for i = 1, 9 do
+        step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 19, 340, "body", "body", "text")
     end
     for i, id in ipairs({ "current", "newProfile" }) do
-        local card = Cards.New(parent, { id = id, w = 330, h = 76, onClick = pick("target", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -252 - (i - 1) * 84)
+        local card = Cards.New(parent, { id = id, w = 340, h = 76, onClick = pick("target", id) })
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -246 - (i - 1) * 84)
         step.cards[id] = card
     end
-    for i, situation in ipairs(Presets.SITUATIONS) do
-        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-        -- the content is 812 wide: two columns of 224 with an 8 gap end at its right edge
-        local pv = Preview.New(parent, 224, 120)
-        pv.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356 + col * 232, -62 - row * 146)
-        step.previews[situation] = pv
-        local cap = Cards.Line(parent, 356 + col * 232, -62 - row * 146 - 124, 224, "body", "tiny", "muted")
-        step.captions[situation] = cap
+    step.blockTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
+    step.blockTitle:SetText(L("Das wird überschrieben", "This will be overwritten"))
+    for i = 1, 5 do
+        step.rows[i] = Cards.Line(parent, 372, -88 - (i - 1) * 22, 440, "body", "body", "text")
     end
-    step.cautious = Kit.Switch(parent)
-    step.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 356, -356)
-    step.cautiousTitle = Cards.Line(parent, 384, -356, 400, "strong", "label", "text")
-    step.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
-    step.cautiousDesc = Cards.Line(parent, 384, -378, 400, "body", "small", "muted")
-    step.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie im Dashboard einschaltest.",
-        "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on in the dashboard."))
+    step.blockEnd = Cards.Line(parent, 372, -206, 440, "body", "small", "muted")
+    step.blockEnd:SetText(L("Vorhandene Layouts und Profile bleiben erhalten.", "Existing layouts and profiles stay."))
+    step.unchanged = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
+    step.unchanged:SetText(L("Dein aktuelles Profil bleibt unverändert.", "Your current profile stays unchanged."))
     function step:Refresh()
         local c = choice()
-        local names = Presets.LayoutNames()
         local titles = {}
         for _, id in ipairs(Presets.CautiousModules()) do
             titles[#titles + 1] = ns.Modules.Get(id).title
         end
-        local mode = MODE_TEXT[c.mode][1]
-        local hud = c.hudAspect == "full" and HUD_TEXT.full[1] or c.hudAspect
+        local density = c.density
+        for _, def in ipairs(Presets.DENSITIES) do
+            if def.key == density then
+                density = def.title
+            end
+        end
+        local base = Setup.base or {}
         local rows = {
             string.format(L("Stil: %s", "Style: %s"), ns.Themes.presets[c.style].title),
+            string.format(L("Dichte: %s", "Density: %s"), density or "-"),
             string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
-            string.format(L("Situation: %s", "Situation: %s"), mode),
-            string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1]),
-            string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1]),
-            string.format(L("HUD-Breite: %s", "HUD width: %s"), hud),
-            c.autoSwitch and L("Automatischer Layoutwechsel: an", "Automatic layout switch: on")
-                or L("Automatischer Layoutwechsel: aus", "Automatic layout switch: off"),
-            c.cautious and string.format(L("Bleibt bei Blizzard: %s", "Stays with Blizzard: %s"), table.concat(titles, ", "))
-                or L("Schrittweise umstellen: aus", "Switch over step by step: off"),
+            string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode][1]),
+            c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
+                or L("Automatisch umstellen: aus", "Switch automatically: off"),
         }
-        for i = 1, #rows do
-            self.lines[i]:SetText(rows[i])
+        -- what "More options" changed
+        if c.sizeStep ~= base.sizeStep then
+            rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
         end
-        self.cautious:Configure({ on = c.cautious == true, onChange = function(value)
-            Setup.Choose("cautious", value)
-        end })
+        if c.perfProfile ~= base.perfProfile then
+            rows[#rows + 1] = string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1])
+        end
+        if c.hudAspect ~= base.hudAspect then
+            rows[#rows + 1] = string.format(L("HUD-Breite: %s", "HUD width: %s"), HUD_TEXT[c.hudAspect][1])
+        end
+        if c.cautious ~= base.cautious then
+            rows[#rows + 1] = c.cautious and string.format(L("Bleibt bei Blizzard: %s", "Stays with Blizzard: %s"), table.concat(titles, ", "))
+                or L("Schrittweise umstellen: aus", "Switch over step by step: off")
+        end
+        for i = 1, #self.lines do
+            self.lines[i]:SetText(rows[i] or "")
+        end
         self.cards.current:SetText(string.format(L("Aktuelles Profil „%s“", "Current profile “%s”"), ns.DB.profileName),
             L("Einstellungen und neue Layouts kommen in dieses Profil. Vorhandene Layouts bleiben unverändert.",
                 "Settings and new layouts go into this profile. Existing layouts stay as they are."),
@@ -335,13 +433,20 @@ local function summaryStep(parent)
             Setup.ProfileHasChanges() and L("empfohlen", "recommended") or "")
         self.cards.current:SetSelected(c.target ~= "newProfile")
         self.cards.newProfile:SetSelected(c.target == "newProfile")
-        for _, situation in ipairs(Presets.SITUATIONS) do
-            self.previews[situation]:Set(key(c, nil, situation), options(c))
-            self.captions[situation]:SetText(names[situation])
+        local block = Setup.OverwriteRows(c)
+        local fresh = c.target == "newProfile"
+        self.overwrites = block
+        self.blockTitle:SetShown(not fresh)
+        self.blockEnd:SetShown(not fresh)
+        self.unchanged:SetShown(fresh)
+        for i = 1, #self.rows do
+            self.rows[i]:SetText(block[i] and block[i].text or "")
+            self.rows[i]:SetShown(not fresh and block[i] ~= nil)
         end
+        self.blockEnd:ClearAllPoints()
+        self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, -88 - #block * 22 - 6)
     end
     return step
 end
 
-Setup.steps[1], Setup.steps[2], Setup.steps[3] = styleStep, roleStep, modeStep
-Setup.steps[4], Setup.steps[5], Setup.steps[6] = sizeStep, screenStep, summaryStep
+Setup.steps[1], Setup.steps[2], Setup.steps[3] = styleStep, roleStep, summaryStep
