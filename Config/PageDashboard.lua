@@ -634,6 +634,14 @@ local function build(content)
         if type(path) ~= "string" or path == "activeLayout" or path == "layouts" or path == "theme.preset"
             or string.sub(path, 1, 5) == "auto." or string.sub(path, 1, 8) == "modules." or string.sub(path, 1, 8) == "general." then
             page:Refresh()
+            if string.sub(path, 1, 8) == "modules." then
+                -- the module turns active or inactive after this event: count again a frame later
+                ns.E.NextFrame("zui_dashboard_modules", function()
+                    if page.shown then
+                        page:Refresh()
+                    end
+                end)
+            end
         end
     end
 
