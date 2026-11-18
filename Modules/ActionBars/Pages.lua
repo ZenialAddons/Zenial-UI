@@ -113,7 +113,8 @@ for _, key in ipairs(AB.SPECIAL_KEYS) do
     Schema.Add("actionbars." .. key, specialControls(key))
 end
 
--- The micro menu, the bag bar and the totem bar: one child page each (modules.actionbars.micromenu / .bagbar / .totembar).
+-- The micro menu, the bag bar and the totem bar: one child page each (modules.actionbars.micromenu / .bagbar / .totembar);
+-- the leave-vehicle button has one too (modules.actionbars.vehicleleave, after the loop below).
 -- They only gather or move Blizzard's own frames; everything that touches them waits for the end of combat.
 local function orientation(base)
     return { type = "select", path = base .. "orientation", protected = true,
@@ -214,6 +215,17 @@ for _, page in ipairs(EXTRA_PAGES) do
         title = AB.ExtraTitle(page.key) })
     Schema.Add("actionbars." .. page.key, page.controls())
 end
+
+-- The leave-vehicle button is a child page as well (modules.actionbars.vehicleleave), but no "extra" of the module.
+Schema.Page({ id = "actionbars.vehicleleave", parent = "actionbars", order = 140, module = "actionbars",
+    title = AB.VehicleTitle() })
+Schema.Add("actionbars.vehicleleave", {
+    { type = "header", label = L("Fahrzeug verlassen", "Leave vehicle") },
+    { type = "toggle", path = "modules.actionbars.vehicleleave.enabled", protected = true,
+        label = L("Knopf im Layout verschieben", "Move the button in the layout"),
+        desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+            "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
+})
 
 -- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua); the bar applies them
 -- like the settings page does.

@@ -179,6 +179,13 @@ local PASSIVE_REASON = L("Die Gamepad-Oberfläche ist aktiv, deshalb bleiben Bli
 
 local started = false
 
+-- The module runs: the leave-vehicle button's layout item follows its setting from now on (VehicleLeave.lua).
+local function startVehicle()
+    if AB.vehicleSystem then
+        AB.vehicleSystem.Enable()
+    end
+end
+
 local function register(self)
     self:On("ACTIONBAR_SLOT_CHANGED", onSlot)
     self:On("ACTIONBAR_UPDATE_COOLDOWN", onCooldown)
@@ -247,6 +254,7 @@ local function onTransition()
         if ok then
             started = true
             register(M)
+            startVehicle()
             AB.SetPreview(ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true)
         else
             C.LogFailure("actionbars.start", why)
@@ -270,6 +278,7 @@ function M:OnEnable()
     end
     started = true
     register(self)
+    startVehicle()
     AB.SetPreview(ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true)
 end
 
@@ -408,6 +417,8 @@ function M:OnSettings(path)
         AB.SpecialSetting(special, option)
         return
     end
+    -- modules.actionbars.vehicleleave.enabled is not handled here: the layout system follows it itself
+    -- (ZUI_SETTING_CHANGED, Layout/Systems.lua); it falls through to the shared values like any other key.
     AB.ApplyShared()
 end
 

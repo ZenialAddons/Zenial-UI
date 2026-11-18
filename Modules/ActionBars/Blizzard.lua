@@ -18,8 +18,10 @@ AB.blizzardHidden = false
 
 -- Blizzard's leave-vehicle button (MainMenuBarVehicleLeaveButton, Blizzard_ActionBar/Shared/VehicleLeaveButton.xml) is a
 -- child of MainActionBar and would vanish with it. It is the only way out of a vehicle without a bar of its own and the
--- early landing on a flight, so it moves below UIParent before the bars go. Showing, the click, the tooltip and the
--- place stay Blizzard's (Edit Mode); SetParent is none of Edit Mode's overrides (EditModeSystemMixin:OnSystemLoad).
+-- early landing on a flight, so it moves below UIParent before the bars go. Showing, the click and the tooltip stay
+-- Blizzard's. The place is a layout item of ZenialUI while modules.actionbars.vehicleleave.enabled is on
+-- (VehicleLeave.lua), Blizzard's (Edit Mode) otherwise; SetParent is none of Edit Mode's overrides
+-- (EditModeSystemMixin:OnSystemLoad).
 -- A button that is shown below an invisible parent would become visible by the move and run its OnShow (Edit Mode's
 -- bar stack) from addon code: that case waits until Blizzard has hidden the button (Module.lua asks again).
 AB.vehicleButtonFreed = false
@@ -43,6 +45,10 @@ function AB.FreeVehicleButton()
         return false
     end
     AB.vehicleButtonFreed = C.guard("actionbars.blizzard.vehicle", moveVehicleButton, button) == true
+    if AB.vehicleButtonFreed and AB.vehicleSystem then
+        -- the layout item could not find the button before: it picks it up now
+        AB.vehicleSystem.Refresh()
+    end
     return AB.vehicleButtonFreed
 end
 

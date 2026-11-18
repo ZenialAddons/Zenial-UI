@@ -117,6 +117,7 @@ Modules\ActionBars\Extras.lua
 Modules\ActionBars\MicroMenu.lua
 Modules\ActionBars\BagBar.lua
 Modules\ActionBars\TotemBar.lua
+Modules\ActionBars\VehicleLeave.lua
 Modules\ActionBars\Blizzard.lua
 Modules\ActionBars\Pages.lua
 Modules\ActionBars\PagePreview.lua

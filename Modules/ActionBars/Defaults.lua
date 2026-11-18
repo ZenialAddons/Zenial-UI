@@ -80,6 +80,14 @@ function AB.ExtraTitle(key)
     return L("Totemleiste", "Totem bar")
 end
 
+-- Blizzard's leave-vehicle button (VehicleLeave.lua): a layout item of its own, not an "extra". Its default place
+-- mirrors the pet bar's: above the main bars, right of the centre.
+AB.VEHICLE_PLACE = { point = "BOTTOM", anchor = "hud", x = 300, y = 152 }
+
+function AB.VehicleTitle()
+    return L("Fahrzeug verlassen", "Leave vehicle")
+end
+
 local function special(perRow)
     return {
         enabled = true, buttonSize = 32, spacing = 4, perRow = perRow,
@@ -107,6 +115,7 @@ DB.RegisterDefaults("modules.actionbars", {
     bagbar = { enabled = true, orientation = "horizontal", spacing = 2, freeSlots = true, ammo = true, money = true,
         visibility = "always", buttons = "all" },
     totembar = { enabled = true },
+    vehicleleave = { enabled = true },
 })
 
 AB.VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }
