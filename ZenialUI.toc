@@ -173,6 +173,7 @@ Modules\GroupFrames\Header.lua
 Modules\GroupFrames\MemberTarget.lua
 Modules\GroupFrames\MemberCast.lua
 Modules\GroupFrames\RaidGroups.lua
+Modules\GroupFrames\LeaderTools.lua
 Modules\GroupFrames\Clicks.lua
 Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua

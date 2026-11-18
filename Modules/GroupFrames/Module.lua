@@ -161,6 +161,7 @@ function M:OnEnable()
     self:On("GROUP_ROSTER_UPDATE", onRoster)
     self:On("PLAYER_ENTERING_WORLD", onRoster)
     self:On("READY_CHECK_FINISHED", GF.StartReadyHold)
+    GF.LeaderTools.Register(self)
     self:On("ZUI_PREVIEW", onPreview)
     self:On("ZUI_EDITOR", onEditor)
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
@@ -169,6 +170,9 @@ function M:OnEnable()
     syncPreview()
     GF.MemberTarget.UpdateTicker()
     GF.MemberCast.Update()
+    if self.db.leadertools.enabled then
+        E.AfterCombat("zui_gf_leadertools", GF.LeaderTools.Apply)
+    end
 end
 
 -- Settings that change a protected property (attributes, sizes, anchors, drivers, the room of the holder).
@@ -191,6 +195,7 @@ function M:OnSettings(path)
             restyle(kind)
         end
         GF.ClicksChanged()
+        GF.LeaderTools.Setting("")
         return
     end
     if string.find(path, "^modules%.groupframes%.click") then
@@ -199,6 +204,10 @@ function M:OnSettings(path)
     end
     local kind, rest = string.match(path, "^modules%.groupframes%.([^%.]+)%.?(.*)$")
     if not kind then
+        return
+    end
+    if kind == "leadertools" then
+        GF.LeaderTools.Setting(rest)
         return
     end
     if kind ~= "party" and kind ~= "raid" then
@@ -242,6 +251,7 @@ function M:OnSettings(path)
 end
 
 function M:OnTheme()
+    GF.LeaderTools.Restyle()
     GF.MemberCast.Restyle()
     restyle("party")
     restyle("raid")

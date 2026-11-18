@@ -93,4 +93,7 @@ GF.KINDS = { "party", "raid" }
 -- Clicks.lua). unitFrames: the same bindings on the single unit frames (player, target, focus, pet ...).
 GF.defaults.clickcast = { enabled = true, unitFrames = false }
 
+-- The leader tools bar (LeaderTools.lua). expanded is state, not an option: the bar writes it when the marker rows open or close.
+GF.defaults.leadertools = { enabled = true, visibility = "always", expanded = false }
+
 DB.RegisterDefaults("modules.groupframes", copy(GF.defaults))

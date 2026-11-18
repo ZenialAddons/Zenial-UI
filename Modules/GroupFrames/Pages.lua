@@ -23,6 +23,13 @@ Schema.Add("groupframes", {
         desc = L("Ausgeschaltet gelten nur die Standardklicks.", "When off, only the default clicks apply.") },
     { type = "toggle", path = ROOT .. "clickcast.unitFrames", protected = true,
         label = L("Auch auf den Einheitenframes", "Also on the unit frames") },
+    { type = "header", label = L("Leiterwerkzeuge", "Leader tools") },
+    { type = "toggle", path = ROOT .. "leadertools.enabled", protected = true, layoutItem = "leadertools",
+        label = L("Leiterwerkzeuge anzeigen", "Show the leader tools"),
+        desc = L("Bereitschaftscheck, Rollenabfrage, Countdown und Marker als Leiste, sichtbar in Gruppe und Raid.",
+            "Ready check, role poll, countdown and markers as a bar, visible in a party and a raid.") },
+    { type = "select", path = ROOT .. "leadertools.visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "mouseover" }) },
 })
 
 local GROWTH = {
@@ -392,3 +399,4 @@ end
 for _, kind in ipairs(GF.KINDS) do
     ns.Visibility.RegisterPanel(kind, ROOT .. kind .. ".visibility", { "always", "combat", "nocombat", "mouseover" }, "groupframes." .. kind)
 end
+ns.Visibility.RegisterPanel("leadertools", ROOT .. "leadertools.visibility", { "always", "mouseover" }, "groupframes")
