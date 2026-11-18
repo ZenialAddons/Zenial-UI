@@ -30,6 +30,19 @@ function MM.Rescale()
     zone:SetScale(scale)
 end
 
+-- The height the zone bar takes outside the panel, in root units: above, below (the bar and its gap). The visible box of
+-- the minimap (Module.lua) adds it to the panel.
+function MM.ZoneExtent()
+    local cfg = MM.Cfg()
+    local mode = cfg and cfg.zoneText
+    if mode == "top" then
+        return ZONE_H + GAP, 0
+    elseif mode == "bottom" then
+        return 0, ZONE_H + GAP
+    end
+    return 0, 0
+end
+
 -- Builds the frames once. Returns false when there is no minimap to put them around.
 function MM.Build()
     if frames.back then
@@ -119,8 +132,32 @@ function MM.ZoneTextEnd(object)
     end
 end
 
+-- "inside" lays the bar over the top of the map for good, without panel and edge, with centred text. The panel keeps
+-- its own pieces: fill, border and shadow follow its own settings (they survive a theme change), the accent edge is one
+-- texture that only gets its alpha.
+local function barePanel(zone, bare)
+    if zone.zuiBare == bare then
+        return
+    end
+    zone.zuiBare = bare
+    local panel = zone.zuiPanel
+    if panel then
+        panel:SetBackgroundAlpha(bare and 0 or nil)
+        if bare then
+            panel:SetBorderColor(0, 0, 0, 0)
+        else
+            panel:SetBorderColor(nil, nil, nil, nil)
+        end
+        panel:SetShadowShown(not bare)
+        if panel.edgeTex then
+            panel.edgeTex:SetAlpha(bare and 0 or 1)
+        end
+    end
+    zone.text:SetJustifyH(bare and "CENTER" or "LEFT")
+end
+
 -- "top" and "bottom" put the bar outside the panel, "hover" lays it over the top of the map while the mouse is over
--- it (the bar then takes no mouse), "off" removes it.
+-- it (the bar then takes no mouse), "inside" does the same all the time, "off" removes it.
 function MM.LayoutZone()
     local zone, back, map = frames.zone, frames.back, _G.Minimap
     if not zone then
@@ -134,12 +171,13 @@ function MM.LayoutZone()
     elseif mode == "bottom" then
         zone:SetPoint("TOPLEFT", back, "BOTTOMLEFT", 0, -GAP)
         zone:SetPoint("TOPRIGHT", back, "BOTTOMRIGHT", 0, -GAP)
-    elseif mode == "hover" then
+    elseif mode == "hover" or mode == "inside" then
         zone:SetPoint("TOPLEFT", map, "TOPLEFT", 0, 0)
         zone:SetPoint("TOPRIGHT", map, "TOPRIGHT", 0, 0)
     end
+    barePanel(zone, mode == "inside")
     zone:EnableMouse(mode == "top" or mode == "bottom")
-    MM.ShowZone(mode == "top" or mode == "bottom")
+    MM.ShowZone(mode == "top" or mode == "bottom" or mode == "inside")
 end
 
 function MM.ShowZone(shown)
@@ -164,7 +202,7 @@ function MM.SetOwnShown(shown)
     end
     back:SetShown(shown == true)
     local mode = MM.Cfg().zoneText
-    MM.ShowZone(shown == true and (mode == "top" or mode == "bottom"))
+    MM.ShowZone(shown == true and (mode == "top" or mode == "bottom" or mode == "inside"))
 end
 
 -- Mouse-over of the map (hover mode)
@@ -173,6 +211,7 @@ function MM.OnMapEnter()
     if cfg and cfg.zoneText == "hover" then
         MM.ShowZone(true)
     end
+    MM.OnButtonsHover(true)
 end
 
 function MM.OnMapLeave()
@@ -180,4 +219,5 @@ function MM.OnMapLeave()
     if cfg and cfg.zoneText == "hover" then
         MM.ShowZone(false)
     end
+    MM.OnButtonsHover(false)
 end

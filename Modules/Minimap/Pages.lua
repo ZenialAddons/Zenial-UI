@@ -9,16 +9,85 @@ Schema.Page({ id = "minimap", order = 100, icon = "minimap", module = "minimap",
     desc = L("Form, Rahmen, Zonentext und Zusatzschaltflächen im ZENIAL-Stil.",
         "Shape, frame, zone text and extra buttons in the ZENIAL style.") })
 
+-- The size is the scale of the layout item "minimap" in the active layout (one place, the editor shows the same value).
+-- "Custom" is only what the player chose in this session: it is not stored, the scale tells the rest.
+local chosenCustom = false
+local SAME = 0.001
+
+local function layoutScale()
+    local scale = select(7, ns.Layout.Get("minimap"))
+    return type(scale) == "number" and scale or 1
+end
+
+local function setLayoutScale(scale)
+    ns.Layout.Set("minimap", { scale = scale })
+end
+
+local function sizeKey()
+    if chosenCustom then
+        return "custom"
+    end
+    local scale = layoutScale()
+    for _, key in ipairs({ "compact", "standard" }) do
+        if math.abs(scale - MM.SIZE_SCALE[key]) < SAME then
+            return key
+        end
+    end
+    return "custom"
+end
+
+-- The slider appears and disappears with the select, which is no setting: the window is told like after a setting.
+local function sizeChanged()
+    local Config = ns.Config
+    if Config and Config.OnSetting then
+        Config.OnSetting("modules.minimap.size")
+    end
+end
+
+-- Smart layout sets the width of the minimap in its column
+local function columnSizes()
+    local Stack = ns.Stack
+    if not Stack or not Stack.IsMember("minimap") then
+        return false
+    end
+    local cfg = Stack.Cfg()
+    return type(cfg) == "table" and cfg.matchWidth == true
+end
+
+local function sizeLocked()
+    return ns.Layout.Item("minimap") == nil or columnSizes()
+end
+
 Schema.Add("minimap", {
     { type = "text",
         text = function()
-            return L("Position und Skalierung der Minimap stellst du im Layout-Editor von ZENIAL UI ein.",
-                "Set the position and scale of the minimap in ZENIAL UI's layout editor.")
+            return L("Die Position der Minimap stellst du im Layout-Editor von ZENIAL UI ein.",
+                "Set the position of the minimap in ZENIAL UI's layout editor.")
         end },
     { type = "toggle", path = "modules.minimap.moveInLayout", protected = true,
         label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
         desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
             "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
+    { type = "select", protected = true, values = MM.SIZES, label = L("Größe", "Size"),
+        desc = function()
+            if columnSizes() then
+                return L("Smart Layout bestimmt die Größe.", "Smart Layout sets the size.")
+            end
+        end,
+        get = sizeKey,
+        set = function(key)
+            chosenCustom = key == "custom"
+            if MM.SIZE_SCALE[key] then
+                setLayoutScale(MM.SIZE_SCALE[key])
+            end
+            sizeChanged()
+        end,
+        disabled = sizeLocked },
+    { type = "slider", protected = true, min = 0.5, max = 2, step = 0.05, label = L("Skalierung", "Scale"),
+        get = layoutScale,
+        set = setLayoutScale,
+        hidden = function() return sizeKey() ~= "custom" end,
+        disabled = sizeLocked },
     { type = "header", label = L("Form und Rahmen", "Shape and frame") },
     { type = "select", path = "modules.minimap.shape", values = MM.SHAPES,
         label = L("Form", "Shape") },
@@ -30,6 +99,10 @@ Schema.Add("minimap", {
         desc = L("Der Name ist nach Zonenart gefärbt und öffnet beim Klick die Weltkarte.",
             "The name is coloured by zone type and opens the world map on a click.") },
     { type = "header", label = L("Schaltflächen", "Buttons") },
+    { type = "toggle", path = "modules.minimap.buttonsOnHover",
+        label = L("Schaltflächen nur bei Mausover", "Buttons on mouse-over only"),
+        desc = L("Gilt für Schaltflächen anderer Addons an der Karte.",
+            "Applies to buttons of other addons on the map.") },
     { type = "toggle", path = "modules.minimap.hideZoom",
         label = L("Zoom-Schaltflächen ausblenden", "Hide the zoom buttons"),
         desc = L("Blizzard zeigt sie nur, solange die Maus über der Karte ist.",

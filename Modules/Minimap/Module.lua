@@ -19,10 +19,66 @@ local M = ns.Modules.New("minimap", {
 })
 ns.MinimapMod = M
 
+local type = type
+
+-- The screen rectangle of a frame (left, right, top, bottom): its rectangle times its effective scale. Nothing when the
+-- frame cannot tell or a value is missing or secret.
+local function plain(v)
+    return type(v) == "number" and not C.secret(v)
+end
+
+local function screenRect(f)
+    if type(f) ~= "table" or type(f.GetLeft) ~= "function" or type(f.GetRight) ~= "function"
+        or type(f.GetTop) ~= "function" or type(f.GetBottom) ~= "function" or type(f.GetEffectiveScale) ~= "function" then
+        return nil
+    end
+    local l, r, t, b, s = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom(), f:GetEffectiveScale()
+    if plain(l) and plain(r) and plain(t) and plain(b) and plain(s) and s > 0 then
+        return l * s, r * s, t * s, b * s
+    end
+    return nil
+end
+
+local function showsCoords()
+    local cvar = type(_G.C_CVar) == "table" and _G.C_CVar.GetCVarBool or _G.GetCVarBool
+    return type(cvar) == "function" and cvar("minimapShowPlayerCoords") == true
+end
+
+-- What one sees of the cluster, as margins inside it (left, right, top, bottom) in units of the cluster: the map and the
+-- own panel (MM.PAD around it), the zone bar and the player coordinates. The rest of the cluster is empty margin that
+-- reaches over the holder. Nothing while the own parts are not in use, or when a value is missing.
+function MM.Box(cluster)
+    if MM.state.maskOk ~= true then
+        return nil
+    end
+    local cl, cr, ct, cb = screenRect(cluster)
+    local ml, mr, mt, mb = screenRect(_G.Minimap)
+    local root, scale = ns.Root:GetEffectiveScale(), cluster:GetEffectiveScale()
+    if not cl or not ml or not plain(root) or not plain(scale) or root <= 0 or scale <= 0 then
+        return nil
+    end
+    local own = root / scale -- one root unit in units of the cluster
+    local above, below = MM.ZoneExtent()
+    local pad = MM.PAD * own
+    local left, right = (ml - cl) / scale - pad, (cr - mr) / scale - pad
+    local top, bottom = (ct - mt) / scale - pad - above * own, (mb - cb) / scale - pad - below * own
+    local coords = cluster.MinimapContainer and cluster.MinimapContainer.PlayerCoords
+    if type(coords) == "table" and showsCoords() then
+        local _, _, _, coordsBottom = screenRect(coords)
+        if not coordsBottom then
+            return nil
+        end
+        bottom = math.min(bottom, (coordsBottom - cb) / scale)
+    end
+    return left, right, top, bottom
+end
+
 -- MinimapCluster as a layout item (the item "minimap"). Edit Mode anchors it in ApplySystemAnchor (no managed frame: the
 -- right action bars follow it, it does not follow them); a post-hook of that puts the own anchor back. The cluster is
 -- scaled itself (SetScaleBase): Edit Mode's own minimap size scales the container inside it (SetEditModeScale), never the
--- cluster, and the own frames follow the effective scale of the map (MM.Rescale).
+-- cluster, and the own frames follow the effective scale of the map (MM.Rescale). The holder is the visible box (MM.Box):
+-- the map with its panel, the zone bar and the coordinates; the cluster hangs offset on it, so its empty margin reaches
+-- over the holder.
 -- Known limit: while the cluster counts as default-positioned, Blizzard takes the space above its right action bars
 -- from MinimapCluster:GetBottom() (EditModeManagerFrameMixin:GetRightActionBarTopLimit, UpdateRightActionBarPositions)
 -- and scales MultiBarRight with it. With the minimap placed low on the right and Blizzard's right bars shown (the own
@@ -35,8 +91,17 @@ MM.system = ns.Systems.New({
     path = "modules.minimap.moveInLayout",
     find = function() return _G.MinimapCluster end,
     hooks = { { target = function() return _G.MinimapCluster end, name = "ApplySystemAnchor" } },
+    box = function(frame) return MM.Box(frame) end,
     after = function() MM.Rescale() end,
 })
+
+-- The visible box changed (zone bar, mask, map size, coordinates): the holder follows.
+local function relayout()
+    if MM.system then
+        MM.system.Relayout()
+    end
+end
+MM.Relayout = relayout
 
 local ZONE_EVENTS = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }
 
@@ -81,6 +146,7 @@ local function install()
                     MM.state.maskOk = ok
                     if changed then
                         MM.SetOwn(ok)
+                        relayout()
                     end
                 end)
             end
@@ -92,8 +158,19 @@ local function install()
             _G.hooksecurefunc(cluster, "SetEditModeScale", function()
                 if M.active then
                     MM.Rescale()
+                    relayout()
                 end
             end)
+            return true
+        end)
+    end
+    if type(_G.CVarCallbackRegistry) == "table" and type(_G.CVarCallbackRegistry.RegisterCallback) == "function" then
+        C.guard("minimap.hook.coords", function()
+            _G.CVarCallbackRegistry:RegisterCallback("minimapShowPlayerCoords", function()
+                if M.active then
+                    relayout()
+                end
+            end, MM)
             return true
         end)
     end
@@ -133,6 +210,8 @@ function M:OnEnable()
     self:On("ZUI_SCALE_CHANGED", MM.Rescale)
     self:On("UI_SCALE_CHANGED", MM.Rescale)
     MM.system.Enable()
+    MM.state.started = true
+    MM.SyncButtons()
 end
 
 -- The zone text mode only moves the zone bar; every other setting goes through the Blizzard part, which touches only the
@@ -141,10 +220,13 @@ function M:OnSettings(path)
     local ok, err
     if path == "modules.minimap.moveInLayout" then
         return -- the layout system follows it (Layout/Systems.lua)
+    elseif path == "modules.minimap.buttonsOnHover" then
+        ok, err = pcall(MM.SyncButtons)
     elseif path == "modules.minimap.zoneText" then
         ok, err = pcall(function()
             MM.LayoutZone()
             MM.SyncClock()
+            relayout()
         end)
     else
         ok, err = pcall(MM.Apply)

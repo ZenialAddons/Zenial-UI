@@ -1,0 +1,139 @@
+local ADDON, ns = ...
+
+local C = ns.C
+local MM = ns.MM
+
+local type, pairs, select = type, pairs, select
+
+-- "Buttons on mouse-over only": the buttons other addons hang on the minimap (Button children of Minimap) are fully
+-- transparent until the mouse is over the map or over one of them. Only the alpha changes: nothing is hidden, moved or
+-- given another mouse state, and the remembered alpha comes back when the setting goes off. The own frames and the
+-- frames of Blizzard's part (MM.IsBlizzardPart) are left alone. Nothing is touched or hooked while the setting is off or
+-- the module does not run. The list of buttons is read at every trigger (map and button enter and leave, MM.Apply, the
+-- setting), because addons add their buttons late.
+local touched = setmetatable({}, { __mode = "k" }) -- button -> its alpha before the module made it transparent
+local hooked = setmetatable({}, { __mode = "k" })
+
+-- The module runs from the end of its OnEnable on (MM.state.started; Module.lua): its `active` flag is set only after
+-- OnEnable returns, and there is no OnDisable.
+local function wanted()
+    local cfg = MM.Cfg()
+    return MM.state.started == true and cfg ~= nil and cfg.buttonsOnHover == true
+end
+
+local function pack(...)
+    return { n = select("#", ...), ... }
+end
+
+-- The buttons to treat: Button children of the map that neither belong to the module nor to Blizzard's part.
+local function list()
+    local map, found = _G.Minimap, {}
+    if type(map) ~= "table" or type(map.GetChildren) ~= "function" then
+        return found
+    end
+    local children = pack(map:GetChildren())
+    for i = 1, children.n do
+        local child = children[i]
+        if type(child) == "table" and child ~= MM.frames.back and child ~= MM.frames.zone
+            and type(child.IsObjectType) == "function" and type(child.SetAlpha) == "function"
+            and child:IsObjectType("Button") and not MM.IsBlizzardPart(child) then
+            found[#found + 1] = child
+        end
+    end
+    return found
+end
+
+local function isOver(frame)
+    return type(frame) == "table" and type(frame.IsMouseOver) == "function" and frame:IsMouseOver() == true
+end
+
+-- The mouse is over the map or over one of the buttons.
+local function pointerOn(buttons)
+    if isOver(_G.Minimap) then
+        return true
+    end
+    for i = 1, #buttons do
+        if isOver(buttons[i]) then
+            return true
+        end
+    end
+    return false
+end
+
+local function setAlpha(button, value)
+    button:SetAlpha(value)
+    return true
+end
+
+local function nameOf(button)
+    local name = type(button.GetName) == "function" and button:GetName() or nil
+    return "minimap.buttons." .. (type(name) == "string" and name or "unnamed")
+end
+
+local sync
+
+-- Everything that runs from a script of the client or of another addon is guarded.
+local function run(shown)
+    C.guard("minimap.buttons.sync", sync, shown)
+end
+
+local function hook(button)
+    if hooked[button] or type(button.HookScript) ~= "function" then
+        return
+    end
+    hooked[button] = true
+    C.guard(nameOf(button) .. ".hook", function()
+        button:HookScript("OnEnter", function()
+            if wanted() then
+                run(true)
+            end
+        end)
+        button:HookScript("OnLeave", function()
+            if wanted() then
+                run(nil)
+            end
+        end)
+        return true
+    end)
+end
+
+-- Every button gets its remembered alpha (shown) or 0. `shown` nil: asks where the mouse is.
+function sync(shown)
+    local buttons = list()
+    if shown == nil then
+        shown = pointerOn(buttons)
+    end
+    for i = 1, #buttons do
+        local button = buttons[i]
+        if touched[button] == nil then
+            local ok, value = pcall(button.GetAlpha, button)
+            touched[button] = ok and type(value) == "number" and value or 1
+        end
+        hook(button)
+        C.guard(nameOf(button), setAlpha, button, shown and touched[button] or 0)
+    end
+end
+
+-- The setting went off (or the module stopped): every button we touched gets its alpha back.
+local function release()
+    for button, alpha in pairs(touched) do
+        C.guard(nameOf(button), setAlpha, button, alpha)
+        touched[button] = nil
+    end
+end
+
+-- Brings the buttons in line with the setting (MM.Apply, the setting itself).
+function MM.SyncButtons()
+    if wanted() then
+        run(nil)
+    else
+        C.guard("minimap.buttons.release", release)
+    end
+end
+
+-- The mouse enters or leaves the map (MM.OnMapEnter, MM.OnMapLeave).
+function MM.OnButtonsHover(entered)
+    if wanted() then
+        run(entered == true or nil)
+    end
+end

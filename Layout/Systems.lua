@@ -29,6 +29,9 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --   place     the default place { point, anchor, x, y }
 --   size      the placeholder size { w, h } while the frame is hidden, missing or has no size
 --   measure   { w = true, h = true }: which sides of the placeholder follow the frame (the others stay as in `size`)
+--   box       function(frame) -> left, right, top, bottom: the margins of the visible box inside the frame, in units of the
+--             frame (a negative one: the box reaches over the frame). The holder then has the size of the box and the frame
+--             hangs offset by the margins, so that the box lies on the holder. Four plain numbers, else the margins are 0.
 --   scalable  the item can be scaled (the frame then gets SetScaleBase)
 --   corner    the point of the frame that hangs on the same point of the holder (default "TOPLEFT")
 --   find      function() -> the frame (the frame may appear later: a load on demand addon, the first show)
@@ -101,23 +104,65 @@ function Systems.New(spec)
     end
 
     -- The size the holder reports to the layout: the frame's own where it follows the frame, else the placeholder size.
-    local function measure(f)
+    -- The margins of the visible box (spec.box); all 0 without one, or when it does not give four plain numbers.
+    local function boxOf(f)
+        if not spec.box then
+            return 0, 0, 0, 0
+        end
+        local l, r, t, b = C.guard(key .. ".box", spec.box, f)
+        if plain(l) and plain(r) and plain(t) and plain(b) then
+            return l, r, t, b
+        end
+        return 0, 0, 0, 0
+    end
+
+    local function measure(f, l, r, t, b)
         local mw, mh = defaultW, defaultH
         if f then
+            if l == nil then
+                l, r, t, b = boxOf(f)
+            end
             if measureSides.w then
                 local v = f:GetWidth()
-                if plain(v) and v > 1 then
+                v = plain(v) and v - l - r
+                if v and v > 1 then
                     mw = v
                 end
             end
             if measureSides.h then
                 local v = f:GetHeight()
-                if plain(v) and v > 1 then
+                v = plain(v) and v - t - b
+                if v and v > 1 then
                     mh = v
                 end
             end
         end
         return mw, mh
+    end
+
+    -- Rounding noise of rectangle values must not count as a new size (Register -> Relayout -> Register).
+    local function differs(mw, mh)
+        return math.abs(mw - w) >= 0.05 or math.abs(mh - h) >= 0.05
+    end
+
+    -- Where the corner of the frame hangs on the same corner of the holder so that the box lies on the holder.
+    local function offsets(l, r, t, b)
+        local dx, dy
+        if corner:find("LEFT", 1, true) then
+            dx = -l
+        elseif corner:find("RIGHT", 1, true) then
+            dx = r
+        else
+            dx = (r - l) / 2
+        end
+        if corner:find("TOP", 1, true) then
+            dy = t
+        elseif corner:find("BOTTOM", 1, true) then
+            dy = -b
+        else
+            dy = (t - b) / 2
+        end
+        return dx, dy
     end
 
     local function layoutSpec(lw, lh)
@@ -171,8 +216,18 @@ function Systems.New(spec)
         if scalable then
             f:SetScaleBase(targetScale(f))
         end
+        local dx, dy = 0, 0
+        if spec.box then
+            local l, r, t, b = boxOf(f)
+            local mw, mh = measure(f, l, r, t, b)
+            if differs(mw, mh) then
+                w, h = mw, mh
+                ns.Layout.Register(id, layoutSpec(w, h))
+            end
+            dx, dy = offsets(l, r, t, b)
+        end
         f:ClearAllPointsBase()
-        f:SetPointBase(corner, s.holder, corner, 0, 0)
+        f:SetPointBase(corner, s.holder, corner, dx, dy)
         if spec.fit then
             C.guard(key .. ".fit", spec.fit, f, s.holder)
         end
@@ -314,7 +369,7 @@ function Systems.New(spec)
             return
         end
         local mw, mh = measure(f)
-        if mw ~= w or mh ~= h then
+        if differs(mw, mh) then
             w, h = mw, mh
             ns.Layout.Register(id, layoutSpec(w, h))
         end

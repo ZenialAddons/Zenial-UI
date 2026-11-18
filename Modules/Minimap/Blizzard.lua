@@ -109,8 +109,18 @@ local function frames()
         dial = cluster and cluster.DielFrame, calendar = _G.GameTimeFrame, compartment = _G.AddonCompartmentFrame,
         compass = _G.MinimapCompassTexture, underlay = _G.MinimapCompassTextureUnderlay,
         zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut, clock = _G.TimeManagerClockButton,
-        indicator = cluster and cluster.IndicatorFrame,
+        indicator = cluster and cluster.IndicatorFrame, difficulty = cluster and cluster.InstanceDifficulty,
     }
+end
+
+-- True for a frame of Blizzard's part named above (the zoom buttons among them): buttons of other addons are the rest.
+function MM.IsBlizzardPart(object)
+    for _, part in pairs(frames()) do
+        if part == object then
+            return true
+        end
+    end
+    return false
 end
 
 -- Mask --------------------------------------------------------------------------------------------------------------
@@ -227,8 +237,9 @@ local function corner(map)
     return inset
 end
 
--- Tracking, the calendar, the addon compartment and the indicator frame (the mail and crafting order icons) move into
--- the corners of the map; buttons other addons attach to the minimap are not touched. The client hangs the indicator
+-- Tracking, the calendar, the addon compartment, the instance difficulty and the indicator frame (the mail and crafting
+-- order icons) move into the corners of the map; the difficulty hangs below the calendar, in the corner itself while
+-- the calendar is hidden or missing; buttons other addons attach to the minimap are not touched. The client hangs the indicator
 -- frame above the left end of its zone text button (Blizzard_Minimap/Camelot/Minimap.lua), which is where the own zone
 -- bar draws the name of the zone: the mail icon sat on the text.
 local function indicators(f, own)
@@ -240,13 +251,18 @@ local function indicators(f, own)
         { f.tracking, "TOPLEFT", inset, -inset }, { f.calendar, "TOPRIGHT", -inset, -inset },
         { f.compartment, "BOTTOMRIGHT", -inset, inset }, { f.indicator, "BOTTOMLEFT", inset, inset },
     }
+    if type(f.calendar) == "table" and not MM.Cfg().hideCalendar then
+        list[#list + 1] = { f.difficulty, "TOPRIGHT", 0, -2, f.calendar, "BOTTOMRIGHT" }
+    else
+        list[#list + 1] = { f.difficulty, "TOPRIGHT", -inset, -inset }
+    end
     for _, item in ipairs(list) do
         local object = item[1]
         if type(object) == "table" then
             local rec = remember(object)
             if own then
                 rec.moved = true
-                C.guard("minimap.place", place, object, item[2], f.map, item[2], item[3], item[4])
+                C.guard("minimap.place", place, object, item[2], item[5] or f.map, item[6] or item[2], item[3], item[4])
             else
                 C.guard("minimap.unplace", restorePoints, object)
             end
@@ -262,6 +278,14 @@ local function placeClock(button, zone)
     button:ClearAllPoints()
     button:SetPoint("RIGHT", zone, "RIGHT", 0, 0)
     button:SetFrameLevel(zone:GetFrameLevel() + 2)
+    return true
+end
+
+-- "inside": the clock sits in the middle of the bottom edge of the map, above it.
+local function placeClockInside(button, map)
+    button:ClearAllPoints()
+    button:SetPoint("BOTTOM", map, "BOTTOM", 0, 2)
+    button:SetFrameLevel(map:GetFrameLevel() + 4)
     return true
 end
 
@@ -285,7 +309,14 @@ local function clock(f, own)
     end
     local mode = MM.Cfg().zoneText
     local rec = remember(button)
-    if own and (mode == "top" or mode == "bottom") then
+    if own and mode == "inside" and type(f.map) == "table" then
+        if rec.level == nil then
+            local ok, level = pcall(button.GetFrameLevel, button)
+            rec.level = ok and level or false
+        end
+        rec.moved = true
+        C.guard("minimap.clock", placeClockInside, button, f.map)
+    elseif own and (mode == "top" or mode == "bottom") then
         if rec.level == nil then
             local ok, level = pcall(button.GetFrameLevel, button)
             rec.level = ok and level or false
@@ -334,5 +365,9 @@ function MM.Apply()
         local ok = MM.ApplyMask()
         MM.state.maskOk = ok
         MM.SetOwn(ok)
+        if MM.Relayout then
+            MM.Relayout()
+        end
     end)
+    MM.SyncButtons()
 end
