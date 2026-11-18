@@ -11,8 +11,40 @@ local C, AB, L = ns.C, ns.AB, ns.L
 -- bags bar, the status tracking bars and everything of Edit Mode. No Blizzard function is called and no field is
 -- written on a Blizzard frame. The buttons inside the hidden bars are not touched either: Blizzard's shared event
 -- frames keep updating them while the bars are hidden (their range registration ends with OnHide).
+--
+-- One child of the main bar is kept: the leave-vehicle button (AB.FreeVehicleButton below).
 
 AB.blizzardHidden = false
+
+-- Blizzard's leave-vehicle button (MainMenuBarVehicleLeaveButton, Blizzard_ActionBar/Shared/VehicleLeaveButton.xml) is a
+-- child of MainActionBar and would vanish with it. It is the only way out of a vehicle without a bar of its own and the
+-- early landing on a flight, so it moves below UIParent before the bars go. Showing, the click, the tooltip and the
+-- place stay Blizzard's (Edit Mode); SetParent is none of Edit Mode's overrides (EditModeSystemMixin:OnSystemLoad).
+-- A button that is shown below an invisible parent would become visible by the move and run its OnShow (Edit Mode's
+-- bar stack) from addon code: that case waits until Blizzard has hidden the button (Module.lua asks again).
+AB.vehicleButtonFreed = false
+
+local function moveVehicleButton(button)
+    button:SetParent(UIParent)
+    return true
+end
+
+-- Returns true once the button hangs below UIParent. Out of combat only.
+function AB.FreeVehicleButton()
+    if AB.vehicleButtonFreed or C.inCombat() then
+        return AB.vehicleButtonFreed
+    end
+    local button = _G.MainMenuBarVehicleLeaveButton
+    if type(button) ~= "table" or type(button.SetParent) ~= "function" or type(button.IsShown) ~= "function"
+        or type(button.IsVisible) ~= "function" then
+        return false
+    end
+    if button:IsShown() and not button:IsVisible() then
+        return false
+    end
+    AB.vehicleButtonFreed = C.guard("actionbars.blizzard.vehicle", moveVehicleButton, button) == true
+    return AB.vehicleButtonFreed
+end
 
 -- Does what the bars were promised to be: the expected buttons exist with their slot attributes, and the main bar
 -- has its paging driver. Returns true, or false and the reason.
@@ -66,6 +98,7 @@ function AB.HideBlizzard()
     if C.inCombat() or AB.blizzardHidden then
         return 0
     end
+    AB.FreeVehicleButton() -- first: while the main bar is still its visible parent
     local count = 0
     for n = 1, AB.NUM_BARS do
         if silence(AB.BARS[n].blizzard) then

@@ -1,13 +1,15 @@
 local ADDON, ns = ...
 
-local C, D, UF = ns.C, ns.D, ns.UF
+local C, D, E, UF = ns.C, ns.D, ns.E, ns.UF
 
 local UnitAffectingCombat, IsResting, IsInGroup = UnitAffectingCombat, IsResting, IsInGroup
 local UnitIsGroupLeader, UnitIsGroupAssistant, UnitIsPVP = UnitIsGroupLeader, UnitIsGroupAssistant, UnitIsPVP
 local UnitIsDeadOrGhost, UnitIsConnected = UnitIsDeadOrGhost, UnitIsConnected
 local UnitFactionGroup, UnitIsPVPFreeForAll = UnitFactionGroup, UnitIsPVPFreeForAll
+local IsPVPTimerRunning, GetPVPTimer = IsPVPTimerRunning, GetPVPTimer
 local secret = C.secret
 local type, pcall = type, pcall
+local floor, format = math.floor, string.format
 
 -- Small status icons from the ZenialUI icon sheet. Values that are secret for foreign units (leader, assistant,
 -- PvP flag) hide their icon; the plain ones (combat, resting, dead, offline) are read directly.
@@ -80,6 +82,84 @@ local function readableTrue(value)
     return not secret(value) and value == true
 end
 
+-- The rest of the own PvP flag: once the player has switched PvP off or left the fight, the client counts the flag down
+-- (Blizzard_UnitFrame/Mainline/PlayerFrame.lua: PVP_TIMER_UPDATE, IsPVPTimerRunning, GetPVPTimer in milliseconds).
+-- Blizzard shows the time next to the badge of the player frame and not in free-for-all (Camelot/PlayerFrame.lua:
+-- PlayerFrame_UpdatePvPTimerText); so does this text, behind the PvP icon. While it shows, the time is read twice a
+-- second; nothing runs otherwise.
+local TIMER_KEY, TIMER_INTERVAL, TIMER_GAP = "zui_uf_pvptimer", 0.5, 2
+local timerFrame -- the frame whose time is counted (the player frame), or nil
+
+-- Whole seconds left, or nil when no time runs or it cannot be read.
+local function pvpSeconds()
+    if type(IsPVPTimerRunning) ~= "function" or type(GetPVPTimer) ~= "function"
+        or not readableTrue(IsPVPTimerRunning()) then
+        return nil
+    end
+    local ms = GetPVPTimer()
+    if secret(ms) or type(ms) ~= "number" or ms <= 0 then
+        return nil
+    end
+    return floor(ms / 1000)
+end
+
+local function stopTimer(frame)
+    if timerFrame == frame then
+        timerFrame = nil
+        E.Cancel(TIMER_KEY)
+    end
+    frame.zuiPvpSeconds = nil
+    frame.zuiPvpTime:Hide()
+end
+
+-- Only when the second changes: the text, as minutes and seconds.
+local function paintTimer(frame, seconds)
+    if frame.zuiPvpSeconds ~= seconds then
+        frame.zuiPvpSeconds = seconds
+        frame.zuiPvpTime:SetText(format("%d:%02d", floor(seconds / 60), seconds % 60))
+    end
+end
+
+local function tickTimer()
+    local frame = timerFrame
+    if not frame then
+        E.Cancel(TIMER_KEY)
+        return
+    end
+    local seconds = pvpSeconds()
+    if seconds then
+        paintTimer(frame, seconds)
+    else
+        stopTimer(frame)
+    end
+end
+
+-- `seconds` nil: no time to show. The text hangs behind the PvP icon, on the side the icons grow to.
+local function setTimer(frame, seconds)
+    if not seconds then
+        if frame.zuiPvpSeconds ~= nil or timerFrame == frame then
+            stopTimer(frame)
+        end
+        return
+    end
+    paintTimer(frame, seconds)
+    local text, mirror = frame.zuiPvpTime, frame.zuiGeo.mirror == true
+    if frame.zuiPvpTimeMirror ~= mirror then
+        frame.zuiPvpTimeMirror = mirror
+        text:ClearAllPoints()
+        if mirror then
+            text:SetPoint("RIGHT", frame.zuiStatus.pvp, "LEFT", -TIMER_GAP, 0)
+        else
+            text:SetPoint("LEFT", frame.zuiStatus.pvp, "RIGHT", TIMER_GAP, 0)
+        end
+    end
+    text:Show()
+    if timerFrame ~= frame then
+        timerFrame = frame
+        E.Every(TIMER_KEY, TIMER_INTERVAL, tickTimer)
+    end
+end
+
 local function compute(frame, unit, s, wanted)
     local player = unit == "player"
     wanted.combat = player and s.combat and UnitAffectingCombat("player") == true
@@ -92,6 +172,13 @@ local function compute(frame, unit, s, wanted)
     wanted.pvp = s.pvp and readableTrue(UnitIsPVP(unit))
     if wanted.pvp then
         paintPvp(frame, unit)
+    end
+    if player then
+        local seconds
+        if wanted.pvp and not (type(UnitIsPVPFreeForAll) == "function" and readableTrue(UnitIsPVPFreeForAll(unit))) then
+            seconds = pvpSeconds()
+        end
+        setTimer(frame, seconds)
     end
 end
 
@@ -144,7 +231,8 @@ end
 UF.Element("status", {
     events = { "UNIT_FLAGS", "UNIT_CONNECTION", "UNIT_HEALTH" },
     on = { UNIT_HEALTH = life },
-    globalEvents = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING", "PARTY_LEADER_CHANGED" },
+    globalEvents = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_UPDATE_RESTING", "PARTY_LEADER_CHANGED",
+        "PVP_TIMER_UPDATE" },
     Update = update,
 
     Enabled = function(_, cfg)
@@ -164,14 +252,18 @@ UF.Element("status", {
         end
         frame.zuiStatus = icons
         frame.zuiStatusWanted = {}
+        frame.zuiPvpTime = D.text(layer, "number", "small", "theme")
+        frame.zuiPvpTime:Hide()
     end,
 
     Style = function(frame)
         frame.zuiStatusMask = nil
         frame.zuiPvpAtlas = nil
+        frame.zuiPvpTimeMirror = nil
         for i = 1, #ORDER do
             frame.zuiStatus[ORDER[i]]:Hide()
         end
+        stopTimer(frame)
     end,
 
     Preview = function(frame, fake)
@@ -185,6 +277,7 @@ UF.Element("status", {
         wanted.dead = s.state and fake.dead == true
         wanted.offline = s.state and fake.offline == true
         frame.zuiStatusMask = nil
+        stopTimer(frame)
         place(frame, wanted)
     end,
 })

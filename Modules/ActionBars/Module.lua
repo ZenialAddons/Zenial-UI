@@ -105,9 +105,18 @@ local function onCombatStart()
     AB.ApplyAlphaAll()
 end
 
+-- The leave-vehicle button could not be moved when Blizzard's bars went (Blizzard.lua: AB.FreeVehicleButton): asked
+-- again when the vehicle state changes and after combat, one frame later so Blizzard's own handler has run.
+local function onVehicle()
+    if AB.blizzardHidden and not AB.vehicleButtonFreed then
+        E.NextFrame("zui_ab_vehicle", AB.FreeVehicleButton)
+    end
+end
+
 local function onCombatEnd()
     AB.noted = false
     AB.ApplyAlphaAll()
+    onVehicle()
 end
 
 local function onEditor(_, open)
@@ -154,6 +163,7 @@ end
 local function onBonus()
     onFull()
     E.NextFrame("zui_ab_paging", checkPaging)
+    onVehicle()
 end
 
 -- The gamepad interface ----------------------------------------------------------------------------------------------------
@@ -192,6 +202,7 @@ local function register(self)
     self:On("PLAYER_ENTERING_WORLD", onFull)
     self:On("UPDATE_SHAPESHIFT_FORM", onFull)
     self:On("UPDATE_BONUS_ACTIONBAR", onBonus)
+    self:On("UNIT_EXITED_VEHICLE", onVehicle)
     self:On("CVAR_UPDATE", onCvar)
     self:On("PLAYER_REGEN_DISABLED", onCombatStart)
     self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
