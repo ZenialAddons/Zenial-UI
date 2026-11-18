@@ -390,8 +390,13 @@ end
 -- Rectangle and applied values of an item from the active layout (Layout.Resolve); an item that follows another is
 -- placed from that item's resolved rectangle, which is resolved first. `ov` (id -> state with point, anchor, x, y, w,
 -- h, scale) places the given items by that state instead (the editor while dragging); they follow nothing.
-local function rectOf(item, env, ov)
+local function rectOf(item, env, ov, plain)
     local state = ov and ov[item.id]
+    if not state and not plain then
+        -- the smart column places its members like an editor state: such an item follows nothing
+        local stack = ns.Stack
+        state = stack and stack.StateOf(item.id, env, ov)
+    end
     local point, anchor, x, y, w, h, scale, follow
     if state then
         point, anchor, x, y, w, h, scale = state.point, state.anchor, state.x, state.y, state.w, state.h, state.scale
@@ -408,11 +413,40 @@ local function rectOf(item, env, ov)
 end
 
 -- left, bottom, effective width and height, applied x and y, applied width and height, scale and point of item `id`.
-function Layout.Rect(id, env, ov)
+-- `plain` leaves out the place the smart column would give the item.
+function Layout.Rect(id, env, ov, plain)
     local item = byId[id]
     if item then
-        return rectOf(item, env or Layout.Env(), ov)
+        return rectOf(item, env or Layout.Env(), ov, plain)
     end
+end
+
+-- Measured size of an element in units of its holder (nil = the size of the holder) and whether it is there at all
+-- (nil = yes). Not stored. The smart column stacks by what is reported here.
+local extents = {}
+
+function Layout.SetExtent(id, w, h, present)
+    local e = extents[id]
+    if not e then
+        e = { present = true }
+        extents[id] = e
+    end
+    local shown = present ~= false
+    if e.w == w and e.h == h and e.present == shown then
+        return
+    end
+    e.w, e.h, e.present = w, h, shown
+    if ns.Stack then
+        ns.Stack.Refresh()
+    end
+end
+
+function Layout.Extent(id)
+    local e = extents[id]
+    if not e then
+        return nil, nil, true
+    end
+    return e.w, e.h, e.present
 end
 
 -- The state of item `id` as a table (point, anchor, x, y, w, h, scale, hidden, follow). What the layout stores, except
@@ -432,6 +466,10 @@ function Layout.State(id, env, ov)
         _, _, _, _, st.x, st.y, st.w, st.h, st.scale, st.point = rectOf(item, env or Layout.Env(), ov)
         st.attached = true
     end
+    local stack = ns.Stack
+    if stack and stack.StateOf(id, env or Layout.Env(), ov) then
+        st.auto = true
+    end
     return st
 end
 
@@ -447,6 +485,11 @@ local function applyItem(item, env, combat)
     end
     item.pending = false
     local _, anchor, _, _, _, _, _, hidden = resolve(item)
+    local stack = ns.Stack
+    local auto = stack and stack.StateOf(item.id, env, nil)
+    if auto then
+        anchor = auto.anchor
+    end
     local _, _, _, _, x, y, w, h, scale, point = rectOf(item, env, nil)
     local frame = anchor == "screen" and ns.Root or ns.Canvas
     local holder = item.holder
@@ -514,6 +557,32 @@ function applyOne(item)
     local env, combat = Layout.Env(), C.inCombat()
     applyItem(item, env, combat)
     applyFollowers(item, env, combat, 1)
+    -- a member of the smart column moves the others with it
+    local stack = ns.Stack
+    local peers = stack and stack.Peers(item.id)
+    for i = 1, peers and #peers or 0 do
+        local peer = byId[peers[i]]
+        applyItem(peer, env, combat)
+        applyFollowers(peer, env, combat, 1)
+    end
+    if pendingProtected then
+        E.AfterCombat(KEY_PROTECTED, applyPending)
+    end
+end
+
+-- Applies the given items and the ones that follow them; protected ones that must wait are scheduled together.
+function Layout.ApplyItems(ids)
+    if not Layout.active then
+        return
+    end
+    local env, combat = Layout.Env(), C.inCombat()
+    for i = 1, #ids do
+        local item = byId[ids[i]]
+        if item then
+            applyItem(item, env, combat)
+            applyFollowers(item, env, combat, 1)
+        end
+    end
     if pendingProtected then
         E.AfterCombat(KEY_PROTECTED, applyPending)
     end
