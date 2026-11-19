@@ -26,6 +26,14 @@ function M:OnEnable()
     SK.meterSystem.Enable()
     self:On("ZUI_SCALE_CHANGED", Kit.Rescale)
     self:On("UI_SCALE_CHANGED", Kit.Rescale)
+    -- the quest tracker's panel follows the column: its membership (layout, setting of Smart Layout) and the scale
+    self:On("ZUI_LAYOUT_CHANGED", SK.TrackerPanel)
+    self:On("ZUI_SCALE_CHANGED", SK.TrackerPanel)
+    self:On("ZUI_SETTING_CHANGED", function(_, path)
+        if path == "smart" or string.sub(path or "", 1, 6) == "smart." then
+            SK.TrackerPanel()
+        end
+    end)
 end
 
 -- A switch starts or takes back its area; the two options of an area only change what they name.
@@ -37,7 +45,11 @@ function M:OnSettings(path)
                 SK.Refresh(area)
             end
         elseif key == "trackerLayout" or key == "damagemeterLayout" then
-            return -- the layout systems follow them (Layout/Systems.lua)
+            -- the layout systems follow them (Layout/Systems.lua); whether the tracker belongs to the column changes with it
+            if key == "trackerLayout" then
+                SK.TrackerPanel()
+            end
+            return
         elseif key == "trackerBackground" then
             SK.TrackerBackground()
         elseif key == "micromenuPanel" then

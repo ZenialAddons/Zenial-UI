@@ -47,11 +47,7 @@ end
 -- Smart layout sets the width of the minimap in its column
 local function columnSizes()
     local Stack = ns.Stack
-    if not Stack or not Stack.IsMember("minimap") then
-        return false
-    end
-    local cfg = Stack.Cfg()
-    return type(cfg) == "table" and cfg.matchWidth == true
+    return Stack ~= nil and Stack.Sizes("minimap") == true
 end
 
 local function sizeLocked()

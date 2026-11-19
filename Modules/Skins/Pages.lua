@@ -14,13 +14,20 @@ local function utilityLoaded()
     return loaded == true
 end
 
+-- Smart Layout sets the panel of the quest tracker while it is a member of the column
+local function trackerInColumn()
+    local Stack = ns.Stack
+    return Stack ~= nil and Stack.IsMember("tracker")
+end
+
 Schema.Add("skins", {
     { type = "text",
         text = function()
             return L("Die Größe dieser Fenster stellst du im Bearbeitungsmodus von WoW ein, die Position von Questtracker "
-                .. "und Schadensmesser im Layout-Editor von ZENIAL UI.",
+                .. "und Schadensmesser im Layout-Editor von ZENIAL UI. Schriftgröße und Deckkraft des Questtrackers "
+                .. "stellst du ebenfalls im Bearbeitungsmodus ein.",
                 "Set the size of these windows in WoW's Edit Mode, the position of the quest tracker and the damage meter "
-                .. "in ZENIAL UI's layout editor.")
+                .. "in ZENIAL UI's layout editor. Set the text size and opacity of the quest tracker in Edit Mode as well.")
         end },
     { type = "header", label = SK.TITLES.tracker },
     { type = "toggle", path = "modules.skins.tracker",
@@ -32,7 +39,17 @@ Schema.Add("skins", {
             "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
     { type = "toggle", more = true, path = "modules.skins.trackerBackground",
         label = L("Hintergrundfläche", "Background panel"),
-        desc = L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.") },
+        desc = function()
+            if trackerInColumn() then
+                return L("Smart Layout bestimmt die Fläche.", "Smart Layout sets the panel.")
+            end
+            return L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.")
+        end,
+        disabled = trackerInColumn },
+    { type = "toggle", more = true, path = "modules.skins.trackerHeader",
+        label = L("Kopfzeile „Alle Ziele“", "“All Objectives” header"),
+        desc = L("Bei eingeklapptem Questtracker bleibt sie immer sichtbar.",
+            "It always stays visible while the quest tracker is collapsed.") },
     { type = "header", label = SK.TITLES.micromenu },
     { type = "toggle", path = "modules.skins.micromenu",
         label = L("Mikromenü gestalten", "Restyle the micro menu"),

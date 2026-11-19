@@ -38,6 +38,14 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --   path      the setting that switches the system on (modules.<module>.<option>, a boolean)
 --   hooks     { { target = function() -> table, name = "Function" }, ... }: post-hooks that put the anchor back
 --   after     function(frame, owned): after the frame was anchored or given back (optional)
+--   extent    function(frame, holder) -> w, h, present: what the frame occupies, in units of the holder (nil = the size of
+--             the holder; the height is cut to the holder's), and whether anything is to be seen. Reported to
+--             ns.Layout.SetExtent after every anchor, after fit from a `resize` hook and on every watch script; reading
+--             only, a report never changes the frame (no loop with the hooks). A deviation below 0.05 is not reported
+--             again. When the system is given back it reports present = false, so that the smart column closes up.
+--   watch     { { target = function() -> frame, script = "OnSizeChanged" }, ... }: HookScript hooks, one per entry, that
+--             report the extent (they only read, so they may run in combat). A target that does not exist yet is hooked
+--             by a later refresh.
 -- The module that owns the setting calls system.Enable() from its OnEnable; the system follows the setting after that.
 
 local Systems = { list = {}, byId = {} }
@@ -80,7 +88,8 @@ function Systems.New(spec)
     local taskKey = "zui_sys_" .. id
 
     local s = { id = id, spec = spec, on = false, active = false, complete = false }
-    local hooked = {}
+    local hooked, watched = {}, {}
+    local lastW, lastH, lastPresent, reported = nil, nil, nil, false -- what was reported to the layout last
     local savedScale  -- the scale the frame had before ZenialUI set one (only for a scalable system)
     local savedPoints -- its points then, or the latest Blizzard gave it since
     local noted = false
@@ -145,6 +154,34 @@ function Systems.New(spec)
         return math.abs(mw - w) >= 0.05 or math.abs(mh - h) >= 0.05
     end
 
+    local function sameValue(a, b)
+        if a == nil or b == nil then
+            return a == b
+        end
+        return math.abs(a - b) < 0.05
+    end
+
+    -- Tells the layout what the frame occupies (spec.extent); the tolerance of `differs` keeps rounding noise quiet.
+    local function report(f)
+        if not spec.extent or not s.holder then
+            return
+        end
+        local ew, eh, present = C.guard(key .. ".extent", spec.extent, f, s.holder)
+        ew = plain(ew) and ew or nil
+        if plain(eh) then
+            local cap = s.holder:GetHeight()
+            eh = (plain(cap) and eh > cap) and cap or eh
+        else
+            eh = nil
+        end
+        present = present ~= false
+        if reported and lastPresent == present and sameValue(lastW, ew) and sameValue(lastH, eh) then
+            return
+        end
+        reported, lastW, lastH, lastPresent = true, ew, eh, present
+        ns.Layout.SetExtent(id, ew, eh, present)
+    end
+
     -- Where the corner of the frame hangs on the same corner of the holder so that the box lies on the holder.
     local function offsets(l, r, t, b)
         local dx, dy
@@ -171,6 +208,8 @@ function Systems.New(spec)
             title = spec.title, group = spec.group or "interface", size = { lw, lh },
             default = { point = place.point, anchor = place.anchor, x = place.x, y = place.y },
             scalable = scalable, protected = true,
+            -- the holder got another scale (the smart column sets it): the frame takes it
+            onScale = scalable and function() s.Relayout() end or nil,
             resizable = spec.layout and spec.layout.resizable, minSize = spec.layout and spec.layout.minSize(lw, lh),
             maxSize = spec.layout and spec.layout.maxSize(lw, lh),
         }
@@ -232,6 +271,7 @@ function Systems.New(spec)
             C.guard(key .. ".fit", spec.fit, f, s.holder)
         end
         done(f, true)
+        report(f)
         return true
     end
 
@@ -297,6 +337,7 @@ function Systems.New(spec)
         end
         local function run()
             C.guard(key .. ".fit", spec.fit, f, s.holder)
+            report(f)
         end
         if movable(f) then
             run()
@@ -305,8 +346,38 @@ function Systems.New(spec)
         end
     end
 
-    local function install()
+    -- A watched script ran: report what the frame occupies now (reading only, so also in combat).
+    local function onWatch()
+        if not s.active or savedPoints == nil then
+            return
+        end
+        local f = frame()
+        if f then
+            C.guard(key .. ".watch", report, f)
+        end
+    end
+
+    local function installWatch()
         local all = true
+        for i, entry in ipairs(spec.watch or {}) do
+            if not watched[i] then
+                local target = C.guard(key .. ".watch.target." .. i, entry.target)
+                if type(target) == "table" and type(target.HookScript) == "function" then
+                    watched[i] = C.guard(key .. ".watch.hook." .. i, function()
+                        target:HookScript(entry.script, onWatch)
+                        return true
+                    end) == true
+                end
+            end
+            if not watched[i] then
+                all = false
+            end
+        end
+        return all
+    end
+
+    local function install()
+        local all = installWatch()
         if type(_G.hooksecurefunc) ~= "function" then
             return false
         end
@@ -340,6 +411,11 @@ function Systems.New(spec)
             done(f, false)
         end
         savedScale, savedPoints = nil, nil
+        if spec.extent and s.holder then
+            -- given back: not there for the column (the next report after taking it again is a real one)
+            reported, lastW, lastH, lastPresent = true, nil, nil, false
+            ns.Layout.SetExtent(id, nil, nil, false)
+        end
     end
 
     -- Brings the frame in line with the setting. Out of combat only.

@@ -16,7 +16,9 @@ local AREA = "tracker"
 -- is an Edit Mode system and a right managed frame (Blizzard_ObjectiveTracker.xml: RightManagedFrameTemplate,
 -- EditModeObjectiveTrackerSystemTemplate). In the default position the managed container puts it below the minimap
 -- (ManagedFrameContainerMixin:UpdateFrame, and the Layout of the container); Edit Mode anchors it in ApplySystemAnchor.
--- A post-hook of each puts the own anchor back (Layout/Systems.lua). The parent stays the container, the scale stays 1.
+-- A post-hook of each puts the own anchor back (Layout/Systems.lua). The parent stays the container; the item is scalable
+-- (SetScaleBase, as every Edit Mode system gets it: EditModeSystemMixin:OnSystemLoad) and the smart column scales it to its
+-- width (Layout/Stack.lua).
 -- The height is the layout item's: while the tracker counts as default-positioned, ObjectiveTrackerContainerMixin:
 -- UpdateHeight sets it to the height of the managed container plus the offset of its first anchor (screen height minus
 -- the minimap, which would run past the bottom once the holder sits low). A post-hook of UpdateHeight (a method call
@@ -25,11 +27,80 @@ local AREA = "tracker"
 -- what is wanted. The item is resizable in height only (width pinned to the tracker's); its default is 360 (it ends above the damage meter's default place at 1080 high; taller trackers are set in the editor). The tracker
 -- is not protected in this build; the system checks IsProtected() at run time and only waits for the end of combat
 -- when it is.
+-- spec.extent: from the top of the visible box to the bottom of the nine-slice, which the container anchors to the last module
+-- plus bottomModulePadding (Update), so the bottom margin is in it; an empty tracker hides itself. The nine-slice's
+-- OnSizeChanged and the frame's OnShow and OnHide report it again.
+-- The header "All Objectives" (Text, MinimizeButton, FilterButton) goes out of sight (alpha 0, no mouse) with trackerHeader off
+-- and the style on: spec.box gives its height as the top margin, so the frame hangs that much higher and fit makes it that
+-- much taller. A collapsed tracker keeps the header (the way to expand it); the module headers ("Quests") are not touched.
 local TRACKER_MIN_H, TRACKER_MAX_H = 120, 2000
+
+local function plain(v)
+    return type(v) == "number" and not C.secret(v)
+end
+
+local function collapsed(container)
+    if type(container.IsCollapsed) == "function" then
+        return C.call(container.IsCollapsed, container) == true
+    end
+    return container.isCollapsed == true
+end
+
+-- True while the header is to be out of sight.
+local function headerOff(container)
+    local cfg = SK.Switch(AREA)
+    return cfg ~= nil and cfg.trackerHeader == false and not collapsed(container)
+end
+
+-- Height from the top of the frame to the bottom of the header, in units of the frame; 0 when it cannot be read.
+local function headerHeight(container)
+    local header = container.Header
+    if type(header) ~= "table" then
+        return 0
+    end
+    local height
+    if type(container.GetTop) == "function" and type(header.GetBottom) == "function" then
+        local top, bottom = container:GetTop(), header:GetBottom()
+        if plain(top) and plain(bottom) then
+            height = top - bottom
+        end
+    end
+    if height == nil and type(header.GetHeight) == "function" then
+        height = header:GetHeight()
+    end
+    return plain(height) and height > 0 and height or 0
+end
+
+-- The top margin of the visible box inside the frame.
+local function topMargin(container)
+    return headerOff(container) and headerHeight(container) or 0
+end
+
+-- What the tracker occupies in units of the holder: from the top of the visible box to the bottom of the nine-slice.
+local function occupied(frame, holder)
+    if type(frame.IsShown) == "function" and not frame:IsShown() then
+        return nil, nil, false
+    end
+    local nine = frame.NineSlice
+    if type(frame.GetTop) ~= "function" or type(nine) ~= "table" or type(nine.GetBottom) ~= "function" then
+        return nil, nil, true
+    end
+    local top, bottom = frame:GetTop(), nine:GetBottom()
+    local own, base = holder:GetEffectiveScale(), frame:GetEffectiveScale()
+    if not (plain(top) and plain(bottom) and plain(own) and plain(base) and own > 0 and base > 0) then
+        return nil, nil, true
+    end
+    local height = (top - topMargin(frame) - bottom) * base / own
+    if height <= 0 then
+        return nil, nil, true
+    end
+    return nil, height, true
+end
+
 SK.trackerSystem = ns.Systems.New({
     id = "tracker", title = SK.TITLES.tracker, group = "interface",
     place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = -260 }, -- below the minimap, at the right edge
-    size = { 260, 360 }, measure = { w = true }, scalable = false, corner = "TOPRIGHT",
+    size = { 260, 360 }, measure = { w = true }, scalable = true, corner = "TOPRIGHT",
     layout = {
         resizable = true,
         minSize = function(w) return { w, TRACKER_MIN_H } end,
@@ -41,13 +112,23 @@ SK.trackerSystem = ns.Systems.New({
         local height, own, base = holder:GetHeight(), holder:GetEffectiveScale(), frame:GetEffectiveScale()
         if type(height) == "number" and type(own) == "number" and type(base) == "number" and own > 0 and base > 0
             and not C.secret(height) then
-            local wanted = height * own / base
+            local wanted = height * own / base + topMargin(frame)
             local now = frame:GetHeight()
             if type(now) ~= "number" or C.secret(now) or math.abs(now - wanted) > 0.01 then
                 frame:SetHeight(wanted)
             end
         end
     end,
+    box = function(frame)
+        return 0, 0, topMargin(frame), 0
+    end,
+    extent = occupied,
+    watch = {
+        { target = function() local f = _G.ObjectiveTrackerFrame return type(f) == "table" and f.NineSlice or nil end,
+            script = "OnSizeChanged" },
+        { target = function() return _G.ObjectiveTrackerFrame end, script = "OnShow" },
+        { target = function() return _G.ObjectiveTrackerFrame end, script = "OnHide" },
+    },
     hooks = {
         { target = function() return _G.ObjectiveTrackerFrame end, name = "ApplySystemAnchor" },
         { target = function() return _G.ObjectiveTrackerFrame end, name = "UpdateHeight", resize = true },
@@ -303,23 +384,110 @@ local function onGetBlock(module, id, template)
     end
 end
 
+-- Header "All Objectives" ----------------------------------------------------------------------------------------------
+
+-- Alpha 0 and no mouse on the header and its two buttons (the pattern of Modules/Minimap/Blizzard.lua): the alpha and the
+-- mouse state found are remembered and put back; nothing is hidden or written onto the frames.
+local headerSaved = setmetatable({}, { __mode = "k" })
+local headerIsOff = false
+local background -- the panel (below)
+
+local function setAlpha(object, alpha)
+    object:SetAlpha(alpha)
+    return true
+end
+
+local function setMouse(object, on)
+    object:EnableMouse(on)
+    return true
+end
+
+local function hideHeaderPart(object, hidden, name)
+    if type(object) ~= "table" or type(object.SetAlpha) ~= "function" then
+        return
+    end
+    local rec = headerSaved[object]
+    if not rec then
+        rec = { alpha = 1 }
+        headerSaved[object] = rec
+        if type(object.GetAlpha) == "function" then
+            rec.alpha = object:GetAlpha()
+        end
+        if type(object.IsMouseEnabled) == "function" then
+            rec.mouse = object:IsMouseEnabled()
+        end
+    end
+    if (rec.hidden == true) == hidden then
+        return
+    end
+    rec.hidden = hidden
+    C.guard(name, setAlpha, object, hidden and 0 or rec.alpha)
+    if rec.mouse ~= nil and type(object.EnableMouse) == "function" then
+        C.guard(name, setMouse, object, (not hidden) and rec.mouse or false)
+    end
+end
+
+-- Brings the header and the visible box in line with the option; the layout item follows when the state changed.
+local function applyHeader(container)
+    local header = container.Header
+    if type(header) ~= "table" then
+        return
+    end
+    local off = headerOff(container)
+    local key = SK.Key(AREA) .. ".header"
+    hideHeaderPart(header, off, key)
+    hideHeaderPart(header.MinimizeButton, off, key .. ".minimize")
+    hideHeaderPart(header.FilterButton, off, key .. ".filter")
+    if off ~= headerIsOff then
+        headerIsOff = off
+        SK.trackerSystem.Relayout()
+        background(container) -- the own panel starts at the top of the visible box
+    end
+end
+
+-- The option, the collapsed state or the area's switch changed.
+function SK.TrackerHeader()
+    local container = _G.ObjectiveTrackerFrame
+    if type(container) == "table" then
+        E.AfterCombat("zui_skins_tracker_header", function()
+            C.guard(SK.Key(AREA) .. ".header", applyHeader, container)
+        end)
+    end
+end
+
 -- Background ---------------------------------------------------------------------------------------------------------
 
--- With the option on, a ZenialUI panel replaces the client's background (its nine-slice, whose opacity the player sets
--- in the tracker options); with it off the client's background is back with that opacity.
-local function background(container)
+-- Which panel the tracker shows: the client's ("client": its nine-slice, whose opacity the player sets in the tracker
+-- options), an own one ("own", with its opacity), or none ("none"). A member of the smart column shows the own panel with the
+-- opacity of the column (0 = none); anything else follows the background option. The area's switch comes first.
+local function panelPlan()
+    local cfg = SK.Switch(AREA)
+    if not cfg then
+        return "client"
+    end
+    local Stack = ns.Stack
+    if Stack and Stack.IsMember("tracker") then
+        local smart = Stack.Cfg()
+        local opacity = smart and smart.opacity
+        opacity = plain(opacity) and math.max(0, math.min(100, opacity)) or 100
+        if opacity <= 0 then
+            return "none"
+        end
+        return "own", opacity / 100
+    end
+    if cfg.trackerBackground == true then
+        return "own", 1
+    end
+    return "client"
+end
+
+function background(container)
     local nine = container.NineSlice
     if type(nine) ~= "table" then
         return
     end
-    local cfg = SK.Cfg()
-    if cfg and cfg.trackerBackground == true and SK.Switch(AREA) then
-        if not own.container then
-            own.container = Kit.Host(container, { relative = nine, surface = "bg", level = 0 })
-        end
-        own.container:Show()
-        Kit.HideArt(nine)
-    else
+    local plan, alpha = panelPlan()
+    if plan == "client" then
         if own.container then
             own.container:Hide()
         end
@@ -329,12 +497,28 @@ local function background(container)
                 nine:SetAlpha(manager.backgroundAlpha)
             end
         end
+        return
     end
+    if plan == "own" then
+        if not own.container then
+            own.container = Kit.Host(container, { relative = nine, surface = "bg", level = 0 })
+        end
+        -- the panel starts at the top of the visible box (below the header while that is out of sight)
+        local top = -topMargin(container) / Kit.Scale(container)
+        if own.top ~= top and (own.top ~= nil or top ~= 0) then
+            own.top = top
+            own.container:SetPoint("TOPLEFT", nine, "TOPLEFT", 0, top)
+        end
+        own.container:SetAlpha(alpha)
+        own.container:Show()
+    elseif own.container then
+        own.container:Hide()
+    end
+    Kit.HideArt(nine)
 end
 
 local function onBackgroundAlpha(container)
-    local cfg = SK.Cfg()
-    if cfg and cfg.trackerBackground == true and type(container.NineSlice) == "table" then
+    if type(container.NineSlice) == "table" and panelPlan() ~= "client" then
         Kit.HideArt(container.NineSlice)
     end
 end
@@ -354,6 +538,20 @@ local function install()
     end
     if SK.Once(hooked, container) then
         SK.Hook(AREA, container, "SetBackgroundAlpha", onBackgroundAlpha)
+        if type(container.SetCollapsed) == "function" then
+            SK.Hook(AREA, container, "SetCollapsed", SK.TrackerHeader)
+        end
+        -- an empty tracker hides itself and a new quest shows it: whether it is a member of the column changes with it
+        for _, script in ipairs({ "OnShow", "OnHide" }) do
+            C.guard(SK.Key(AREA) .. ".script." .. script, function()
+                container:HookScript(script, function()
+                    if SK.Active(AREA) then
+                        SK.TrackerPanel()
+                    end
+                end)
+                return true
+            end)
+        end
     end
     if SK.Once(hooked, _G.ObjectiveTrackerManager) then
         SK.Hook(AREA, _G.ObjectiveTrackerManager, "SetTextSize", refreshFonts)
@@ -368,12 +566,14 @@ function apply()
     for _, module in ipairs(modules()) do
         onLayout(module)
     end
+    applyHeader(container)
     background(container)
 end
 
 local function restore()
     local container = _G.ObjectiveTrackerFrame
     if type(container) == "table" then
+        applyHeader(container)
         background(container)
         for header in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
@@ -399,4 +599,10 @@ function SK.TrackerBackground()
             SK.Run(AREA, background, container)
         end)
     end
+end
+
+-- Whether the tracker belongs to the column changed (the layout, Smart Layout, the tracker shown or hidden): one pass in
+-- the next frame, after the layout item has reported what the tracker occupies.
+function SK.TrackerPanel()
+    E.NextFrame("zui_skins_tracker_panel", SK.TrackerBackground)
 end

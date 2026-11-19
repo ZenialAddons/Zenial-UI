@@ -511,6 +511,17 @@ local function applyItem(item, env, combat)
             end
         end
     end
+    -- the smart column sets the scale of its members, so a scale can change without a stored layout changing
+    if item.appliedScale ~= scale then
+        item.appliedScale = scale
+        local fn = spec.onScale
+        if fn then
+            local ok, err = pcall(fn, scale)
+            if not ok then
+                report(item, err)
+            end
+        end
+    end
     if item.appliedShown ~= show then
         item.appliedShown = show
         local fn = spec.onShown

@@ -4,7 +4,8 @@ local E, DB = ns.E, ns.DB
 local Layout = ns.Layout
 
 -- Smart layout: minimap, quest tracker and damage meter as one column. The column only replaces the place of its
--- members while it is on; their size and scale stay what the layout says and nothing is stored in a layout.
+-- members while it is on, and with matchWidth the scale of the minimap and the tracker (they are as wide as the column);
+-- the size and scale the layout stores stay what they are and nothing is stored in a layout.
 local Stack = {}
 ns.Stack = Stack
 
@@ -12,7 +13,10 @@ DB.RegisterDefaults("smart", {
     enabled = false,
     side = "right", -- "right" | "free"; any other stored value counts as "right"
     density = "standard", -- "compact" | "standard" | "custom"
+    width = 260, -- column width with density "custom" (200 to 340)
     gap = 4, -- used with density "custom"
+    matchWidth = true, -- minimap and tracker take the column width
+    opacity = 100, -- opacity of the panels in percent
     members = { minimap = true, tracker = true, damagemeter = true },
 })
 -- `*` is exactly one segment, so the members need a pattern of their own
@@ -27,6 +31,10 @@ for i = 1, #ORDER do
 end
 
 local GAPS = { compact = 2, standard = 4 }
+local WIDTHS = { compact = 220, standard = 260 }
+local MIN_WIDTH, MAX_WIDTH = 200, 340
+-- the members whose scale the column sets (the damage meter's width comes from its own fit)
+local SIZED = { minimap = true, tracker = true }
 local KEY_REFRESH = "zui_stack"
 
 local plan = { states = {}, shift = 0, fallback = "none" }
@@ -49,6 +57,20 @@ function Stack.Gap()
         return cfg.gap
     end
     return GAPS[cfg and cfg.density] or GAPS.standard
+end
+
+-- The width of the column.
+function Stack.Width()
+    local cfg = Stack.Cfg()
+    if cfg and cfg.density == "custom" and type(cfg.width) == "number" then
+        return math.max(MIN_WIDTH, math.min(MAX_WIDTH, cfg.width))
+    end
+    return WIDTHS[cfg and cfg.density] or WIDTHS.standard
+end
+
+function Stack.MatchWidth()
+    local cfg = Stack.Cfg()
+    return type(cfg) == "table" and cfg.matchWidth == true
 end
 
 function Stack.IsMember(id)
@@ -79,8 +101,9 @@ local function collect()
     return list
 end
 
--- Fills the reused state of `id` with the size and scale the layout gives it; returns the state and the height it
--- occupies (the measured height when the element reported one).
+-- Fills the reused state of `id` with the size and scale the layout gives it (with matchWidth the scale of a sized member
+-- is the one that makes it as wide as the column); returns the state and the height it occupies on the screen (the
+-- measured height when the element reported one, times the scale).
 local function fill(id, env)
     local state = pool[id]
     if not state then
@@ -89,7 +112,11 @@ local function fill(id, env)
     end
     local point, anchor, x, y, w, h, scale = Layout.Get(id)
     local _
-    _, _, _, _, _, _, state.w, state.h, state.scale = Layout.Resolve(Layout.Item(id), point, anchor, x, y, w, h, scale, env)
+    local item = Layout.Item(id)
+    _, _, _, _, _, _, state.w, state.h, state.scale = Layout.Resolve(item, point, anchor, x, y, w, h, scale, env)
+    if SIZED[id] and item.scalable and state.w > 0 and Stack.MatchWidth() then
+        state.scale = math.max(0.5, math.min(2, Stack.Width() / state.w))
+    end
     local _, extentH = Layout.Extent(id)
     return state, (extentH or state.h) * state.scale
 end
@@ -151,6 +178,19 @@ function Stack.StateOf(id, env, ov)
     return Stack.Plan(env, ov).states[id]
 end
 
+-- True while the column sets the scale of item `id`: a sized member (minimap, tracker) with matchWidth that has a state of
+-- the column (not the first member of a free column).
+function Stack.Sizes(id)
+    if not SIZED[id] or not Stack.IsMember(id) or not Stack.MatchWidth() then
+        return false
+    end
+    local item = Layout.Item(id)
+    if not item or not item.scalable then
+        return false
+    end
+    return not (Stack.Cfg().side == "free" and collect()[1] == id)
+end
+
 -- The members of the column other than `id` (a reused table). Also for an element that just left the column (hidden,
 -- gone): the others close up. Empty for an id the column never takes.
 function Stack.Peers(id)
@@ -170,8 +210,11 @@ local function applyAll()
     Layout.ApplyItems(ORDER)
 end
 
+-- Triggers of the same frame make one pass; in combat it waits for the end of it.
 function Stack.Refresh()
-    E.AfterCombat(KEY_REFRESH, applyAll)
+    E.NextFrame(KEY_REFRESH, function()
+        E.AfterCombat(KEY_REFRESH, applyAll)
+    end)
 end
 
 function Stack.Detach(id)
