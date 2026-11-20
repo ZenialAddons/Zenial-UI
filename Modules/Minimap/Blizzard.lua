@@ -399,6 +399,85 @@ function MM.SyncClock()
     end)
 end
 
+-- The queue button (the LFG eye, QueueStatusButton). The client anchors it to the edge of a round map
+-- (Camelot/QueueStatusFrameOverrides.lua, UpdateDefaultAnchor), which leaves it towards the middle of a square one. While
+-- the own square map shows and the button is in its default place, it sits inside the bottom left corner of the map; one
+-- the player moved in Edit Mode stays where it is. It is an Edit Mode system: SetPoint and ClearAllPoints are overridden
+-- there, so only the Base methods anchor it. Out of combat.
+local QUEUE_INSET = 2
+
+local function queueAnchor(button, map)
+    local clear, set = button.ClearAllPointsBase, button.SetPointBase
+    clear(button)
+    set(button, "BOTTOMLEFT", map, "BOTTOMLEFT", QUEUE_INSET, QUEUE_INSET)
+    return true
+end
+
+local function queueRestore(button)
+    local rec = saved[button]
+    if not rec or not rec.moved or #rec.points == 0 then
+        return true
+    end
+    rec.moved = false
+    button:ClearAllPointsBase()
+    for i = 1, #rec.points do
+        local p = rec.points[i]
+        button:SetPointBase(p[1], p[2], p[3], p[4], p[5])
+    end
+    return true
+end
+
+local function inDefaultPlace(button)
+    if type(button.IsInDefaultPosition) ~= "function" then
+        return true
+    end
+    local ok, value = pcall(button.IsInDefaultPosition, button)
+    return ok and value == true
+end
+
+-- Blizzard anchors the button again (minimap scale, Edit Mode): a post-hook puts it back. Installed when the button is
+-- first seen, since its Blizzard part may load after the module started.
+local queueHooked = false
+
+local function hookQueue(button)
+    if queueHooked or type(_G.hooksecurefunc) ~= "function" or type(button.UpdateDefaultAnchor) ~= "function" then
+        return
+    end
+    queueHooked = C.guard("minimap.hook.queue", function()
+        _G.hooksecurefunc(button, "UpdateDefaultAnchor", function()
+            MM.SyncQueue(nil)
+        end)
+        return true
+    end) == true
+end
+
+-- `own` as in ApplyBlizzard; nil asks the state (the hook on UpdateDefaultAnchor).
+function MM.SyncQueue(own)
+    E.AfterCombat("zui_minimap_queue", function()
+        local button, map = _G.QueueStatusButton, _G.Minimap
+        if type(button) ~= "table" or type(map) ~= "table" or type(button.SetPointBase) ~= "function"
+            or type(button.ClearAllPointsBase) ~= "function" then
+            return
+        end
+        hookQueue(button)
+        if own == nil then
+            own = MM.state.maskOk == true
+        end
+        local cfg = MM.Cfg()
+        if own and cfg and cfg.shape ~= "round" and inDefaultPlace(button) then
+            local rec = saved[button]
+            if not (rec and rec.moved) then
+                saved[button] = nil -- Blizzard's anchor of now is what goes back
+                rec = remember(button)
+            end
+            rec.moved = true
+            C.guard("minimap.queue", queueAnchor, button, map)
+        else
+            C.guard("minimap.queue", queueRestore, button)
+        end
+    end)
+end
+
 -- Applies (own = true) or takes back (own = false) everything the module does to Blizzard's frames. Out of combat.
 function MM.ApplyBlizzard(own)
     local f = frames()
@@ -411,6 +490,12 @@ function MM.ApplyBlizzard(own)
     indicators(f, own)
     clock(f, own)
     coordinates(f, own)
+    MM.SyncQueue(own)
+    -- the minimap buttons of the ZENIAL addons follow the shape (Launcher.lua: on the edge of a square map)
+    local hub = _G.ZenialMinimapHub
+    if type(hub) == "table" and type(hub.RepositionAll) == "function" then
+        C.guard("minimap.hub", hub.RepositionAll)
+    end
 end
 
 -- Runs the whole thing: the own part first, the Blizzard part after it, out of combat only.
