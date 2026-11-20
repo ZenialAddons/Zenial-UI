@@ -20,6 +20,11 @@ local function trackerInColumn()
     return Stack ~= nil and Stack.IsMember("tracker")
 end
 
+-- Smart Layout sets the panel and the width of the damage meter while it is chosen for the column
+local function meterInColumn()
+    return SK.MeterInColumn()
+end
+
 Schema.Add("skins", {
     { type = "text",
         text = function()
@@ -85,8 +90,13 @@ Schema.Add("skins", {
     { type = "header", label = SK.TITLES.damagemeter },
     { type = "toggle", path = "modules.skins.damagemeter",
         label = L("Schadensmesser gestalten", "Restyle the damage meter"),
-        desc = L("Zahlen, Farben und Größe bleiben bei Blizzard.",
-            "Numbers, colours and size stay with Blizzard.") },
+        desc = function()
+            if meterInColumn() and ns.Stack.WidthOf("damagemeter") then
+                return L("Zahlen, Farben und Höhe bleiben bei Blizzard, die Breite bestimmt Smart Layout.",
+                    "Numbers, colours and height stay with Blizzard, Smart Layout sets the width.")
+            end
+            return L("Zahlen, Farben und Größe bleiben bei Blizzard.", "Numbers, colours and size stay with Blizzard.")
+        end },
     { type = "toggle", more = true, path = "modules.skins.damagemeterLayout", protected = true,
         label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
         desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
@@ -96,7 +106,13 @@ Schema.Add("skins", {
         desc = L("Die Farben der Leisten bleiben bei Blizzard.", "The bar colours stay with Blizzard.") },
     { type = "toggle", more = true, path = "modules.skins.damagemeterPanel",
         label = L("Hintergrundfläche", "Background panel"),
-        desc = L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.") },
+        desc = function()
+            if meterInColumn() then
+                return L("Smart Layout bestimmt die Fläche.", "Smart Layout sets the panel.")
+            end
+            return L("Ersetzt den Hintergrund von Blizzard.", "Replaces Blizzard's background.")
+        end,
+        disabled = meterInColumn },
     { type = "header", label = SK.TITLES.bags },
     { type = "toggle", path = "modules.skins.bags",
         label = L("Taschen gestalten", "Restyle the bags"),

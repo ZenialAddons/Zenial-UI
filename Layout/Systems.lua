@@ -20,7 +20,8 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --  - Everything is guarded with its own breaker key per system.
 -- A system may also size its frame: `fit(frame, holder)` runs after every anchor and after every call of a hook with
 -- `resize = true`, while the frame hangs on the holder (the quest tracker's height). `layout = { resizable, minSize =
--- function(w, h), maxSize = function(w, h) }` makes the layout item resizable within limits.
+-- function(w, h), maxSize = function(w, h) }` makes the layout item resizable within limits. A side that fit changed and
+-- that `measure` follows becomes the size of the holder (the damage meter's width in the smart column).
 -- A system is described by
 --   id        the layout item id and the name of the system
 --   key       the prefix of the breaker keys (default "systems.<id>")
@@ -42,7 +43,8 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --             the holder; the height is cut to the holder's), and whether anything is to be seen. Reported to
 --             ns.Layout.SetExtent after every anchor, after fit from a `resize` hook and on every watch script; reading
 --             only, a report never changes the frame (no loop with the hooks). A deviation below 0.05 is not reported
---             again. When the system is given back it reports present = false, so that the smart column closes up.
+--             again. When the system is given back it reports present = false, so that the smart column closes up. So does a
+--             system whose frame does not exist (yet); the real report comes with the first anchor.
 --   watch     { { target = function() -> frame, script = "OnSizeChanged" }, ... }: HookScript hooks, one per entry, that
 --             report the extent (they only read, so they may run in combat). A target that does not exist yet is hooked
 --             by a later refresh.
@@ -215,6 +217,15 @@ function Systems.New(spec)
         }
     end
 
+    -- fit may have sized the frame: the holder follows a measured side, as in relayout
+    local function remeasure(f)
+        local mw, mh = measure(f)
+        if differs(mw, mh) then
+            w, h = mw, mh
+            ns.Layout.Register(id, layoutSpec(w, h))
+        end
+    end
+
     -- The scale that gives the frame the size of its holder on the screen.
     local function targetScale(f)
         local own, base = s.holder:GetEffectiveScale(), (f:GetParent() or UIParent):GetEffectiveScale()
@@ -269,6 +280,7 @@ function Systems.New(spec)
         f:SetPointBase(corner, s.holder, corner, dx, dy)
         if spec.fit then
             C.guard(key .. ".fit", spec.fit, f, s.holder)
+            remeasure(f)
         end
         done(f, true)
         report(f)
@@ -337,6 +349,7 @@ function Systems.New(spec)
         end
         local function run()
             C.guard(key .. ".fit", spec.fit, f, s.holder)
+            remeasure(f)
             report(f)
         end
         if movable(f) then
@@ -430,6 +443,11 @@ function Systems.New(spec)
             s.holder = ns.Layout.Register(id, layoutSpec(w, h))
         end
         s.active = true
+        if f == nil and spec.extent and not (reported and lastPresent == false and lastW == nil and lastH == nil) then
+            -- no frame (yet): not there for the column (the real report comes with the first anchor)
+            reported, lastW, lastH, lastPresent = true, nil, nil, false
+            ns.Layout.SetExtent(id, nil, nil, false)
+        end
         local hooksOk = install()
         local placed = f ~= nil and C.guard(key .. ".anchor", anchor) == true
         s.complete = placed and hooksOk

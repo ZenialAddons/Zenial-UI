@@ -29,9 +29,13 @@ function M:OnEnable()
     -- the quest tracker's panel follows the column: its membership (layout, setting of Smart Layout) and the scale
     self:On("ZUI_LAYOUT_CHANGED", SK.TrackerPanel)
     self:On("ZUI_SCALE_CHANGED", SK.TrackerPanel)
+    -- the damage meter: the same for its width and its panel (window 1 shows the column's opacity)
+    self:On("ZUI_LAYOUT_CHANGED", SK.MeterPanel)
     self:On("ZUI_SETTING_CHANGED", function(_, path)
         if path == "smart" or string.sub(path or "", 1, 6) == "smart." then
             SK.TrackerPanel()
+            SK.meterSystem.Relayout()
+            SK.MeterPanel()
         end
     end)
 end
@@ -48,6 +52,8 @@ function M:OnSettings(path)
             -- the layout systems follow them (Layout/Systems.lua); whether the tracker belongs to the column changes with it
             if key == "trackerLayout" then
                 SK.TrackerPanel()
+            else
+                SK.MeterPanel()
             end
             return
         elseif key == "trackerBackground" then

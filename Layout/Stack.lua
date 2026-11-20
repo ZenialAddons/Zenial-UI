@@ -5,7 +5,9 @@ local Layout = ns.Layout
 
 -- Smart layout: minimap, quest tracker and damage meter as one column. The column only replaces the place of its
 -- members while it is on, and with matchWidth the scale of the minimap and the tracker (they are as wide as the column);
--- the size and scale the layout stores stay what they are and nothing is stored in a layout.
+-- the size and scale the layout stores stay what they are and nothing is stored in a layout. The damage meter is as wide
+-- as the column through its own fit (Modules/Skins/DamageMeter.lua asks Stack.WidthOf); its holder then has that width,
+-- so that the right edges line up.
 local Stack = {}
 ns.Stack = Stack
 
@@ -73,16 +75,32 @@ function Stack.MatchWidth()
     return type(cfg) == "table" and cfg.matchWidth == true
 end
 
-function Stack.IsMember(id)
+-- True while the column is on and `id` is chosen for it (setting, layout item, not hidden in the layout), whether or not
+-- the element is there right now.
+function Stack.Chosen(id)
     if not IN_ORDER[id] or not Stack.Enabled() then
         return false
     end
     local members = Stack.Cfg().members
-    if type(members) ~= "table" or members[id] ~= true or not Layout.Item(id) or Layout.IsHidden(id) then
+    return type(members) == "table" and members[id] == true and Layout.Item(id) ~= nil and not Layout.IsHidden(id)
+end
+
+function Stack.IsMember(id)
+    if not Stack.Chosen(id) then
         return false
     end
     local _, _, present = Layout.Extent(id)
     return present ~= false
+end
+
+-- The width the column gives the damage meter, or nil: the meter is chosen and matchWidth is on. Deliberately independent
+-- of whether the meter is there and of its place in the column (also the first member of a "free" column), so the width
+-- never flips with the visibility of the meter or of the quest tracker.
+function Stack.WidthOf(id)
+    if id == "damagemeter" and Stack.Chosen(id) and Stack.MatchWidth() then
+        return Stack.Width()
+    end
+    return nil
 end
 
 local function wipe(t)
