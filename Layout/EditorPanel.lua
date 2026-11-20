@@ -330,6 +330,9 @@ local function hideContent()
     if Panel.Settings then
         Panel.Settings.Prepare(nil)
     end
+    if Panel.Smart then
+        Panel.Smart.Hide()
+    end
 end
 
 local function titleOf(id)
@@ -417,6 +420,9 @@ local function arrange(id, item, st)
                 y = y + ROW_H + GAP
             end
         end
+    end
+    if Panel.Smart then
+        y = Panel.Smart.Arrange(id, y)
     end
     y = arrangeLink(id, st, y)
     -- the module settings of the element (EditorPanelSettings.lua), when it registered any
@@ -556,7 +562,7 @@ end
 function Panel.Parts()
     return { frame = frame, scroll = scroll, title = title, message = message, status = status, rows = rows, headings = headings,
         attach = attachButton, detach = detachButton, take = takeButton, reset = resetButton, sources = sources,
-        side = side, settings = Panel.Settings and Panel.Settings.Parts() }
+        side = side, settings = Panel.Settings and Panel.Settings.Parts(), smart = Panel.Smart and Panel.Smart.Parts() }
 end
 
 function Panel.IsOpen()

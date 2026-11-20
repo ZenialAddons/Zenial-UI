@@ -371,6 +371,8 @@ function Presets.Apply(choice)
     write(report, "general.sizeStep", choice.sizeStep)
     write(report, "general.hudAspect", choice.hudAspect)
     write(report, "general.perfProfile", choice.perfProfile)
+    -- the setup puts minimap, quest tracker and damage meter in one column; profiles that existed before stay as they are
+    write(report, "smart.enabled", true)
 
     -- the automatic switch waits until everything is written, then the layout of the chosen mode is activated
     local Layout = ns.Layout

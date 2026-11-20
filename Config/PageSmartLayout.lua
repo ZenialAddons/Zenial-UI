@@ -9,9 +9,87 @@ Schema.Page({ id = "smartlayout", parent = "layouts", order = 10, icon = "layout
         "Minimap, quest tracker and damage meter as one column."),
 })
 
+-- The check box of an element is locked while the element cannot be placed by ZENIAL UI: its layout switch (the row
+-- "Position über ZENIAL UI" on the page of its module) is off, or its module does not run. Returns the reason or nil.
+local function lockReason(switchPath, moduleId)
+    if ns.DB.Get(switchPath) ~= true then
+        return L("„Position über ZENIAL UI“ ist aus.", "\"Position through ZENIAL UI\" is off.")
+    end
+    if not ns.Modules.IsActive(moduleId) then
+        local module = ns.Modules.Get(moduleId)
+        return string.format(L("Das Modul „%s“ ist aus.", "The module \"%s\" is off."),
+            module and module.title or moduleId)
+    end
+    return nil
+end
+
+local function memberRow(key, label, switchPath, moduleId)
+    return { type = "toggle", path = "smart.members." .. key, label = label,
+        disabled = function()
+            return lockReason(switchPath, moduleId) ~= nil
+        end,
+        desc = function()
+            return lockReason(switchPath, moduleId)
+        end }
+end
+
+local function customOnly()
+    return ns.Controls.Value("smart.density") ~= "custom"
+end
+
+local function openPage(pageId)
+    return function()
+        ns.Config.Open(pageId)
+    end
+end
+
 Schema.Add("smartlayout", {
     { type = "toggle", path = "smart.enabled", protected = true,
-        label = L("Automatisch anordnen", "Arrange automatically"),
-        desc = L("Minimap, Questtracker und Schadensmesser stehen untereinander in der oberen rechten Ecke.",
-            "Minimap, quest tracker and damage meter stand below each other in the top right corner.") },
+        label = L("Automatisch anordnen", "Arrange automatically") },
+    { type = "select", path = "smart.side", protected = true, label = L("Position", "Position"),
+        values = {
+            { "right", L("Rechts", "Right") },
+            { "free", L("Frei", "Free"),
+                L("Das oberste Element steht, wo du es hinstellst, die anderen hängen darunter.",
+                    "The top element stands where you put it, the others hang below it.") },
+        } },
+    { type = "select", path = "smart.density", protected = true, label = L("Darstellung", "Display"),
+        values = {
+            { "compact", L("Kompakt", "Compact"), L("Breite 220, Abstand 2.", "Width 220, gap 2.") },
+            { "standard", L("Standard", "Standard"), L("Breite 260, Abstand 4.", "Width 260, gap 4.") },
+            { "custom", L("Individuell", "Custom") },
+        } },
+    memberRow("minimap", L("Minimap", "Minimap"), "modules.minimap.moveInLayout", "minimap"),
+    memberRow("tracker", L("Questtracker", "Quest tracker"), "modules.skins.trackerLayout", "skins"),
+    memberRow("damagemeter", L("Schadensmesser", "Damage meter"), "modules.skins.damagemeterLayout", "skins"),
+    { type = "slider", path = "smart.opacity", min = 0, max = 100, step = 5,
+        label = L("Deckkraft", "Opacity") },
+    { type = "action", button = L("Öffnen", "Open"), label = L("Layout bearbeiten", "Edit layout"),
+        desc = function()
+            local ok, why = ns.Config.Kit.EditorState()
+            return not ok and why or nil
+        end,
+        disabled = function()
+            return not ns.Config.Kit.EditorState()
+        end,
+        run = function()
+            ns.Config.Kit.OpenEditor()
+        end },
+
+    { type = "slider", more = true, path = "smart.width", min = 200, max = 340, step = 10, protected = true,
+        label = L("Breite", "Width"), hidden = customOnly },
+    { type = "slider", more = true, path = "smart.gap", min = 0, max = 12, step = 1, protected = true,
+        label = L("Abstand", "Gap"), hidden = customOnly },
+    { type = "toggle", more = true, path = "smart.matchWidth", protected = true,
+        label = L("Gleiche Breite", "Same width") },
+    { type = "toggle", more = true, path = "smart.avoidBars", protected = true,
+        label = L("Aktionsleisten ausweichen", "Keep clear of action bars") },
+    { type = "toggle", more = true, path = "smart.meterBottom", protected = true,
+        label = L("Schadensmesser unten halten", "Keep the damage meter at the bottom") },
+    { type = "action", more = true, button = L("Öffnen", "Open"),
+        label = L("Form, Zonentext und Schaltflächen der Minimap", "Shape, zone text and buttons of the minimap"),
+        run = openPage("minimap") },
+    { type = "action", more = true, button = L("Öffnen", "Open"),
+        label = L("Kopfzeile und Stil des Questtrackers", "Header and style of the quest tracker"),
+        run = openPage("skins") },
 })

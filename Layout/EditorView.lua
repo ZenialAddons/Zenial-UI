@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, Layout, Pixel = ns.D, ns.Layout, ns.Pixel
+local D, L, Layout, Pixel = ns.D, ns.L, ns.Layout, ns.Pixel
 local Editor = ns.Editor
 local Geo = Editor.Geo
 
@@ -204,6 +204,13 @@ local function createOverlay(item)
     o.zuiSize:SetJustifyH("LEFT")
     o.zuiSize:SetTextColor(D.color("muted"))
     o.zuiSize:SetPoint("TOPLEFT", o.zuiTitle, "BOTTOMLEFT", 0, -1)
+    -- a member of the smart column: the column places it, dragging does nothing
+    o.zuiAuto = D.text(o, "body", "tiny")
+    o.zuiAuto:SetJustifyH("LEFT")
+    o.zuiAuto:SetTextColor(D.color("muted"))
+    o.zuiAuto:SetPoint("TOPLEFT", o.zuiSize, "BOTTOMLEFT", 0, -1)
+    o.zuiAuto:SetText(L("Automatisch", "Automatic"))
+    o.zuiAuto:Hide()
     o.zuiEye = CreateFrame("Button", nil, o)
     o.zuiEye:SetSize(22, 22)
     o.zuiEye:SetPoint("CENTER", o, "CENTER", 0, 0)
@@ -249,6 +256,7 @@ function View.Place(item, st)
     rect.l, rect.b, rect.r, rect.t = l, b, l + ew, b + eh
     o.zuiSize:SetText(format("%d × %d", floor(w + 0.5), floor(h + 0.5)))
     o.zuiHidden = st.hidden == true
+    o.zuiAuto:SetShown(st.auto == true)
     o:Show()
     styleOverlay(o)
     return o
@@ -469,6 +477,7 @@ local function shownState(id, env)
     end
     placed.point, placed.anchor, placed.x, placed.y = auto.point, auto.anchor, auto.x, auto.y
     placed.w, placed.h, placed.scale, placed.hidden = auto.w, auto.h, auto.scale, st.hidden
+    placed.auto = st.auto
     return placed
 end
 
