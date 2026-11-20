@@ -116,6 +116,7 @@ DB.RegisterDefaults("modules.actionbars", {
         visibility = "always", buttons = "all" },
     totembar = { enabled = true },
     vehicleleave = { enabled = true },
+    menuBlock = false, -- micro menu and bag bar as one block (MenuBlock.lua)
 })
 
 AB.VISIBILITY = { "always", "combat", "nocombat", "mouseover", "hidden" }

@@ -348,11 +348,12 @@ function Toolbar.Refresh()
     end
     local id = Editor.Selected()
     local item = id and Layout.Item(id)
-    local point, anchor, w, h, scale, hidden, x, y, auto
+    local point, anchor, w, h, scale, hidden, x, y, auto, autoBy
     if item then
         local st = Layout.State(id, Geo.env())
         anchor, hidden = st.anchor, st.hidden
         auto = st.auto and #Editor.Selection() == 1
+        autoBy = st.autoBy
         local _, _, _, _, ax, ay, aw, ah, as, ap = Geo.resolve(item, st, Geo.env())
         x, y, w, h, scale, point = ax, ay, aw, ah, as, ap
     end
@@ -380,6 +381,9 @@ function Toolbar.Refresh()
     if Editor.Attaching() then
         hint:SetText(L("Klicke das Element an, dem dieses folgen soll. Esc bricht ab.",
             "Click the element this one should follow. Esc cancels."))
+    elseif auto and autoBy == "menublock" then
+        hint:SetText(L("Steht über der Taschenleiste (Mikromenü und Taschen zusammen).",
+            "Stands above the bag bar (micro menu and bags together)."))
     elseif auto then
         hint:SetText(L("Smart Layout bestimmt diesen Platz.", "Smart Layout sets this place."))
     else

@@ -471,7 +471,7 @@ local placed = {}
 local function shownState(id, env)
     local st = Layout.State(id, env)
     -- buffs and debuffs that stepped aside have a state but are no members: the tile stands where the element stands
-    local auto = ns.Stack and ns.Stack.StateOf(id, env)
+    local auto = Layout.AutoState(id, env)
     if not auto then
         return st
     end

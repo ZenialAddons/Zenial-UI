@@ -135,38 +135,55 @@ local function measure(button)
     return w, h
 end
 
--- The shown buttons in a row or a column from the top left of the holder. Returns the size they take.
+-- The shown buttons in a row or a column from the top left of the holder. Returns the size they take. In the menu block
+-- (AB.MenuBlock) the row keeps room above it for the line of the bag bar and spreads its gaps to the width of the block.
 local function place()
     local cfg = AB.Cfg("micromenu")
     local horizontal = cfg.orientation ~= "vertical"
     local gap = ns.Pixel.snap(cfg.spacing)
     local holder = el.holder
-    local prev, along, across = nil, 0, 0
+    local block = AB.MenuBlock
+    local count, natural = 0, 0
+    if horizontal then
+        for i = 1, #taken do
+            if taken[i]:IsShown() then
+                count = count + 1
+                natural = natural + measure(taken[i]) + (count > 1 and gap or 0)
+            end
+        end
+        if block and count > 0 then
+            block.Report("micromenu", natural)
+        end
+    end
+    local extra = (horizontal and block) and block.Spread(count, natural) or 0
+    local top = (horizontal and block) and block.LineTop() or 0
+    local prev, along, across, k = nil, 0, 0, 0
     for i = 1, #taken do
         local button = taken[i]
         if button:IsShown() then
             local w, h = measure(button)
+            local step = prev and (horizontal and block and block.Gap(gap, extra, k) or gap) or 0
             button:ClearAllPoints()
             if not prev then
-                button:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+                button:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -top)
             elseif horizontal then
-                button:SetPoint("TOPLEFT", prev, "TOPRIGHT", gap, 0)
+                button:SetPoint("TOPLEFT", prev, "TOPRIGHT", step, 0)
             else
                 button:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -gap)
             end
             if horizontal then
-                along, across = along + w + (prev and gap or 0), max(across, h)
+                along, across = along + w + step, max(across, h)
             else
                 along, across = along + h + (prev and gap or 0), max(across, w)
             end
-            prev = button
+            prev, k = button, k + 1
         end
     end
     if not prev then
         return DEFAULT_W, DEFAULT_H
     end
     if horizontal then
-        return along, across
+        return along, across + top
     end
     return across, along
 end

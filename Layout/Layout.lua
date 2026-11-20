@@ -391,15 +391,52 @@ function Layout.Resolve(item, point, anchor, x, y, w, h, scale, env, follow, rl,
     return refX + x - fx * ew, refY + y - fy * eh, ew, eh, x, y, w, h, scale, point
 end
 
+-- Automatic places besides the smart column (the menu block of the action bars): name -> { StateOf(id, env, ov) -> state
+-- or nil, Peers(id) -> list of ids that move with id, or nil }. Such a state places an item like an editor state.
+local autos = {}
+
+function Layout.RegisterAuto(name, provider)
+    for i = 1, #autos do
+        if autos[i].name == name then
+            autos[i].provider = provider
+            return
+        end
+    end
+    autos[#autos + 1] = { name = name, provider = provider }
+end
+
+-- The automatic state of item `id` and the name of what gives it ("smart" for the column), or nil. `plain` leaves out
+-- the column only.
+local function autoState(id, env, ov, plain)
+    local stack = ns.Stack
+    if not plain and stack then
+        local state = stack.StateOf(id, env, ov)
+        if state then
+            return state, "smart"
+        end
+    end
+    for i = 1, #autos do
+        local state = autos[i].provider.StateOf(id, env, ov)
+        if state then
+            return state, autos[i].name
+        end
+    end
+    return nil
+end
+
+function Layout.AutoState(id, env, ov)
+    return autoState(id, env or Layout.Env(), ov)
+end
+
 -- Rectangle and applied values of an item from the active layout (Layout.Resolve); an item that follows another is
 -- placed from that item's resolved rectangle, which is resolved first. `ov` (id -> state with point, anchor, x, y, w,
 -- h, scale) places the given items by that state instead (the editor while dragging); they follow nothing.
 local function rectOf(item, env, ov, plain)
     local state = ov and ov[item.id]
-    if not state and not plain then
-        -- the smart column places its members like an editor state: such an item follows nothing
-        local stack = ns.Stack
-        state = stack and stack.StateOf(item.id, env, ov)
+    if not state then
+        -- the smart column (not with `plain`) and the other automatic places put an item like an editor state: such an
+        -- item follows nothing
+        state = autoState(item.id, env, ov, plain)
     end
     local point, anchor, x, y, w, h, scale, follow
     if state then
@@ -470,10 +507,9 @@ function Layout.State(id, env, ov)
         _, _, _, _, st.x, st.y, st.w, st.h, st.scale, st.point = rectOf(item, env or Layout.Env(), ov)
         st.attached = true
     end
-    local stack = ns.Stack
-    local auto = stack and stack.StateOf(id, env or Layout.Env(), ov)
+    local auto, by = autoState(id, env or Layout.Env(), ov)
     if auto and not auto.companion then -- buffs and debuffs only step aside, they are no part of the column
-        st.auto = true
+        st.auto, st.autoBy = true, by
     end
     return st
 end
@@ -490,8 +526,7 @@ local function applyItem(item, env, combat)
     end
     item.pending = false
     local _, anchor, _, _, _, _, _, hidden = resolve(item)
-    local stack = ns.Stack
-    local auto = stack and stack.StateOf(item.id, env, nil)
+    local auto = autoState(item.id, env, nil)
     if auto then
         anchor = auto.anchor
     end
@@ -580,6 +615,17 @@ function applyOne(item)
         local peer = byId[peers[i]]
         applyItem(peer, env, combat)
         applyFollowers(peer, env, combat, 1)
+    end
+    -- and so does an element of another automatic place
+    for i = 1, #autos do
+        local list = autos[i].provider.Peers and autos[i].provider.Peers(item.id)
+        for k = 1, list and #list or 0 do
+            local peer = byId[list[k]]
+            if peer then
+                applyItem(peer, env, combat)
+                applyFollowers(peer, env, combat, 1)
+            end
+        end
     end
     if pendingProtected then
         E.AfterCombat(KEY_PROTECTED, applyPending)

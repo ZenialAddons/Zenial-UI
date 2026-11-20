@@ -46,6 +46,7 @@ local COMPACT_SET = { CharacterBag0Slot = true, CharacterBag1Slot = true, Charac
 local DEFAULT_SIZE = 45
 local LINE_H, LINE_GAP = 16, 4
 local MONEY_W, AMMO_W, LINE_SPACE = 120, 44, 8
+AB.BAG_LINE_TOP = LINE_H + LINE_GAP -- the room the line takes above a row (the menu block keeps it above the micro menu)
 local ICON = "Interface\\MoneyFrame\\"
 local GOLD, SILVER, COPPER = ICON .. "UI-GoldIcon", ICON .. "UI-SilverIcon", ICON .. "UI-CopperIcon"
 
@@ -271,7 +272,12 @@ local function measure(button)
 end
 
 -- Buttons in a row (the backpack at the right end) or a column (the backpack at the bottom), the line above or beside
--- them. Anchors only: also called from the post-hook of BagsBar:Layout, in combat. Returns the size they take.
+-- them. In the menu block (AB.MenuBlock) the line hangs above the micro menu and the row spreads its gaps to the width of
+-- the block. Anchors only: also called from the post-hook of BagsBar:Layout, in combat. Returns the size they take.
+local function placed(button, name, compact)
+    return type(button) == "table" and origin[button] and button:IsShown() and not (compact and COMPACT_SET[name])
+end
+
 local function place()
     local cfg = AB.Cfg("bagbar")
     local horizontal = cfg.orientation ~= "vertical"
@@ -281,12 +287,33 @@ local function place()
     local compact = cfg.buttons == "compact"
     local lineW = (cfg.money and MONEY_W or 0) + (cfg.ammo and AMMO_W or 0)
         + (cfg.money and cfg.ammo and LINE_SPACE or 0)
-    local top = (horizontal and hasLine) and LINE_H + LINE_GAP or 0
-    local prev, along, across = nil, 0, 0
+    local block = AB.MenuBlock
+    local count, natural = 0, 0
+    if horizontal then
+        for i = 1, #NAMES do
+            local button = _G[NAMES[i]]
+            if placed(button, NAMES[i], compact) then
+                count = count + 1
+                natural = natural + measure(button) + (count > 1 and gap or 0)
+            end
+        end
+        if block and count > 0 then
+            block.Report("bagbar", natural)
+        end
+    end
+    local inBlock = horizontal and block ~= nil and block.Active()
+    local menuHolder = inBlock and AB.MicroHolder() or nil
+    if not menuHolder then
+        inBlock = false
+    end
+    local extra = inBlock and block.Spread(count, natural) or 0
+    local top = (horizontal and hasLine and not inBlock) and LINE_H + LINE_GAP or 0
+    local prev, along, across, k = nil, 0, 0, 0
     for i = 1, #NAMES do
         local button = _G[NAMES[i]]
-        if type(button) == "table" and origin[button] and button:IsShown() and not (compact and COMPACT_SET[NAMES[i]]) then
+        if placed(button, NAMES[i], compact) then
             local w, h = measure(button)
+            local step = prev and (inBlock and block.Gap(gap, extra, k) or gap) or 0
             button:ClearAllPoints()
             if not prev then
                 if horizontal then
@@ -295,16 +322,16 @@ local function place()
                     button:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 0)
                 end
             elseif horizontal then
-                button:SetPoint("TOPRIGHT", prev, "TOPLEFT", -gap, 0)
+                button:SetPoint("TOPRIGHT", prev, "TOPLEFT", -step, 0)
             else
                 button:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, gap)
             end
             if horizontal then
-                along, across = along + w + (prev and gap or 0), max(across, h)
+                along, across = along + w + step, max(across, h)
             else
                 along, across = along + h + (prev and gap or 0), max(across, w)
             end
-            prev = button
+            prev, k = button, k + 1
         end
     end
     if not prev then
@@ -321,6 +348,12 @@ local function place()
         else
             el.ammo:SetPoint("RIGHT", line, "RIGHT", 0, 0)
         end
+    end
+    if inBlock then
+        if line then
+            line:SetPoint("TOPRIGHT", menuHolder, "TOPRIGHT", 0, 0)
+        end
+        return along, across
     end
     if horizontal then
         if line then

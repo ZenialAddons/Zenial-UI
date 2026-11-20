@@ -388,6 +388,10 @@ function M:OnSettings(path)
     if not rest then
         return
     end
+    if rest == "menuBlock" then
+        AB.MenuBlock.Refresh()
+        return
+    end
     local n, key = string.match(rest, "^bar(%d)%.(.+)$")
     if not n then
         n = string.match(rest, "^bar(%d)$")
@@ -406,6 +410,10 @@ function M:OnSettings(path)
     end
     if extra and AB.extras[extra] then
         AB.ExtraSetting(extra, extraOption)
+        -- orientation, spacing or the line of one row change the other row of the menu block
+        if (extra == "micromenu" or extra == "bagbar") and AB.MenuBlock.On() then
+            AB.MenuBlock.Refresh()
+        end
         return
     end
     -- modules.actionbars.petbar.<option> and .stancebar.<option>: only that bar is touched

@@ -135,6 +135,10 @@ local function visibility(base)
         label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.EXTRA_VISIBILITY) }
 end
 
+local MENU_BLOCK_LABEL = L("Mikromenü und Taschen zusammen", "Micro menu and bags together")
+local MENU_BLOCK_DESC = L("Geld, Mikromenü und Taschen untereinander und gleich breit, wenn beide waagerecht stehen.",
+    "Money, micro menu and bags below each other and equally wide while both are horizontal.")
+
 local function microControls()
     local base = "modules.actionbars.micromenu."
     return {
@@ -154,6 +158,9 @@ local function microControls()
         orientation(base),
         spacing(base),
         visibility(base),
+        -- one setting, its own row is on the page of the bag bar
+        { type = "toggle", path = "modules.actionbars.menuBlock", like = "modules.actionbars.menuBlock",
+            label = MENU_BLOCK_LABEL, desc = MENU_BLOCK_DESC },
     }
 end
 
@@ -183,6 +190,8 @@ local function bagControls()
         orientation(base),
         spacing(base, true),
         visibility(base),
+        { type = "toggle", path = "modules.actionbars.menuBlock", protected = true,
+            label = MENU_BLOCK_LABEL, desc = MENU_BLOCK_DESC },
 
         { type = "header", label = L("Inhalt", "Content") },
         { type = "toggle", more = true, path = base .. "freeSlots",
