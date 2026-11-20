@@ -6,7 +6,7 @@
 ## Version: 1.2.0-alpha.3
 ## SavedVariables: ZenialUIDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialUI\Media\Icon.tga
-## X-License: MIT
+## X-License: All Rights Reserved
 
 # Core
 Core\Init.lua
