@@ -9,7 +9,10 @@ local Layout, Avoid = ns.Layout, ns.Avoid
 -- as the column through its own fit (Modules/Skins/DamageMeter.lua asks Stack.WidthOf); its holder then has that width,
 -- so that the right edges line up. On the right the column steps aside for action bars (Avoid.shift), finds a fallback
 -- when there is no room (the tracker lower, the damage meter beside the tracker, the damage meter where the layout puts it)
--- and takes buffs and debuffs with it when they meet it.
+-- and takes buffs and debuffs with it when they meet it. With smart.members.bars the right-hand bars 4 and 5 are a lane of
+-- the column: the minimap spans tracker, gap and bars in the corner, the other members stand in the left lane and the
+-- bars right of them, flush with the edge, their top flush with the lane (phase 8). When that does not fit, the bars are
+-- obstacles as before.
 local Stack = {}
 ns.Stack = Stack
 
@@ -23,7 +26,7 @@ DB.RegisterDefaults("smart", {
     opacity = 100, -- opacity of the panels in percent
     avoidBars = true, -- keep clear of the action bars
     meterBottom = false, -- the damage meter at the bottom end of the column (E11)
-    members = { minimap = true, tracker = true, damagemeter = true },
+    members = { minimap = true, tracker = true, damagemeter = true, bars = false },
 })
 -- `*` is exactly one segment, so the members need a pattern of their own
 DB.Adjust.Deny("smart.*")
@@ -46,7 +49,11 @@ local KEY_REFRESH = "zui_stack"
 -- buffs and debuffs are no members: they only step aside when they meet the column (E3)
 local COMPANIONS = { "buffs", "debuffs" }
 local IS_COMPANION = { buffs = true, debuffs = true }
-local APPLY = { "minimap", "tracker", "damagemeter", "buffs", "debuffs" }
+-- the right-hand bars of the lane, bar 4 at the edge (phase 8)
+Stack.BARS = { "actionbar4", "actionbar5" }
+local BARS = Stack.BARS
+local IS_BAR = { actionbar4 = true, actionbar5 = true }
+local APPLY = { "minimap", "tracker", "damagemeter", "buffs", "debuffs", "actionbar4", "actionbar5" }
 local MIN_TRACKER = 120 -- the lowest the tracker is made, in units of its holder
 local SHIFT_SHARE = 0.5 -- the column steps aside by at most this share of its width, else there is no room
 local EPS = 1e-6
@@ -54,7 +61,7 @@ local EPS = 1e-6
 local BLIZZARD_BARS = { "MultiBarRight", "MultiBarLeft" }
 local KEY_BLIZZARD = "stack.blizzard"
 
-local plan = { states = {}, shift = 0, fallback = "none" }
+local plan = { states = {}, shift = 0, fallback = "none", lane = false }
 local pool = {} -- id -> state table, reused
 local list, peers = {}, {}
 local computing = false -- Layout.Rect asks for the state of an item while the plan is being made
@@ -135,9 +142,9 @@ local function collect()
 end
 
 -- Fills the reused state of `id` with the size and scale the layout gives it (with matchWidth the scale of a sized member
--- is the one that makes it as wide as the column); returns the state and the height it occupies on the screen (the
--- measured height when the element reported one, times the scale).
-local function fill(id, env)
+-- is the one that makes it as wide as the column, or as `target`); returns the state and the height it occupies on the
+-- screen (the measured height when the element reported one, times the scale).
+local function fill(id, env, target)
     local state = pool[id]
     if not state then
         state = {}
@@ -148,7 +155,7 @@ local function fill(id, env)
     local item = Layout.Item(id)
     _, _, _, _, _, _, state.w, state.h, state.scale = Layout.Resolve(item, point, anchor, x, y, w, h, scale, env)
     if SIZED[id] and item.scalable and state.w > 0 and Stack.MatchWidth() then
-        state.scale = math.max(0.5, math.min(2, Stack.Width() / state.w))
+        state.scale = math.max(0.5, math.min(2, (target or Stack.Width()) / state.w))
     end
     local _, extentH = Layout.Extent(id)
     local high = extentH or state.h
@@ -197,6 +204,31 @@ end
 
 local function plain(v)
     return type(v) == "number" and not C.secret(v)
+end
+
+-- The setting under smart.members that holds `id`: "bars" for the bars of the lane, the id for the other members, nil
+-- for anything else.
+function Stack.MemberKey(id)
+    if IS_BAR[id] then
+        return "bars"
+    end
+    return IN_ORDER[id] and id or nil
+end
+
+-- True while the bars are chosen for the column: on, position "right", smart.members.bars.
+function Stack.BarsChosen()
+    local cfg = Stack.Cfg()
+    return Stack.Enabled() and cfg.side ~= "free" and type(cfg.members) == "table" and cfg.members.bars == true
+end
+
+-- True while bar `id` belongs to the lane: the bars are chosen, the bar is a layout item, switched on, not hidden in the
+-- layout and its visibility is not "hidden". Whether it finds room is the plan's matter (plan.lane).
+function Stack.IsBarMember(id)
+    if not IS_BAR[id] or not Stack.BarsChosen() or Layout.Item(id) == nil or Layout.IsHidden(id) then
+        return false
+    end
+    local c = barCfg(id)
+    return c ~= nil and c.enabled == true and c.visibility ~= "hidden"
 end
 
 -- Reads the rectangle of one of Blizzard's bars in root units. Guarded: the caller runs it out of combat only.
@@ -260,8 +292,14 @@ local function readBlizzard()
     end
 end
 
+-- the bars of the lane (phase 8): count, width with the gaps between them, the height of the tallest, the members above
+-- the lane (the minimap); per bar its id, state and width
+local lane = { n = 0, w = 0, h = 0, head = 0 }
+local laneIds, laneSts, laneEws, inLane = {}, {}, {}, {}
+
 -- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
--- visibility than "hidden" (the ones that show only in combat or on mouseover count as occupied).
+-- visibility than "hidden" (the ones that show only in combat or on mouseover count as occupied), except the bars of the
+-- lane.
 local function collectObstacles(env, ov)
     obstacleN = 0
     if Stack.Cfg().avoidBars ~= false then
@@ -269,7 +307,7 @@ local function collectObstacles(env, ov)
         for i = 1, #items do
             local item = items[i]
             local spec = item.spec
-            if spec and spec.group == "actionbars" then
+            if spec and spec.group == "actionbars" and not (lane.n > 0 and inLane[item.id]) then
                 local c = barCfg(item.id)
                 if c and c.enabled == true and c.visibility ~= "hidden" and not Layout.IsHidden(item.id) then
                     local l, b, ew, eh = Layout.Rect(item.id, env, ov, true)
@@ -293,20 +331,71 @@ local box = { l = 0, b = 0, r = 0, t = 0 } -- what the column occupies (companio
 local boxList = { box }
 local meterRect = { l = 0, b = 0, r = 0, t = 0 }
 
--- Width of the first n members and their height, the tracker (index t) at most `cap` high.
+-- Width of the first n members and their height, the tracker (index t) at most `cap` high. With the lane: the members
+-- above it, then the higher of the left lane and the bars.
 local function columnSize(n, t, cap, gap)
     local width, height = 0, 0
+    local laneW, laneH, inLeft = 0, 0, 0
     for i = 1, n do
-        if ews[i] > width then
-            width = ews[i]
-        end
         local o = occ[i]
         if i == t and cap and cap < o then
             o = cap
         end
-        height = height + o + (i > 1 and gap or 0)
+        if lane.n > 0 and i > lane.head then
+            if ews[i] > laneW then
+                laneW = ews[i]
+            end
+            laneH = laneH + o + (inLeft > 0 and gap or 0)
+            inLeft = inLeft + 1
+        else
+            if ews[i] > width then
+                width = ews[i]
+            end
+            height = height + o + (i > 1 and gap or 0)
+        end
+    end
+    if lane.n > 0 then
+        local w = (laneW > 0 and laneW + gap or 0) + lane.w
+        if w > width then
+            width = w
+        end
+        height = height + (height > 0 and gap or 0) + math.max(laneH, lane.h)
     end
     return width, height
+end
+
+-- The offset from the right edge of the column of member i: the left lane stands left of the bars.
+local function insetOf(i, gap)
+    if lane.n > 0 and i > lane.head then
+        return lane.w + gap
+    end
+    return 0
+end
+
+-- The drop of the top of the lane from the top of the column: under the members above it.
+local function laneDrop(gap)
+    local drop = 0
+    for i = 1, lane.head do
+        drop = drop + occ[i] + gap
+    end
+    return drop
+end
+
+-- The bars of the lane at the shift `dx`, their top `top` under the top of the screen; bar 4 at the edge.
+local function placeBars(env, dx, top, gap)
+    local offset = 0
+    for k = 1, lane.n do
+        local state = laneSts[k]
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -(dx + offset), -top
+        plan.states[laneIds[k]] = state
+        offset = offset + laneEws[k] + gap
+    end
+    if env.W - dx - lane.w < box.l then
+        box.l = env.W - dx - lane.w
+    end
+    if env.H - top - lane.h < box.b then
+        box.b = env.H - top - lane.h
+    end
 end
 
 -- The shift away from the right edge with which the first n members keep clear of the obstacles and stay on the screen,
@@ -375,7 +464,8 @@ local function commit(ids, env, n, t, cap, dx, gap)
     box.l, box.r, box.t, box.b = env.W - dx, env.W - dx, env.H, env.H
     for i = 1, n do
         local state, o = sts[i], occ[i]
-        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, -drop
+        local inset = insetOf(i, gap)
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - inset, -drop
         if i == t then
             trackerDrop = drop
             if cap and cap < o then
@@ -384,11 +474,14 @@ local function commit(ids, env, n, t, cap, dx, gap)
             end
         end
         plan.states[ids[i]] = state
-        if env.W - dx - ews[i] < box.l then
-            box.l = env.W - dx - ews[i]
+        if env.W - dx - inset - ews[i] < box.l then
+            box.l = env.W - dx - inset - ews[i]
         end
         drop = drop + o + gap
         box.b = env.H - drop + gap
+    end
+    if lane.n > 0 then
+        placeBars(env, dx, laneDrop(gap), gap)
     end
     plan.shift = dx
     return trackerDrop
@@ -424,8 +517,11 @@ local function placeBottom(ids, env, n, t, gap)
     local width = columnSize(n, nil, nil, gap)
     local maxShift = math.min(W - width, width * SHIFT_SHARE)
     local dx, bottom, settled = 0, 0, false
+    -- with the lane the meter stands in the left lane only; the bars hang from under the minimap
+    local laneInset = lane.n > 0 and lane.w + gap or 0
+    local barsBottom = lane.n > 0 and H - laneDrop(gap) - lane.h or H
     for _ = 1, 4 do
-        local l, r = W - dx - width, W - dx
+        local l, r = W - dx - width, W - dx - laneInset
         bottom = 0
         local count = 0
         for k = 1, obstacleN do
@@ -442,7 +538,7 @@ local function placeBottom(ids, env, n, t, gap)
         for i = #upper, count + 1, -1 do
             upper[i] = nil
         end
-        colRect.l, colRect.r, colRect.t, colRect.b = W - width, W, H, bottom
+        colRect.l, colRect.r, colRect.t, colRect.b = W - width, W, H, math.min(bottom, barsBottom)
         local nextDx = Avoid.shift(colRect, upper, gap, maxShift)
         if nextDx == nil then
             return false
@@ -455,6 +551,18 @@ local function placeBottom(ids, env, n, t, gap)
     end
     if not settled then
         return false
+    end
+    if lane.n > 0 then -- the bars keep clear of what stands under them
+        if barsBottom < -EPS then
+            return false
+        end
+        local l, r = W - dx - lane.w, W - dx
+        for k = 1, obstacleN do
+            local o = obstacles[k]
+            if o.r > l and o.l < r and o.b < barsBottom and o.t + gap > barsBottom + EPS then
+                return false
+            end
+        end
     end
     local meterTop = bottom + occ[n]
     local above = 0 -- what stands above the tracker, or above the meter without a tracker
@@ -473,7 +581,7 @@ local function placeBottom(ids, env, n, t, gap)
     box.l, box.r, box.t, box.b = W - dx - width, W - dx, H, bottom
     for i = 1, n - 1 do
         local state = sts[i]
-        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, -drop
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - insetOf(i, gap), -drop
         if i == t then
             state.h = holderHeight(env, fill / state.scale)
             drop = drop + fill + gap
@@ -483,8 +591,11 @@ local function placeBottom(ids, env, n, t, gap)
         plan.states[ids[i]] = state
     end
     local state = sts[n]
-    state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, meterTop - H
+    state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - insetOf(n, gap), meterTop - H
     plan.states[ids[n]] = state
+    if lane.n > 0 then
+        placeBars(env, dx, laneDrop(gap), gap)
+    end
     plan.shift = dx
     return true
 end
@@ -523,14 +634,38 @@ local function placeRest(env, n, t, gap)
     return dx
 end
 
-local function buildRight(ids, env, ov, gap)
-    local n = #ids
-    if n == 0 then
+-- The bars of the lane for this pass (lane.n = 0 when the bars are not chosen or none is there).
+local function setLane(env, gap)
+    lane.n, lane.w, lane.h = 0, 0, 0
+    wipe(inLane)
+    if not Stack.BarsChosen() then
         return
     end
+    for k = 1, #BARS do
+        local id = BARS[k]
+        if Stack.IsBarMember(id) then
+            local state, occupied = fill(id, env)
+            lane.n = lane.n + 1
+            laneIds[lane.n], laneSts[lane.n], laneEws[lane.n] = id, state, state.w * state.scale
+            lane.w = lane.w + laneEws[lane.n] + (lane.n > 1 and gap or 0)
+            if occupied > lane.h then
+                lane.h = occupied
+            end
+            inLane[id] = true
+        end
+    end
+end
+
+-- Places the members (and with the lane the bars). With the lane only the whole column counts (also with a lower
+-- tracker); false then means: no room, the caller tries again without the lane.
+local function arrange(ids, env, ov, gap)
+    local n = #ids
+    local withLane = lane.n > 0
+    lane.head = (withLane and ids[1] == "minimap") and 1 or 0
     local t
     for i = 1, n do
-        local state, occupied = fill(ids[i], env)
+        local target = (withLane and i <= lane.head) and (Stack.Width() + gap + lane.w) or nil
+        local state, occupied = fill(ids[i], env, target)
         sts[i], occ[i], ews[i] = state, occupied, state.w * state.scale
         if ids[i] == "tracker" then
             t = i
@@ -542,7 +677,7 @@ local function buildRight(ids, env, ov, gap)
     local meter = n > 1 and ids[n] == "damagemeter"
     if meter and Stack.Cfg().meterBottom == true and placeBottom(ids, env, n, t, gap) then
         placeCompanions(env, ov, gap)
-        return
+        return true
     end
     local dx = tryColumn(env, n, t, nil, gap)
     local cap
@@ -555,7 +690,10 @@ local function buildRight(ids, env, ov, gap)
     if dx then
         commit(ids, env, n, t, cap, dx, gap)
         placeCompanions(env, ov, gap)
-        return
+        return true
+    end
+    if withLane then
+        return false
     end
     -- no room for the whole column: the damage meter goes beside the tracker, or stays where the layout puts it
     plan.fallback = "manual"
@@ -581,11 +719,33 @@ local function buildRight(ids, env, ov, gap)
             placeCompanions(env, ov, gap)
         end
     end
+    return true
+end
+
+local function buildRight(ids, env, ov, gap)
+    if #ids == 0 then
+        return
+    end
+    setLane(env, gap)
+    if lane.n > 0 then
+        if arrange(ids, env, ov, gap) then
+            plan.lane = true
+            return
+        end
+        -- no room with the lane: the bars are obstacles as before
+        lane.n = 0
+        wipe(inLane)
+        wipe(plan.states)
+        plan.shift, plan.fallback = 0, "none"
+    end
+    arrange(ids, env, ov, gap)
 end
 
 local function build(env, ov)
     wipe(plan.states)
-    plan.shift, plan.fallback = 0, "none"
+    plan.shift, plan.fallback, plan.lane = 0, "none", false
+    lane.n = 0
+    wipe(inLane)
     if not Stack.Enabled() then
         return
     end
@@ -630,7 +790,7 @@ end
 -- The state the column gives item `id`, or nil: not a member, switched off, the first member of a free column, or a
 -- plan being made right now.
 function Stack.StateOf(id, env, ov)
-    if computing or not (IN_ORDER[id] or IS_COMPANION[id]) or not Stack.Enabled() then
+    if computing or not (IN_ORDER[id] or IS_COMPANION[id] or IS_BAR[id]) or not Stack.Enabled() then
         return nil
     end
     return Stack.Plan(env, ov).states[id]
@@ -654,11 +814,19 @@ end
 -- gone): the others close up. Empty for an id the column never takes.
 function Stack.Peers(id)
     wipe(peers)
-    if IN_ORDER[id] and Stack.Enabled() then
+    if (IN_ORDER[id] or IS_BAR[id]) and Stack.Enabled() then
         local ids = collect()
         for i = 1, #ids do
             if ids[i] ~= id then
                 peers[#peers + 1] = ids[i]
+            end
+        end
+        -- the bars of the lane move with the column, and a bar that leaves it lets the others close up
+        if Stack.BarsChosen() or IS_BAR[id] then
+            for i = 1, #BARS do
+                if BARS[i] ~= id and Stack.IsBarMember(BARS[i]) then
+                    peers[#peers + 1] = BARS[i]
+                end
             end
         end
     end
@@ -679,15 +847,17 @@ function Stack.Refresh()
 end
 
 function Stack.Detach(id)
-    if IN_ORDER[id] then
-        return DB.Set("smart.members." .. id, false)
+    local key = Stack.MemberKey(id)
+    if key then
+        return DB.Set("smart.members." .. key, false)
     end
     return false
 end
 
 function Stack.Adopt(id)
-    if IN_ORDER[id] then
-        return DB.Set("smart.members." .. id, true)
+    local key = Stack.MemberKey(id)
+    if key then
+        return DB.Set("smart.members." .. key, true)
     end
     return false
 end
