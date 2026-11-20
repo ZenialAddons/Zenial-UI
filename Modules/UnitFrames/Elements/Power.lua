@@ -14,6 +14,10 @@ local COST_KEY = "uf.manacost"
 -- bar, the segment hangs on the right edge of the fill and reaches cost / maximum of the bar width to the left: what
 -- is left of the fill beside it is what would remain. The current power is secret in combat, so nothing is computed
 -- from it; the clip frame cuts a segment that is larger than the fill at the bar edge. The bar fills from left to right.
+-- The power text shows what remains after the cast and the cost (Text.PowerAfter): the client evaluates curves on the
+-- secret percentage (UnitPowerPercent), built here from the plain cost and maximum. A small lift (LIFT) keeps a value that
+-- comes back as 119.9999 from being shown as 119 when it is rounded down.
+local LIFT = 0.01
 
 local function costColor(clip)
     local seg = clip.zuiCostTexture
@@ -41,11 +45,66 @@ local function costTexture(frame)
     return seg
 end
 
+-- The power text in its normal form, or what remains after the cast while a cost is known.
+local function renderText(frame)
+    if not frame.zuiPowerShowText or not frame.zuiPowerRender then
+        return
+    end
+    local unit = frame.unit
+    local powerType = UnitPowerType(unit)
+    local fs = frame.zuiPowerText
+    local cost, after = frame.zuiCost, frame.zuiPowerAfter
+    if cost and cost.on and after then
+        after(fs, unit, powerType, cost)
+    else
+        frame.zuiPowerRender(fs, unit, powerType)
+    end
+    Text.maskZero(fs, UnitPowerMax(unit, powerType))
+end
+
 local function hideCost(frame)
     local seg = frame.zuiPowerCost
     if seg then
         seg:Hide()
     end
+    local cost = frame.zuiCost
+    if cost and cost.on then
+        cost.on = false
+        renderText(frame)
+    end
+end
+
+local function points(curve, c, low, high)
+    curve:ClearPoints()
+    curve:AddPoint(0, low)
+    if c < 1 then
+        curve:AddPoint(c, low)
+        curve:AddPoint(1, high)
+    else
+        curve:AddPoint(1, low)
+    end
+end
+
+-- The curves and texts of the cost (made once per player frame, filled when cost or maximum change).
+local function costState(frame, cost, maximum)
+    local st = frame.zuiCost
+    if not st then
+        if not (C.has.curves and frame.zuiPowerAfter) then
+            return nil
+        end
+        local create = C_CurveUtil.CreateCurve
+        st = { remain = create(), percent = create(), missing = create() }
+        frame.zuiCost = st
+    end
+    if st.cost ~= cost or st.max ~= maximum then
+        st.cost, st.max = cost, maximum
+        local c = cost / maximum
+        points(st.remain, c, LIFT, maximum - cost + LIFT)
+        points(st.percent, c, 0, (1 - c) * 100)
+        points(st.missing, c, maximum + LIFT, cost + LIFT)
+        st.text, st.percentText = Text.Cost(cost, maximum)
+    end
+    return st
 end
 
 -- The spell id of the running cast or channel (readable for the player), nil without one.
@@ -110,6 +169,11 @@ local function paintCost(frame)
     seg:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
     seg:SetWidth(width * (ratio > 1 and 1 or ratio))
     seg:Show()
+    local st = costState(frame, cost, maximum)
+    if st and not st.on then
+        st.on = true
+        renderText(frame)
+    end
     return true
 end
 
@@ -144,7 +208,12 @@ local function update(frame, event)
     setBar(bar, UnitPower(unit, powerType), maximum)
     if frame.zuiPowerShowText then
         local fs = frame.zuiPowerText
-        frame.zuiPowerRender(fs, unit, powerType)
+        local cost = frame.zuiCost
+        if cost and cost.on and frame.zuiPowerAfter then
+            frame.zuiPowerAfter(fs, unit, powerType, cost)
+        else
+            frame.zuiPowerRender(fs, unit, powerType)
+        end
         -- a zero maximum shows no text on an empty bar: native alpha masking instead of a test
         Text.maskZero(fs, maximum)
     end
@@ -184,6 +253,7 @@ UF.Element("power", {
     Style = function(frame, cfg)
         local on = cfg.power.enabled == true and cfg.powerHeight > 0
         frame.zuiPowerRender = Text.Power(cfg.power.text)
+        frame.zuiPowerAfter = frame.unit == "player" and Text.PowerAfter(cfg.power.text) or nil
         -- a bar below 9 units cannot hold a legible number
         frame.zuiPowerShowText = on and cfg.power.text ~= "none" and Text.available == true and cfg.powerHeight >= 9
         frame.zuiPowerText:SetShown(frame.zuiPowerShowText)

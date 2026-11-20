@@ -115,6 +115,68 @@ end
 
 Text.maskZero = maskZero
 
+-- Power after the running cast (player frame). The current power stays secret: the client evaluates a curve on its
+-- percentage (UnitPowerPercent), which maps it to what remains after the cost (`cost.remain`, absolute), the same in
+-- percent (`cost.percent`) or what is missing then (`cost.missing`); the curves come from Elements/Power.lua. The cost is
+-- plain spell data, its text (`cost.text`, `cost.percentText`) is made once per cast. The cost follows in the muted colour.
+local A = {}
+Text.powerAfter = A
+
+local suffixColor, suffixHex
+local FMT = {}
+local function fmt(base)
+    local r, g, b = ns.D.color("muted")
+    if r ~= suffixColor then
+        suffixColor = r
+        suffixHex = string.format("|cff%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
+        for k in pairs(FMT) do
+            FMT[k] = nil
+        end
+    end
+    local f = FMT[base]
+    if not f then
+        f = base .. "  " .. suffixHex .. "-%s|r"
+        FMT[base] = f
+    end
+    return f
+end
+
+A.current = function(fs, unit, powerType, cost)
+    fs:SetAlpha(1)
+    fs:SetFormattedText(fmt("%s"), abbr(UnitPowerPercent(unit, powerType, false, cost.remain)), cost.text)
+end
+A.percent = function(fs, unit, powerType, cost)
+    fs:SetAlpha(1)
+    fs:SetFormattedText(fmt("%s%%"), round(UnitPowerPercent(unit, powerType, false, cost.percent)), cost.percentText)
+end
+A["current-percent"] = function(fs, unit, powerType, cost)
+    fs:SetAlpha(1)
+    fs:SetFormattedText(fmt("%s  %s%%"), abbr(UnitPowerPercent(unit, powerType, false, cost.remain)),
+        round(UnitPowerPercent(unit, powerType, false, cost.percent)), cost.text)
+end
+A["current-max"] = function(fs, unit, powerType, cost)
+    fs:SetAlpha(1)
+    fs:SetFormattedText(fmt("%s / %s"), abbr(UnitPowerPercent(unit, powerType, false, cost.remain)),
+        abbr(UnitPowerMax(unit, powerType)), cost.text)
+end
+A.deficit = function(fs, unit, powerType, cost)
+    fs:SetAlpha(1)
+    fs:SetFormattedText(fmt("-%s"), abbr(UnitPowerPercent(unit, powerType, false, cost.missing)), cost.text)
+end
+
+-- The renderer of the power after a cast for a format name, nil when there is none (format "none", no curves).
+function Text.PowerAfter(format)
+    if not Text.available or not C.has.curves then
+        return nil
+    end
+    return A[format]
+end
+
+-- The cost as text, absolute and in percent of `max` (plain numbers).
+function Text.Cost(cost, max)
+    return abbr(cost), string.format("%d%%", cost / max * 100 + 0.5)
+end
+
 -- The renderer for a format name; unknown names and a client without the helpers give "none".
 function Text.Health(format)
     if not Text.available then
