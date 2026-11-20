@@ -62,6 +62,19 @@ Schema.Add("smartlayout", {
     memberRow("minimap", L("Minimap", "Minimap"), "modules.minimap.moveInLayout", "minimap"),
     memberRow("tracker", L("Questtracker", "Quest tracker"), "modules.skins.trackerLayout", "skins"),
     memberRow("damagemeter", L("Schadensmesser", "Damage meter"), "modules.skins.damagemeterLayout", "skins"),
+    -- the right-hand bars 4 and 5 as a lane of the column; locked while the action bar module does not run
+    { type = "toggle", path = "smart.members.bars", label = L("Rechte Leisten", "Right bars"),
+        disabled = function()
+            return not ns.Modules.IsActive("actionbars")
+        end,
+        desc = function()
+            if ns.Modules.IsActive("actionbars") then
+                return nil
+            end
+            local module = ns.Modules.Get("actionbars")
+            return string.format(L("Das Modul „%s“ ist aus.", "The module \"%s\" is off."),
+                module and module.title or "actionbars")
+        end },
     { type = "slider", path = "smart.opacity", min = 0, max = 100, step = 5,
         label = L("Deckkraft", "Opacity") },
     { type = "action", button = L("Öffnen", "Open"), label = L("Layout bearbeiten", "Edit layout"),
