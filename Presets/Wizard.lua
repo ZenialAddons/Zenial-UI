@@ -214,24 +214,32 @@ function Setup.Refresh()
     if not ui or not Setup.choice then
         return
     end
-    local n = Setup.step
-    local titles = Setup.StepTitles()
-    ui.stepText:SetText(titles[n])
-    ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), n, STEPS))
+    local start = Setup.onStart == true
+    local n = start and "start" or Setup.step
+    if start then
+        ui.stepText:SetText(L("Einrichtung", "Setup"))
+        ui.sub:SetText(L("Einrichtung", "Setup"))
+    else
+        ui.stepText:SetText(Setup.StepTitles()[n])
+        ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), n, STEPS))
+    end
     for i = 1, STEPS do
-        local r, g, b = D.color(i <= n and "accent" or "lineStrong")
+        local r, g, b = D.color(not start and i <= n and "accent" or "lineStrong")
         ui.pills[i]:SetColorTexture(r, g, b, 1)
         local container = ui.containers[i]
         if container then
             container:SetShown(i == n)
         end
     end
+    if ui.containers.start then
+        ui.containers.start:SetShown(start)
+    end
     if not ui.containers[n] then
         local container = CreateFrame("Frame", nil, ui.frame)
         container:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", PAD, -(HEADER_H + 12))
         container:SetPoint("BOTTOMRIGHT", ui.frame, "BOTTOMRIGHT", -PAD, FOOTER_H + 8)
         ui.containers[n] = container
-        ui.objects[n] = Setup.steps[n](container)
+        ui.objects[n] = (start and Setup.StartPage or Setup.steps[n])(container)
     end
     ui.containers[n]:Show()
     ui.objects[n]:Refresh()
@@ -248,11 +256,18 @@ function Setup.Refresh()
     b.later:Configure({ label = L("Später", "Later"), run = function()
         Setup.Later()
     end })
-    b.back.frame:SetShown(n > 1)
-    b.take.frame:SetShown(n == 1)
-    b.next:Configure({ label = n == STEPS and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
-        Setup.Next()
-    end })
+    b.back.frame:SetShown(not start and n > 1)
+    b.take.frame:SetShown(not start and n == 1)
+    if start then
+        -- the first profile row is the primary action here
+        b.next:Configure({ label = L("Neu einrichten", "Set up new"), run = function()
+            Setup.Go(1)
+        end })
+    else
+        b.next:Configure({ label = n == STEPS and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
+            Setup.Next()
+        end })
+    end
     Setup.RefreshNote()
 end
 
@@ -266,6 +281,7 @@ function Setup.RefreshNote()
 end
 
 function Setup.Go(n)
+    Setup.onStart = false
     Setup.step = math.max(1, math.min(STEPS, n))
     Setup.Refresh()
 end
@@ -277,6 +293,9 @@ function Setup.Back()
 end
 
 function Setup.Next()
+    if Setup.onStart then
+        return -- Enter must not start a profile by accident
+    end
     if Setup.step < STEPS then
         Setup.Go(Setup.step + 1)
     else
@@ -304,6 +323,8 @@ function Setup.Begin()
         newChoice()
     end
     Setup.step = 1
+    -- a character that is not set up offers the profiles of the characters that are
+    Setup.onStart = DB.Char().setupDone ~= true and #DB.SetUpProfiles() > 0
     ui.frame:Show()
     E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
     E.On("PLAYER_REGEN_ENABLED", Setup.RefreshNote, "setup")
@@ -355,10 +376,14 @@ function Setup.Finish()
             "You can switch on the remaining modules on the start page."))
     end
     if combat then
-        ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
-            "You are in combat: the interface is activated after combat."))
+        Setup.CombatHint()
     end
     return true
+end
+
+function Setup.CombatHint()
+    ns.Print(L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
+        "You are in combat: the interface is activated after combat."))
 end
 
 -- "Vorschlag übernehmen": the suggested values, straight to the last step (nothing is written before "Fertig").

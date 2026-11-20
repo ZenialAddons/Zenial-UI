@@ -763,6 +763,41 @@ function DB.Profiles()
     return names
 end
 
+-- How many characters use the profile; the profile page and the setup assistant show the same number.
+function DB.UsedBy(name)
+    local count = 0
+    for _, char in pairs(ZenialUIDB.chars) do
+        if char.profile == name then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+-- The profiles of the other characters that finished the setup (existing ones only, as DB.SetProfile needs them),
+-- the most used first. The new character offers them instead of setting up from scratch.
+function DB.SetUpProfiles()
+    local seen, names = {}, {}
+    for key, char in pairs(ZenialUIDB.chars) do
+        local name = char.profile
+        if key ~= DB.charKey and char.setupDone == true and not seen[name] and ZenialUIDB.profiles[name] then
+            seen[name] = true
+            names[#names + 1] = name
+        end
+    end
+    local counts = {}
+    for _, name in ipairs(names) do
+        counts[name] = DB.UsedBy(name)
+    end
+    table.sort(names, function(a, b)
+        if counts[a] ~= counts[b] then
+            return counts[a] > counts[b]
+        end
+        return a < b
+    end)
+    return names
+end
+
 function DB.SetProfile(name)
     if not ZenialUIDB.profiles[name] then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")

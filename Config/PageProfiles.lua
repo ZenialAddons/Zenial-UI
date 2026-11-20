@@ -18,16 +18,6 @@ local function trim(text)
     return string.match(text or "", "^%s*(.-)%s*$")
 end
 
-local function usedBy(name)
-    local count = 0
-    for _, char in pairs(ZenialUIDB.chars) do
-        if char.profile == name then
-            count = count + 1
-        end
-    end
-    return count
-end
-
 local function profileValues()
     local values = {}
     local names = DB.Profiles()
@@ -215,7 +205,7 @@ local function build(content)
         for i = 1, #names do
             local name = names[i]
             local row = rows:Next()
-            local count = usedBy(name)
+            local count = DB.UsedBy(name)
             local sub = string.format(L("Wird von %d Charakter(en) verwendet.", "Used by %d character(s)."), count)
             if name == DEFAULT then
                 sub = L("Das Standardprofil ist geschützt und kann weder gelöscht noch umbenannt werden.",
