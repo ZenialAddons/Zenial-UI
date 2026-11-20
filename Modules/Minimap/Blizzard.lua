@@ -270,6 +270,16 @@ local function indicators(f, own)
     end
 end
 
+-- Blizzard anchors the difficulty and the indicator frame again whenever the cluster changes its header or the tracking
+-- button shows (SetHeaderUnderneath, MiniMapIndicatorFrame_UpdatePosition): back into the corners. Out of combat.
+function MM.SyncIndicators()
+    E.AfterCombat("zui_minimap_indicators", function()
+        if MM.state.maskOk == true then
+            indicators(frames(), true)
+        end
+    end)
+end
+
 -- The clock (Blizzard_TimeManager, loaded at login). The client anchors it to the right end of its zone text button
 -- (Camelot/Blizzard_TimeManagerOverrides.lua), which is hidden while the own zone bar shows. While that bar is shown
 -- all the time ("top", "bottom") the clock sits at its right end and the zone text ends left of it; otherwise it goes

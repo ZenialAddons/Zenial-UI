@@ -69,6 +69,11 @@ function MM.Build()
     zone.text:SetPoint("LEFT", zone, "LEFT", 6, 0)
     zone.text:SetPoint("RIGHT", zone, "RIGHT", -6, 0)
     zone.text:SetJustifyH("LEFT")
+    -- the bar is one line high: a long name is cut off at the end instead of wrapping out of the box
+    zone.text:SetWordWrap(false)
+    if type(zone.text.SetMaxLines) == "function" then
+        zone.text:SetMaxLines(1)
+    end
     zone:SetScript("OnMouseUp", function()
         if type(_G.ToggleWorldMap) == "function" then
             C.guard("minimap.worldmap", _G.ToggleWorldMap)

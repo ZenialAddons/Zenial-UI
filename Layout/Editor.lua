@@ -719,6 +719,18 @@ local function beginDrag(id, kind)
     if kind == "move" and Editor.IsSelected(id) then
         ids = movers()
     end
+    -- The smart column places its members and scales their holders: a drag with the stored state would move the holder
+    -- further than the cursor, and the column puts the element back anyway.
+    local free = {}
+    for _, memberId in ipairs(ids) do
+        if not Layout.State(memberId, env).auto then
+            free[#free + 1] = memberId
+        end
+    end
+    ids = free
+    if #ids == 0 then
+        return
+    end
     local members, moving, primary = {}, {}, nil
     local minL, maxR, minB, maxT = math.huge, -math.huge, math.huge, -math.huge
     for _, memberId in ipairs(ids) do
@@ -743,7 +755,8 @@ local function beginDrag(id, kind)
     end
     local cx, cy = cursor()
     local tx, ty = Geo.targets(env, View.Rects(moving))
-    drag = { id = id, item = item, kind = kind, members = members, primary = primary, followers = followers,
+    -- the pressed item may be one the column holds: the drag is the first item that really moves
+    drag = { id = primary.id, item = primary.item, kind = kind, members = members, primary = primary, followers = followers,
         moving = moving, cx = cx, cy = cy, tx = tx, ty = ty, minL = minL, maxR = maxR, minB = minB, maxT = maxT,
         moved = false, touched = false }
     View.Stage():SetScript("OnUpdate", dragUpdate)

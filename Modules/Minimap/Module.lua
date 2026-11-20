@@ -78,7 +78,9 @@ end
 -- scaled itself (SetScaleBase): Edit Mode's own minimap size scales the container inside it (SetEditModeScale), never the
 -- cluster, and the own frames follow the effective scale of the map (MM.Rescale). The holder is the visible box (MM.Box):
 -- the map with its panel, the zone bar and the coordinates; the cluster hangs offset on it, so its empty margin reaches
--- over the holder.
+-- over the holder. The cluster is a ResizeLayoutFrame and resizes itself: Edit Mode's header and size updates move the
+-- container (SetHeaderUnderneath), then call Layout, so the box is measured again after each of them, and the corners
+-- of the difficulty and the indicator frame are put back (MM.SyncIndicators).
 -- Known limit: while the cluster counts as default-positioned, Blizzard takes the space above its right action bars
 -- from MinimapCluster:GetBottom() (EditModeManagerFrameMixin:GetRightActionBarTopLimit, UpdateRightActionBarPositions)
 -- and scales MultiBarRight with it. With the minimap placed low on the right and Blizzard's right bars shown (the own
@@ -127,7 +129,9 @@ end
 
 -- Hooks are installed once; each checks that the module runs before it does anything. The client's skin sets its own mask
 -- through Minimap:SetMaskTexture whenever the rotateMinimap CVar changes (Camelot/Skin.lua), so the hook puts ours back
--- once the client is done.
+-- once the client is done. SetEditModeScale runs before Edit Mode moves the container and resizes the cluster, so
+-- SetHeaderUnderneath and Layout measure the box again after it. Nothing here calls Blizzard: the relayout only
+-- anchors the cluster with the Base methods and the indicators only anchor four frames, so no hook starts another.
 local function install()
     if MM.state.hooked then
         return
@@ -159,6 +163,37 @@ local function install()
                 if M.active then
                     MM.Rescale()
                     relayout()
+                end
+            end)
+            return true
+        end)
+    end
+    if type(cluster) == "table" and type(cluster.SetHeaderUnderneath) == "function" then
+        C.guard("minimap.hook.header", function()
+            _G.hooksecurefunc(cluster, "SetHeaderUnderneath", function()
+                if M.active then
+                    MM.SyncIndicators()
+                    relayout()
+                end
+            end)
+            return true
+        end)
+    end
+    if type(cluster) == "table" and type(cluster.Layout) == "function" then
+        C.guard("minimap.hook.layout", function()
+            _G.hooksecurefunc(cluster, "Layout", function()
+                if M.active then
+                    relayout()
+                end
+            end)
+            return true
+        end)
+    end
+    if type(_G.MiniMapIndicatorFrame_UpdatePosition) == "function" then
+        C.guard("minimap.hook.indicator", function()
+            _G.hooksecurefunc("MiniMapIndicatorFrame_UpdatePosition", function()
+                if M.active then
+                    MM.SyncIndicators()
                 end
             end)
             return true
