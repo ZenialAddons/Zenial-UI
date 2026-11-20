@@ -4,12 +4,126 @@ local C, D, UF = ns.C, ns.D, ns.UF
 local Text = UF.Text
 
 local UnitPower, UnitPowerMax, UnitPowerType = UnitPower, UnitPowerMax, UnitPowerType
+local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local setBar, secret = D.setBar, C.secret
+
+local COST_ALPHA = 0.5
+local COST_KEY = "uf.manacost"
+
+-- Cost segment (player frame only). While the player casts or channels a spell with a cost in the resource of the
+-- bar, the segment hangs on the right edge of the fill and reaches cost / maximum of the bar width to the left: what
+-- is left of the fill beside it is what would remain. The current power is secret in combat, so nothing is computed
+-- from it; the clip frame cuts a segment that is larger than the fill at the bar edge. The bar fills from left to right.
+
+local function costColor(clip)
+    local seg = clip.zuiCostTexture
+    if seg then
+        local r, g, b = D.color("text")
+        seg:SetColorTexture(r, g, b, COST_ALPHA)
+    end
+end
+
+local function costTexture(frame)
+    local seg = frame.zuiPowerCost
+    if seg then
+        return seg
+    end
+    local bar = frame.zuiPower
+    local clip = CreateFrame("Frame", nil, bar)
+    clip:SetAllPoints(bar)
+    clip:SetClipsChildren(true)
+    clip:SetFrameLevel(bar:GetFrameLevel() + 2)
+    seg = clip:CreateTexture(nil, "OVERLAY")
+    clip.zuiCostTexture = seg
+    costColor(clip)
+    D.register(clip, costColor)
+    frame.zuiPowerCost = seg
+    return seg
+end
+
+local function hideCost(frame)
+    local seg = frame.zuiPowerCost
+    if seg then
+        seg:Hide()
+    end
+end
+
+-- The spell id of the running cast or channel (readable for the player), nil without one.
+local function runningSpell(unit)
+    local id
+    if UnitCastingInfo then
+        id = select(9, UnitCastingInfo(unit))
+    end
+    if not id and UnitChannelInfo then
+        id = select(8, UnitChannelInfo(unit))
+    end
+    if secret(id) or type(id) ~= "number" then
+        return nil
+    end
+    return id
+end
+
+-- The cost of the running spell in the resource of the bar, nil when there is none or it is not readable.
+local function readCost(unit, powerType)
+    local id = runningSpell(unit)
+    local spell = C_Spell
+    if not id or not (spell and spell.GetSpellPowerCost) then
+        return nil
+    end
+    local list = spell.GetSpellPowerCost(id)
+    if secret(list) or type(list) ~= "table" or (issecrettable ~= nil and issecrettable(list) == true) then
+        return nil
+    end
+    for i = 1, #list do
+        local info = list[i]
+        if type(info) == "table" and not secret(info.type) and info.type == powerType then
+            local cost = info.cost
+            if secret(cost) or type(cost) ~= "number" or cost <= 0 then
+                return nil
+            end
+            return cost
+        end
+    end
+    return nil
+end
+
+local function paintCost(frame)
+    local unit = frame.unit
+    local cost, maximum, width
+    if unit == "player" and frame.zuiPowerAvail then
+        local powerType = UnitPowerType(unit)
+        maximum = UnitPowerMax(unit, powerType)
+        if not secret(powerType) and not secret(maximum) and type(maximum) == "number" and maximum > 0 then
+            cost = readCost(unit, powerType)
+        end
+        width = frame.zuiPower:GetWidth()
+    end
+    if not cost or not width or width <= 0 then
+        hideCost(frame)
+        return
+    end
+    local ratio = cost / maximum
+    local seg = costTexture(frame)
+    local fill = frame.zuiPower:GetStatusBarTexture()
+    seg:ClearAllPoints()
+    seg:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+    seg:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    seg:SetWidth(width * (ratio > 1 and 1 or ratio))
+    seg:Show()
+    return true
+end
+
+-- A failed or broken guard leaves no segment standing.
+local function updateCost(frame)
+    if not C.guard(COST_KEY, paintCost, frame) then
+        hideCost(frame)
+    end
+end
 
 -- Power bar and text. The resource type decides the colour; the maximum decides whether the bar exists:
 -- a readable maximum of zero hides the bar and gives its height to the health bar, a secret maximum keeps it.
 
-local function update(frame)
+local function update(frame, event)
     local unit = frame.unit
     local bar = frame.zuiPower
     local powerType, token = UnitPowerType(unit)
@@ -20,6 +134,7 @@ local function update(frame)
         UF.LayoutBars(frame)
     end
     if not available then
+        hideCost(frame)
         return
     end
     if token ~= frame.zuiPowerToken then
@@ -33,9 +148,20 @@ local function update(frame)
         -- a zero maximum shows no text on an empty bar: native alpha masking instead of a test
         Text.maskZero(fs, maximum)
     end
+    -- a changed maximum or resource type moves the segment; plain power changes do not
+    if event ~= "UNIT_POWER_FREQUENT" and event ~= "UNIT_POWER_UPDATE" then
+        updateCost(frame)
+    end
 end
 
-local EVENTS_PLAYER = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
+local CAST_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
+    "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP" }
+local EVENTS_PLAYER = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", unpack(CAST_EVENTS) }
+local ON_CAST = {}
+for i = 1, #CAST_EVENTS do
+    ON_CAST[CAST_EVENTS[i]] = updateCost
+end
 local EVENTS_OTHER = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
 
 UF.Element("power", {
@@ -43,6 +169,7 @@ UF.Element("power", {
         return frame.unit == "player" and EVENTS_PLAYER or EVENTS_OTHER
     end,
     Update = update,
+    on = ON_CAST,
 
     Enabled = function(_, cfg)
         return cfg.power.enabled == true and cfg.powerHeight > 0
@@ -61,6 +188,7 @@ UF.Element("power", {
         frame.zuiPowerShowText = on and cfg.power.text ~= "none" and Text.available == true and cfg.powerHeight >= 9
         frame.zuiPowerText:SetShown(frame.zuiPowerShowText)
         frame.zuiPowerToken = nil
+        hideCost(frame)
         if not on then
             frame.zuiPower:Hide()
         end
@@ -70,6 +198,9 @@ UF.Element("power", {
         local fs = frame.zuiPowerText
         fs:ClearAllPoints()
         fs:SetPoint("CENTER", frame.zuiPower, "CENTER", 0, 0)
+        if frame.zuiPowerCost then
+            updateCost(frame)
+        end
     end,
 
     Preview = function(frame, fake)

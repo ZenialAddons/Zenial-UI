@@ -19,7 +19,7 @@ local M = ns.Modules.New("minimap", {
 })
 ns.MinimapMod = M
 
-local type = type
+local type, ipairs = type, ipairs
 
 -- The screen rectangle of a frame (left, right, top, bottom): its rectangle times its effective scale. Nothing when the
 -- frame cannot tell or a value is missing or secret.
@@ -39,13 +39,8 @@ local function screenRect(f)
     return nil
 end
 
-local function showsCoords()
-    local cvar = type(_G.C_CVar) == "table" and _G.C_CVar.GetCVarBool or _G.GetCVarBool
-    return type(cvar) == "function" and cvar("minimapShowPlayerCoords") == true
-end
-
 -- What one sees of the cluster, as margins inside it (left, right, top, bottom) in units of the cluster: the map and the
--- own panel (MM.PAD around it), the zone bar and the player coordinates. The rest of the cluster is empty margin that
+-- own panel (MM.PAD around it), the zone bar (the player coordinates sit inside the map, Blizzard.lua). The rest of the cluster is empty margin that
 -- reaches over the holder. Nothing while the own parts are not in use, or when a value is missing.
 function MM.Box(cluster)
     if MM.state.maskOk ~= true then
@@ -62,14 +57,6 @@ function MM.Box(cluster)
     local pad = MM.PAD * own
     local left, right = (ml - cl) / scale - pad, (cr - mr) / scale - pad
     local top, bottom = (ct - mt) / scale - pad - above * own, (mb - cb) / scale - pad - below * own
-    local coords = cluster.MinimapContainer and cluster.MinimapContainer.PlayerCoords
-    if type(coords) == "table" and showsCoords() then
-        local _, _, _, coordsBottom = screenRect(coords)
-        if not coordsBottom then
-            return nil
-        end
-        bottom = math.min(bottom, (coordsBottom - cb) / scale)
-    end
     return left, right, top, bottom
 end
 
@@ -94,7 +81,11 @@ MM.system = ns.Systems.New({
     find = function() return _G.MinimapCluster end,
     hooks = { { target = function() return _G.MinimapCluster end, name = "ApplySystemAnchor" } },
     box = function(frame) return MM.Box(frame) end,
-    after = function() MM.Rescale() end,
+    after = function(_, owned)
+        MM.state.owned = owned == true
+        MM.Rescale()
+        MM.SyncEditScale()
+    end,
 })
 
 -- The visible box changed (zone bar, mask, map size, coordinates): the holder follows.
@@ -104,6 +95,103 @@ local function relayout()
     end
 end
 MM.Relayout = relayout
+
+-- Edit Mode's minimap size is the scale of the container (MinimapClusterMixin:SetEditModeScale: container, and with
+-- scaleMinimapHeader the border and the zone button, never below 1). While the smart column sizes the minimap (Stack.Sizes)
+-- it scales the whole cluster to its width, so the container stays at 1: otherwise the map would keep the width of the column
+-- (below about 70 % the clamp of the column holds it) while everything else in the cluster outside the container shrinks.
+-- The size Blizzard set last (the hook of SetEditModeScale, or the one the container had when the column took it) comes back
+-- as soon as the column does not size the minimap any more (column off, minimap not a member, no width match, item given
+-- back); the header and the day-night disc follow it with Blizzard's own rule. The container is no protected frame; in combat nothing is written if it is one.
+local function sizedByColumn()
+    local Stack = ns.Stack
+    return M.active == true and MM.state.owned == true and Stack ~= nil and Stack.Sizes("minimap") == true
+end
+
+local function headerScale(cluster, scale)
+    if cluster.scaleMinimapHeader then
+        local header = math.max(scale, 1)
+        for _, part in ipairs({ cluster.BorderTop, cluster.ZoneTextButton }) do
+            if type(part) == "table" and type(part.SetScale) == "function" then
+                part:SetScale(header)
+            end
+        end
+    end
+end
+
+-- The day-night disc (Forever: Blizzard_Minimap/Camelot/Diel.lua) replaces SetEditModeScale: it scales the disc by max(1, size)
+-- and, below 1, moves its point (the same offsets, times the size). It lies on the cluster, so it follows the size the
+-- container has: the same rule here, with the numbers of that file.
+local DIAL_X, DIAL_Y = 63, 72
+
+local function dialScale(cluster, scale)
+    local dial = cluster.DielFrame
+    if type(dial) == "table" and type(dial.SetScale) == "function" and type(dial.SetPoint) == "function" then
+        local k = scale >= 1 and 1 or scale
+        dial:SetScale(math.max(1, scale))
+        dial:SetPoint("CENTER", DIAL_X * k, DIAL_Y * k)
+    end
+end
+
+local function writeEditScale()
+    local state = MM.state
+    local cluster = _G.MinimapCluster
+    local container = type(cluster) == "table" and cluster.MinimapContainer
+    if type(container) ~= "table" or type(container.SetScale) ~= "function" or type(container.GetScale) ~= "function" then
+        return true
+    end
+    local want, changed = nil, false
+    if sizedByColumn() then
+        if not state.forced then
+            local now = container:GetScale()
+            if state.editScale == nil and plain(now) then
+                state.editScale = now
+            end
+            state.forced, changed = true, true
+        end
+        want = 1
+    elseif state.forced then
+        state.forced, changed = false, true
+        want = state.editScale
+    else
+        return true
+    end
+    if plain(want) then
+        local now = container:GetScale()
+        if not plain(now) or math.abs(now - want) > 1e-6 then
+            container:SetScale(want)
+            changed = true
+        end
+        if changed then
+            headerScale(cluster, want)
+            dialScale(cluster, want)
+            -- the box is measured again (the system's own anchor calls this once more; nothing changes then, so it ends)
+            MM.Rescale()
+            relayout()
+        end
+    end
+    return true
+end
+
+function MM.SyncEditScale()
+    local cluster = _G.MinimapCluster
+    local container = type(cluster) == "table" and cluster.MinimapContainer
+    if type(container) ~= "table" then
+        return
+    end
+    local protected = false
+    if C.inCombat() and type(container.IsProtected) == "function" then
+        local ok, value = pcall(container.IsProtected, container)
+        protected = not ok or value ~= false
+    end
+    if protected then
+        E.AfterCombat("zui_minimap_editscale", function()
+            C.guard("minimap.editscale", writeEditScale)
+        end)
+    else
+        C.guard("minimap.editscale", writeEditScale)
+    end
+end
 
 local ZONE_EVENTS = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }
 
@@ -159,8 +247,12 @@ local function install()
     end)
     if type(cluster) == "table" and type(cluster.SetEditModeScale) == "function" then
         C.guard("minimap.hook.scale", function()
-            _G.hooksecurefunc(cluster, "SetEditModeScale", function()
+            _G.hooksecurefunc(cluster, "SetEditModeScale", function(_, scale)
                 if M.active then
+                    if plain(scale) then
+                        MM.state.editScale = scale -- what Blizzard sets last, comes back when the column lets go
+                    end
+                    MM.SyncEditScale()
                     MM.Rescale()
                     relayout()
                 end
@@ -199,16 +291,6 @@ local function install()
             return true
         end)
     end
-    if type(_G.CVarCallbackRegistry) == "table" and type(_G.CVarCallbackRegistry.RegisterCallback) == "function" then
-        C.guard("minimap.hook.coords", function()
-            _G.CVarCallbackRegistry:RegisterCallback("minimapShowPlayerCoords", function()
-                if M.active then
-                    relayout()
-                end
-            end, MM)
-            return true
-        end)
-    end
     if type(map.HookScript) == "function" then
         C.guard("minimap.hook.hover", function()
             map:HookScript("OnEnter", function()
@@ -241,6 +323,13 @@ function M:OnEnable()
     self:On("PLAYER_ENTERING_WORLD", function()
         MM.Rescale()
         MM.Apply()
+    end)
+    -- whether the column sizes the minimap changes with Smart Layout's settings and the layout (members, hidden items)
+    self:On("ZUI_LAYOUT_CHANGED", MM.SyncEditScale)
+    self:On("ZUI_SETTING_CHANGED", function(_, path)
+        if path == "smart" or string.sub(path or "", 1, 6) == "smart." then
+            MM.SyncEditScale()
+        end
     end)
     self:On("ZUI_SCALE_CHANGED", MM.Rescale)
     self:On("UI_SCALE_CHANGED", MM.Rescale)

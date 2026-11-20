@@ -131,10 +131,6 @@ local function sortedUnique(list)
     return out
 end
 
-local function byStart(a, b)
-    return a[1] < b[1]
-end
-
 -- Everything an item at the right edge has to keep clear of, in the distance from the right edge: { from, to, bottom, top }
 -- for every root shape; also the narrowest root (an item must stay on the screen in all of them). Items placed later
 -- are added with corner.add.
@@ -168,28 +164,32 @@ local function newCorner(spaces, o)
 end
 
 -- The smallest distance from the right edge, from `xmin` on and not beyond `xmax`, at which an item of width `w` and
--- height `h` with its bottom at `y` clears every rectangle; nil when there is none.
+-- height `h` with its bottom at `y` clears every rectangle; nil when there is none. The rectangles are whole numbers, so
+-- the answer is one too; the search is Avoid.shift of the smart column (an item at the distance x is the rectangle from
+-- -x - w to -x).
+local band, probe = {}, { l = 0, b = 0, r = 0, t = 0 }
+
 local function nearestFree(rects, y, w, h, xmin, xmax)
-    local band = {}
+    local n = 0
     for i = 1, #rects do
         local r = rects[i]
         if r[3] < y + h and y < r[4] then
-            band[#band + 1] = r
+            n = n + 1
+            local o = band[n]
+            if not o then
+                o = {}
+                band[n] = o
+            end
+            o.l, o.r, o.b, o.t = -r[2], -r[1], r[3], r[4]
         end
     end
-    table.sort(band, byStart)
-    local x = xmin
-    for i = 1, #band do
-        local r = band[i]
-        if r[1] - w >= x then
-            break
-        end
-        if r[2] > x then
-            x = ceil(r[2])
-        end
+    for i = #band, n + 1, -1 do
+        band[i] = nil
     end
-    if x <= xmax then
-        return x
+    probe.l, probe.r, probe.b, probe.t = -xmin - w, -xmin, y, y + h
+    local dx = ns.Avoid.shift(probe, band, 0, xmax - xmin)
+    if dx then
+        return xmin + dx
     end
 end
 

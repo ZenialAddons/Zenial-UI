@@ -60,6 +60,10 @@ function Layout.Register(id, spec)
     if applied then
         applyOne(item)
     end
+    -- an action bar that appears or changes its size moves the smart column (it keeps clear of the bars)
+    if spec.group == "actionbars" and ns.Stack and ns.Stack.Enabled() then
+        ns.Stack.Refresh()
+    end
     return item.holder
 end
 
@@ -467,7 +471,8 @@ function Layout.State(id, env, ov)
         st.attached = true
     end
     local stack = ns.Stack
-    if stack and stack.StateOf(id, env or Layout.Env(), ov) then
+    local auto = stack and stack.StateOf(id, env or Layout.Env(), ov)
+    if auto and not auto.companion then -- buffs and debuffs only step aside, they are no part of the column
         st.auto = true
     end
     return st

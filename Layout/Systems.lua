@@ -217,6 +217,8 @@ function Systems.New(spec)
             scalable = scalable, protected = true,
             -- the holder got another scale (the smart column sets it): the frame takes it
             onScale = scalable and function() s.Relayout() end or nil,
+            -- the holder got another size (the smart column makes the tracker lower): fit puts it on the frame
+            onSize = spec.fit and function() s.Relayout() end or nil,
             resizable = spec.layout and spec.layout.resizable, minSize = spec.layout and spec.layout.minSize(lw, lh),
             maxSize = spec.layout and spec.layout.maxSize(lw, lh),
         }

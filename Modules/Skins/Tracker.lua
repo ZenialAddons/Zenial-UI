@@ -76,6 +76,29 @@ local function topMargin(container)
     return headerOff(container) and headerHeight(container) or 0
 end
 
+-- The sides of the visible box inside the frame (left, right; negative: the box reaches over the frame). The client hangs the
+-- nine-slice 30 left and 5 right of the frame (Blizzard_ObjectiveTrackerContainer.xml), and the own panel and the quest buttons
+-- follow it. Only in the smart column, which sizes its members by the box and lines their panels up: elsewhere the item keeps
+-- the width of the frame. Measured from the rectangles of both; the last measured sides stay while one is missing.
+local sides = { 0, 0 }
+local sideChosen = false
+
+local function sideMargins(container)
+    local Stack = ns.Stack
+    if not (Stack and Stack.Chosen("tracker")) then
+        return 0, 0
+    end
+    local nine = container.NineSlice
+    if type(nine) == "table" and type(nine.GetLeft) == "function" and type(nine.GetRight) == "function"
+        and type(container.GetLeft) == "function" and type(container.GetRight) == "function" then
+        local nl, nr, fl, fr = nine:GetLeft(), nine:GetRight(), container:GetLeft(), container:GetRight()
+        if plain(nl) and plain(nr) and plain(fl) and plain(fr) then
+            sides[1], sides[2] = nl - fl, fr - nr
+        end
+    end
+    return sides[1], sides[2]
+end
+
 -- What the tracker occupies in units of the holder: from the top of the visible box to the bottom of the nine-slice.
 local function occupied(frame, holder)
     if type(frame.IsShown) == "function" and not frame:IsShown() then
@@ -120,7 +143,8 @@ SK.trackerSystem = ns.Systems.New({
         end
     end,
     box = function(frame)
-        return 0, 0, topMargin(frame), 0
+        local left, right = sideMargins(frame)
+        return left, right, topMargin(frame), 0
     end,
     extent = occupied,
     watch = {
@@ -604,5 +628,14 @@ end
 -- Whether the tracker belongs to the column changed (the layout, Smart Layout, the tracker shown or hidden): one pass in
 -- the next frame, after the layout item has reported what the tracker occupies.
 function SK.TrackerPanel()
-    E.NextFrame("zui_skins_tracker_panel", SK.TrackerBackground)
+    E.NextFrame("zui_skins_tracker_panel", function()
+        SK.TrackerBackground()
+        -- the sides of the box count only in the column: the item measures again when that changed
+        local Stack = ns.Stack
+        local chosen = Stack ~= nil and Stack.Chosen("tracker") == true
+        if chosen ~= sideChosen then
+            sideChosen = chosen
+            SK.trackerSystem.Relayout()
+        end
+    end)
 end

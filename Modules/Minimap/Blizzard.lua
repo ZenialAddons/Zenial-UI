@@ -110,6 +110,7 @@ local function frames()
         compass = _G.MinimapCompassTexture, underlay = _G.MinimapCompassTextureUnderlay,
         zoomIn = map and map.ZoomIn, zoomOut = map and map.ZoomOut, clock = _G.TimeManagerClockButton,
         indicator = cluster and cluster.IndicatorFrame, difficulty = cluster and cluster.InstanceDifficulty,
+        coords = cluster and cluster.MinimapContainer and cluster.MinimapContainer.PlayerCoords,
     }
 end
 
@@ -342,10 +343,59 @@ local function clock(f, own)
     MM.ZoneTextEnd(nil)
 end
 
--- The zone text mode changed: only the clock follows. Out of combat, like everything on Blizzard's frames.
+-- The player coordinates (Minimap.xml: MinimapContainer.PlayerCoords, 18 below the map) sit inside the map at its bottom edge,
+-- so that the box of the map has no gap below it. In the zone text mode "inside" the clock stands there, and they hang above
+-- it. Blizzard anchors them only once (the CVar changes only their text), so nothing hooks them. They get a level above the
+-- map while they sit in it (the saved one comes back with the points).
+local function placeCoords(coords, map, y)
+    coords:ClearAllPoints()
+    coords:SetPoint("BOTTOM", map, "BOTTOM", 0, y)
+    coords:SetFrameLevel(map:GetFrameLevel() + 4)
+    return true
+end
+
+local function restoreCoords(coords)
+    local rec = saved[coords]
+    if not rec or not rec.moved then
+        return true
+    end
+    restorePoints(coords)
+    if rec.level then
+        coords:SetFrameLevel(rec.level)
+    end
+    return true
+end
+
+local function coordinates(f, own)
+    local coords = f.coords
+    if type(coords) ~= "table" then
+        return
+    end
+    local rec = remember(coords)
+    if own and type(f.map) == "table" then
+        local y = 2
+        local button = f.clock
+        if MM.Cfg().zoneText == "inside" and type(button) == "table" and button:IsShown() then
+            local ok, height = pcall(button.GetHeight, button)
+            y = y + (ok and type(height) == "number" and not C.secret(height) and height or 14) + 2
+        end
+        if rec.level == nil then
+            local ok, level = pcall(coords.GetFrameLevel, coords)
+            rec.level = ok and level or false
+        end
+        rec.moved = true
+        C.guard("minimap.coords", placeCoords, coords, f.map, y)
+    else
+        C.guard("minimap.coords", restoreCoords, coords)
+    end
+end
+
+-- The zone text mode changed: only the clock and the coordinates above it follow. Out of combat, like everything on Blizzard's frames.
 function MM.SyncClock()
     E.AfterCombat("zui_minimap_clock", function()
-        clock(frames(), MM.state.maskOk == true)
+        local f, own = frames(), MM.state.maskOk == true
+        clock(f, own)
+        coordinates(f, own)
     end)
 end
 
@@ -360,6 +410,7 @@ function MM.ApplyBlizzard(own)
     hideAll(f, { "tracking", "trackingButton" }, own and cfg.hideTracking, "minimap.tracking")
     indicators(f, own)
     clock(f, own)
+    coordinates(f, own)
 end
 
 -- Runs the whole thing: the own part first, the Blizzard part after it, out of combat only.

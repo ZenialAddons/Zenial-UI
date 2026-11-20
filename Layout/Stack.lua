@@ -1,13 +1,15 @@
 local ADDON, ns = ...
 
-local E, DB = ns.E, ns.DB
-local Layout = ns.Layout
+local C, E, DB = ns.C, ns.E, ns.DB
+local Layout, Avoid = ns.Layout, ns.Avoid
 
 -- Smart layout: minimap, quest tracker and damage meter as one column. The column only replaces the place of its
 -- members while it is on, and with matchWidth the scale of the minimap and the tracker (they are as wide as the column);
 -- the size and scale the layout stores stay what they are and nothing is stored in a layout. The damage meter is as wide
 -- as the column through its own fit (Modules/Skins/DamageMeter.lua asks Stack.WidthOf); its holder then has that width,
--- so that the right edges line up.
+-- so that the right edges line up. On the right the column steps aside for action bars (Avoid.shift), finds a fallback
+-- when there is no room (the tracker lower, the damage meter beside the tracker, the damage meter where the layout puts it)
+-- and takes buffs and debuffs with it when they meet it.
 local Stack = {}
 ns.Stack = Stack
 
@@ -19,6 +21,8 @@ DB.RegisterDefaults("smart", {
     gap = 4, -- used with density "custom"
     matchWidth = true, -- minimap and tracker take the column width
     opacity = 100, -- opacity of the panels in percent
+    avoidBars = true, -- keep clear of the action bars
+    meterBottom = false, -- the damage meter at the bottom end of the column (E11)
     members = { minimap = true, tracker = true, damagemeter = true },
 })
 -- `*` is exactly one segment, so the members need a pattern of their own
@@ -38,6 +42,17 @@ local MIN_WIDTH, MAX_WIDTH = 200, 340
 -- the members whose scale the column sets (the damage meter's width comes from its own fit)
 local SIZED = { minimap = true, tracker = true }
 local KEY_REFRESH = "zui_stack"
+
+-- buffs and debuffs are no members: they only step aside when they meet the column (E3)
+local COMPANIONS = { "buffs", "debuffs" }
+local IS_COMPANION = { buffs = true, debuffs = true }
+local APPLY = { "minimap", "tracker", "damagemeter", "buffs", "debuffs" }
+local MIN_TRACKER = 120 -- the lowest the tracker is made, in units of its holder
+local SHIFT_SHARE = 0.5 -- the column steps aside by at most this share of its width, else there is no room
+local EPS = 1e-6
+-- Blizzard's right-hand bars, read while the action bar module does not run
+local BLIZZARD_BARS = { "MultiBarRight", "MultiBarLeft" }
+local KEY_BLIZZARD = "stack.blizzard"
 
 local plan = { states = {}, shift = 0, fallback = "none" }
 local pool = {} -- id -> state table, reused
@@ -136,7 +151,436 @@ local function fill(id, env)
         state.scale = math.max(0.5, math.min(2, Stack.Width() / state.w))
     end
     local _, extentH = Layout.Extent(id)
-    return state, (extentH or state.h) * state.scale
+    local high = extentH or state.h
+    -- A report is cut at the height of the holder (Systems.lua): one that reaches the holder that is applied says nothing
+    -- about the content. The height of the layout counts then, so that a holder made lower by the column does not make
+    -- the next plan believe there is room (the plan would swing with every report).
+    if extentH and item.appliedH and extentH >= item.appliedH - 0.05 and state.h > extentH then
+        high = state.h
+    end
+    return state, high * state.scale
+end
+
+-- Obstacles ---------------------------------------------------------------------------------------------------------------
+
+local obstacles, obstacleN, obstaclePool = {}, 0, {}
+local upper = {} -- the obstacles that do not stand in the lower half of the screen (meterBottom)
+local cfgKeys = {}
+local blizzard = {} -- name -> { shown, l, b, r, t, hooked }: the last read rectangle of one of Blizzard's bars
+
+local function addObstacle(l, b, r, t)
+    obstacleN = obstacleN + 1
+    local o = obstaclePool[obstacleN]
+    if not o then
+        o = {}
+        obstaclePool[obstacleN] = o
+    end
+    o.l, o.b, o.r, o.t = l, b, r, t
+    obstacles[obstacleN] = o
+end
+
+-- The settings table of an action bar item ("actionbar4" is bar4, the others keep their id).
+local function barCfg(id)
+    local modules = DB.profile and DB.profile.modules
+    local db = modules and modules.actionbars
+    if type(db) ~= "table" then
+        return nil
+    end
+    local key = cfgKeys[id]
+    if not key then
+        key = string.match(id, "^actionbar(%d+)$")
+        key = key and ("bar" .. key) or id
+        cfgKeys[id] = key
+    end
+    return db[key]
+end
+
+local function plain(v)
+    return type(v) == "number" and not C.secret(v)
+end
+
+-- Reads the rectangle of one of Blizzard's bars in root units. Guarded: the caller runs it out of combat only.
+local function measureBar(frame, c)
+    c.shown = false
+    if type(frame) ~= "table" or type(frame.IsShown) ~= "function" or frame:IsShown() ~= true then
+        return
+    end
+    local l, b, r, t, s = frame:GetLeft(), frame:GetBottom(), frame:GetRight(), frame:GetTop(), frame:GetEffectiveScale()
+    local root = ns.Root:GetEffectiveScale()
+    if plain(l) and plain(b) and plain(r) and plain(t) and plain(s) and plain(root) and s > 0 and root > 0 then
+        local k = s / root
+        c.l, c.b, c.r, c.t, c.shown = l * k, b * k, r * k, t * k, true
+    end
+end
+
+-- A bar that shows, hides or changes its size moves the column; the hook only plans a pass.
+local function onBarChange()
+    if Stack.Enabled() then
+        Stack.Refresh()
+    end
+end
+
+local function hookBar(frame, c)
+    c.hooked = true
+    if type(frame) == "table" and type(frame.HookScript) == "function" then
+        frame:HookScript("OnShow", onBarChange)
+        frame:HookScript("OnHide", onBarChange)
+        frame:HookScript("OnSizeChanged", onBarChange)
+    end
+end
+
+-- Blizzard's right-hand bars count as obstacles while the action bar module does not run (then they are Blizzard's own).
+-- Read out of combat only; in combat the last read value counts.
+local function readBlizzard()
+    if ns.Modules and ns.Modules.IsActive("actionbars") then
+        return
+    end
+    local combat = C.inCombat()
+    for i = 1, #BLIZZARD_BARS do
+        local name = BLIZZARD_BARS[i]
+        local c = blizzard[name]
+        if not c then
+            c = { shown = false, l = 0, b = 0, r = 0, t = 0, hooked = false }
+            blizzard[name] = c
+        end
+        if not combat then
+            local frame = _G[name]
+            if type(frame) == "table" then
+                if not c.hooked then
+                    C.guard(KEY_BLIZZARD, hookBar, frame, c)
+                end
+                C.guard(KEY_BLIZZARD, measureBar, frame, c)
+            else
+                c.shown = false
+            end
+        end
+        if c.shown then
+            addObstacle(c.l, c.b, c.r, c.t)
+        end
+    end
+end
+
+-- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
+-- visibility than "hidden" (the ones that show only in combat or on mouseover count as occupied).
+local function collectObstacles(env, ov)
+    obstacleN = 0
+    if Stack.Cfg().avoidBars ~= false then
+        local items = Layout.Items()
+        for i = 1, #items do
+            local item = items[i]
+            local spec = item.spec
+            if spec and spec.group == "actionbars" then
+                local c = barCfg(item.id)
+                if c and c.enabled == true and c.visibility ~= "hidden" and not Layout.IsHidden(item.id) then
+                    local l, b, ew, eh = Layout.Rect(item.id, env, ov, true)
+                    addObstacle(l, b, l + ew, b + eh)
+                end
+            end
+        end
+        readBlizzard()
+    end
+    for i = #obstacles, obstacleN + 1, -1 do
+        obstacles[i] = nil
+    end
+end
+
+-- The column --------------------------------------------------------------------------------------------------------------
+
+local sts, occ, ews, minOcc = {}, {}, {}, {} -- per member of the column: state, occupied height, width, lowest height
+local caps = {}
+local colRect = { l = 0, b = 0, r = 0, t = 0 }
+local box = { l = 0, b = 0, r = 0, t = 0 } -- what the column occupies (companions keep clear of it)
+local boxList = { box }
+local meterRect = { l = 0, b = 0, r = 0, t = 0 }
+
+-- Width of the first n members and their height, the tracker (index t) at most `cap` high.
+local function columnSize(n, t, cap, gap)
+    local width, height = 0, 0
+    for i = 1, n do
+        if ews[i] > width then
+            width = ews[i]
+        end
+        local o = occ[i]
+        if i == t and cap and cap < o then
+            o = cap
+        end
+        height = height + o + (i > 1 and gap or 0)
+    end
+    return width, height
+end
+
+-- The shift away from the right edge with which the first n members keep clear of the obstacles and stay on the screen,
+-- or nil when there is no such place.
+local function tryColumn(env, n, t, cap, gap)
+    local width, height = columnSize(n, t, cap, gap)
+    if height > env.H + EPS then
+        return nil
+    end
+    colRect.l, colRect.r, colRect.t, colRect.b = env.W - width, env.W, env.H, env.H - height
+    return Avoid.shift(colRect, obstacles, gap, math.min(colRect.l, width * SHIFT_SHARE))
+end
+
+local function addCap(o, lowest, count, reduce)
+    local c = o - reduce
+    if reduce > 0 and c >= lowest and c < o then
+        count = count + 1
+        caps[count] = c
+    end
+    return count
+end
+
+-- With the first n members: the tracker (index t) made lower, as little as possible, until the column fits. Returns the
+-- shift and the height the tracker occupies, or nil.
+local function shrinkTracker(env, n, t, gap)
+    local o, lowest = occ[t], minOcc[t]
+    if o <= lowest + EPS then
+        return nil
+    end
+    local _, height = columnSize(n, t, nil, gap)
+    local bottom = env.H - height
+    -- the heights at which the column stands on the screen, or clear above one of the obstacles
+    local count = addCap(o, lowest, 0, -bottom)
+    for k = 1, obstacleN do
+        count = addCap(o, lowest, count, obstacles[k].t + gap - bottom)
+    end
+    count = count + 1
+    caps[count] = lowest
+    for i = 2, count do -- the highest first
+        local v, j = caps[i], i - 1
+        while j >= 1 and caps[j] < v do
+            caps[j + 1] = caps[j]
+            j = j - 1
+        end
+        caps[j + 1] = v
+    end
+    for k = 1, count do
+        local dx = tryColumn(env, n, t, caps[k], gap)
+        if dx then
+            return dx, caps[k]
+        end
+    end
+    return nil
+end
+
+-- The height of a holder that holds `h` root units on whole pixels, never above it.
+local function holderHeight(env, h)
+    local snapped = env.snap(h)
+    return snapped > h and snapped - env.pixel or snapped
+end
+
+-- Puts the first n members under each other at the shift `dx`, the tracker (index t) `cap` high at most. Returns the
+-- drop of the top of the tracker from the top of the screen.
+local function commit(ids, env, n, t, cap, dx, gap)
+    local drop, trackerDrop = 0, 0
+    box.l, box.r, box.t, box.b = env.W - dx, env.W - dx, env.H, env.H
+    for i = 1, n do
+        local state, o = sts[i], occ[i]
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, -drop
+        if i == t then
+            trackerDrop = drop
+            if cap and cap < o then
+                o = cap
+                state.h = holderHeight(env, cap / state.scale)
+            end
+        end
+        plan.states[ids[i]] = state
+        if env.W - dx - ews[i] < box.l then
+            box.l = env.W - dx - ews[i]
+        end
+        drop = drop + o + gap
+        box.b = env.H - drop + gap
+    end
+    plan.shift = dx
+    return trackerDrop
+end
+
+-- The damage meter (index n + 1) beside the tracker: its right edge a gap left of the tracker, its top flush with it. False
+-- when that place is not on the screen or meets an obstacle.
+local function placeBeside(ids, env, n, t, dx, trackerDrop, gap)
+    local m = n + 1
+    local right = env.W - dx - ews[t] - gap
+    local top = env.H - trackerDrop
+    meterRect.l, meterRect.r, meterRect.t, meterRect.b = right - ews[m], right, top, top - occ[m]
+    if meterRect.l < -EPS or meterRect.b < -EPS or Avoid.shift(meterRect, obstacles, gap, 0) ~= 0 then
+        return false
+    end
+    local state = sts[m]
+    state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", right - env.W, -trackerDrop
+    plan.states[ids[m]] = state
+    if meterRect.l < box.l then
+        box.l = meterRect.l
+    end
+    if meterRect.b < box.b then
+        box.b = meterRect.b
+    end
+    return true
+end
+
+-- With smart.meterBottom: the damage meter (the last of n) stands on the highest obstacle of the column area at the
+-- bottom of the screen (else on the edge of it), the tracker (index t) reaches from the minimap down to a gap above the
+-- meter. False when that does not fit (the tracker would be lower than its minimum).
+local function placeBottom(ids, env, n, t, gap)
+    local W, H = env.W, env.H
+    local width = columnSize(n, nil, nil, gap)
+    local maxShift = math.min(W - width, width * SHIFT_SHARE)
+    local dx, bottom, settled = 0, 0, false
+    for _ = 1, 4 do
+        local l, r = W - dx - width, W - dx
+        bottom = 0
+        local count = 0
+        for k = 1, obstacleN do
+            local o = obstacles[k]
+            if o.t <= H / 2 then
+                if o.r > l and o.l < r and o.t + gap > bottom then
+                    bottom = o.t + gap
+                end
+            else
+                count = count + 1
+                upper[count] = o
+            end
+        end
+        for i = #upper, count + 1, -1 do
+            upper[i] = nil
+        end
+        colRect.l, colRect.r, colRect.t, colRect.b = W - width, W, H, bottom
+        local nextDx = Avoid.shift(colRect, upper, gap, maxShift)
+        if nextDx == nil then
+            return false
+        end
+        if math.abs(nextDx - dx) < EPS then
+            settled = true
+            break
+        end
+        dx = nextDx
+    end
+    if not settled then
+        return false
+    end
+    local meterTop = bottom + occ[n]
+    local above = 0 -- what stands above the tracker, or above the meter without a tracker
+    for i = 1, (t or n) - 1 do
+        above = above + occ[i] + gap
+    end
+    local fill = H - above - meterTop - gap
+    if t then
+        if fill < minOcc[t] - EPS then
+            return false
+        end
+    elseif H - above < meterTop - EPS then
+        return false
+    end
+    local drop = 0
+    box.l, box.r, box.t, box.b = W - dx - width, W - dx, H, bottom
+    for i = 1, n - 1 do
+        local state = sts[i]
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, -drop
+        if i == t then
+            state.h = holderHeight(env, fill / state.scale)
+            drop = drop + fill + gap
+        else
+            drop = drop + occ[i] + gap
+        end
+        plan.states[ids[i]] = state
+    end
+    local state = sts[n]
+    state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx, meterTop - H
+    plan.states[ids[n]] = state
+    plan.shift = dx
+    return true
+end
+
+-- Buffs and debuffs that meet the column step aside by the same Avoid.shift (E3).
+local function placeCompanions(env, ov, gap)
+    for i = 1, #COMPANIONS do
+        local id = COMPANIONS[i]
+        if Layout.Item(id) and not Layout.IsHidden(id) then
+            local l, b, ew, eh, x, y, w, h, scale, point = Layout.Rect(id, env, ov, true)
+            colRect.l, colRect.b, colRect.r, colRect.t = l, b, l + ew, b + eh
+            if Avoid.intersects(colRect, box) then
+                local dx = Avoid.shift(colRect, boxList, gap, l)
+                if dx and dx > 0 then
+                    local state = pool[id]
+                    if not state then
+                        state = { companion = true }
+                        pool[id] = state
+                    end
+                    local _, anchor = Layout.Get(id)
+                    state.anchor, state.point, state.x, state.y = anchor, point, x - dx, y
+                    state.w, state.h, state.scale = w, h, scale
+                    plan.states[id] = state
+                end
+            end
+        end
+    end
+end
+
+-- The shift (and the height of the tracker) with which the first n members find room, or nil.
+local function placeRest(env, n, t, gap)
+    local dx = tryColumn(env, n, t, nil, gap)
+    if dx == nil and t then
+        return shrinkTracker(env, n, t, gap)
+    end
+    return dx
+end
+
+local function buildRight(ids, env, ov, gap)
+    local n = #ids
+    if n == 0 then
+        return
+    end
+    local t
+    for i = 1, n do
+        local state, occupied = fill(ids[i], env)
+        sts[i], occ[i], ews[i] = state, occupied, state.w * state.scale
+        if ids[i] == "tracker" then
+            t = i
+            local _, lowest = Layout.ClampSize(Layout.Item("tracker"), state.w, 0)
+            minOcc[i] = math.max(MIN_TRACKER, lowest or 0) * state.scale
+        end
+    end
+    collectObstacles(env, ov)
+    local meter = n > 1 and ids[n] == "damagemeter"
+    if meter and Stack.Cfg().meterBottom == true and placeBottom(ids, env, n, t, gap) then
+        placeCompanions(env, ov, gap)
+        return
+    end
+    local dx = tryColumn(env, n, t, nil, gap)
+    local cap
+    if dx == nil and t then
+        dx, cap = shrinkTracker(env, n, t, gap)
+        if dx then
+            plan.fallback = "shrink"
+        end
+    end
+    if dx then
+        commit(ids, env, n, t, cap, dx, gap)
+        placeCompanions(env, ov, gap)
+        return
+    end
+    -- no room for the whole column: the damage meter goes beside the tracker, or stays where the layout puts it
+    plan.fallback = "manual"
+    if meter then
+        local rest = n - 1
+        local restT = t and t <= rest and t or nil
+        dx, cap = placeRest(env, rest, restT, gap)
+        if dx then
+            local trackerDrop = commit(ids, env, rest, restT, cap, dx, gap)
+            if restT and placeBeside(ids, env, rest, restT, dx, trackerDrop, gap) then
+                plan.fallback = "beside"
+            else
+                -- the meter stays at its place in the layout: the rest keeps clear of that place too
+                local l, b, ew, eh = Layout.Rect(ids[n], env, ov, true)
+                addObstacle(l, b, l + ew, b + eh)
+                wipe(plan.states)
+                plan.shift = 0
+                dx, cap = placeRest(env, rest, restT, gap)
+                if dx then
+                    commit(ids, env, rest, restT, cap, dx, gap)
+                end
+            end
+            placeCompanions(env, ov, gap)
+        end
+    end
 end
 
 local function build(env, ov)
@@ -166,17 +610,13 @@ local function build(env, ov)
         end
         return
     end
-    local drop = 0
-    for i = 1, #ids do
-        local state, occupied = fill(ids[i], env)
-        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", 0, -drop
-        drop = drop + occupied + gap
-        plan.states[ids[i]] = state
-    end
+    buildRight(ids, env, ov, gap)
 end
 
 -- { states = { [id] = { point, anchor, x, y, w, h, scale } }, shift, fallback }; the table is reused. A member
--- without a state stays where the layout puts it.
+-- without a state stays where the layout puts it. fallback: "none", "shrink" (the tracker made lower), "beside" (the
+-- damage meter beside the tracker) or "manual" (the damage meter where the layout puts it; when even the rest has no
+-- room, no member has a state).
 function Stack.Plan(env, ov)
     computing = true
     local ok, err = pcall(build, env or Layout.Env(), ov)
@@ -190,7 +630,7 @@ end
 -- The state the column gives item `id`, or nil: not a member, switched off, the first member of a free column, or a
 -- plan being made right now.
 function Stack.StateOf(id, env, ov)
-    if computing or not IN_ORDER[id] or not Stack.Enabled() then
+    if computing or not (IN_ORDER[id] or IS_COMPANION[id]) or not Stack.Enabled() then
         return nil
     end
     return Stack.Plan(env, ov).states[id]
@@ -206,7 +646,8 @@ function Stack.Sizes(id)
     if not item or not item.scalable then
         return false
     end
-    return not (Stack.Cfg().side == "free" and collect()[1] == id)
+    -- only while the plan gives it a state (not the first member of a free column, not when nothing found room)
+    return Stack.StateOf(id, Layout.Env()) ~= nil
 end
 
 -- The members of the column other than `id` (a reused table). Also for an element that just left the column (hidden,
@@ -225,14 +666,16 @@ function Stack.Peers(id)
 end
 
 local function applyAll()
-    Layout.ApplyItems(ORDER)
+    Layout.ApplyItems(APPLY)
 end
 
 -- Triggers of the same frame make one pass; in combat it waits for the end of it.
+local function afterFrame()
+    E.AfterCombat(KEY_REFRESH, applyAll)
+end
+
 function Stack.Refresh()
-    E.NextFrame(KEY_REFRESH, function()
-        E.AfterCombat(KEY_REFRESH, applyAll)
-    end)
+    E.NextFrame(KEY_REFRESH, afterFrame)
 end
 
 function Stack.Detach(id)
@@ -249,8 +692,19 @@ function Stack.Adopt(id)
     return false
 end
 
+-- The settings of the column and of the action bars (the obstacles) move the column; so does an edit of the layout (a bar
+-- hidden or moved), where the column only runs when it is on.
 E.On("ZUI_SETTING_CHANGED", function(_, path)
-    if path == "smart" or string.sub(path or "", 1, 6) == "smart." then
+    path = path or ""
+    if path == "smart" or string.sub(path, 1, 6) == "smart." then
+        Stack.Refresh()
+    elseif (path == "modules.actionbars" or string.sub(path, 1, 19) == "modules.actionbars.") and Stack.Enabled() then
+        Stack.Refresh()
+    end
+end, "stack")
+
+E.On("ZUI_LAYOUT_CHANGED", function()
+    if Stack.Enabled() then
         Stack.Refresh()
     end
 end, "stack")
