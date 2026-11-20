@@ -33,6 +33,10 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --   box       function(frame) -> left, right, top, bottom: the margins of the visible box inside the frame, in units of the
 --             frame (a negative one: the box reaches over the frame). The holder then has the size of the box and the frame
 --             hangs offset by the margins, so that the box lies on the holder. Four plain numbers, else the margins are 0.
+--             The frame then reaches over the holder, and over the screen edge when the box sits at it. The client keeps an Edit
+--             Mode system on the screen with its whole rectangle (EditModeSystemTemplate clampedToScreen="true"), which pushes
+--             the box off its holder by the margins: such a frame is not clamped while it hangs on the holder, and clamped again
+--             when it is given back (SetClampedToScreen, the only other write on the frame; Blizzard never sets it at run time).
 --   scalable  the item can be scaled (the frame then gets SetScaleBase)
 --   corner    the point of the frame that hangs on the same point of the holder (default "TOPLEFT")
 --   find      function() -> the frame (the frame may appear later: a load on demand addon, the first show)
@@ -94,6 +98,7 @@ function Systems.New(spec)
     local lastW, lastH, lastPresent, reported = nil, nil, nil, false -- what was reported to the layout last
     local savedScale  -- the scale the frame had before ZenialUI set one (only for a scalable system)
     local savedPoints -- its points then, or the latest Blizzard gave it since
+    local savedClamp  -- true when ZenialUI took the screen clamp off the frame (only for a system with a box)
     local noted = false
     local w, h = defaultW, defaultH
 
@@ -236,6 +241,22 @@ function Systems.New(spec)
         return plain(scale) and scale or 1
     end
 
+    -- The box may reach the screen edge only when the frame's empty margin may reach over it (see `box` above).
+    local function unclamp(f)
+        if type(f.IsClampedToScreen) == "function" and type(f.SetClampedToScreen) == "function"
+            and f:IsClampedToScreen() == true then
+            f:SetClampedToScreen(false)
+            savedClamp = true
+        end
+        return true
+    end
+
+    local function reclamp(f)
+        savedClamp = nil
+        f:SetClampedToScreen(true)
+        return true
+    end
+
     local function ours(points)
         return points[1] ~= nil and points[1][2] == s.holder
     end
@@ -262,6 +283,9 @@ function Systems.New(spec)
         if savedPoints == nil then
             savedPoints = readPoints(f)
             savedScale = scalable and f:GetScale() or false
+            if spec.box then
+                C.guard(key .. ".clamp", unclamp, f)
+            end
         end
         if scalable then
             f:SetScaleBase(targetScale(f))
@@ -422,6 +446,9 @@ function Systems.New(spec)
             and (not scalable or type(f.SetScaleBase) == "function") then
             C.guard(key .. ".restore", restore, f, savedPoints, savedScale, scalable)
             done(f, false)
+        end
+        if f and savedClamp then
+            C.guard(key .. ".clamp", reclamp, f)
         end
         savedScale, savedPoints = nil, nil
         if spec.extent and s.holder then

@@ -458,7 +458,21 @@ function View.Build()
     return stage
 end
 
--- Creates missing overlays and places every overlay (except the one being dragged) from the layout data.
+-- The place a member of the smart column really has: the column's state (place and scale) instead of the stored one.
+local placed = {}
+local function shownState(id, env)
+    local st = Layout.State(id, env)
+    local auto = st.auto and ns.Stack and ns.Stack.StateOf(id, env)
+    if not auto then
+        return st
+    end
+    placed.point, placed.anchor, placed.x, placed.y = auto.point, auto.anchor, auto.x, auto.y
+    placed.w, placed.h, placed.scale, placed.hidden = auto.w, auto.h, auto.scale, st.hidden
+    return placed
+end
+
+-- Creates missing overlays and places every overlay (except the one being dragged) from the layout data; a member of the
+-- smart column where the column puts it, so the tile covers the element and snapping uses its real place.
 function View.Refresh()
     if not stage then
         return
@@ -469,7 +483,7 @@ function View.Refresh()
     for i = 1, #items do
         local item = items[i]
         if not (dragged and dragged(item.id)) then
-            View.Place(item, Layout.State(item.id, env))
+            View.Place(item, shownState(item.id, env))
         end
     end
     drawGrid()
