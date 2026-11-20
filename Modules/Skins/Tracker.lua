@@ -99,7 +99,17 @@ local function sideMargins(container)
     return sides[1], sides[2]
 end
 
--- What the tracker occupies in units of the holder: from the top of the visible box to the bottom of the nine-slice.
+-- Height of a collapsed tracker in units of the frame: the header and the client's bottom padding (read, 10 without
+-- one). Collapsed, the client hides the modules but keeps their height, so the nine-slice still ends at the last one
+-- (Blizzard_ObjectiveTrackerContainer.lua, Update; Blizzard_ObjectiveTrackerModule.lua, EndLayout).
+local function collapsedHeight(container)
+    local pad = container.bottomModulePadding
+    pad = (plain(pad) and pad >= 0) and pad or 10
+    return headerHeight(container) + pad
+end
+
+-- What the tracker occupies in units of the holder: from the top of the visible box to the bottom of the nine-slice;
+-- collapsed only the header.
 local function occupied(frame, holder)
     if type(frame.IsShown) == "function" and not frame:IsShown() then
         return nil, nil, false
@@ -114,6 +124,12 @@ local function occupied(frame, holder)
         return nil, nil, true
     end
     local height = (top - topMargin(frame) - bottom) * base / own
+    if collapsed(frame) then
+        local short = collapsedHeight(frame) * base / own
+        if short > 0 and short < height then
+            height = short
+        end
+    end
     if height <= 0 then
         return nil, nil, true
     end
@@ -414,6 +430,7 @@ end
 -- mouse state found are remembered and put back; nothing is hidden or written onto the frames.
 local headerSaved = setmetatable({}, { __mode = "k" })
 local headerIsOff = false
+local wasCollapsed = false
 local background -- the panel (below)
 
 local function setAlpha(object, alpha)
@@ -462,10 +479,11 @@ local function applyHeader(container)
     hideHeaderPart(header, off, key)
     hideHeaderPart(header.MinimizeButton, off, key .. ".minimize")
     hideHeaderPart(header.FilterButton, off, key .. ".filter")
-    if off ~= headerIsOff then
-        headerIsOff = off
-        SK.trackerSystem.Relayout()
-        background(container) -- the own panel starts at the top of the visible box
+    local isCollapsed = collapsed(container)
+    if off ~= headerIsOff or isCollapsed ~= wasCollapsed then
+        headerIsOff, wasCollapsed = off, isCollapsed
+        SK.trackerSystem.Relayout() -- reports what the tracker occupies again: the column closes up under a collapsed one
+        background(container) -- the own panel starts at the top of the visible box and ends under a collapsed header
     end
 end
 
@@ -532,6 +550,16 @@ function background(container)
         if own.top ~= top and (own.top ~= nil or top ~= 0) then
             own.top = top
             own.container:SetPoint("TOPLEFT", nine, "TOPLEFT", 0, top)
+        end
+        -- collapsed: the panel ends under the header (the nine-slice keeps the height of the hidden modules)
+        local bottom = collapsed(container) and -collapsedHeight(container) / Kit.Scale(container) or false
+        if own.bottom ~= bottom and (own.bottom ~= nil or bottom ~= false) then
+            own.bottom = bottom
+            if bottom then
+                own.container:SetPoint("BOTTOMRIGHT", nine, "TOPRIGHT", 0, bottom)
+            else
+                own.container:SetPoint("BOTTOMRIGHT", nine, "BOTTOMRIGHT", 0, 0)
+            end
         end
         own.container:SetAlpha(alpha)
         own.container:Show()
