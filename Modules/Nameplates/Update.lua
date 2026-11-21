@@ -8,6 +8,7 @@ local UnitReaction, UnitAffectingCombat, UnitThreatSituation = UnitReaction, Uni
 local UnitGroupRolesAssigned = UnitGroupRolesAssigned
 local UnitLevel, UnitClassification, UnitExists, UnitIsUnit = UnitLevel, UnitClassification, UnitExists, UnitIsUnit
 local GetRaidTargetIndex = GetRaidTargetIndex
+local IsInInstance = IsInInstance
 local UnitShouldDisplaySpellTargetName, UnitSpellTargetName = UnitShouldDisplaySpellTargetName, UnitSpellTargetName
 local setBar, secret = D.setBar, C.secret
 
@@ -249,9 +250,46 @@ local function fromBoolean(frame, flag, whenTrue, whenFalse)
     return true
 end
 
+-- Counters for the probe (P-38), plain integers per session: how the target of a plate was decided, inside an instance
+-- and outside. plate = the client named the plate of the target; plain / secret = the fallback through UnitIsUnit.
+local TARGET_STATS = { plateWorld = 0, plainWorld = 0, secretWorld = 0, plateInstance = 0, plainInstance = 0,
+    secretInstance = 0 }
+NP.targetStats = TARGET_STATS
+
+local function count(kind)
+    local inInstance = C.guard("plates.instance", IsInInstance)
+    local key = kind .. (inInstance == true and "Instance" or "World")
+    TARGET_STATS[key] = TARGET_STATS[key] + 1
+end
+
+-- The plate frame the client keeps for the target, or nil. In a dungeon UnitIsUnit(plate, "target") is secret and the
+-- target's GUID too, but the client still names the plate of the target (probe P-37.api.plateForTarget "frame" in
+-- dungeon/party/combat); a frame is compared as a plain table.
+local function plateOfTarget()
+    return C_NamePlate.GetNamePlateForUnit("target")
+end
+
+local function targetPlate()
+    local plate = C.guard("plates.targetPlate", plateOfTarget)
+    if secret(plate) or plate == nil then
+        return nil
+    end
+    return plate
+end
+
 -- True, false, or a secret boolean; nil when the comparison is not available (unit tokens that cannot be compared).
-local function isTarget(unit)
-    return C.guard("plates.target", UnitIsUnit, unit, "target")
+-- First the plate the client names for the target; without one (no plate, the preview) UnitIsUnit as before.
+local function isTarget(P)
+    local plate = P.plate and targetPlate()
+    if plate then
+        count("plate")
+        return plate == P.plate
+    end
+    local flag = C.guard("plates.target", UnitIsUnit, P.unit, "target")
+    if flag ~= nil then
+        count(secret(flag) and "secret" or "plain")
+    end
+    return flag
 end
 
 -- Plain flag: ordinary branching. Secret flag: only the boolean-driven setters see it. Without them the highlight
@@ -282,7 +320,7 @@ function NP.UpdateTarget(P)
         end
         return
     end
-    local flag = isTarget(P.unit)
+    local flag = isTarget(P)
     if secret(flag) then
         if growOn then
             grow(P, false)

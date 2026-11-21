@@ -1375,6 +1375,20 @@ local function ctxHitCounters(r)
     end
 end
 
+-- Group P-38: how the nameplates decided which plate is the target, inside an instance and outside (Update.lua).
+local TARGET_KEYS = { "plateWorld", "plainWorld", "secretWorld", "plateInstance", "plainInstance", "secretInstance" }
+
+local function ctxTargetCounters(r)
+    local NP = ns.NP
+    local stats = NP and NP.targetStats
+    if type(stats) ~= "table" then
+        return r:put("P-38.state", "nomodule")
+    end
+    for i = 1, #TARGET_KEYS do
+        r:put("P-38." .. TARGET_KEYS[i], capped(stats[TARGET_KEYS[i]]))
+    end
+end
+
 local function ctxResetCounters(r)
     local CD = ns.CD
     local stats = CD and CD.Alerts and CD.Alerts.stats
@@ -1524,6 +1538,7 @@ function Checks.NotifyContext(r)
     r:group("P-35", ctxResetCounters)
     r:group("P-36", ctxTracked)
     r:group("P-37", ctxDots)
+    r:group("P-38", ctxTargetCounters)
 end
 
 function Checks.Context(r)
