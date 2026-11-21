@@ -505,10 +505,83 @@ function DB.Validate()
     DB.profile = build(profiles[DEFAULT_PROFILE])
 end
 
+-- A non-empty string from an API that may be missing, raise or return "" (Forever hotfix: realm names are empty).
+local function plainString(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(fn, ...)
+    if ok and type(value) == "string" and value ~= "" then
+        return value
+    end
+    return nil
+end
+
+local function realmName()
+    return plainString(GetNormalizedRealmName) or plainString(GetRealmName)
+end
+
+-- The key of the saved record. With a realm it is "Name-Realm" as always. While the game gives no realm, the key last used
+-- by this character (by its GUID) is kept; otherwise the single saved key of that name; otherwise the full name without a realm.
 local function charKey()
-    local name = UnitName("player") or "Unknown"
-    local realm = GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName() or "Unknown"
-    return name .. "-" .. realm
+    local name = plainString(UnitName, "player") or "Unknown"
+    local full = plainString(GetUnitName, "player", true) or name
+    local guid = plainString(UnitGUID, "player")
+    local db = ZenialUIDB
+    local keys = type(db.global.charKeys) == "table" and db.global.charKeys or {}
+    local realm = realmName()
+    if realm then
+        local key = name .. "-" .. realm
+        if guid then
+            keys[guid] = key
+            db.global.charKeys = keys
+        end
+        return key
+    end
+    local remembered = guid and keys[guid]
+    if type(remembered) == "string" and remembered ~= "" then
+        return remembered
+    end
+    -- ZENIAL Community keeps the realm of each character (by full name) from before the realm names went blank.
+    -- Its answer counts only for this very character (same GUID). If it knows the character without a realm, the
+    -- character is new: keys hold only the first name, so a name search could hand it another character's record.
+    local known, communityRealm = false, nil
+    local okCommunity = pcall(function()
+        local me = type(ZenialCommunity) == "table" and ZenialCommunity.me
+        if type(me) == "table" and guid and me.guid == guid and type(me.realm) == "string" then
+            known = true
+            if me.realm ~= "" then
+                communityRealm = me.realm
+            end
+        end
+    end)
+    if okCommunity and communityRealm then
+        local key = name .. "-" .. (communityRealm:gsub("%s", ""))
+        if guid then
+            keys[guid] = key
+            db.global.charKeys = keys
+        end
+        return key
+    end
+    local found, count, firstName = nil, 0, false
+    for _, prefix in ipairs(known and {} or { full .. "-", name .. "-" }) do
+        for key in pairs(db.chars) do
+            if string.sub(key, 1, #prefix) == prefix and #key > #prefix then
+                found, count = key, count + 1
+            end
+        end
+        if count > 0 then
+            firstName = prefix == name .. "-"
+            break
+        end
+    end
+    local key = count == 1 and found or full
+    -- A match by first name alone is a guess: use it for this session but never remember it for the GUID.
+    if guid and not (count == 1 and firstName) then
+        keys[guid] = key
+        db.global.charKeys = keys
+    end
+    return key
 end
 
 local function activate(name)
