@@ -89,13 +89,13 @@ function AB.ShortKey(key)
     return mods .. base
 end
 
-local function command(b)
+function AB.BindingCommand(b)
     local spec = b.zuiBar.spec -- the pet and stance bars carry their own binding prefix
     return (spec and spec.binding or AB.BARS[b.zuiBar.n].binding) .. b.zuiIndex
 end
 
 local function firstKey(b)
-    local key = C.guard("actionbars.binding", GetBindingKey, command(b))
+    local key = C.guard("actionbars.binding", GetBindingKey, AB.BindingCommand(b))
     if not key then
         key = C.guard("actionbars.binding", GetBindingKey, "CLICK " .. b:GetName() .. ":LeftButton")
     end
@@ -126,7 +126,7 @@ local function setBindings(bar, header)
     local count = bar.count or 0
     for i = 1, count do
         local b = bar.buttons[i]
-        local keys = { GetBindingKey(command(b)) }
+        local keys = { GetBindingKey(AB.BindingCommand(b)) }
         for j = 1, #keys do
             SetOverrideBindingClick(header, false, keys[j], b:GetName(), "LeftButton")
         end

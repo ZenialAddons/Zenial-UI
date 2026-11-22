@@ -5,6 +5,7 @@ local ADDON, ns = ...
 
 local C, E, L, Print = ns.C, ns.E, ns.L, ns.Print
 local Checks = ns.ProbeChecks
+local Startup = ns.ProbeStartup
 local counters = Checks.counters
 
 local Probe = {}
@@ -14,6 +15,7 @@ local VERSION = 1
 local MAX_CONTEXTS = 16
 local COMBAT_DELAY = 2
 local REST_DELAY = 1
+local STARTUP_DELAY = 2
 local OWNER = "probe"
 
 local type, pairs, pcall = type, pairs, pcall
@@ -21,6 +23,7 @@ local lower, match, format, sub = string.lower, string.match, string.format, str
 
 local doneKeys = {} -- contexts already probed automatically in this session
 local pendingCombat, pendingRest = false, false
+local startupRun
 local frame, notifyFrame, castFrame
 local keyDirty, cachedKey = true, nil
 
@@ -83,6 +86,20 @@ local function contextKey()
     return situation .. "/" .. kind .. "/" .. (C.inCombat() and "combat" or "rest")
 end
 
+local function startupSample()
+    local ok, sample = pcall(Startup.Sample)
+    sample = ok and sample or { error = true }
+    sample.time = now()
+    return sample
+end
+
+local function startupStore(p)
+    if type(p.startup) ~= "table" then
+        p.startup = {}
+    end
+    return p.startup
+end
+
 -- Returns the number of checks run and failed.
 function Probe.RunStatic()
     local p = store()
@@ -117,7 +134,10 @@ function Probe.RunContext(key)
     if not p then
         return 0, 0
     end
-    key = key or contextKey()
+    if not key then
+        startupStore(p).manual = startupSample()
+        key = contextKey()
+    end
     local run = Checks.NewRun()
     run.key = key
     Checks.Context(run)
@@ -136,8 +156,10 @@ function Probe.Clear()
     local p = store()
     if p then
         p.static = nil
+        p.startup = nil
         p.contexts = {}
     end
+    startupRun = nil
     for key in pairs(doneKeys) do
         doneKeys[key] = nil
     end
@@ -218,6 +240,31 @@ local function delay(seconds, fn)
     if C_Timer and C_Timer.After then
         C_Timer.After(seconds, fn)
     end
+end
+
+local function onStartupWorld(_, initial, reload)
+    E.Off("PLAYER_ENTERING_WORLD", onStartupWorld)
+    local run = startupRun
+    local p = run and store()
+    if not p then
+        return
+    end
+    local kind = C.plain(reload) == true and "reload" or C.plain(initial) == true and "login" or "world"
+    startupStore(p)[kind] = run
+    run.entering = startupSample()
+    -- The probe registers before the modules, which enqueue their own refresh for the next frame.
+    E.NextFrame("probeStartupWorld", function()
+        E.NextFrame("probeStartupWorld", function()
+            if startupRun == run then
+                run.world = startupSample()
+                delay(STARTUP_DELAY, function()
+                    if startupRun == run then
+                        run.settled = startupSample()
+                    end
+                end)
+            end
+        end)
+    end)
 end
 
 local function onCombatStart()
@@ -385,6 +432,7 @@ end
 local function stop()
     dotHook(false)
     E.OffAll(OWNER)
+    startupRun = nil
     if frame then
         frame:UnregisterAllEvents()
     end
@@ -416,6 +464,8 @@ end
 
 E.On("PLAYER_LOGIN", function()
     if autoOn() then
+        startupRun = { login = startupSample() }
+        E.On("PLAYER_ENTERING_WORLD", onStartupWorld, OWNER)
         start()
     end
 end, "probeBoot")

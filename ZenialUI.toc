@@ -23,6 +23,7 @@ Core\Visibility.lua
 Core\Serialize.lua
 Core\ProbeChecks.lua
 Core\ProbeContext.lua
+Core\ProbeStartup.lua
 Core\Probe.lua
 
 # Design
