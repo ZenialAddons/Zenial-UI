@@ -24,12 +24,13 @@ local function finite(v)
     return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
--- Only a colour is a table value, so only its four channels are copied: a table that points back to itself cannot loop.
+-- Only a colour is a table value (an array of 3 or 4 numbers, as everywhere in the addon), so only its entries are copied: a
+-- table that points back to itself cannot loop.
 local function copy(v)
     if type(v) ~= "table" then
         return v
     end
-    return { r = v.r, g = v.g, b = v.b, a = v.a }
+    return { v[1], v[2], v[3], v[4] }
 end
 
 local function inValues(def, value)
@@ -44,7 +45,7 @@ local function inValues(def, value)
     return false
 end
 
--- One option value against its schema entry. A colour is a table { r, g, b, a } of numbers 0..1, a is optional.
+-- One option value against its schema entry. A colour is an array { r, g, b } or { r, g, b, a } of numbers 0..1.
 local function valid(def, value)
     local kind = def.type
     if kind == "boolean" then
@@ -55,16 +56,17 @@ local function valid(def, value)
     elseif kind == "string" then
         return type(value) == "string" and inValues(def, value)
     elseif kind == "color" then
-        if type(value) ~= "table" then
+        local n = type(value) == "table" and #value or 0
+        if n < 3 or n > 4 then
             return false
         end
-        for _, channel in ipairs({ "r", "g", "b" }) do
-            local c = value[channel]
+        for i = 1, n do
+            local c = value[i]
             if not finite(c) or c < 0 or c > 1 then
                 return false
             end
         end
-        return value.a == nil or (finite(value.a) and value.a >= 0 and value.a <= 1)
+        return true
     end
     return false
 end
