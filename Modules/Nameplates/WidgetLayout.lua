@@ -185,16 +185,22 @@ local function compileInst(inst, id, spec, kind, ids, err, registry)
             if r ~= nil and type(r) ~= "table" then
                 err("shape", "reserve." .. box)
             elseif r ~= nil then
-                local filled, bad = {}, false
+                local filled, bad, shaped = {}, false, false
                 for _, side in ipairs(SIDES) do
                     local v = r[side]
                     if v == nil then
+                        v = 0
+                    elseif type(v) ~= "number" then
+                        shaped = true
                         v = 0
                     elseif not finite(v) or v < 0 or v > LIMIT then
                         bad = true
                         v = 0
                     end
                     filled[side] = v
+                end
+                if shaped then
+                    err("shape", "reserve." .. box)
                 end
                 if bad then
                     err("range", "reserve." .. box)
@@ -276,6 +282,22 @@ function Layout.Compile(design, env)
     end
     local list = design.widgets
     if type(list) ~= "table" then
+        add("shape", nil, "widgets")
+        return nil, errors
+    end
+    -- the list must be a clean sequence 1..n: a hole or a stray key would drop widgets silently or break the later passes
+    local n, top, clean = 0, 0, true
+    for key in pairs(list) do
+        if type(key) ~= "number" or key < 1 or key % 1 ~= 0 then
+            clean = false
+        else
+            n = n + 1
+            if key > top then
+                top = key
+            end
+        end
+    end
+    if not clean or n ~= top then
         add("shape", nil, "widgets")
         return nil, errors
     end

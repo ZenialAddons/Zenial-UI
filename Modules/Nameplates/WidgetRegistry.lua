@@ -24,15 +24,12 @@ local function finite(v)
     return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
+-- Only a colour is a table value, so only its four channels are copied: a table that points back to itself cannot loop.
 local function copy(v)
     if type(v) ~= "table" then
         return v
     end
-    local out = {}
-    for key, value in pairs(v) do
-        out[key] = copy(value)
-    end
-    return out
+    return { r = v.r, g = v.g, b = v.b, a = v.a }
 end
 
 local function inValues(def, value)
@@ -105,6 +102,16 @@ function Widgets.Register(kind, spec)
     for key, def in pairs(spec.schema or {}) do
         if type(def) ~= "table" or not OPTION_TYPES[def.type] then
             error("widget " .. kind .. ": option " .. tostring(key) .. " has no valid type", 2)
+        end
+        if def.values ~= nil then
+            if type(def.values) ~= "table" then
+                error("widget " .. kind .. ": values of option " .. tostring(key) .. " must be a table", 2)
+            end
+        end
+        for _, bound in ipairs({ "min", "max" }) do
+            if def[bound] ~= nil and not finite(def[bound]) then
+                error("widget " .. kind .. ": " .. bound .. " of option " .. tostring(key) .. " must be a number", 2)
+            end
         end
         if def.default ~= nil and not valid(def, def.default) then
             error("widget " .. kind .. ": the default of option " .. tostring(key) .. " is not valid", 2)
