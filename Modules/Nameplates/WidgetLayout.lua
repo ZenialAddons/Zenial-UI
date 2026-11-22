@@ -507,3 +507,31 @@ function Layout.Arrange(plan, metrics)
     end
     return rects, boxes
 end
+
+-- ------------------------------------------------------------------------------------------------------------------ anchor
+
+-- Point pair per zone and alignment: the point of the widget and the point of the plate it hangs on.
+local ZONE_ANCHOR = {
+    above = { start = { "BOTTOMLEFT", "TOPLEFT" }, center = { "BOTTOM", "TOP" }, ["end"] = { "BOTTOMRIGHT", "TOPRIGHT" } },
+    below = { start = { "TOPLEFT", "BOTTOMLEFT" }, center = { "TOP", "BOTTOM" }, ["end"] = { "TOPRIGHT", "BOTTOMRIGHT" } },
+    left = { start = { "BOTTOMRIGHT", "BOTTOMLEFT" }, center = { "RIGHT", "LEFT" }, ["end"] = { "TOPRIGHT", "TOPLEFT" } },
+    right = { start = { "BOTTOMLEFT", "BOTTOMRIGHT" }, center = { "LEFT", "RIGHT" }, ["end"] = { "TOPLEFT", "TOPRIGHT" } },
+}
+
+-- The SetPoint arguments (point, relativePoint, x, y) that put a compiled instance at its rect, always relative to the plate,
+-- so a stored design and the legacy design are placed by the same rule. No table is allocated.
+function Layout.Anchor(inst, rect, metrics)
+    local point, relativePoint
+    local pl = inst.placement
+    if pl.mode == "zone" then
+        local pair = ZONE_ANCHOR[pl.zone][pl.align]
+        point, relativePoint = pair[1], pair[2]
+    elseif inst.relativeTo == "plate" then
+        point, relativePoint = inst.point, inst.relativePoint
+    else
+        point, relativePoint = inst.point, "BOTTOMLEFT"
+    end
+    local x = rect.x + FX[point] * rect.w - FX[relativePoint] * (metrics.w or 0)
+    local y = rect.y + FY[point] * rect.h - FY[relativePoint] * (metrics.h or 0)
+    return point, relativePoint, x, y
+end
