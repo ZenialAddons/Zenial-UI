@@ -1,0 +1,172 @@
+local ADDON, ns = ...
+
+local NP = ns.NP
+
+local type, pairs, ipairs, error, tostring = type, pairs, ipairs, error, tostring
+local sort = table.sort
+
+-- Registry of the widget kinds a nameplate design can be built from. A kind is a spec table: a title, how often it may appear
+-- in one design, the values an instance leaves open, the typed options and the lifecycle functions that put it on a plate.
+-- The registry only stores and checks; the layout engine reads it through Get and the plate code calls the lifecycle.
+--   NP.Widgets.Register(kind, spec)           error() on a duplicate kind or a malformed spec (a programming error)
+--   NP.Widgets.Get(kind)                      the spec or nil
+--   NP.Widgets.Kinds()                        sorted array of the kind names
+--   NP.Widgets.Normalize(kind, options)       a copy with only schema keys and valid values (the rest gets the default)
+--   NP.Widgets.CheckOptions(kind, options)    ok, errors: unknown keys and bad values, nothing is changed
+local Widgets = {}
+NP.Widgets = Widgets
+
+local specs = {}
+
+local OPTION_TYPES = { boolean = true, number = true, string = true, color = true }
+
+local function finite(v)
+    return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function copy(v)
+    if type(v) ~= "table" then
+        return v
+    end
+    local out = {}
+    for key, value in pairs(v) do
+        out[key] = copy(value)
+    end
+    return out
+end
+
+local function inValues(def, value)
+    if def.values == nil then
+        return true
+    end
+    for _, allowed in ipairs(def.values) do
+        if allowed == value then
+            return true
+        end
+    end
+    return false
+end
+
+-- One option value against its schema entry. A colour is a table { r, g, b, a } of numbers 0..1, a is optional.
+local function valid(def, value)
+    local kind = def.type
+    if kind == "boolean" then
+        return type(value) == "boolean"
+    elseif kind == "number" then
+        return finite(value) and (def.min == nil or value >= def.min) and (def.max == nil or value <= def.max)
+            and inValues(def, value)
+    elseif kind == "string" then
+        return type(value) == "string" and inValues(def, value)
+    elseif kind == "color" then
+        if type(value) ~= "table" then
+            return false
+        end
+        for _, channel in ipairs({ "r", "g", "b" }) do
+            local c = value[channel]
+            if not finite(c) or c < 0 or c > 1 then
+                return false
+            end
+        end
+        return value.a == nil or (finite(value.a) and value.a >= 0 and value.a <= 1)
+    end
+    return false
+end
+
+local function sortedKeys(t)
+    local keys = {}
+    for key in pairs(t) do
+        keys[#keys + 1] = key
+    end
+    sort(keys, function(a, b)
+        return tostring(a) < tostring(b)
+    end)
+    return keys
+end
+
+function Widgets.Register(kind, spec)
+    if type(kind) ~= "string" or not kind:match("^[%a][%w]*$") then
+        error("widget kind must match ^[%a][%w]*$: " .. tostring(kind), 2)
+    end
+    if specs[kind] then
+        error("widget kind registered twice: " .. kind, 2)
+    end
+    if type(spec) ~= "table" then
+        error("widget spec of " .. kind .. " must be a table", 2)
+    end
+    local max = spec.max
+    if max ~= nil and (not finite(max) or max < 1 or max % 1 ~= 0) then
+        error("widget " .. kind .. ": max must be an integer >= 1", 2)
+    end
+    for _, field in ipairs({ "defaults", "schema" }) do
+        if spec[field] ~= nil and type(spec[field]) ~= "table" then
+            error("widget " .. kind .. ": " .. field .. " must be a table", 2)
+        end
+    end
+    for key, def in pairs(spec.schema or {}) do
+        if type(def) ~= "table" or not OPTION_TYPES[def.type] then
+            error("widget " .. kind .. ": option " .. tostring(key) .. " has no valid type", 2)
+        end
+        if def.default ~= nil and not valid(def, def.default) then
+            error("widget " .. kind .. ": the default of option " .. tostring(key) .. " is not valid", 2)
+        end
+    end
+    -- shallow copy: the caller's table is not kept, and max is always set
+    local stored = {}
+    for key, value in pairs(spec) do
+        stored[key] = value
+    end
+    stored.max = max or 1
+    specs[kind] = stored
+end
+
+function Widgets.Get(kind)
+    return specs[kind]
+end
+
+function Widgets.Kinds()
+    return sortedKeys(specs)
+end
+
+function Widgets.Normalize(kind, options)
+    local out = {}
+    local spec = specs[kind]
+    if not spec then
+        return out
+    end
+    local given = type(options) == "table" and options or {}
+    for key, def in pairs(spec.schema or {}) do
+        local value = given[key]
+        if value ~= nil and valid(def, value) then
+            out[key] = copy(value)
+        else
+            out[key] = copy(def.default)
+        end
+    end
+    return out
+end
+
+function Widgets.CheckOptions(kind, options)
+    local spec = specs[kind]
+    local errors = {}
+    if not spec then
+        errors[1] = { code = "kind", field = nil }
+        return false, errors
+    end
+    if options == nil then
+        return true, errors
+    end
+    if type(options) ~= "table" then
+        errors[1] = { code = "shape", field = nil }
+        return false, errors
+    end
+    local schema = spec.schema or {}
+    for _, key in ipairs(sortedKeys(options)) do
+        local def = schema[key]
+        if def == nil then
+            errors[#errors + 1] = { code = "unknown", field = key }
+        elseif not valid(def, options[key]) then
+            errors[#errors + 1] = { code = "value", field = key }
+        end
+    end
+    return #errors == 0, errors
+end

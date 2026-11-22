@@ -159,6 +159,8 @@ Modules\ClassBar\Pages.lua
 Modules\ClassBar\PagePreview.lua
 Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
+Modules\Nameplates\WidgetRegistry.lua
+Modules\Nameplates\WidgetLayout.lua
 Modules\Nameplates\Frame.lua
 Modules\Nameplates\Update.lua
 Modules\Nameplates\Dots.lua
