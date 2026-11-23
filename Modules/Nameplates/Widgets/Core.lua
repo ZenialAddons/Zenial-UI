@@ -406,8 +406,23 @@ Widgets.Register("targetArrows", {
     },
     capabilities = { "secretSafe" },
     events = { "PLAYER_TARGET_CHANGED" },
-    Acquire = function(P, inst)
-        local arrow = inst.options.side == "left" and P.arrowL or P.arrowR
+    Acquire = function(P, inst, metrics)
+        local left = inst.options.side == "left"
+        local arrow = left and P.arrowL or P.arrowR
+        -- the side the plan holds no shown arrow for shows nothing of an earlier design on a reused frame
+        local other = left and "right" or "left"
+        local keep = false
+        local list = metrics.plan.widgets
+        for i = 1, #list do
+            local o = list[i]
+            if o.kind == "targetArrows" and o.enabled and o.visible and o.options.side == other then
+                keep = true
+                break
+            end
+        end
+        if not keep then
+            (left and P.arrowR or P.arrowL):Hide()
+        end
         local r, g, b = D.color("accent")
         arrow:SetVertexColor(r, g, b)
         arrow:SetShown(inst.options.show)

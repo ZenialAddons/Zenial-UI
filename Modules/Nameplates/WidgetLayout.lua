@@ -442,6 +442,18 @@ function Layout.Arrange(plan, metrics)
     local plate = { x = 0, y = 0, w = W, h = H }
     local cursor = { above = plan.starts.above, below = plan.starts.below, left = plan.starts.left, right = plan.starts.right }
 
+    -- the base `health` instance (the one NP.SetBase takes the size from: the first one, when it is shown) always fills the base
+    -- surface, whatever its placement says; metrics.w / h already are the clamped base size. It never moves a zone cursor.
+    local base
+    for _, inst in ipairs(plan.widgets) do
+        if inst.kind == "health" then
+            if inst.enabled and inst.visible then
+                base = inst
+            end
+            break
+        end
+    end
+
     for _, inst in ipairs(plan.widgets) do
         local size = sizes[inst.id]
         local w = (size and size.w) or inst.width or 0
@@ -449,7 +461,12 @@ function Layout.Arrange(plan, metrics)
         local shown = inst.enabled and inst.visible and not off[inst.id]
         local x, y
         local pl = inst.placement
-        if pl.mode == "zone" then
+        if inst == base then
+            x, y, w, h = 0, 0, W, H
+            if snap then
+                x, y, w, h = snap(x), snap(y), snap(w), snap(h)
+            end
+        elseif pl.mode == "zone" then
             local zone = pl.zone
             local gap = shown and pl.gap or 0
             local c = cursor[zone]

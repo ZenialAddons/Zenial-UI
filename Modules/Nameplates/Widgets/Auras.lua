@@ -210,9 +210,7 @@ function NP.GenericAuraSignature(P, o)
     sig = sig * 3 + (P.detail >= 3 and 2 or (P.detail >= 2 and 1 or 0))
     sig = sig * 2 + (P.hostile and 1 or 0)
     sig = sig * 52 + (P.ccInst and (P.ccSize - 14) + 1 or 0)
-    -- the base size of the plate (the display's default row width and its stack follow it)
-    local baseW, baseH = NP.BaseSize(P)
-    sig = (sig * 1001 + baseW) * 1001 + baseH
+    -- (the base size of the plate is not part of it: the spec above reads none; with rowWidth 0 the rows follow perRow, not the bar)
     local expiry = ns.Auras.ExpiryMode()
     return -(sig * 3 + (expiry == "top" and 2 or (expiry == "off" and 0 or 1)))
 end

@@ -59,7 +59,6 @@ local function create(P, W)
     local w = W.New(P, P.bar, { place = "right", kind = "plate", iconLevel = P:GetFrameLevel() + 16,
         numKey = "plateNumber", shiftX = P.dotShift })
     if w then
-        local db = NP.M.db
         W.Size(w, NP.BaseSize(P))
         place(P, w)
         W.Style(w)
