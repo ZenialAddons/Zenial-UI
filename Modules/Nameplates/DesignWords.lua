@@ -1,0 +1,330 @@
+local ADDON, ns = ...
+
+local L, NP = ns.L, ns.NP
+
+local type, ipairs, pairs = type, ipairs, pairs
+
+-- The words of the visual designer: a name for every part (kind), a label for every setting (option) of every part, a label for
+-- every value a setting can take, and a sentence for every problem key of the draft. German and English through L, at the time of
+-- the call. The registry only knows the kind titles; the labels of the settings are written here, in the words of the flat
+-- settings page (Pages.lua) where a setting means the same thing there.
+--   NP.DesignWords.Kind(kind)              the registry's title
+--   NP.DesignWords.Option(kind, key)       the label of a setting, nil for a key the kind does not have
+--   NP.DesignWords.Value(kind, key, value) the label of one value of a setting with a fixed list of values, nil otherwise
+--   NP.DesignWords.Hidden(kind, key)       true for the settings the legacy design sets for itself (nothing a player would choose)
+--   NP.DesignWords.Problem(key)            the sentence for a problem key of NP.Draft
+--   NP.DesignWords.Field(name)             a field of every part (width, height, x, y, gap, offset, align, priority, enabled, visible,
+--                                          placement, zone, relativeTo, point, relativePoint, name, start, plate)
+--   NP.DesignWords.Zone(zone) / Align(align) / Point(point) / Mode(mode)   the words of the placement values
+local Words = {}
+NP.DesignWords = Words
+
+local function say(pair)
+    return pair and L(pair[1], pair[2]) or nil
+end
+
+local function p(de, en)
+    return { de, en }
+end
+
+-- Kinds ------------------------------------------------------------------------------------------------------------------------
+
+function Words.Kind(kind)
+    local spec = type(kind) == "string" and NP.Widgets.Get(kind) or nil
+    return spec and spec.title or nil
+end
+
+-- Settings ---------------------------------------------------------------------------------------------------------------------
+
+local FONT_SIZE = p("Schriftgröße", "Font size")
+local FONT = p("Schriftgröße", "Font size")
+local ALIGNMENT = p("Ausrichtung", "Alignment")
+local ICON_SIZE = p("Symbolgröße", "Icon size")
+local OWN_LOOK = p("Wie bei den allgemeinen Einstellungen", "As in the general settings")
+
+local OPTIONS = {
+    name = {
+        show = p("Name anzeigen", "Show name"),
+        font = FONT,
+        colorMode = p("Farbe", "Colour"),
+        justify = ALIGNMENT,
+        shorten = p("Lange Namen kürzen", "Shorten long names"),
+        badge = p("Größe des Symbols vor dem Namen", "Size of the icon before the name"),
+        legacy = OWN_LOOK,
+        row = p("Platz des Namens", "Position of the name"),
+        x0 = p("Beginn der Zeile", "Start of the row"),
+        x1 = p("Ende der Zeile", "End of the row"),
+        wide = p("Breiter Name", "Wide name"),
+    },
+    level = {
+        right = p("Stufe rechts vom Namen", "Level right of the name"),
+        justify = ALIGNMENT,
+        font = FONT,
+    },
+    healthText = { format = p("Anzeige", "Display"), justify = ALIGNMENT },
+    targetHighlight = { outline = p("Umrandung", "Outline") },
+    targetArrows = { side = p("Seite", "Side"), show = p("Pfeil anzeigen", "Show arrow") },
+    castbar = {
+        target = p("Ziel des Zaubers", "Cast target"),
+        large = p("Bei Gegnern hervorheben", "Emphasise on enemies"),
+        legacy = OWN_LOOK,
+        icon = p("Symbol", "Icon"),
+        showName = p("Zaubername", "Spell name"),
+        showTime = p("Restzeit", "Time left"),
+    },
+    dotForecast = { place = p("Platz der Zahl", "Position of the number") },
+    threatState = { style = p("Darstellung", "Style"), fontSize = FONT_SIZE },
+    threatValue = { format = p("Anzeige", "Display"), fontSize = FONT_SIZE, justify = ALIGNMENT },
+    tankMarker = { always = p("Auch ohne Tank-Rolle", "Also without the tank role") },
+    targetOfTarget = {
+        fontSize = FONT_SIZE,
+        justify = ALIGNMENT,
+        emphasize = p("Hervorheben, wenn du Ziel bist", "Highlight when you are the target"),
+    },
+    rangeFade = { strength = p("Stärke", "Strength") },
+    powerBar = { text = p("Text", "Text") },
+    absorb = { style = p("Darstellung", "Style") },
+    guildName = { fontSize = FONT_SIZE, justify = ALIGNMENT, brackets = p("In Klammern", "In brackets") },
+    questProgress = { fontSize = FONT_SIZE, justify = ALIGNMENT },
+    statusIcons = { combat = p("Kampfsymbol", "Combat icon"), pvp = p("PvP-Symbol", "PvP icon"), iconSize = ICON_SIZE },
+    -- the eight effect kinds share their settings
+    effect = {
+        style = p("Darstellung", "Style"),
+        color = p("Farbe", "Colour"),
+        thickness = p("Randstärke", "Outline thickness"),
+        threshold = p("Bei Leben unter", "When health below"),
+    },
+}
+
+-- The aura rows: the settings of the generic display, and six groups with the same five settings each.
+local AURA_GROUPS = {
+    own = p("Eigene Schwächungen", "Your debuffs"),
+    all = p("Alle Schwächungen", "All debuffs"),
+    purge = p("Auflösbare Stärkungen", "Purgeable buffs"),
+    steal = p("Stehlbare Stärkungen", "Stealable buffs"),
+    important = p("Wichtige Stärkungen", "Important buffs"),
+    dispel = p("Entfernbare Schwächungen", "Removable debuffs"),
+}
+local AURA_PARTS = {
+    Max = p("Höchstzahl", "Maximum"),
+    Size = p("Symbolgröße", "Icon size"),
+    Sort = p("Sortierung", "Sort order"),
+    SortDirection = p("Sortierrichtung", "Sort direction"),
+    ShowTime = p("Restzeit", "Time left"),
+}
+OPTIONS.auras = {
+    legacy = OWN_LOOK,
+    size = ICON_SIZE,
+    spacing = p("Abstand", "Spacing"),
+    perRow = p("Symbole pro Reihe", "Icons per row"),
+    rowWidth = p("Breite der Reihe", "Row width"),
+    growth = p("Richtung", "Direction"),
+    showStacks = p("Stapelzahl anzeigen", "Show stack counts"),
+    allow = p("Immer anzeigen", "Always show"),
+    block = p("Nie anzeigen", "Never show"),
+    highlight = p("Hervorheben", "Highlight"),
+}
+for key, group in pairs(AURA_GROUPS) do
+    OPTIONS.auras[key] = group
+    for suffix, part in pairs(AURA_PARTS) do
+        OPTIONS.auras[key .. suffix] = p(group[1] .. ": " .. part[1], group[2] .. ": " .. part[2])
+    end
+end
+
+local HIDDEN = {
+    name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
+    castbar = { legacy = true },
+    auras = { legacy = true },
+}
+
+local function optionsOf(kind)
+    if type(kind) ~= "string" then
+        return nil
+    end
+    return OPTIONS[kind] or (kind:find("^effect") and OPTIONS.effect) or nil
+end
+
+function Words.Option(kind, key)
+    local list = optionsOf(kind)
+    return say(list and type(key) == "string" and list[key] or nil)
+end
+
+function Words.Hidden(kind, key)
+    return HIDDEN[kind] ~= nil and HIDDEN[kind][key] == true
+end
+
+-- Values ------------------------------------------------------------------------------------------------------------------------
+
+local SORTS = {
+    Default = p("Standard", "Default"),
+    Expiration = p("Nach Restzeit", "By time left"),
+    ExpirationOnly = p("Nur nach Restzeit", "Only by time left"),
+    Name = p("Nach Name", "By name"),
+    NameOnly = p("Nur nach Name", "Only by name"),
+    BigDefensive = p("Große Schutzzauber zuerst", "Big defensives first"),
+    Unsorted = p("Unsortiert", "Unsorted"),
+}
+local SORT_DIRECTION = { Normal = p("Normal", "Normal"), Reverse = p("Umgekehrt", "Reversed") }
+local LEFT_RIGHT = { left = p("Links", "Left"), right = p("Rechts", "Right") }
+local JUSTIFY = { LEFT = p("Links", "Left"), CENTER = p("Mitte", "Centre"), RIGHT = p("Rechts", "Right") }
+
+-- by "kind.key", else by the key alone
+local VALUES = {
+    font = { tiny = p("Sehr klein", "Tiny"), small = p("Klein", "Small"), label = p("Normal", "Normal"), body = p("Groß", "Large") },
+    colorMode = {
+        default = p("Standard", "Default"),
+        white = p("Weiß", "White"),
+        class = p("Klassenfarbe bei Spielern", "Class colour for players"),
+        reaction = p("Nach Gesinnung", "By reaction"),
+    },
+    justify = JUSTIFY,
+    ["name.row"] = {
+        none = p("Nicht gesetzt", "Not set"),
+        above = p("Über dem Balken", "Above the bar"),
+        below = p("Unter dem Balken", "Below the bar"),
+        inside = p("Im Balken", "Inside the bar"),
+    },
+    ["healthText.format"] = {
+        none = p("Kein Text", "No text"),
+        percent = p("Prozent", "Percent"),
+        current = p("Aktuelles Leben", "Current health"),
+        both = p("Aktuell und Prozent", "Current and percent"),
+        deficit = p("Fehlendes Leben", "Missing health"),
+    },
+    ["threatValue.format"] = { percent = p("Prozent", "Percent"), value = p("Wert", "Value") },
+    ["castbar.icon"] = { left = p("Links", "Left"), right = p("Rechts", "Right"), off = p("Aus", "Off") },
+    ["dotForecast.place"] = {
+        none = p("Keine Zahl", "No number"),
+        right = p("Rechts", "Right"),
+        inside = p("Im Balken", "Inside the bar"),
+        above = p("Darüber", "Above"),
+    },
+    ["auras.growth"] = {
+        RIGHT_DOWN = p("Nach rechts und unten", "Right and down"),
+        LEFT_DOWN = p("Nach links und unten", "Left and down"),
+        RIGHT_UP = p("Nach rechts und oben", "Right and up"),
+        LEFT_UP = p("Nach links und oben", "Left and up"),
+    },
+    ["threatState.style"] = { label = p("Text", "Text"), icon = p("Symbol", "Icon") },
+    ["absorb.style"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
+    style = { outline = p("Rahmen", "Outline"), glow = p("Leuchten", "Glow") }, -- the effect kinds
+    ["powerBar.text"] = { none = p("Kein Text", "No text"), current = p("Aktuell", "Current"), percent = p("Prozent", "Percent") },
+    ["targetArrows.side"] = LEFT_RIGHT,
+}
+
+function Words.Value(kind, key, value)
+    if type(kind) ~= "string" or type(key) ~= "string" or type(value) ~= "string" then
+        return nil
+    end
+    local set = VALUES[kind .. "." .. key] or VALUES[key]
+    if not set and kind == "auras" then
+        if key:find("SortDirection$") then
+            set = SORT_DIRECTION
+        elseif key:find("Sort$") then
+            set = SORTS
+        end
+    end
+    return say(set and set[value] or nil)
+end
+
+-- Fields, placement words ---------------------------------------------------------------------------------------------------------
+
+local FIELDS = {
+    width = p("Breite", "Width"),
+    height = p("Höhe", "Height"),
+    x = p("Verschiebung waagerecht", "Horizontal shift"),
+    y = p("Verschiebung senkrecht", "Vertical shift"),
+    gap = p("Abstand", "Gap"),
+    offset = p("Versatz", "Shift"),
+    align = p("Ausrichtung", "Alignment"),
+    priority = p("Reihenfolge", "Order"),
+    enabled = p("Eingeschaltet", "Enabled"),
+    visible = p("Sichtbar", "Visible"),
+    placement = p("Platz", "Position"),
+    zone = p("Bereich", "Area"),
+    relativeTo = p("Hängt an", "Attached to"),
+    point = p("Punkt", "Point"),
+    relativePoint = p("Punkt am Ziel", "Point on the target"),
+    name = p("Name", "Name"),
+    start = p("Beginn", "Start"),
+    plate = p("Plakette", "Plate"),
+}
+
+function Words.Field(name)
+    return say(type(name) == "string" and FIELDS[name] or nil)
+end
+
+local ZONE = {
+    above = p("Über dem Balken", "Above the bar"),
+    below = p("Unter dem Balken", "Below the bar"),
+    left = p("Links vom Balken", "Left of the bar"),
+    right = p("Rechts vom Balken", "Right of the bar"),
+}
+local ALIGN = { start = p("Anfang", "Start"), center = p("Mitte", "Centre"), ["end"] = p("Ende", "End") }
+local POINT = {
+    TOPLEFT = p("Oben links", "Top left"),
+    TOP = p("Oben Mitte", "Top centre"),
+    TOPRIGHT = p("Oben rechts", "Top right"),
+    LEFT = p("Mitte links", "Middle left"),
+    CENTER = p("Mitte", "Centre"),
+    RIGHT = p("Mitte rechts", "Middle right"),
+    BOTTOMLEFT = p("Unten links", "Bottom left"),
+    BOTTOM = p("Unten Mitte", "Bottom centre"),
+    BOTTOMRIGHT = p("Unten rechts", "Bottom right"),
+}
+local MODE = { zone = p("Im Bereich", "In an area"), fixed = p("Frei", "Free") }
+
+function Words.Zone(zone)
+    return say(type(zone) == "string" and ZONE[zone] or nil)
+end
+
+function Words.Align(align)
+    return say(type(align) == "string" and ALIGN[align] or nil)
+end
+
+function Words.Point(point)
+    return say(type(point) == "string" and POINT[point] or nil)
+end
+
+function Words.Mode(mode)
+    return say(type(mode) == "string" and MODE[mode] or nil)
+end
+
+-- Problems -----------------------------------------------------------------------------------------------------------------------
+
+local PROBLEMS = {
+    part = p("Dieses Teil gibt es nicht.", "There is no such part."),
+    value = p("Dieser Wert ist nicht erlaubt.", "This value is not allowed."),
+    unknown = p("Diese Einstellung gibt es bei dem Teil nicht.", "The part has no such setting."),
+    base = p("Der Lebensbalken bleibt immer an seinem Platz.", "The health bar always stays in place."),
+    content = p("Die Größe richtet sich nach dem Inhalt.", "The size follows the content."),
+    single = p("Dieses Teil gibt es nur einmal.", "There is only one of this part."),
+    placement = p("Das Teil steht nicht in einem Bereich.", "The part does not stand in an area."),
+    broken = p("Das Design ist gerade fehlerhaft.", "The design has an error right now."),
+    name = p("Der Name ist leer oder zu lang.", "The name is empty or too long."),
+    design = p("Das ist kein Design.", "This is not a design."),
+    large = p("Das Design ist zu groß.", "The design is too large."),
+    invalid = p("Das Design ist beschädigt.", "The design is damaged."),
+    shape = p("Eine Angabe hat die falsche Form.", "A value has the wrong form."),
+    range = p("Ein Wert liegt außerhalb des erlaubten Bereichs.", "A value is outside its allowed range."),
+    id = p("Ein Teil hat einen ungültigen oder doppelten Namen.", "A part has an invalid or repeated name."),
+    kind = p("Diese Version kennt dieses Teil nicht.", "This version does not know this part."),
+    count = p("Es gibt zu viele Teile oder ein Teil zu oft.", "There are too many parts, or a part too often."),
+    zone = p("Ein Teil steht in einem unbekannten Bereich.", "A part is in an unknown area."),
+    point = p("Ein Punkt zum Anhängen ist ungültig.", "A point to attach to is not valid."),
+    self = p("Ein Teil kann nicht an sich selbst hängen.", "A part cannot hang on itself."),
+    target = p("Das Teil, an dem es hängt, gibt es nicht.", "The part it hangs on does not exist."),
+    cycle = p("Die Teile hängen im Kreis aneinander.", "The parts hang on each other in a circle."),
+    options = p("Eine Einstellung eines Teils ist ungültig.", "A setting of a part is not valid."),
+}
+
+function Words.Problem(key)
+    return say(type(key) == "string" and PROBLEMS[key] or nil)
+end
+
+-- The keys the draft can answer (for the test that checks every one has words).
+Words.PROBLEM_KEYS = {}
+for key in pairs(PROBLEMS) do
+    Words.PROBLEM_KEYS[#Words.PROBLEM_KEYS + 1] = key
+end
+table.sort(Words.PROBLEM_KEYS)

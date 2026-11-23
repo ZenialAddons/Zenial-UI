@@ -155,6 +155,7 @@ local function reduceDesign(design)
     end
     return reduced
 end
+NP.ReduceDesign = reduceDesign -- the same check for the designer: does the book keep this design whole? (reduced | nil, "invalid" | "large")
 
 local function read(text)
     if type(text) ~= "string" then
