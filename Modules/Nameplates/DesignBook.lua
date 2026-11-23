@@ -1,0 +1,296 @@
+local ADDON, ns = ...
+
+local C, NP = ns.C, ns.NP
+
+local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
+local sort = table.sort
+local huge = math.huge
+
+-- The design book: the complete nameplate designs a profile holds, stored below modules.nameplates.designBook. Until a user makes
+-- one every profile resolves to the built-in design "legacy" (Legacy.lua), which is computed live from the flat settings, so the
+-- settings pages and the role / situation overlays keep working and nothing a player sees changes.
+--   NP.ValidateBook(v)   the validator of the open path: runs on load, on import and on every write
+--   NP.Book()            the book of the active profile
+--   NP.ActiveDesign(v)   the design a plate view is styled with, where it comes from, and why a named design was not used
+-- A design that does not compile stays in the book on purpose: a later editor can show the problem and repair it. Only what is
+-- not a design at all (no valid id, no widget list) is dropped on the way in.
+
+NP.BOOK_SCHEMA = 1
+
+local MAX_DESIGNS = 40
+local MAX_WIDGETS = 64
+local MAX_RULES = 64
+local MAX_STRING = 200
+local MAX_NAME = 60
+local DESIGN = { depth = 8, values = 4000 }
+local RULE = { depth = 6, values = 400 }
+
+-- Validation ---------------------------------------------------------------------------------------------------------------
+
+local function validId(id)
+    return type(id) == "string" and #id >= 1 and #id <= 40 and id:match("^[%w_]+$") ~= nil
+end
+
+-- The keys a stored table may have, in a fixed order (integers ascending, then strings): what an overflow removes does not
+-- depend on the order `pairs` happens to give.
+local function orderedKeys(t)
+    local ints, strs = {}, {}
+    for key in pairs(t) do
+        local kind = type(key)
+        if kind == "string" then
+            strs[#strs + 1] = key
+        elseif kind == "number" and key % 1 == 0 then
+            ints[#ints + 1] = key
+        end
+    end
+    sort(ints)
+    sort(strs)
+    for i = 1, #strs do
+        ints[#ints + 1] = strs[i]
+    end
+    return ints
+end
+
+-- A copy that holds plain data only: strings (cut when `cut`), finite numbers, booleans and tables with string or integer keys.
+-- `state.left` counts the values still allowed (every stored value counts, tables too); a table deeper than `state.depth` is
+-- removed with everything below it, which also ends a table that holds itself. Returns nil for what does not survive.
+local function reduce(value, level, state)
+    local kind = type(value)
+    if state.left <= 0 then
+        return nil
+    end
+    if kind == "string" then
+        state.left = state.left - 1
+        if state.cut and #value > MAX_STRING then
+            return value:sub(1, MAX_STRING)
+        end
+        return value
+    elseif kind == "number" then
+        if value ~= value or value == huge or value == -huge then
+            return nil
+        end
+        state.left = state.left - 1
+        return value
+    elseif kind == "boolean" then
+        state.left = state.left - 1
+        return value
+    elseif kind == "table" then
+        if level > state.depth then
+            return nil
+        end
+        state.left = state.left - 1
+        local out = {}
+        local keys = orderedKeys(value)
+        for i = 1, #keys do
+            local sub = reduce(value[keys[i]], level + 1, state)
+            if sub ~= nil then
+                out[keys[i]] = sub
+            end
+        end
+        return out
+    end
+    return nil
+end
+
+-- The design table is level 1, its widgets list level 2, a widget level 3.
+local FIXED = { id = true, name = true, revision = true, schemaVersion = true, widgets = true }
+
+local function cleanDesign(key, design)
+    if type(key) ~= "string" or type(design) ~= "table" then
+        return nil
+    end
+    local id, widgets = design.id, design.widgets
+    if not validId(id) or id ~= key or id == "legacy" or type(widgets) ~= "table" then
+        return nil
+    end
+    local count = 0
+    for _ in pairs(widgets) do
+        count = count + 1
+    end
+    if count > MAX_WIDGETS then
+        return nil
+    end
+    for i = 1, count do
+        if type(widgets[i]) ~= "table" then
+            return nil
+        end
+    end
+    local state = { left = DESIGN.values - 1, depth = DESIGN.depth, cut = true }
+    local out = {}
+    local keys = orderedKeys(design)
+    for i = 1, #keys do
+        if not FIXED[keys[i]] then
+            local sub = reduce(design[keys[i]], 2, state)
+            if sub ~= nil then
+                out[keys[i]] = sub
+            end
+        end
+    end
+    local list = {}
+    for i = 1, count do
+        local sub = reduce(widgets[i], 3, state)
+        if sub ~= nil then
+            list[#list + 1] = sub
+        end
+    end
+    local name, revision, version = design.name, design.revision, design.schemaVersion
+    out.id = id
+    out.name = type(name) == "string" and name:sub(1, MAX_NAME) or id
+    out.revision = (type(revision) == "number" and revision >= 1 and revision < huge and revision % 1 == 0) and revision or 1
+    out.schemaVersion = (type(version) == "number" and version == version and version > -huge and version < huge) and version or 1
+    out.widgets = list
+    return out
+end
+
+local function cleanBook(value)
+    local version = value.schemaVersion
+    if type(version) == "number" and version > NP.BOOK_SCHEMA and version < huge then
+        -- written by a newer version: kept as it came (only what is not plain data goes) and ignored at run time
+        return reduce(value, 1, { left = 100000, depth = 50, cut = false }) or {}
+    end
+    local designs, count = {}, 0
+    local given = value.designs
+    if type(given) == "table" then
+        local keys = orderedKeys(given)
+        for i = 1, #keys do
+            if count >= MAX_DESIGNS then
+                break
+            end
+            local design = cleanDesign(keys[i], given[keys[i]])
+            if design then
+                designs[keys[i]] = design
+                count = count + 1
+            end
+        end
+    end
+    local rules
+    if type(value.rules) == "table" then
+        local list = {}
+        local keys = orderedKeys(value.rules)
+        for i = 1, #keys do
+            local rule = value.rules[keys[i]]
+            if type(keys[i]) == "number" and type(rule) == "table" and #list < MAX_RULES then
+                local sub = reduce(rule, 1, { left = RULE.values, depth = RULE.depth, cut = true })
+                if sub ~= nil then
+                    list[#list + 1] = sub
+                end
+            end
+        end
+        rules = list
+    end
+    local fallback = value.fallback
+    if type(fallback) ~= "string" or designs[fallback] == nil then
+        fallback = "legacy"
+    end
+    local override = value.manualOverride
+    if type(override) ~= "string" or designs[override] == nil then
+        override = nil
+    end
+    if count == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy" then
+        return {} -- nothing but the defaults: stored as nothing
+    end
+    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, manualOverride = override }
+    if count > 0 then
+        book.designs = designs
+    end
+    if rules and #rules > 0 then
+        book.rules = rules
+    end
+    return book
+end
+
+-- Never raises and never returns anything but plain data. It builds new tables, so what the caller handed in stays as it was.
+function NP.ValidateBook(value)
+    if type(value) ~= "table" then
+        return {}
+    end
+    local ok, book = pcall(cleanBook, value)
+    if ok and type(book) == "table" then
+        return book
+    end
+    return {}
+end
+
+ns.DB.RegisterOpen("modules.nameplates.designBook", NP.ValidateBook)
+
+-- Resolution ---------------------------------------------------------------------------------------------------------------
+
+local EMPTY = {}
+
+function NP.Book()
+    local db = NP.M and NP.M.db
+    local book = db and db.designBook
+    return type(book) == "table" and book or EMPTY
+end
+
+-- A stored design is compiled once: the entry is valid while the stored table is the same table and has the same revision (every
+-- write to the profile hands out new tables).
+local compiled = {}
+local logged = {}
+
+local function entryOf(design)
+    local entry = compiled[design.id]
+    if entry and entry.design == design and entry.revision == design.revision then
+        return entry
+    end
+    local plan, errors = NP.Layout.Compile(design)
+    entry = { design = design, revision = design.revision, plan = plan, errors = errors }
+    if plan then
+        local kinds = {}
+        for _, inst in ipairs(plan.widgets) do
+            kinds[inst.kind] = true
+        end
+        entry.kinds = kinds
+    end
+    compiled[design.id] = entry
+    return entry
+end
+
+local function note(id, revision, errors)
+    local key = id .. "@" .. tostring(revision)
+    if logged[key] then
+        return
+    end
+    logged[key] = true
+    local first = errors and errors[1]
+    C.LogFailure("plates.design", "design " .. id .. " does not compile: " .. (first and (tostring(first.code) .. " "
+        .. tostring(first.widget) .. " " .. tostring(first.field)) or "?"))
+end
+
+-- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the view uses legacy. Name-only
+-- plates and the example plate of the settings page always use legacy; so does a book of a newer version.
+function NP.ResolveStored(view)
+    if view.mode ~= "bar" or view.preview then
+        return nil, "legacy"
+    end
+    local book = NP.Book()
+    local version = book.schemaVersion
+    local designs = book.designs
+    local problem
+    if designs and not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
+        local candidates = { { book.manualOverride, "override" }, { book.fallback, "fallback" } }
+        for i = 1, 2 do
+            local id = candidates[i][1]
+            local design = type(id) == "string" and id ~= "legacy" and designs[id] or nil
+            if design then
+                local entry = entryOf(design)
+                if entry.plan then
+                    NP.designProblem = problem
+                    return entry, candidates[i][2], problem
+                end
+                note(design.id, design.revision, entry.errors)
+                problem = problem or { id = design.id, errors = entry.errors }
+            end
+        end
+    end
+    NP.designProblem = problem
+    return nil, "legacy", problem
+end
+
+function NP.ActiveDesign(view)
+    local entry, source, problem = NP.ResolveStored(view)
+    if entry then
+        return entry.design, source, problem
+    end
+    return NP.LegacyDesign(view), "legacy", problem
+end

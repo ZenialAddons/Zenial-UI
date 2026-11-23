@@ -502,6 +502,7 @@ local kindList
 local function acquire(P, plan, metrics)
     local handles, off = P.handles, metrics.off
     local widgets = plan.widgets
+    local detail = P.detail
     local cast, auras = false, false
     for id in pairs(off) do
         off[id] = nil
@@ -510,7 +511,8 @@ local function acquire(P, plan, metrics)
         local inst = widgets[i]
         local spec = NP.Widgets.Get(inst.kind)
         local handle
-        if inst.enabled and inst.visible then
+        -- a kind that needs a higher detail than the plate has counts as off (the legacy design leaves those out itself)
+        if inst.enabled and inst.visible and not (spec.minDetail and detail < spec.minDetail) then
             if spec.Acquire then
                 handle = spec.Acquire(P, inst, metrics)
             else
@@ -532,10 +534,15 @@ local function acquire(P, plan, metrics)
     return cast, auras
 end
 
--- A design that does not compile is a mistake of the code. A plate that was styled before keeps its plan and its look and
--- carries on; a plate that never was has nothing to show, so its bind fails (the module's own way: the client keeps the plate).
+-- A design that does not compile is a mistake of the code. A plate that was styled before for this very view keeps its plan and
+-- its look and carries on; a plate that never was (or whose last look was for another view: a pooled plate) has nothing right to
+-- show, so its bind fails (the module's own way: the client keeps the plate).
+local function styledForView(P)
+    return P.plan ~= nil and P.styledMode == P.mode and P.styledHostile == P.hostile
+end
+
 local function noPlan(P, text)
-    if P.plan then
+    if styledForView(P) then
         return
     end
     error("nameplates: " .. tostring(text), 0)
@@ -591,11 +598,18 @@ function NP.Style(P)
         if pass == 2 or not (failedCast or failedAuras) then
             break
         end
-        P.noCast, P.noAuras = P.noCast or failedCast, P.noAuras or failedAuras
-        plan, kinds = NP.PlanFor(P)
-        if not plan then
-            return noPlan(P, kinds)
+        local wasCast, wasAuras = P.noCast, P.noAuras
+        P.noCast, P.noAuras = wasCast or failedCast, wasAuras or failedAuras
+        local second, secondKinds = NP.PlanFor(P)
+        if not second then
+            -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
+            P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
+            if styledForView(P) then
+                acquire(P, P.plan, metrics)
+            end
+            return noPlan(P, secondKinds)
         end
+        plan, kinds = second, secondKinds
     end
     P.plan = plan
     local all = kindList

@@ -163,6 +163,7 @@ Modules\Nameplates\WidgetRegistry.lua
 Modules\Nameplates\WidgetLayout.lua
 Modules\Nameplates\Widgets\Core.lua
 Modules\Nameplates\Legacy.lua
+Modules\Nameplates\DesignBook.lua
 Modules\Nameplates\Frame.lua
 Modules\Nameplates\Update.lua
 Modules\Nameplates\Dots.lua

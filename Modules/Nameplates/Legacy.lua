@@ -338,10 +338,13 @@ end
 
 local cache, cacheVersion = {}, nil
 
--- The compiled plan of a plate's view and the set of kinds it holds (the others are released on every plate that is styled). A
--- plan is immutable and shared; a settings change (NP.version) empties the cache. The example plate of the settings page always
--- compiles afresh: its page may show settings of a module that is off.
--- nil and a text when the design does not compile: that is a mistake of the code, it is logged once.
+-- The compiled plan of a plate's view and the set of kinds it holds (the others are released on every plate that is styled). The
+-- design is the one the profile's design book names for the view (DesignBook.lua), else the legacy design. A plan is immutable and
+-- shared: the cache key holds the view and the id and revision of a stored design, and a settings change (NP.version, which every
+-- write to the book causes) empties the cache. The example plate of the settings page always compiles afresh: its page may show
+-- settings of a module that is off.
+-- nil and a text when the legacy design does not compile: that is a mistake of the code, it is logged once. A stored design that
+-- does not compile never gets here: it is passed over for legacy and logged by the book.
 function NP.PlanFor(P)
     local view, key = NP.LegacyView(P)
     if cacheVersion ~= NP.version then
@@ -350,8 +353,17 @@ function NP.PlanFor(P)
             cache[k] = nil
         end
     end
+    local stored = NP.ResolveStored(view)
+    if stored then
+        key = key .. "|" .. stored.design.id .. "@" .. stored.design.revision
+    end
     local entry = (not view.preview) and cache[key] or nil
     if entry then
+        return entry.plan, entry.kinds
+    end
+    if stored then
+        entry = { plan = stored.plan, kinds = stored.kinds }
+        cache[key] = entry
         return entry.plan, entry.kinds
     end
     local plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))

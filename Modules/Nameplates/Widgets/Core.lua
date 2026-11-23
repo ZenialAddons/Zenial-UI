@@ -137,6 +137,7 @@ Widgets.Register("name", {
 
 Widgets.Register("level", {
     title = L("Stufe", "Level"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 28, height = 14, placement = { mode = "fixed" }, bounds = {} },
     schema = {
         right = { type = "boolean", default = false },
@@ -173,6 +174,7 @@ Widgets.Register("level", {
 
 Widgets.Register("healthText", {
     title = L("Lebenstext", "Health text"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 34, height = 12, placement = { mode = "fixed" }, bounds = {} },
     schema = {
         format = { type = "string", default = "percent", values = { "none", "percent", "current", "both", "deficit" } },
@@ -208,6 +210,7 @@ Widgets.Register("healthText", {
 
 Widgets.Register("classification", {
     title = L("Elite-Markierung", "Elite mark"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} },
     schema = {},
     capabilities = { "secretSafe" },
@@ -263,6 +266,7 @@ Widgets.Register("raidMarker", {
 
 Widgets.Register("questMark", {
     title = L("Questmarkierung", "Quest mark"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 14, height = 14, placement = { mode = "fixed" }, bounds = { stack = "y", visual = "xy" } },
     schema = {},
     capabilities = { "secretSafe" },
@@ -355,6 +359,7 @@ Widgets.Register("targetArrows", {
 
 Widgets.Register("hoverHighlight", {
     title = L("Hover-Umrandung", "Hover outline"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 122, height = 14, placement = { mode = "fixed" }, bounds = {} },
     schema = {},
     capabilities = { "secretSafe" },
@@ -449,6 +454,7 @@ end
 
 Widgets.Register("castbar", {
     title = L("Zauberleiste", "Cast bar"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 120, height = 10, priority = 0, placement = { mode = "zone", zone = "below", gap = 0 },
         bounds = { stack = "y", visual = "y" } },
     schema = {
@@ -521,6 +527,7 @@ end
 
 Widgets.Register("auras", {
     title = L("Auren", "Auras"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 120, height = 0, priority = 20, placement = { mode = "zone", zone = "above", gap = 0 },
         bounds = { stack = "y", visual = "y" } },
     schema = {},
@@ -573,6 +580,7 @@ end
 
 Widgets.Register("crowdControl", {
     title = L("Kontrollverlust-Symbol", "Crowd control icon"),
+    minDetail = 2, -- the old code showed it from detail 2 on
     defaults = { width = 32, height = 32, priority = 0, placement = { mode = "zone", zone = "left", gap = 0, align = "center" },
         bounds = { stack = "y", visual = "xy" } },
     schema = {},
