@@ -37,16 +37,17 @@ local COLORS_NAME = { default = true, white = true, class = true, reaction = tru
 
 -- View ---------------------------------------------------------------------------------------------------------------------
 
--- noCast / noAuras: the creation of that element failed on this plate, so the plate is laid out as if it had none.
-function NP.LegacyView(P, noCast, noAuras)
+-- P.noCast / P.noAuras: the creation of that element failed on this plate (NP.Style sets them), so the plate is laid out as if
+-- it had none.
+function NP.LegacyView(P)
     local Text = ns.UF and ns.UF.Text
     local dot = NP.DotNumberPlace()
     NP.dotSig = dot or false
     local view = {
         mode = P.mode, hostile = P.hostile == true, detail = P.detail,
         text = Text ~= nil and Text.available == true,
-        cast = NP.CastAvailable() and not noCast,
-        auras = NP.AurasAvailable() and not noAuras,
+        cast = NP.CastAvailable() and not P.noCast,
+        auras = NP.AurasAvailable() and not P.noAuras,
         dot = dot or "none", preview = P.preview == true,
     }
     local key = view.mode .. (view.hostile and "|h|" or "|f|") .. view.detail .. (view.text and "|t" or "|-")
@@ -231,7 +232,8 @@ function NP.LegacyDesign(view)
     add({ id = "level", kind = "level", enabled = showLevel, width = LEVEL_W, height = nameH, bounds = NONE,
         placement = { mode = "fixed" }, point = levelPoint, relativePoint = levelRel, x = levelX, y = levelY,
         options = { right = levelRight, justify = levelPoint:find("RIGHT") and "RIGHT" or "LEFT" } })
-    local hPoint, hX, hW, hJustify = "CENTER", (bandR - w) / 2, bandR, "CENTER"
+    -- (the band beside a number inside a narrow bar can be nothing: the text gives way, it never gets a negative width)
+    local hPoint, hX, hW, hJustify = "CENTER", (bandR - w) / 2, max(1, bandR), "CENTER"
     if healthPos == "left" then
         hPoint, hX, hW, hJustify = "LEFT", pad, healthW, "LEFT"
     elseif healthPos == "right" then
@@ -270,9 +272,18 @@ function NP.LegacyDesign(view)
 
     -- crowd control icon: above the bar it stacks with the rows, on the sides it is centred on the name and the bar
     if hostile and db.pvpAuras == true then
-        local inst = { id = "crowdControl", kind = "crowdControl", enabled = crowdOn == true, width = crowdS, height = crowdS,
-            options = { position = crowdPos, shift = nameShift } }
-        if crowdPos == "above" then
+        local inst = { id = "crowdControl", kind = "crowdControl", enabled = crowdOn == true, width = crowdS, height = crowdS }
+        if not crowdOn then
+            -- the slot of the aura display keeps the place it would have beside the bar (the spec holds it)
+            inst.bounds, inst.placement = NONE, { mode = "fixed" }
+            if crowdPos == "left" then
+                inst.point, inst.relativePoint, inst.x, inst.y = "RIGHT", "LEFT", -px(4), nameShift
+            elseif crowdPos == "right" then
+                inst.point, inst.relativePoint, inst.x, inst.y = "LEFT", "RIGHT", px(4), nameShift
+            else
+                inst.point, inst.relativePoint, inst.x, inst.y = "BOTTOM", "TOP", 0, 0
+            end
+        elseif crowdPos == "above" then
             inst.priority, inst.placement, inst.bounds = 30, zone("above", px(2), "center"), { stack = "y", visual = "y" }
         else
             local reach = h / 2 + nameShift + crowdS / 2
@@ -282,10 +293,20 @@ function NP.LegacyDesign(view)
         add(inst)
     end
 
-    -- raid marker (outermost on the sides)
+    -- raid marker (outermost on the sides); one that is off is not in the stack: it stands where its zone starts
     do
         local inst = { id = "raidMarker", kind = "raidMarker", enabled = raidOn, width = raidSize, height = raidSize }
-        if raidPos == "above" then
+        if not raidOn then
+            local start = raidPos == "above" and px(2) or side0 + arrowsW
+            inst.bounds, inst.placement = NONE, { mode = "fixed" }
+            if raidPos == "above" then
+                inst.point, inst.relativePoint, inst.x, inst.y = "BOTTOM", "TOP", 0, start + px(2)
+            elseif raidPos == "left" then
+                inst.point, inst.relativePoint, inst.x, inst.y = "RIGHT", "LEFT", -(start + raidGapL), 0
+            else
+                inst.point, inst.relativePoint, inst.x, inst.y = "LEFT", "RIGHT", start + raidGapR, 0
+            end
+        elseif raidPos == "above" then
             inst.priority, inst.placement, inst.bounds = 40, zone("above", px(2), "center"), { stack = "y", visual = "y" }
         else
             local reach = h / 2 + raidSize / 2
@@ -317,39 +338,39 @@ end
 
 local cache, cacheVersion = {}, nil
 
--- The compiled plan of a plate's view. A plan is immutable and shared; a settings change (NP.version) empties the cache. The
--- example plate of the settings page always compiles afresh: its page may show settings of a module that is off.
--- nil when the design does not compile: that is a mistake of the code, it is logged once and the plate stays as it was.
-function NP.PlanFor(P, noCast, noAuras)
-    local view, key = NP.LegacyView(P, noCast, noAuras)
+-- The compiled plan of a plate's view and the set of kinds it holds (the others are released on every plate that is styled). A
+-- plan is immutable and shared; a settings change (NP.version) empties the cache. The example plate of the settings page always
+-- compiles afresh: its page may show settings of a module that is off.
+-- nil and a text when the design does not compile: that is a mistake of the code, it is logged once.
+function NP.PlanFor(P)
+    local view, key = NP.LegacyView(P)
     if cacheVersion ~= NP.version then
         cacheVersion = NP.version
         for k in pairs(cache) do
             cache[k] = nil
         end
     end
-    local plan = (not view.preview) and cache[key] or nil
-    if plan then
-        return plan
+    local entry = (not view.preview) and cache[key] or nil
+    if entry then
+        return entry.plan, entry.kinds
     end
-    local errors
-    plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))
+    local plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))
     if not plan then
         local first = errors and errors[1]
+        local text = "the legacy design does not compile: " .. (first and (tostring(first.code) .. " " .. tostring(first.widget)
+            .. " " .. tostring(first.field)) or "?")
         if not NP.legacyLogged then
             NP.legacyLogged = true
-            C.LogFailure("plates.legacy", "the legacy design does not compile: " .. (first and (tostring(first.code) .. " "
-                .. tostring(first.widget) .. " " .. tostring(first.field)) or "?"))
+            C.LogFailure("plates.legacy", text)
         end
-        return nil
+        return nil, text
     end
-    -- the kinds the design holds (the others are released on every plate that is styled)
-    plan.kinds = {}
+    local kinds = {}
     for _, inst in ipairs(plan.widgets) do
-        plan.kinds[inst.kind] = true
+        kinds[inst.kind] = true
     end
     if not view.preview then
-        cache[key] = plan
+        cache[key] = { plan = plan, kinds = kinds }
     end
-    return plan
+    return plan, kinds
 end

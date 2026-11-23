@@ -20,12 +20,8 @@ local function put(P, region, inst, rect, env)
     region:SetPoint(point, P, relPoint, x, y)
 end
 
--- A part that is switched off keeps the size and the place its fixed placement gives it: the plate is measured by what hangs on it.
-local function park(P, region, inst)
-    region:SetWidth(inst.width)
-    region:ClearAllPoints()
-    region:SetPoint(inst.point, P, inst.relativePoint, inst.x, inst.y)
-end
+-- A part that is switched off still has a rect (the layout arranges every instance): NP.Style hands it to Park, so a hidden
+-- part keeps the size and the place its placement gives it, the way the plate was always measured by what hangs on it.
 
 local function plateWidth()
     return NP.clamp(NP.M.db.width, 120, 40, 400)
@@ -133,8 +129,6 @@ Widgets.Register("name", {
             P.rowX0, P.rowX1, P.rowBadge, P.rowWide = 0, plateWidth(), NP.BADGE, false
             P.nameColorMode = "default"
         end
-        -- a badge that stands before a hidden name still follows the row
-        NP.PlaceName(P, plateWidth())
         P.nameText:Hide()
     end,
 })
@@ -162,11 +156,14 @@ Widgets.Register("level", {
         level:SetJustifyH(inst.options.justify)
         level:Show()
     end,
+    Park = function(P, _, inst, rect, env)
+        P.levelText:SetWidth(rect.w)
+        put(P, P.levelText, inst, rect, env)
+    end,
     Release = function(P, inst)
         P.showLevel = false
         if inst then
             P.levelRight = inst.options.right
-            park(P, P.levelText, inst)
         else
             P.levelRight = NP.M.db.levelPosition == "right"
         end
@@ -197,11 +194,12 @@ Widgets.Register("healthText", {
         health:SetJustifyH(inst.options.justify)
         health:Show()
     end,
-    Release = function(P, inst)
+    Park = function(P, _, inst, rect, env)
+        P.healthText:SetWidth(rect.w)
+        put(P, P.healthText, inst, rect, env)
+    end,
+    Release = function(P)
         P.showHealthText = false
-        if inst then
-            park(P, P.healthText, inst)
-        end
         P.healthText:Hide()
     end,
 })
@@ -219,8 +217,13 @@ Widgets.Register("classification", {
         return P.classFrame
     end,
     -- the four lines of the border; the badge itself is placed with the name (NP.PlaceName)
-    Apply = function(P)
+    Apply = function(P, _, _, _, env)
         NP.StyleClassBorder(P)
+        -- a badge before a name that is not in the layout (no row at all) still follows the row
+        local row = P.rects.name
+        if P.classKind and not (row and row.shown) then
+            NP.PlaceName(P, env.w)
+        end
     end,
     Release = function(P)
         P.classOn = false
@@ -248,25 +251,13 @@ Widgets.Register("raidMarker", {
         icon:SetSize(rect.w, rect.h)
         put(P, icon, inst, rect, env)
     end,
-    -- a marker that is off keeps its size and the place that opens up at the start of its zone
-    Release = function(P, inst)
+    Park = function(P, _, inst, rect, env)
+        P.raidIcon:SetSize(rect.w, rect.h)
+        put(P, P.raidIcon, inst, rect, env)
+    end,
+    Release = function(P)
         P.raidOn = false
-        local icon = P.raidIcon
-        local plan = P.plan
-        local pl = inst and plan and inst.placement
-        if pl and pl.mode == "zone" then
-            local at = plan.starts[pl.zone] + pl.gap
-            icon:SetSize(inst.width, inst.height)
-            icon:ClearAllPoints()
-            if pl.zone == "above" then
-                icon:SetPoint("BOTTOM", P, "TOP", 0, at)
-            elseif pl.zone == "left" then
-                icon:SetPoint("RIGHT", P, "LEFT", -at, 0)
-            elseif pl.zone == "right" then
-                icon:SetPoint("LEFT", P, "RIGHT", at, 0)
-            end
-        end
-        icon:Hide()
+        P.raidIcon:Hide()
     end,
 })
 
@@ -286,13 +277,12 @@ Widgets.Register("questMark", {
         quest:SetSize(rect.w, rect.h)
         put(P, quest, inst, rect, env)
     end,
-    Release = function(P, inst)
+    Park = function(P, _, inst, rect, env)
+        P.quest:SetSize(rect.w, rect.h)
+        put(P, P.quest, inst, rect, env)
+    end,
+    Release = function(P)
         P.questOn = false
-        if inst then
-            P.quest:SetSize(inst.width, inst.height)
-            P.quest:ClearAllPoints()
-            P.quest:SetPoint(inst.point, P, inst.relativePoint, inst.x, inst.y)
-        end
         P.quest:Hide()
     end,
 })
@@ -585,10 +575,7 @@ Widgets.Register("crowdControl", {
     title = L("Kontrollverlust-Symbol", "Crowd control icon"),
     defaults = { width = 32, height = 32, priority = 0, placement = { mode = "zone", zone = "left", gap = 0, align = "center" },
         bounds = { stack = "y", visual = "xy" } },
-    schema = {
-        position = { type = "string", default = "left", values = { "left", "right", "above" } },
-        shift = { type = "number", default = 0, min = 0, max = 1000 },
-    },
+    schema = {},
     capabilities = { "secretSafe" },
     events = { "UNIT_AURA" },
     Acquire = function(P)
@@ -598,20 +585,13 @@ Widgets.Register("crowdControl", {
         local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
         moveCrowd(P, point, relPoint, x, y)
     end,
-    -- a plate that does not show the icon keeps the place it would have beside the bar (the spec holds it)
-    Release = function(P, inst)
-        local o = inst and inst.options
-        if not o then
-            return
-        end
-        if o.position == "left" then
-            moveCrowd(P, "RIGHT", "LEFT", -px(4), o.shift)
-        elseif o.position == "right" then
-            moveCrowd(P, "LEFT", "RIGHT", px(4), o.shift)
-        else
-            moveCrowd(P, "BOTTOM", "TOP", 0, 0)
-        end
+    -- a plate that does not show the icon keeps the place the design gives it (the spec holds it)
+    Park = function(P, cc, inst, rect, env)
+        local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
+        moveCrowd(P, point, relPoint, x, y)
     end,
+    -- the icon is a slot of the aura display: it is gone with the rows
+    Release = function() end,
 })
 
 -- Forecast of the DoTs -----------------------------------------------------------------------------------------------------

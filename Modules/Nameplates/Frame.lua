@@ -185,7 +185,6 @@ end
 
 -- Name and classification badge ------------------------------------------------------------------------------------------
 
-local BADGE = 14
 
 -- The name sits in its row: above the bar, below it (under the cast bar when that is below as well) or inside the bar,
 -- decided by NP.Style (P.rowPos, P.rowY, the region P.rowX0 .. P.rowX1 that is left for it beside the level). Centred
@@ -533,6 +532,15 @@ local function acquire(P, plan, metrics)
     return cast, auras
 end
 
+-- A design that does not compile is a mistake of the code. A plate that was styled before keeps its plan and its look and
+-- carries on; a plate that never was has nothing to show, so its bind fails (the module's own way: the client keeps the plate).
+local function noPlan(P, text)
+    if P.plan then
+        return
+    end
+    error("nameplates: " .. tostring(text), 0)
+end
+
 -- Applies settings, theme, scale and performance detail to one frame. Never a hot path, but it runs for every bound plate on a
 -- settings change. Distances are root units: the plan (Legacy.lua) says where every part stands, "up" counts from the upper edge
 -- of the bar, "down" from its lower edge, the sides from the side edges.
@@ -544,9 +552,21 @@ function NP.Style(P)
     detail = detail - detail % 1
     local w = clamp(db.width, 120, 40, 400)
     local h = clamp(db.height, 12, 4, 40)
-    P.detail, P.styleVer, P.barOn = detail, NP.version, bar
+
+    -- the plan of this view first: when it does not exist the plate is left as it was. An element that cannot be created is
+    -- tried again on every style; one whose breaker is open is not tried and gives the plate the layout it has without it.
+    local oldDetail = P.detail
+    P.detail = detail
+    P.noCast = not P.cast and C.broken["plates.cast"] == true
+    P.noAuras = not P.auras and C.broken["plates.auras"] == true
+    local plan, kinds = NP.PlanFor(P)
+    if not plan then
+        P.detail = oldDetail
+        return noPlan(P, kinds)
+    end
+
+    P.barOn = bar
     P.colorLevel = nil -- the level colour depends on the player's level, which may have changed
-    P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
     P:SetSize(w, h)
     -- the plate of the target is drawn larger; UpdateTarget switches that on
     P.tscale = bar and clamp(sub(db, "target").scale, 1, 1, 1.5) or 1
@@ -559,35 +579,33 @@ function NP.Style(P)
         P:SetAlpha(1)
     end
 
-    -- the plan of this view; a cast bar or an aura display that cannot be created gives the plate the layout it has without it
     local metrics = P.metrics
     if not metrics then
         metrics = { sizes = {}, off = {} }
         P.metrics, P.handles = metrics, {}
     end
     metrics.w, metrics.h = w, h
-    local noCast, noAuras = false, false
-    local plan
-    for _ = 1, 2 do
-        plan = NP.PlanFor(P, noCast, noAuras)
-        if not plan then
-            return -- the design does not compile (logged once): the plate stays as it was styled
-        end
-        P.plan = plan -- (what a part that is switched off still reads of it)
+    -- a cast bar or an aura display that cannot be created gives the plate the layout it has without it
+    for pass = 1, 2 do
         local failedCast, failedAuras = acquire(P, plan, metrics)
-        if (noCast or not failedCast) and (noAuras or not failedAuras) then
+        if pass == 2 or not (failedCast or failedAuras) then
             break
         end
-        noCast, noAuras = noCast or failedCast, noAuras or failedAuras
+        P.noCast, P.noAuras = P.noCast or failedCast, P.noAuras or failedAuras
+        plan, kinds = NP.PlanFor(P)
+        if not plan then
+            return noPlan(P, kinds)
+        end
     end
-    local kinds = kindList
-    if not kinds then
-        kinds = NP.Widgets.Kinds()
-        kindList = kinds
+    P.plan = plan
+    local all = kindList
+    if not all then
+        all = NP.Widgets.Kinds()
+        kindList = all
     end
-    for i = 1, #kinds do
-        if not plan.kinds[kinds[i]] then
-            local spec = NP.Widgets.Get(kinds[i])
+    for i = 1, #all do
+        if not kinds[all[i]] then
+            local spec = NP.Widgets.Get(all[i])
             if spec.Release then
                 spec.Release(P, nil)
             end
@@ -603,26 +621,35 @@ function NP.Style(P)
         P.eventNames = detail >= 2 and NP.EV_FULL or NP.EV_BASIC
     end
 
+    -- sizes only the elements know (the tables of the plate are reused)
     local widgets, handles, sizes = plan.widgets, P.handles, metrics.sizes
-    for id in pairs(sizes) do
-        sizes[id] = nil
+    for _, size in pairs(sizes) do
+        size.w, size.h = nil, nil
     end
     for i = 1, #widgets do
         local inst = widgets[i]
         local spec = NP.Widgets.Get(inst.kind)
         if spec.Measure and handles[inst.id] then
-            local size = sizes[inst.id] or {}
+            local size = sizes[inst.id]
+            if not size then
+                size = {}
+                sizes[inst.id] = size
+            end
             size.w, size.h = spec.Measure(P, handles[inst.id], inst, metrics)
-            sizes[inst.id] = size
         end
     end
     local rects, boxes = NP.Layout.Arrange(plan, metrics)
     P.rects, P.boxes = rects, boxes
     for i = 1, #widgets do
         local inst = widgets[i]
+        local rect = rects[inst.id]
         local spec = NP.Widgets.Get(inst.kind)
-        if spec.Apply and rects[inst.id].shown then
-            spec.Apply(P, handles[inst.id], inst, rects[inst.id], metrics)
+        if rect.shown then
+            if spec.Apply then
+                spec.Apply(P, handles[inst.id], inst, rect, metrics)
+            end
+        elseif spec.Park then
+            spec.Park(P, handles[inst.id], inst, rect, metrics)
         end
     end
 
@@ -649,6 +676,9 @@ function NP.Style(P)
     if NP.DotStyle then
         NP.DotStyle(P, w, h)
     end
+    -- styled: only now does the plate count as up to date
+    P.styleVer = NP.version
+    P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
 end
 
 -- Colours the frame caches are dropped when the palette changed.
