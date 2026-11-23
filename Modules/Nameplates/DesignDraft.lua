@@ -19,8 +19,9 @@ local insert, remove = table.insert, table.remove
 --   draft:Arrange(metrics)   rects, boxes | nil, errors    pure Compile + Arrange; metrics = { w, h, sizes, off } (all optional)
 --   draft:SetMetrics(sizes, off)   what the plate measured (aura rows) and which parts are off on this plate; drops the cached rects
 -- Operations return ok, problem (Add and Duplicate: id | nil, problem); the last argument of every one is an optional coalescing key:
---   Move Resize Nudge SetAnchor ToZone ToFixed SetZoneField SetEnabled SetVisible SetOption ResetPart Add Remove Duplicate Rename
+--   Move Resize ResizeBase Shift Nudge SetAnchor ToZone ToFixed SetZoneField SetEnabled SetVisible SetOption ResetPart Add Remove Duplicate Rename
 --   SetZoneStart; history: Undo Redo CanUndo CanRedo Count ClearHistory.
+--   draft:Groups()   the parts by place: { { key = bar | above | below | left | right | free, ids = { id ... } } ... }
 -- Coordinates are plate units, origin at the bottom-left of the base surface (the `health` part), y upwards: what Arrange returns.
 -- Problems: the keys of the layout engine's errors (shape range id kind count zone point self target cycle options) and part (no such
 -- part), value (not allowed), unknown (no such setting), base (the health bar is the base surface), content (size follows content),
@@ -663,6 +664,210 @@ function Class:Resize(id, w, h, key)
         new.height = clamp(round3(h), base and MIN_BASE_H or 0, SIZE_LIMIT)
     end
     return replace(self, index, new, key)
+end
+
+-- The first health part of the design (the bar): its index, the part and the compiled part, or nil.
+local function barOf(self)
+    local a = current(self)
+    if not a.plan then
+        return nil
+    end
+    for i, inst in ipairs(self.design.widgets) do
+        if type(inst) == "table" and inst.kind == "health" then
+            return i, inst, a.plan.byId[inst.id], a.plan
+        end
+    end
+    return nil
+end
+
+-- Sets the size of the bar and takes along what was tied to the old size (see the rules below); one history step.
+--   1. a part (not the content-sized ones) as wide as the bar gets the new width; a name as wide as the bar minus the level too
+--   2. a fixed part on the bar of the bar's size (or one unit out on every side) gets the new size (or one unit out)
+--   3. a fixed part on the bar of the bar's height gets the new height
+--   4. the aura row: rowWidth, and perRow when it was what the old width gave
+--   5. the dot forecast of the bar's height gets the new height
+-- A part with a size of its own stays as it is. Sizes are the effective ones (the part's field, or the kind's default).
+function Class:ResizeBase(w, h, key)
+    if (w ~= nil and not finite(w)) or (h ~= nil and not finite(h)) then
+        return false, "value"
+    end
+    local index, bar, cbar, plan = barOf(self)
+    if not index then
+        return false, current(self).plan and "part" or "broken"
+    end
+    local oldW, oldH = cbar.width, cbar.height
+    local newW = w ~= nil and clamp(round3(w), MIN_BASE_W, SIZE_LIMIT) or oldW
+    local newH = h ~= nil and clamp(round3(h), MIN_BASE_H, SIZE_LIMIT) or oldH
+    local list, changed = {}, false
+    for i, inst in ipairs(self.design.widgets) do
+        local out = inst
+        if type(inst) == "table" and inst.id ~= bar.id then
+            local c = plan.byId[inst.id]
+            local new = copy(inst)
+            local width, height = c.width, c.height
+            local tied = c.placement.mode == "fixed" and c.relativeTo == bar.id
+            local wNew, hNew
+            if tied and width == oldW and height == oldH then
+                wNew, hNew = newW, newH
+            elseif tied and width == oldW + 2 and height == oldH + 2 then
+                wNew, hNew = newW + 2, newH + 2
+            else
+                if not CONTENT_KINDS[inst.kind] then
+                    if width == oldW then
+                        wNew = newW
+                    elseif inst.kind == "name" and width == oldW - 28 then
+                        wNew = max(newW - 28, 0)
+                    end
+                end
+                if (tied or inst.kind == "dotForecast") and height == oldH then
+                    hNew = newH
+                end
+            end
+            if wNew ~= nil and wNew ~= width then
+                new.width = clamp(wNew, 0, SIZE_LIMIT)
+            end
+            if hNew ~= nil and hNew ~= height then
+                new.height = clamp(hNew, 0, SIZE_LIMIT)
+            end
+            if inst.kind == "auras" then
+                local spec = NP.Widgets.Get("auras")
+                local schema = spec and spec.schema or {}
+                local o = type(inst.options) == "table" and inst.options or {}
+                local function eff(key2)
+                    if o[key2] ~= nil then
+                        return o[key2]
+                    end
+                    return schema[key2] and schema[key2].default
+                end
+                if eff("rowWidth") == oldW then
+                    local size = eff("size")
+                    local rows = eff("perRow") == floor(oldW / (size + 2))
+                    new.options = copy(o)
+                    new.options.rowWidth = clamp(newW, schema.rowWidth.min, schema.rowWidth.max)
+                    if rows then
+                        new.options.perRow = clamp(floor(newW / (size + 2)), schema.perRow.min, schema.perRow.max)
+                    end
+                end
+            end
+            if not equal(new, inst) then
+                out = sparse(new)
+                changed = true
+            end
+        elseif i == index and (newW ~= oldW or newH ~= oldH) then
+            local new = copy(inst)
+            new.width, new.height = newW, newH
+            out = sparse(new)
+            changed = true
+        end
+        list[i] = out
+    end
+    local candidate = {}
+    for k, v in pairs(self.design) do
+        candidate[k] = v
+    end
+    candidate.widgets = list
+    if not changed then
+        candidate = self.design
+    end
+    return commit(self, candidate, key)
+end
+
+-- The parts by place: { { key = group, ids = { id ... } } ... } in the fixed order bar, above, below, left, right, free. bar = the
+-- health part, then the fixed parts on it of its size or two larger (effects, outlines); above .. right = the parts of that row
+-- from the one nearest to the bar outwards; free = every other fixed part. Every part is in exactly one group, disabled and
+-- invisible ones too. A design that does not compile has no rows: every part but the bar is free.
+function Class:Groups()
+    local groups = {}
+    for i, key in ipairs({ "bar", "above", "below", "left", "right", "free" }) do
+        groups[i] = { key = key, ids = {} }
+    end
+    local a = current(self)
+    local plan = a.plan
+    local _, bar, cbar = barOf(self)
+    local used = {}
+    if bar then
+        groups[1].ids[1] = bar.id
+        used[bar.id] = true
+    end
+    if plan then
+        for i, name in ipairs(Draft.ZONES) do
+            for _, c in ipairs(plan.zones[name]) do
+                if not used[c.id] then
+                    local ids = groups[i + 1].ids
+                    ids[#ids + 1] = c.id
+                    used[c.id] = true
+                end
+            end
+        end
+    end
+    for _, inst in ipairs(self.design.widgets) do
+        if type(inst) == "table" and type(inst.id) == "string" and not used[inst.id] then
+            local c = plan and plan.byId[inst.id]
+            local onBar = c and cbar and c.placement.mode == "fixed" and c.relativeTo == bar.id
+                and ((c.width == cbar.width and c.height == cbar.height) or (c.width == cbar.width + 2 and c.height == cbar.height + 2))
+            local ids = groups[onBar and 1 or 6].ids
+            ids[#ids + 1] = inst.id
+            used[inst.id] = true
+        end
+    end
+    return groups
+end
+
+-- Moves a part of a row one place towards the bar (delta -1) or away from it (1) and writes the order of the whole row as the
+-- priorities 10, 20, 30 ...; one history step.
+function Class:Shift(id, delta, key)
+    local inst = find(self.design, id)
+    if not inst then
+        return false, "part"
+    end
+    local a = current(self)
+    if not a.plan then
+        return false, "broken"
+    end
+    local c = a.plan.byId[id]
+    if c.placement.mode ~= "zone" or inst.kind == "health" then
+        return false, "placement"
+    end
+    if delta ~= -1 and delta ~= 1 then
+        return false, "value"
+    end
+    local row
+    for i, name in ipairs(Draft.ZONES) do
+        if name == c.placement.zone then
+            row = self:Groups()[i + 1].ids
+        end
+    end
+    local at
+    for i, rid in ipairs(row) do
+        if rid == id then
+            at = i
+        end
+    end
+    local other = row[at + delta]
+    if not other then
+        return false, "value"
+    end
+    row[at], row[at + delta] = other, id
+    local order = {}
+    for i, rid in ipairs(row) do
+        order[rid] = i * 10
+    end
+    local list = {}
+    for i, w in ipairs(self.design.widgets) do
+        local p = type(w) == "table" and order[w.id]
+        if p then
+            local new = copy(w)
+            new.priority = p
+            w = sparse(new)
+        end
+        list[i] = w
+    end
+    local candidate = {}
+    for k, v in pairs(self.design) do
+        candidate[k] = v
+    end
+    candidate.widgets = list
+    return commit(self, candidate, key)
 end
 
 -- Hangs the part on `relativeTo` ("plate" or a part) at `point` / `relativePoint` and keeps its place on the plate (x and y are
