@@ -28,16 +28,46 @@ local function templateName(id)
     end
 end
 
+-- The name of a stored design; a name that is no text is the id.
+local function labelOf(design, id)
+    local name = type(design) == "table" and design.name
+    if type(name) == "string" and name ~= "" then
+        return name
+    end
+    return id
+end
+
+-- The own designs of a book, sorted by name: { { id, name } ... }. Nothing for a book of a newer version (it is only shown) and
+-- nothing that is not a design under a text id.
+function NP.OwnDesigns(book)
+    local list = {}
+    if NP.BookNewer(book) or type(book.designs) ~= "table" then
+        return list
+    end
+    for id, design in pairs(book.designs) do
+        if type(id) == "string" and type(design) == "table" then
+            list[#list + 1] = { id = id, name = labelOf(design, id) }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.id < b.id
+    end)
+    return list
+end
+
 -- What the player calls a design: legacy, a template or an own design; a design that is gone has a plain name too.
 function NP.DesignName(id, book)
     book = book or NP.Book()
     if id == "legacy" then
         return LEGACY
     end
-    local designs = type(book.designs) == "table" and book.designs or {}
+    local designs = type(book.designs) == "table" and not NP.BookNewer(book) and book.designs or {}
     local design = type(id) == "string" and designs[id] or nil
-    if design then
-        return design.name or id
+    if type(design) == "table" then
+        return labelOf(design, id)
     end
     return templateName(id) or GONE
 end
@@ -59,18 +89,9 @@ function NP.DesignChoices(opts)
     for i = 1, #list do
         values[#values + 1] = { list[i].id, list[i].name, list[i].note }
     end
-    local own = {}
-    for id, design in pairs(type(book.designs) == "table" and book.designs or {}) do
-        own[#own + 1] = { id, design.name or id }
-    end
-    table.sort(own, function(a, b)
-        if a[2] ~= b[2] then
-            return a[2] < b[2]
-        end
-        return a[1] < b[1]
-    end)
+    local own = NP.OwnDesigns(book)
     for i = 1, #own do
-        values[#values + 1] = own[i]
+        values[#values + 1] = { own[i].id, own[i].name }
     end
     local current = opts.current
     if current and current ~= "" then
@@ -104,8 +125,8 @@ end
 
 -- A sentence for the pages: rules rest while a manual choice is set (and usable).
 function NP.RulesRestText()
-    return L("Die Regeln ruhen, solange „Immer dieses Design“ gesetzt ist.",
-        "Rules rest while \"Always this design\" is set.")
+    return L("Regeln wirken nicht, solange „Immer dieses Design“ gesetzt ist.",
+        "Rules have no effect while \"Always this design\" is set.")
 end
 
 function NP.OverrideActive()
@@ -142,6 +163,18 @@ function NP.FieldRow(parent)
     return r
 end
 
+-- A write of the book that a page makes itself: the page does not repaint from the message of the write (its listener looks at
+-- S.quiet), the action repaints once when it is done.
+function NP.Quiet(S, fn, ...)
+    S.quiet = (S.quiet or 0) + 1
+    local ok, a, b = pcall(fn, ...)
+    S.quiet = S.quiet - 1
+    if not ok then
+        error(a, 0)
+    end
+    return a, b
+end
+
 -- A search entry for a row or header of a Kit page (Config/Search.lua): the entry names a setting and the page scrolls to it.
 function NP.SearchItem(label, desc, frameOf, controlOf)
     local c = setmetatable({ Flash = function()
@@ -158,24 +191,6 @@ function NP.SearchItem(label, desc, frameOf, controlOf)
 end
 
 -- The page -----------------------------------------------------------------------------------------------------------------------
-
-local function trim(text)
-    return string.match(text or "", "^%s*(.-)%s*$")
-end
-
-local function ownList(book)
-    local list = {}
-    for id, design in pairs(type(book.designs) == "table" and book.designs or {}) do
-        list[#list + 1] = { id = id, name = design.name or id }
-    end
-    table.sort(list, function(a, b)
-        if a.name ~= b.name then
-            return a.name < b.name
-        end
-        return a.id < b.id
-    end)
-    return list
-end
 
 local function rulesUsing(book, id)
     local n = 0
@@ -202,6 +217,10 @@ local function build(content)
 
     local function refresh()
         page:Refresh()
+    end
+
+    local function quiet(fn, ...)
+        return NP.Quiet(S, fn, ...)
     end
 
     local function header(text, key)
@@ -235,16 +254,16 @@ local function build(content)
     end
 
     local function submitForm(text)
-        local name = trim(text)
+        local name = NP.Trim(text)
         local ok, key, result
         if S.mode == "template" then
-            result, key = NP.Templates.Duplicate(S.source, name)
+            result, key = quiet(NP.Templates.Duplicate, S.source, name)
             ok = result ~= nil
         elseif S.mode == "copy" then
-            result, key = NP.CopyDesign(S.source, name)
+            result, key = quiet(NP.CopyDesign, S.source, name)
             ok = result ~= nil
         else
-            ok, key = NP.RenameDesign(S.source, name)
+            ok, key = quiet(NP.RenameDesign, S.source, name)
         end
         if not ok then
             S.formText, S.formError = text, NP.DesignProblemText(key)
@@ -290,7 +309,7 @@ local function build(content)
     end
 
     local function pick(write, value, where)
-        local ok, key = write(value)
+        local ok, key = quiet(write, value)
         if not ok then
             S.message = { NP.DesignProblemText(key), "danger", where }
         else
@@ -305,11 +324,11 @@ local function build(content)
                 openForm("rename", entry.id, entry.name)
             end },
             { label = L("Kopieren", "Copy"), run = function()
-                openForm("copy", entry.id, entry.name .. L(" Kopie", " copy"))
+                openForm("copy", entry.id, NP.FitName(entry.name, L(" Kopie", " copy")))
             end },
             { label = L("Löschen", "Delete"), danger = true, confirm = L("Wirklich löschen?", "Really delete?"), run = function()
                 local used = rulesUsing(NP.Book(), entry.id)
-                local ok, key = NP.DeleteDesign(entry.id)
+                local ok, key = quiet(NP.DeleteDesign, entry.id)
                 if ok then
                     local text = string.format(L("„%s“ wurde gelöscht.", "\"%s\" was deleted."), entry.name)
                     if used > 0 then
@@ -335,7 +354,17 @@ local function build(content)
         tplRows:Reset()
         ownRows:Reset()
         local book = NP.Book()
-        local own = ownList(book)
+        local own = NP.OwnDesigns(book)
+        if NP.BookNewer(book) then
+            -- a profile of a newer version is only shown: nothing from it is listed, nothing offered
+            closeForm()
+            fallbackRow.frame:Hide()
+            overrideRow.frame:Hide()
+            form.frame:Hide()
+            header(L("Welches Design gilt", "Which design applies"))
+            note(NP.DesignProblemText("book"), "muted")
+            return
+        end
         if S.mode == "rename" or S.mode == "copy" then
             local found = false
             for i = 1, #own do
@@ -348,25 +377,22 @@ local function build(content)
 
         header(L("Welches Design gilt", "Which design applies"))
         local fallback = book.fallback or "legacy"
+        fallbackRow.frame:Show()
+        overrideRow.frame:Show()
         fallbackRow:Set({ title = L("Ohne passende Regel", "When no rule matches"),
-            sub = L("Dieses Design gilt, solange keine Regel zutrifft.", "This design applies while no rule matches."),
             select = { values = NP.DesignChoices({ current = fallback }), current = fallback, onPick = function(value)
                 pick(NP.SetFallback, value, "choice")
             end } })
         flow:Row(fallbackRow.frame, Kit.ROW_H)
         local override = book.manualOverride or ""
         overrideRow:Set({ title = L("Immer dieses Design", "Always this design"),
-            sub = L("Gilt für alle Plaketten und lässt die Regeln ruhen.", "Applies to all plates and lets the rules rest."),
+            sub = L("Gilt für alle Plaketten, Regeln wirken dann nicht.", "Applies to all plates; rules have no effect then."),
             select = { values = NP.DesignChoices({ off = true, current = override }), current = override,
                 onPick = function(value)
                     pick(NP.SetOverride, value ~= "" and value or nil, "choice")
                 end } })
         flow:Row(overrideRow.frame, Kit.ROW_H)
         anchors.fallback, anchors.override = fallbackRow.frame, overrideRow.frame
-        if NP.OverrideActive() then
-            flow:Gap(6)
-            note(NP.RulesRestText(), "muted")
-        end
         say("choice")
         flow:Gap(8)
 
@@ -403,8 +429,10 @@ local function build(content)
                 sub[#sub + 1] = L("Gilt immer.", "Always applies.")
             end
             local used = rulesUsing(book, entry.id)
-            if used > 0 then
-                sub[#sub + 1] = string.format(L("In %d Regel(n) verwendet.", "Used by %d rule(s)."), used)
+            if used == 1 then
+                sub[#sub + 1] = L("In einer Regel verwendet.", "Used by one rule.")
+            elseif used > 1 then
+                sub[#sub + 1] = string.format(L("In %d Regeln verwendet.", "Used by %d rules."), used)
             end
             local usable = NP.DesignUsable(book, entry.id)
             row:Set({ title = entry.name, tag = not usable and L("nicht nutzbar", "unusable") or nil, tagColor = "danger",
@@ -416,6 +444,9 @@ local function build(content)
 
     page.onShow = function(p)
         p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if (S.quiet or 0) > 0 then
+                return
+            end
             if path == nil or string.sub(path, 1, 22) == "modules.nameplates.des" then
                 p:Refresh()
             end
@@ -428,11 +459,10 @@ local function build(content)
         S.message = nil
     end
     page.items = {
-        NP.SearchItem(L("Ohne passende Regel", "When no rule matches"),
-            L("Dieses Design gilt, solange keine Regel zutrifft.", "This design applies while no rule matches."),
+        NP.SearchItem(L("Ohne passende Regel", "When no rule matches"), nil,
             function() return fallbackRow.frame end, function() return fallbackRow.control end),
         NP.SearchItem(L("Immer dieses Design", "Always this design"),
-            L("Gilt für alle Plaketten und lässt die Regeln ruhen.", "Applies to all plates and lets the rules rest."),
+            L("Gilt für alle Plaketten, Regeln wirken dann nicht.", "Applies to all plates; rules have no effect then."),
             function() return overrideRow.frame end, function() return overrideRow.control end),
         NP.SearchItem(L("Vorlagen", "Templates"), nil,
             function() return anchors.templates or fallbackRow.frame end),

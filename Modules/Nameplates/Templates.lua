@@ -373,26 +373,6 @@ end
 
 -- Copy ---------------------------------------------------------------------------------------------------------------------------
 
-local function copy(v)
-    if type(v) ~= "table" then
-        return v
-    end
-    local out = {}
-    for key, value in pairs(v) do
-        out[key] = copy(value)
-    end
-    return out
-end
-
--- The first design id of the form d<n> the book does not hold.
-local function freeId(designs)
-    local n = 1
-    while designs["d" .. n] do
-        n = n + 1
-    end
-    return "d" .. n
-end
-
 function T.Duplicate(id, name)
     local template = T.Get(id)
     if not template then
@@ -418,8 +398,8 @@ function T.Duplicate(id, name)
     if count >= MAX_DESIGNS then
         return nil, "full"
     end
-    local newId = freeId(designs)
-    local design = copy(template)
+    local newId = NP.FreshDesignId(book)
+    local design = NP.DeepCopy(template)
     design.id, design.name, design.revision = newId, label, 1
     designs[newId] = design
     local nb = {}

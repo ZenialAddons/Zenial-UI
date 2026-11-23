@@ -412,7 +412,7 @@ end
 --   NP.RenameDesign(id, name)     an own design; the name is trimmed                  "design", "name"
 --   NP.CopyDesign(id, name)       an own design, as a new one with a fresh id; name nil = "<name> copy" -> newID  "design", "name", "full"
 --   NP.DeleteDesign(id)           an own design; a fallback or override on it goes back to legacy / off; rules stay as they are  "design"
---   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, ids unique, at most 64)
+--   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, no id more often than before, at most 64)
 --                                 "full", "list", "id" and the keys of NP.Rules.Check; a third result names the position of the rule
 -- Every function can also answer "book" (the book is of a newer version) and "write" (DB.Set refused).
 
@@ -427,6 +427,79 @@ local function deepCopy(v)
         out[key] = deepCopy(value)
     end
     return out
+end
+
+NP.DeepCopy = deepCopy
+
+-- Text without the white space around it (a non-string is nothing).
+function NP.Trim(text)
+    return type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+end
+
+-- A copy of a list (its entries are shared): what a write changes while the stored list stays as it is.
+function NP.ListCopy(list)
+    local out = {}
+    if type(list) == "table" then
+        for i = 1, #list do
+            out[i] = list[i]
+        end
+    end
+    return out
+end
+
+-- `base` followed by `suffix`, cut so that the whole is at most 60 characters (the name limit): the base is cut, never inside a
+-- multi-byte character.
+function NP.FitName(base, suffix)
+    base = type(base) == "string" and base or ""
+    local room = MAX_NAME - #suffix
+    if #base > room then
+        local cut = room
+        while cut > 0 do
+            local byte = base:byte(cut + 1)
+            if byte and byte >= 0x80 and byte < 0xC0 then
+                cut = cut - 1
+            else
+                break
+            end
+        end
+        base = base:sub(1, cut)
+    end
+    return NP.Trim(base .. suffix)
+end
+
+-- A book of a newer version than this one: shown, never changed.
+function NP.BookNewer(book)
+    local version = type(book) == "table" and book.schemaVersion
+    return type(version) == "number" and version > NP.BOOK_SCHEMA
+end
+
+-- A design id that is not in use: the first d<n> that no stored design is called and that no rule, the fallback and the manual
+-- choice still name. An id that a rule still names after its design was deleted is not handed to a new, unrelated design.
+function NP.FreshDesignId(book)
+    local taken = {}
+    if type(book.designs) == "table" then
+        for key in pairs(book.designs) do
+            taken[key] = true
+        end
+    end
+    if type(book.rules) == "table" then
+        for _, rule in pairs(book.rules) do
+            if type(rule) == "table" and type(rule.design) == "string" then
+                taken[rule.design] = true
+            end
+        end
+    end
+    if type(book.fallback) == "string" then
+        taken[book.fallback] = true
+    end
+    if type(book.manualOverride) == "string" then
+        taken[book.manualOverride] = true
+    end
+    local n = 1
+    while taken["d" .. n] do
+        n = n + 1
+    end
+    return "d" .. n
 end
 
 local function deepEqual(a, b)
@@ -468,11 +541,7 @@ local function editable()
     end
     nb.designs = designs
     if type(book.rules) == "table" then
-        local rules = {}
-        for i = 1, #book.rules do
-            rules[i] = book.rules[i]
-        end
-        nb.rules = rules
+        nb.rules = NP.ListCopy(book.rules)
     end
     return nb
 end
@@ -512,7 +581,7 @@ local function trimmed(name)
     if type(name) ~= "string" then
         return nil
     end
-    name = name:match("^%s*(.-)%s*$")
+    name = NP.Trim(name)
     if name == "" or #name > MAX_NAME then
         return nil
     end
@@ -553,8 +622,7 @@ function NP.CopyDesign(id, name)
     end
     local label
     if name == nil then
-        label = (design.name or id)
-        label = (label .. " " .. ns.L("Kopie", "copy")):sub(1, MAX_NAME)
+        label = NP.FitName(type(design.name) == "string" and design.name or id, " " .. ns.L("Kopie", "copy"))
     else
         label = trimmed(name)
         if not label then
@@ -568,11 +636,7 @@ function NP.CopyDesign(id, name)
     if count >= MAX_DESIGNS then
         return nil, "full"
     end
-    local n = 1
-    while nb.designs["d" .. n] do
-        n = n + 1
-    end
-    local newId = "d" .. n
+    local newId = NP.FreshDesignId(nb)
     local copy = deepCopy(design)
     copy.id, copy.name, copy.revision = newId, label, 1
     nb.designs[newId] = copy
@@ -614,15 +678,14 @@ function NP.SetRules(list)
         return false, "full"
     end
     local old = type(NP.Book().rules) == "table" and NP.Book().rules or {}
-    local unchanged = {}
-    for i = 1, #old do
-        unchanged[#unchanged + 1] = old[i]
-    end
-    local count = {}
-    for i = 1, n do
-        local id = type(list[i]) == "table" and list[i].id
+    local unchanged = NP.ListCopy(old)
+    -- an id may not be used more often than before: a stored list that repeats an id keeps its rules, and the first of them stays
+    -- editable, but a write never adds one more
+    local was, seen = {}, {}
+    for i = 1, #unchanged do
+        local id = type(unchanged[i]) == "table" and unchanged[i].id
         if type(id) == "string" then
-            count[id] = (count[id] or 0) + 1
+            was[id] = (was[id] or 0) + 1
         end
     end
     for i = 1, n do
@@ -639,7 +702,11 @@ function NP.SetRules(list)
             if not ok then
                 return false, key, i
             end
-            if count[rule.id] > 1 then
+        end
+        local id = type(rule) == "table" and rule.id
+        if type(id) == "string" then
+            seen[id] = (seen[id] or 0) + 1
+            if seen[id] > 1 and seen[id] > (was[id] or 0) then
                 return false, "id", i
             end
         end

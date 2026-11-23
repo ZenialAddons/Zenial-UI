@@ -22,9 +22,9 @@ local W = {}
 NP.RuleWords = W
 
 local DIMENSION = {
-    instance = L("Ort", "Place"), group = L("Gruppe", "Group"), role = L("Deine Rolle", "Your role"),
+    instance = L("Ort", "Place"), group = L("Deine Gruppe", "Your group"), role = L("Deine Rolle", "Your role"),
     worldPvp = L("PvP in der offenen Welt", "PvP in the open world"), reaction = L("Haltung", "Reaction"),
-    unitType = L("Art", "Kind"), classification = L("Rang", "Rank"), quest = L("Gehört zu einer Quest", "Belongs to a quest"),
+    unitType = L("Art", "Type"), classification = L("Rang", "Rank"), quest = L("Gehört zu einer Quest", "Belongs to a quest"),
     combat = L("Im Kampf", "In combat"), target = L("Ist dein Ziel", "Is your target"),
     focus = L("Ist dein Fokus", "Is your focus"), mouseover = L("Unter der Maus", "Under the mouse"),
 }
@@ -39,16 +39,13 @@ local NOT = {
     mouseover = L("nicht unter der Maus", "not under the mouse"),
 }
 
--- the word in front of a value where the value alone would not say what it is about
-local PREFIX = {
-    group = L("Gruppe", "Group"), role = L("Rolle", "Role"), reaction = L("Haltung", "Reaction"),
-    unitType = L("Art", "Kind"), classification = L("Rang", "Rank"),
-}
+-- the word in front of a value in the summary where the value alone would not say what it is about (every other value is clear)
+local PREFIX = { role = L("Rolle", "Role"), classification = L("Rang", "Rank") }
 
 local VALUE = {
     instance = { world = L("Offene Welt", "Open world"), party = L("Dungeon", "Dungeon"), raid = L("Schlachtzug", "Raid"),
         pvp = L("Schlachtfeld", "Battleground"), arena = L("Arena", "Arena"), scenario = L("Szenario", "Scenario") },
-    group = { solo = L("Allein", "Alone"), party = L("Gruppe", "Group"), raid = L("Schlachtzug", "Raid") },
+    group = { solo = L("Allein", "Alone"), party = L("In einer Gruppe", "In a group"), raid = L("Im Schlachtzug", "In a raid") },
     reaction = { hostile = L("Feindlich", "Hostile"), friendly = L("Freundlich", "Friendly") },
     unitType = { player = L("Spieler", "Player"), npc = "NPC" },
     classification = { normal = "Normal", elite = "Elite", rare = L("Selten", "Rare"), boss = "Boss" },
@@ -70,7 +67,7 @@ function W.Value(dim, value)
         end
         return UNKNOWN
     elseif dim == "role" then
-        return Kit.RoleName(value)
+        return def.set[value] and Kit.RoleName(value) or UNKNOWN
     end
     local words = VALUE[dim]
     return words and words[value] or UNKNOWN
@@ -84,6 +81,9 @@ function W.Condition(cond)
     end
     local text
     if def.boolean then
+        if type(cond.is) ~= "boolean" then
+            return DIMENSION[cond.dim] .. ": " .. UNKNOWN
+        end
         local holds = (cond.is == true) ~= (cond.negate == true)
         return holds and DIMENSION[cond.dim] or NOT[cond.dim]
     end
@@ -97,7 +97,10 @@ function W.Condition(cond)
     return text
 end
 
-local function groupText(group, level)
+-- A group in words: at most `shown` of its entries (a nested group counts as one, in brackets), then "und n weitere".
+local SHOWN_TOP, SHOWN_NESTED = 3, 2
+
+local function groupText(group, level, shown)
     if type(group) ~= "table" or type(group.items) ~= "table" or level > 3 then
         return ""
     end
@@ -105,7 +108,7 @@ local function groupText(group, level)
     for i = 1, #group.items do
         local item = group.items[i]
         if type(item) == "table" and item.op ~= nil then
-            parts[#parts + 1] = "(" .. groupText(item, level + 1) .. ")"
+            parts[#parts + 1] = "(" .. groupText(item, level + 1, SHOWN_NESTED) .. ")"
         else
             parts[#parts + 1] = W.Condition(item)
         end
@@ -113,30 +116,34 @@ local function groupText(group, level)
     if #parts == 0 then
         return group.op == "any" and L("nie", "never") or L("immer", "always")
     end
-    return concat(parts, group.op == "any" and L(" oder ", " or ") or L(" und ", " and "))
+    local join = group.op == "any" and L(" oder ", " or ") or L(" und ", " and ")
+    if #parts > shown then
+        return concat(parts, join, 1, shown) .. join .. format(L("%d weitere", "%d more"), #parts - shown)
+    end
+    return concat(parts, join)
 end
 
--- The conditions of a rule as one line, e.g. "Dungeon und Rolle Tank".
+-- The conditions of a rule as one line, e.g. "Dungeon und Rolle Tank"; at most three of them.
 function W.Summary(rule)
-    return type(rule) == "table" and groupText(rule.when, 1) or ""
+    return type(rule) == "table" and groupText(rule.when, 1, SHOWN_TOP) or ""
 end
 
 local PROBLEM = {
     rule = L("Die Regel ist unlesbar.", "The rule cannot be read."),
-    id = L("Die Regel ist nicht eindeutig gekennzeichnet.", "The rule is not marked clearly."),
+    id = L("Die Regel ist beschädigt. Speichere sie neu.", "The rule is damaged. Save it again."),
     name = L("Der Name hat mehr als 60 Zeichen.", "The name has more than 60 characters."),
     enabled = L("Der Schalter der Regel ist unlesbar.", "The switch of the rule cannot be read."),
     priority = L("Die Priorität muss eine ganze Zahl von -100 bis 100 sein.", "The priority must be a whole number from -100 to 100."),
     design = L("Das Design der Regel ist ungültig.", "The design of the rule is not valid."),
     when = L("Die Bedingungen fehlen.", "The conditions are missing."),
-    ["when.op"] = L("Eine Gruppe ist weder „Alle Bedingungen“ noch „Eine der Bedingungen“.",
-        "A group is neither \"All conditions\" nor \"Any of the conditions\"."),
-    ["when.items"] = L("Die Bedingungen einer Gruppe sind unlesbar.", "The conditions of a group cannot be read."),
+    ["when.op"] = L("Eine Untergruppe ist weder „Alle Bedingungen“ noch „Eine der Bedingungen“.",
+        "A subgroup is neither \"All conditions\" nor \"Any of the conditions\"."),
+    ["when.items"] = L("Die Bedingungen einer Untergruppe sind unlesbar.", "The conditions of a subgroup cannot be read."),
     ["when.item"] = L("Eine Bedingung ist unlesbar.", "A condition cannot be read."),
-    ["when.count"] = L("Zu viele Bedingungen: höchstens 16 je Gruppe und 48 je Regel.",
-        "Too many conditions: at most 16 per group and 48 per rule."),
-    ["when.depth"] = L("Gruppen lassen sich nur eine Ebene tief verschachteln.", "Groups can be nested one level deep only."),
-    ["when.dim"] = L("Eine Bedingung fragt etwas ab, das es nicht gibt.", "A condition asks for something that does not exist."),
+    ["when.count"] = L("Zu viele Bedingungen: höchstens 16 je Ebene und 48 je Regel.",
+        "Too many conditions: at most 16 per level and 48 per rule."),
+    ["when.depth"] = L("Untergruppen lassen sich nur eine Ebene tief verschachteln.", "Subgroups can be nested one level deep only."),
+    ["when.dim"] = L("Eine Bedingung ist unbekannt.", "A condition is unknown."),
     ["when.value"] = L("Eine Bedingung hat einen Wert, der nicht passt.", "A condition has a value that does not fit."),
     ["when.negate"] = L("Das „nicht“ einer Bedingung ist unlesbar.", "The \"not\" of a condition cannot be read."),
     full = L("Mehr als 64 Regeln passen nicht ins Profil.", "A profile holds at most 64 rules."),
@@ -147,9 +154,9 @@ local PROBLEM = {
 }
 
 local SHORT = {
-    rule = L("Regel", "rule"), id = L("Kennzeichnung", "marking"), name = L("Name", "name"), enabled = L("Schalter", "switch"),
+    rule = L("Regel", "rule"), id = L("beschädigt", "damaged"), name = L("Name", "name"), enabled = L("Schalter", "switch"),
     priority = L("Priorität", "priority"), design = L("Design", "design"), when = L("Bedingungen", "conditions"),
-    ["when.op"] = L("Gruppe", "group"), ["when.items"] = L("Bedingungen", "conditions"), ["when.item"] = L("Bedingung", "condition"),
+    ["when.op"] = L("Untergruppe", "subgroup"), ["when.items"] = L("Bedingungen", "conditions"), ["when.item"] = L("Bedingung", "condition"),
     ["when.count"] = L("zu viele Bedingungen", "too many conditions"), ["when.depth"] = L("zu tief verschachtelt", "nested too deep"),
     ["when.dim"] = L("Bedingung", "condition"), ["when.value"] = L("Wert", "value"), ["when.negate"] = L("Bedingung", "condition"),
 }
@@ -164,35 +171,15 @@ end
 
 -- Rules --------------------------------------------------------------------------------------------------------------------------
 
-local DEEP, EQUAL = nil, NP.DeepEqual
-
-local function deepCopy(v)
-    if type(v) ~= "table" then
-        return v
-    end
-    local out = {}
-    for key, value in pairs(v) do
-        out[key] = deepCopy(value)
-    end
-    return out
-end
-DEEP = deepCopy
-
-local function trim(text)
-    return string.match(text or "", "^%s*(.-)%s*$")
-end
+local EQUAL, deepCopy, trim, listOf = NP.DeepEqual, NP.DeepCopy, NP.Trim, NP.ListCopy
 
 local function storedRules()
     local rules = NP.Book().rules
     return type(rules) == "table" and rules or {}
 end
 
-local function listOf(rules)
-    local out = {}
-    for i = 1, #rules do
-        out[i] = rules[i]
-    end
-    return out
+local function validRuleId(id)
+    return type(id) == "string" and #id >= 1 and #id <= R.LIMITS.id and id:match("^[%w_]+$") ~= nil
 end
 
 local function indexOfId(rules, id)
@@ -249,15 +236,52 @@ local COSTLY = { target = true, mouseover = true }
 
 local function countConditions(group)
     local n = 0
+    if type(group) ~= "table" or type(group.items) ~= "table" then
+        return n
+    end
     for i = 1, #group.items do
         local item = group.items[i]
-        if item.op ~= nil then
-            n = n + countConditions(item)
-        else
-            n = n + 1
+        if type(item) == "table" then
+            if item.op ~= nil then
+                n = n + countConditions(item)
+            else
+                n = n + 1
+            end
         end
     end
     return n
+end
+
+-- A condition that is added: the first thing the player can change.
+local function newCondition()
+    return { dim = "instance", is = "party" }
+end
+
+local MODES = { all = true, any = true }
+
+-- A group as the editor holds it: a text mode, a list of entries that are tables, levels beyond the limit dropped; everything else
+-- the group carries stays.
+local function normalGroup(group, level)
+    local out = {}
+    for key, value in pairs(group) do
+        if key ~= "items" then
+            out[key] = deepCopy(value)
+        end
+    end
+    out.op = MODES[group.op] and group.op or "all"
+    out.items = {}
+    local items = type(group.items) == "table" and group.items or {}
+    for i = 1, #items do
+        local item = items[i]
+        if type(item) == "table" then
+            if item.op == nil then
+                out.items[#out.items + 1] = deepCopy(item)
+            elseif level < R.LIMITS.groupLevels then
+                out.items[#out.items + 1] = normalGroup(item, level + 1)
+            end
+        end
+    end
+    return out
 end
 
 -- The example units and places of the explanation ------------------------------------------------------------------------------------
@@ -283,7 +307,8 @@ end
 
 -- The context of an example: the unit's dimensions (plain data, a unit that is not your target, focus or under the mouse and not
 -- in combat) with the place; "here and now" takes the live values of the context (one it cannot read stays unknown), another place
--- keeps your group and your role.
+-- keeps your group and your role. The place gives the instance; "PvP in the open world" is then the place being the open world and
+-- your live PvP flag (three-valued: unknown when the flag cannot be read), whatever instance you really stand in.
 function W.Context(sampleKey, placeKey)
     local ctx = { combat = false, target = false, focus = false, mouseover = false }
     for i = 1, #SAMPLES do
@@ -305,7 +330,9 @@ function W.Context(sampleKey, placeKey)
     else
         ctx.instance = placeKey
         if placeKey == "world" then
-            ctx.worldPvp = live("worldPvp")
+            if NP.Context and NP.Context.PvpFlag then
+                ctx.worldPvp = NP.Context.PvpFlag()
+            end
         else
             ctx.worldPvp = false
         end
@@ -331,19 +358,19 @@ function W.Explanation(book, sampleKey, placeKey)
         end
     end
     local trace = R.Explain(book, W.Context(sampleKey, placeKey), nil)
-    add(format(L("Es gilt: %s", "Used: %s"), NP.DesignName(trace.design, book)), "text")
+    add(format(L("Es gilt: %s", "Applies: %s"), NP.DesignName(trace.design, book)), "text")
     if trace.source == "override" then
-        add(L("„Immer dieses Design“ ist gesetzt, die Regeln ruhen.", "\"Always this design\" is set, the rules rest."))
+        add(L("„Immer dieses Design“ ist gesetzt.", "\"Always this design\" is set."))
     elseif trace.source == "rule" then
-        add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and goes first."), ruleName(byId[trace.rule])))
+        add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and wins."), ruleName(byId[trace.rule])))
     elseif trace.source == "fallback" and trace.design == "legacy" then
         add(L("Keine Regel passt. Es gelten deine Einstellungen.", "No rule matches. Your settings apply."))
     elseif trace.source == "fallback" then
         add(L("Keine Regel passt. Es gilt das Design für „Ohne passende Regel“.",
             "No rule matches. The design for \"When no rule matches\" applies."))
     else
-        add(L("Keine Regel passt, und das Design für „Ohne passende Regel“ ist nicht nutzbar. Es gelten deine Einstellungen.",
-            "No rule matches, and the design for \"When no rule matches\" is not usable. Your settings apply."))
+        add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar, es gelten deine Einstellungen.",
+            "The design for \"When no rule matches\" is not usable; your settings apply."))
     end
     for i = 1, #trace.rules do
         local entry = trace.rules[i]
@@ -359,9 +386,9 @@ function W.Explanation(book, sampleKey, placeKey)
     if trace.source ~= "override" then
         for i = 1, #trace.others do
             local other = trace.others[i]
-            add(format(L("Passt ebenfalls, wird aber nicht benutzt: „%s“ (%s).", "Also matches, but is not used: \"%s\" (%s)."),
+            add(format(L("Passt ebenfalls, wird aber nicht benutzt: „%s“ (%s).", "Also matches but is not used: \"%s\" (%s)."),
                 ruleName(rules[other.index]), other.tie == "priority" and L("niedrigere Priorität", "lower priority")
-                or L("steht weiter unten", "stands further down")))
+                or L("steht weiter unten", "further down")))
         end
     end
     local conflicts = R.Conflicts(book)
@@ -369,12 +396,11 @@ function W.Explanation(book, sampleKey, placeKey)
         local c = conflicts[i]
         local loser, winner = ruleName(byId[c.rule]), ruleName(byId[c.other])
         if c.kind == "identical" then
-            add(format(L("„%s“ kommt nie zum Zug: „%s“ hat dieselben Bedingungen und geht vor.",
-                "\"%s\" never gets its turn: \"%s\" has the same conditions and goes first."), loser, winner), "warning")
+            add(format(L("„%s“ greift nie: „%s“ hat dieselben Bedingungen und geht vor.",
+                "\"%s\" never applies: \"%s\" has the same conditions and wins."), loser, winner), "warning")
         else
-            add(format(L("„%s“ kommt nie zum Zug: „%s“ passt immer, wenn „%s“ passt, und geht vor.",
-                "\"%s\" never gets its turn: \"%s\" matches whenever \"%s\" matches and goes first."), loser, winner, loser),
-                "warning")
+            add(format(L("„%s“ greift nie: „%s“ passt dort immer und geht vor.",
+                "\"%s\" never applies: \"%s\" always matches there and wins."), loser, winner), "warning")
         end
     end
     return lines
@@ -469,7 +495,7 @@ local function setGroupRow(r, def)
     r.mode:Configure({ values = { { "all", L("Alle Bedingungen", "All conditions") },
         { "any", L("Eine der Bedingungen", "Any of the conditions") } }, current = def.group.op, onPick = def.onMode })
     if def.onRemove then
-        r.remove:Configure({ label = L("Gruppe entfernen", "Remove group"), danger = true, run = def.onRemove })
+        r.remove:Configure({ label = L("Untergruppe entfernen", "Remove subgroup"), danger = true, run = def.onRemove })
         r.remove.frame:Show()
     else
         r.remove.frame:Hide()
@@ -530,12 +556,17 @@ local function build(content)
     end
 
     local function closeDraft()
-        S.draft, S.editing, S.base, S.draftError = nil, nil, nil, nil
+        S.draft, S.clean, S.editing, S.base, S.draftError = nil, nil, nil, nil, nil
+    end
+
+    -- a write of the book that this page makes itself: no repaint from its message, the action repaints once when it is done
+    local function quiet(fn, ...)
+        return NP.Quiet(S, fn, ...)
     end
 
     -- one write of the whole list; the message of a refusal stands where the action was
     local function writeRules(list, success, where)
-        local ok, key = NP.SetRules(list)
+        local ok, key = quiet(NP.SetRules, list)
         if ok then
             S.message = success and { success, "success", where or "list" } or nil
         else
@@ -553,22 +584,41 @@ local function build(content)
         return "legacy"
     end
 
+    local function blankRule()
+        return { name = L("Neue Regel", "New rule"), enabled = false, priority = 0, design = defaultDesign(),
+            when = { op = "all", items = {} } }
+    end
+
+    -- What the editor holds of a stored rule: a copy that can always be shown (a name that is text, a switch that is on unless it is
+    -- off, a number for the priority, a design, groups with a mode and a list of conditions, not deeper than the limit). Whatever
+    -- the player does not change is written back as it is; what is damaged is repaired by saving.
+    local function draftOf(rule)
+        if type(rule) ~= "table" then
+            return blankRule()
+        end
+        local out = deepCopy(rule)
+        out.name = type(rule.name) == "string" and rule.name or ""
+        out.enabled = rule.enabled ~= false
+        out.priority = (type(rule.priority) == "number" and rule.priority == rule.priority) and rule.priority or 0
+        out.design = type(rule.design) == "string" and rule.design or defaultDesign()
+        out.when = normalGroup(type(rule.when) == "table" and rule.when or {}, 1)
+        return out
+    end
+
     local function openNew()
         S.message = nil
-        S.draft = { name = L("Neue Regel", "New rule"), enabled = false, priority = 0, design = defaultDesign(),
-            when = { op = "all", items = {} } }
+        S.draft, S.clean = blankRule(), nil
         S.editing, S.base, S.draftError = nil, nil, nil
         refresh()
     end
 
-    local function openEdit(rule)
+    -- A stored rule is addressed by its position in the stored list (and by what it was when it was opened), not by its id: a
+    -- rule without a usable id or with the id of another one can be opened as well.
+    local function openEdit(index, rule)
         S.message = nil
-        S.draft = deepCopy(rule)
-        S.draft.when = type(S.draft.when) == "table" and S.draft.when or { op = "all", items = {} }
-        if type(S.draft.when.items) ~= "table" then
-            S.draft.when.items = {}
-        end
-        S.editing, S.base, S.draftError = rule.id, deepCopy(rule), nil
+        S.draft = draftOf(rule)
+        S.clean = deepCopy(S.draft)
+        S.editing, S.base, S.draftError = index, deepCopy(rule), nil
         refresh()
     end
 
@@ -578,6 +628,38 @@ local function build(content)
         return rule
     end
 
+    -- Does the draft differ from what the stored rule was when it was opened (the name counts as typed).
+    local function dirty()
+        return S.draft ~= nil and S.clean ~= nil and not EQUAL(S.draft, S.clean)
+    end
+
+    -- The message when the rule that was opened is gone or was changed from elsewhere (profile switch, import), else nil.
+    local function staleMessage(rules)
+        local index = S.editing
+        if rules[index] == nil then
+            return L("Die Regel gibt es nicht mehr. Der Entwurf wurde verworfen.", "The rule no longer exists. The draft was dropped.")
+        elseif not EQUAL(rules[index], S.base) then
+            return L("Die Regel wurde an anderer Stelle geändert. Der Entwurf wurde verworfen.",
+                "The rule was changed elsewhere. The draft was dropped.")
+        end
+    end
+
+    -- the id a saved rule keeps: its own when it is usable and no earlier rule has it, else the first free one
+    local function savedId(rules, index, id)
+        if validRuleId(id) then
+            local clash = false
+            for i = 1, index - 1 do
+                clash = clash or (type(rules[i]) == "table" and rules[i].id == id)
+            end
+            if not clash then
+                return id
+            end
+        end
+        return freeRuleId(rules)
+    end
+
+    local saveButtons
+
     local function save()
         blur()
         local rule = draftRule()
@@ -585,21 +667,26 @@ local function build(content)
         local list = listOf(rules)
         local text
         if S.editing then
-            local index = indexOfId(rules, S.editing)
-            if not index then
+            local stale = staleMessage(rules)
+            if stale then
                 closeDraft()
-                S.message = { L("Die Regel gibt es nicht mehr.", "The rule no longer exists."), "danger", "list" }
+                S.message = { stale, "muted", "list" }
                 refresh()
                 return
             end
-            list[index] = rule
+            rule.id = savedId(rules, S.editing, rule.id)
+            list[S.editing] = rule
             text = format(L("Die Regel „%s“ wurde gespeichert.", "The rule \"%s\" was saved."), ruleName(rule))
         else
             rule.id = freeRuleId(rules)
             list[#list + 1] = rule
             text = format(L("Die Regel „%s“ wurde angelegt.", "The rule \"%s\" was created."), ruleName(rule))
         end
-        local ok, key = NP.SetRules(list)
+        -- a rule that is still damaged is not "saved" because it equals what is stored (the book does not re-check a rule it holds)
+        local ok, key = R.Check(rule)
+        if ok then
+            ok, key = quiet(NP.SetRules, list)
+        end
         if not ok then
             S.draftError = W.Problem(key)
             refresh()
@@ -610,20 +697,38 @@ local function build(content)
         refresh()
     end
 
+    -- Copying works on the stored rule and is offered while the draft has no unsaved change and the list has room.
+    local function canCopy()
+        return S.editing ~= nil and not dirty() and #storedRules() < R.LIMITS.rules
+    end
+
     local function copyRule()
         blur()
         local rules = storedRules()
-        local index = S.editing and indexOfId(rules, S.editing)
-        if not index then
+        if not canCopy() then
+            refresh()
             return
         end
-        local rule = draftRule()
+        local index = S.editing
+        local stale = staleMessage(rules)
+        if stale then
+            closeDraft()
+            S.message = { stale, "muted", "list" }
+            refresh()
+            return
+        end
+        local rule = deepCopy(rules[index])
+        if type(rule) ~= "table" then
+            S.draftError = W.Problem("rule")
+            refresh()
+            return
+        end
         rule.id = freeRuleId(rules)
         rule.enabled = false
-        rule.name = (ruleName(rule) .. L(" Kopie", " copy")):sub(1, 60)
+        rule.name = NP.FitName(ruleName(rule), L(" Kopie", " copy"))
         local list = listOf(rules)
         table.insert(list, index + 1, rule)
-        local ok, key = NP.SetRules(list)
+        local ok, key = quiet(NP.SetRules, list)
         if not ok then
             S.draftError = W.Problem(key)
             refresh()
@@ -637,14 +742,14 @@ local function build(content)
 
     local function deleteRule()
         local rules = storedRules()
-        local index = S.editing and indexOfId(rules, S.editing)
-        if not index then
+        local index = S.editing
+        if not index or rules[index] == nil then
             return
         end
         local name = ruleName(rules[index])
         local list = listOf(rules)
         table.remove(list, index)
-        local ok, key = NP.SetRules(list)
+        local ok, key = quiet(NP.SetRules, list)
         if not ok then
             S.draftError = W.Problem(key)
             refresh()
@@ -660,16 +765,10 @@ local function build(content)
         if not S.draft or not S.editing then
             return
         end
-        local rules = storedRules()
-        local index = indexOfId(rules, S.editing)
-        if not index then
+        local stale = staleMessage(storedRules())
+        if stale then
             closeDraft()
-            S.message = { L("Die Regel gibt es nicht mehr. Der Entwurf wurde verworfen.",
-                "The rule no longer exists. The draft was dropped."), "muted", "list" }
-        elseif not EQUAL(rules[index], S.base) then
-            closeDraft()
-            S.message = { L("Die Regel wurde an anderer Stelle geändert. Der Entwurf wurde verworfen.",
-                "The rule was changed elsewhere. The draft was dropped."), "muted", "list" }
+            S.message = { stale, "muted", "list" }
         end
     end
 
@@ -681,6 +780,8 @@ local function build(content)
         for i = 1, #SAMPLES do
             samples[i] = { SAMPLES[i][1], SAMPLES[i][2] }
         end
+        sampleRow.frame:Show()
+        placeRow.frame:Show()
         sampleRow:Set({ title = L("Beispiel-Plakette", "Example plate"), select = { values = samples, current = S.sample,
             onPick = function(value)
                 S.sample = value
@@ -728,16 +829,17 @@ local function build(content)
         local rule = rules[index]
         local on = type(rule) == "table" and rule.enabled ~= false
         return {
-            { label = on and L("Ausschalten", "Switch off") or L("Einschalten", "Switch on"), run = function()
-                local list = listOf(rules)
-                local changed = deepCopy(rule)
-                changed.enabled = not on
-                list[index] = changed
-                writeRules(list, nil)
-                refresh()
-            end },
+            { label = on and L("Ausschalten", "Switch off") or L("Einschalten", "Switch on"), enabled = type(rule) == "table",
+                run = function()
+                    local list = listOf(rules)
+                    local changed = deepCopy(rule)
+                    changed.enabled = not on
+                    list[index] = changed
+                    writeRules(list, nil)
+                    refresh()
+                end },
             { label = L("Bearbeiten", "Edit"), run = function()
-                openEdit(rule)
+                openEdit(index, rule)
             end },
             { label = L("Hoch", "Up"), enabled = index > 1, run = function()
                 local list = listOf(rules)
@@ -813,7 +915,6 @@ local function build(content)
             values[#values + 1] = { missing[i].id, missing[i].name }
         end
         exampleRow:Set({ title = L("Beispiel hinzufügen", "Add an example"),
-            sub = L("Die Regel wird ausgeschaltet hinzugefügt.", "The rule is added switched off."),
             select = { values = values, current = "", enabled = #missing > 0 and #rules < R.LIMITS.rules, onPick = function(value)
                 for i = 1, #missing do
                     if missing[i].id == value then
@@ -832,11 +933,6 @@ local function build(content)
     end
 
     -- The editor ----------------------------------------------------------------------------------------------------------------
-
-    local function addCondition(group)
-        group.items[#group.items + 1] = { dim = "instance", is = "party" }
-        refresh()
-    end
 
     local function conditionRow(group, i, item, inset)
         local row = condRows:Next()
@@ -890,18 +986,33 @@ local function build(content)
         local bar = addBars:Next()
         local limit = #group.items >= R.LIMITS.items or total >= R.LIMITS.conditions
         local buttons = { { label = L("Bedingung hinzufügen", "Add condition"), enabled = not limit, run = function()
-            group.items[#group.items + 1] = { dim = "instance", is = "party" }
+            group.items[#group.items + 1] = newCondition()
             refresh()
         end } }
         if not nested then
-            buttons[2] = { label = L("Gruppe hinzufügen", "Add group"), enabled = not limit, run = function()
-                group.items[#group.items + 1] = { op = "all", items = { { dim = "instance", is = "party" } } }
+            buttons[2] = { label = L("Untergruppe hinzufügen", "Add subgroup"), enabled = not limit, run = function()
+                group.items[#group.items + 1] = { op = "all", items = { newCondition() } }
                 refresh()
             end }
         end
         bar:Set(buttons)
         flow:Row(bar.frame, Kit.BUTTON_H, inset)
         flow:Gap(8)
+    end
+
+    -- Save, cancel, copy (only while nothing is unsaved) and delete (a stored rule only).
+    saveButtons = function()
+        local stored = S.editing ~= nil
+        return {
+            { label = L("Speichern", "Save"), primary = true, run = save },
+            { label = L("Abbrechen", "Cancel"), run = function()
+                closeDraft()
+                refresh()
+            end },
+            { label = L("Kopieren", "Copy"), enabled = canCopy(), run = copyRule },
+            { label = L("Löschen", "Delete"), danger = true, enabled = stored, confirm = L("Wirklich löschen?", "Really delete?"),
+                run = deleteRule },
+        }
     end
 
     local function editor(book)
@@ -912,6 +1023,7 @@ local function build(content)
             return draft.name or ""
         end, set = function(text)
             draft.name = text
+            saveBar:Set(saveButtons())
         end })
         flow:Row(nameRow.frame, Kit.ROW_H)
         designRow.frame:Show()
@@ -929,6 +1041,7 @@ local function build(content)
                 return type(draft.priority) == "number" and draft.priority or 0
             end, set = function(value)
                 draft.priority = value
+                saveBar:Set(saveButtons())
             end })
         flow:Row(priorityRow.frame, Kit.ROW_H)
         enabledRow.frame:Show()
@@ -955,17 +1068,7 @@ local function build(content)
         if S.draftError then
             note(S.draftError, "danger")
         end
-        local stored = S.editing ~= nil
-        saveBar:Set({
-            { label = L("Speichern", "Save"), primary = true, run = save },
-            { label = L("Abbrechen", "Cancel"), run = function()
-                closeDraft()
-                refresh()
-            end },
-            { label = L("Kopieren", "Copy"), enabled = stored, run = copyRule },
-            { label = L("Löschen", "Delete"), danger = true, enabled = stored, confirm = L("Wirklich löschen?", "Really delete?"),
-                run = deleteRule },
-        })
+        saveBar:Set(saveButtons())
         saveBar.frame:Show()
         flow:Row(saveBar.frame, Kit.BUTTON_H)
     end
@@ -982,6 +1085,15 @@ local function build(content)
         end
         checkDraft()
         local book = NP.Book()
+        if NP.BookNewer(book) then
+            -- a profile of a newer version is only shown: nothing from it is listed, nothing offered
+            closeDraft()
+            sampleRow.frame:Hide()
+            placeRow.frame:Hide()
+            header(L("Regeln", "Rules"), "rules")
+            note(W.Problem("book"), "muted")
+            return
+        end
         explain(book)
         if S.draft then
             editor(book)
@@ -992,6 +1104,9 @@ local function build(content)
 
     page.onShow = function(p)
         p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if (S.quiet or 0) > 0 then
+                return
+            end
             if path == nil or string.sub(path, 1, 22) == "modules.nameplates.des" then
                 p:Refresh()
             end
@@ -1011,8 +1126,7 @@ local function build(content)
             function() return anchors.rules or sampleRow.frame end),
         NP.SearchItem(L("Neue Regel", "New rule"), nil,
             function() return anchors.new or sampleRow.frame end),
-        NP.SearchItem(L("Beispiel hinzufügen", "Add an example"),
-            L("Die Regel wird ausgeschaltet hinzugefügt.", "The rule is added switched off."),
+        NP.SearchItem(L("Beispiel hinzufügen", "Add an example"), nil,
             function() return anchors.example or sampleRow.frame end, function() return exampleRow.control end),
     }
     page.ui = { listRows = listRows, groupRows = groupRows, condRows = condRows, addBars = addBars, notes = notes,

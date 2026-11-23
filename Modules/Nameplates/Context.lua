@@ -13,6 +13,7 @@ local secret = C.secret
 --   NP.Context.Needs() -> set             dimension -> true for the book of this revision (empty = context off)
 --   NP.Context.Active() -> boolean
 --   NP.Context.Read(dim, P)               one dimension of a plate (unit dimensions), or the global one when P is nil
+--   NP.Context.PvpFlag()                  the player's PvP flag alone: true, false or nil (a read, nothing is kept)
 --   NP.Context.Rebuild(P)                 reads the unit dimensions of a plate afresh and sets P.ctxKey / P.designId (bind, restyle)
 --   NP.Context.Pick(P) -> designID | nil  the design the rules give the plate from its context; nil = the profile-wide one
 --   NP.Context.Touch(P, dim)              one unit dimension changed: re-read, re-pick, restyle that plate when the design changed
@@ -208,6 +209,16 @@ function CTX.Read(dim, P)
     return C.guard(KEY[dim], fn, P)
 end
 local read = CTX.Read
+
+-- The player's own PvP flag alone (true, false or nil = not readable): what a settings page needs to say "PvP in the open world"
+-- for a place other than the one the player stands in. Reads only; no event, no state.
+local function rawPvpFlag()
+    return plainBool(UnitIsPVP("player"))
+end
+
+function CTX.PvpFlag()
+    return C.guard("plates.context.pvpFlag", rawPvpFlag)
+end
 
 -- What the active book needs ---------------------------------------------------------------------------------------------------------
 
