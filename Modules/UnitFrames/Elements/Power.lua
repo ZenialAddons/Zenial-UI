@@ -4,15 +4,16 @@ local C, D, UF = ns.C, ns.D, ns.UF
 local Text = UF.Text
 
 local UnitPower, UnitPowerMax, UnitPowerType = UnitPower, UnitPowerMax, UnitPowerType
-local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
+local UnitCastingInfo = UnitCastingInfo
 local setBar, secret = D.setBar, C.secret
 
 local COST_ALPHA = 0.5
 local COST_KEY = "uf.manacost"
 
--- Cost segment (player frame only). While the player casts or channels a spell with a cost in the resource of the
--- bar, the segment hangs on the right edge of the fill and reaches cost / maximum of the bar width to the left: what
--- is left of the fill beside it is what would remain. The current power is secret in combat, so nothing is computed
+-- Cost segment (player frame only). While the player casts a spell with a cost in the resource of the bar, the
+-- segment hangs on the right edge of the fill and reaches cost / maximum of the bar width to the left: what is left
+-- of the fill beside it is what would remain. A channel shows none: the client takes its cost when the channel
+-- starts, so the bar already shows it. The current power is secret in combat, so nothing is computed
 -- from it; the clip frame cuts a segment that is larger than the fill at the bar edge. The bar fills from left to right.
 -- The power text shows what remains after the cast and the cost (Text.PowerAfter): the client evaluates curves on the
 -- secret percentage (UnitPowerPercent), built here from the plain cost and maximum. A small lift (LIFT) keeps a value that
@@ -107,14 +108,12 @@ local function costState(frame, cost, maximum)
     return st
 end
 
--- The spell id of the running cast or channel (readable for the player), nil without one.
+-- The spell id of the running cast (readable for the player), nil without one. A channel does not count: its cost
+-- is already paid.
 local function runningSpell(unit)
     local id
     if UnitCastingInfo then
         id = select(9, UnitCastingInfo(unit))
-    end
-    if not id and UnitChannelInfo then
-        id = select(8, UnitChannelInfo(unit))
     end
     if secret(id) or type(id) ~= "number" then
         return nil
