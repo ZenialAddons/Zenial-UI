@@ -24,6 +24,7 @@ local MAX_STRING = 200
 local MAX_NAME = 60
 local DESIGN = { depth = 8, values = 4000 }
 local RULE = { depth = 6, values = 400 }
+NP.MAX_DESIGNS, NP.MAX_NAME = MAX_DESIGNS, MAX_NAME
 
 -- Validation ---------------------------------------------------------------------------------------------------------------
 
@@ -553,6 +554,8 @@ local function commit(nb)
     return true
 end
 
+NP.EditableBook, NP.CommitBook = editable, commit -- for the design exchange (DesignExchange.lua)
+
 function NP.SetFallback(id)
     local nb, problem = editable()
     if not nb then
@@ -587,6 +590,7 @@ local function trimmed(name)
     end
     return name
 end
+NP.CleanName = trimmed -- a name for a design: trimmed, 1 to 60 characters, or nil
 
 local function stored(nb, id)
     return type(id) == "string" and nb.designs[id] or nil

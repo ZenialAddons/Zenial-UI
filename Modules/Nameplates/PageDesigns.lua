@@ -123,6 +123,42 @@ function NP.DesignProblemText(key)
     return L("Das Design konnte nicht gespeichert werden.", "The design could not be saved.")
 end
 
+-- Words for the problems of a design import (ReadDesign, PutDesign): one short sentence. `detail` is the error list of the layout
+-- engine for "broken"; only its first entry is told, in words, never what the text itself holds.
+local BROKEN = {
+    range = L("ein Wert liegt außerhalb des erlaubten Bereichs", "a value is outside its allowed range"),
+    count = L("es gibt zu viele Teile oder doppelte Teile", "there are too many parts or a part twice"),
+    id = L("ein Teil hat einen ungültigen oder doppelten Namen", "a part has an invalid or repeated name"),
+    options = L("eine Einstellung eines Teils ist ungültig", "a setting of a part is invalid"),
+    zone = L("ein Teil steht in einem unbekannten Bereich", "a part is in an unknown area"),
+    cycle = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
+    target = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
+    point = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
+    self = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
+}
+
+function NP.ImportProblemText(key, detail)
+    if key == "text" then
+        return L("Das ist kein Design von ZENIAL UI.", "This is not a ZENIAL UI design.")
+    elseif key == "profile" then
+        return L("Das ist ein Profil. Importiere es auf der Seite „Profile“.", "This is a profile. Import it on the Profiles page.")
+    elseif key == "newer" then
+        return L("Dieses Design stammt aus einer neueren Version.", "This design was made by a newer version.")
+    elseif key == "kind" then
+        return L("Das Design nutzt einen Teil, den diese Version nicht kennt.", "The design uses a part this version does not know.")
+    elseif key == "large" then
+        return L("Das Design ist zu groß.", "The design is too large.")
+    elseif key == "invalid" or key == "broken" then
+        local first = type(detail) == "table" and type(detail[1]) == "table" and detail[1].code or nil
+        local why = type(first) == "string" and BROKEN[first] or nil
+        if why then
+            return string.format(L("Das Design ist beschädigt: %s.", "The design is damaged: %s."), why)
+        end
+        return L("Das Design ist beschädigt.", "The design is damaged.")
+    end
+    return NP.DesignProblemText(key)
+end
+
 -- A sentence for the pages: rules rest while a manual choice is set (and usable).
 function NP.RulesRestText()
     return L("Regeln wirken nicht, solange „Immer dieses Design“ gesetzt ist.",
@@ -213,6 +249,12 @@ local function build(content)
     local form = Kit.Form(child)
     local fallbackRow = Kit.Setting(child)
     local overrideRow = Kit.Setting(child)
+    local exportRow = Kit.Setting(child)
+    local exportArea = Kit.TextArea(child, { readOnly = true })
+    local importArea = Kit.TextArea(child)
+    local targetRow = Kit.Setting(child)
+    local nameEdit = Kit.Edit(child, 320, L("Name (leer: aus dem Text)", "Name (empty: from the text)"))
+    local importBar = Kit.Bar(child)
     local anchors = {}
 
     local function refresh()
@@ -347,6 +389,60 @@ local function build(content)
         }
     end
 
+    -- the name field follows the pasted text until the player types a name of their own
+    importArea.onChange = function(text)
+        if not S.nameTyped then
+            local design = NP.Trim(text) ~= "" and NP.ReadDesign(text) or nil
+            nameEdit:SetText(design and design.name or "")
+        end
+    end
+    nameEdit.onChange = function(text)
+        S.nameTyped = NP.Trim(text) ~= ""
+    end
+
+    local function doImport()
+        local text = NP.Trim(importArea:GetText())
+        if text == "" then
+            S.importMessage = { L("Füge zuerst den Text eines Designs ein.", "Paste the text of a design first."), "danger" }
+            refresh()
+            return
+        end
+        local opts, name = {}, NP.Trim(nameEdit:GetText())
+        if (S.target or "") ~= "" then
+            opts.replace = S.target
+        elseif name ~= "" then
+            opts.name = name
+        end
+        local result = {}
+        quiet(function()
+            result.id, result.key, result.detail = NP.ImportDesign(text, opts)
+        end)
+        if result.id then
+            local label = NP.DesignName(result.id)
+            if opts.replace then
+                S.importMessage = { string.format(L("„%s“ wurde ersetzt.", "\"%s\" was replaced."), label), "success" }
+            else
+                S.importMessage = { string.format(L("„%s“ steht jetzt unter Eigene Designs.", "\"%s\" is now under Own designs."),
+                    label), "success" }
+            end
+            importArea:SetText("")
+            nameEdit:SetText("")
+            S.nameTyped, S.target = false, ""
+        else
+            S.importMessage = { NP.ImportProblemText(result.key, result.detail), "danger" }
+        end
+        refresh()
+    end
+
+    local function exportText(id, book)
+        if S.exportFor ~= id or S.exportBook ~= book then
+            S.exportFor, S.exportBook = id, book
+            local text, key = NP.ExportDesign(id)
+            S.exportText = text or NP.DesignProblemText(key)
+        end
+        return S.exportText
+    end
+
     page.build = function(p)
         local flow = p.flow
         headers:Reset()
@@ -360,6 +456,12 @@ local function build(content)
             closeForm()
             fallbackRow.frame:Hide()
             overrideRow.frame:Hide()
+            exportRow.frame:Hide()
+            exportArea.frame:Hide()
+            importArea.frame:Hide()
+            targetRow.frame:Hide()
+            nameEdit.frame:Hide()
+            importBar.frame:Hide()
             form.frame:Hide()
             header(L("Welches Design gilt", "Which design applies"))
             note(NP.DesignProblemText("book"), "muted")
@@ -440,6 +542,79 @@ local function build(content)
             flow:Row(row.frame, Kit.ROW_H)
             flow:Gap(6)
         end
+        flow:Gap(8)
+
+        header(L("Design exportieren", "Export design"), "export")
+        local choices = NP.DesignChoices({ noLegacy = true })
+        local chosen = S.exportId
+        local known = false
+        for i = 1, #choices do
+            known = known or choices[i][1] == chosen
+        end
+        if not known then
+            chosen = (book.fallback and book.fallback ~= "legacy" and NP.DesignExists(book, book.fallback)) and book.fallback
+                or choices[1][1]
+            S.exportId = chosen
+        end
+        exportRow.frame:Show()
+        exportRow:Set({ title = L("Design", "Design"),
+            select = { values = choices, current = chosen, onPick = function(value)
+                S.exportId = value
+                refresh()
+            end } })
+        flow:Row(exportRow.frame, Kit.ROW_H)
+        flow:Gap(8)
+        local text = exportText(chosen, book)
+        if exportArea.value ~= text then
+            exportArea:SetText(text)
+        end
+        exportArea.frame:Show()
+        exportArea:Fit(flow.inner)
+        flow:Row(exportArea.frame, 96)
+        flow:Gap(4)
+        note(L("Klicke in das Feld und kopiere den Text mit Strg+C.", "Click in the field and copy the text with Ctrl+C."), "muted")
+        flow:Gap(10)
+
+        header(L("Design importieren", "Import design"), "import")
+        note(L("Füge den Text eines exportierten Designs ein.", "Paste the text of an exported design."), "muted")
+        importArea.frame:Show()
+        importArea:Fit(flow.inner)
+        flow:Row(importArea.frame, 96)
+        flow:Gap(8)
+        local target = S.target or ""
+        local targets = { { "", L("Neues Design", "New design") } }
+        local found = target == ""
+        for i = 1, #own do
+            targets[#targets + 1] = { own[i].id, string.format(L("Ersetzt „%s“", "Replaces \"%s\""), own[i].name) }
+            found = found or own[i].id == target
+        end
+        if not found then
+            target, S.target = "", "" -- the design is gone (delete, profile switch): back to a new design
+        end
+        targetRow.frame:Show()
+        targetRow:Set({ title = L("Importieren als", "Import as"),
+            select = { values = targets, current = target, onPick = function(value)
+                S.target = value
+                refresh()
+            end } })
+        flow:Row(targetRow.frame, Kit.ROW_H)
+        flow:Gap(8)
+        if target == "" then
+            nameEdit.frame:Show()
+            nameEdit.frame:ClearAllPoints()
+            nameEdit.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
+            flow.y = flow.y + 26 + 8
+        else
+            nameEdit.frame:Hide() -- a replaced design keeps its name
+        end
+        importBar.frame:Show()
+        importBar:Set({ { label = L("Importieren", "Import"), primary = true,
+            confirm = target ~= "" and L("Wirklich ersetzen?", "Really replace?") or nil, run = doImport } })
+        flow:Row(importBar.frame, Kit.BUTTON_H)
+        flow:Gap(4)
+        if S.importMessage then
+            note(S.importMessage[1], S.importMessage[2])
+        end
     end
 
     page.onShow = function(p)
@@ -456,7 +631,7 @@ local function build(content)
         end)
     end
     page.onHide = function()
-        S.message = nil
+        S.message, S.importMessage = nil, nil
     end
     page.items = {
         NP.SearchItem(L("Ohne passende Regel", "When no rule matches"), nil,
@@ -468,9 +643,14 @@ local function build(content)
             function() return anchors.templates or fallbackRow.frame end),
         NP.SearchItem(L("Eigene Designs", "Own designs"), nil,
             function() return anchors.own or fallbackRow.frame end),
+        NP.SearchItem(L("Design exportieren", "Export design"), nil,
+            function() return anchors.export or fallbackRow.frame end, function() return exportRow.control end),
+        NP.SearchItem(L("Design importieren", "Import design"), nil,
+            function() return anchors.import or fallbackRow.frame end, function() return targetRow.control end),
     }
     page.ui = { tplRows = tplRows, ownRows = ownRows, notes = notes, form = form, fallbackRow = fallbackRow,
-        overrideRow = overrideRow, state = S }
+        overrideRow = overrideRow, exportRow = exportRow, exportArea = exportArea, importArea = importArea,
+        targetRow = targetRow, nameEdit = nameEdit, importBar = importBar, state = S }
     return page
 end
 

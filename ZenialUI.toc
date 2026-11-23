@@ -179,6 +179,7 @@ Modules\Nameplates\Context.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Designs.lua
 Modules\Nameplates\Templates.lua
+Modules\Nameplates\DesignExchange.lua
 Modules\Nameplates\Pages.lua
 Modules\Nameplates\PageDesigns.lua
 Modules\Nameplates\RuleEditor.lua
