@@ -278,7 +278,7 @@ local function fillDots(P, db, sample)
                 return
             end
             P.dotW = w
-            W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
+            W.Size(w, NP.BaseSize(P))
             W.Style(w)
         end
         W.Preview(w, sample.health, sample.healthMax, Dots.Sample(sample.dots))
@@ -432,7 +432,7 @@ local function update(stage, state)
     -- as far as the strip allows, smaller when the strip is too small for it
     local scale = P.pscale or 1
     local biggest = NP.clamp(db.scale, 1, 0.5, 2) * (P.tscale or 1)
-    local w, h = NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40)
+    local w, h = NP.BaseSize(P)
     local left, right, top, bottom = P.extL or 0, P.extR or 0, P.extT or 0, P.extB or 0
     -- the room for the number of the forecast on the right is only kept while the forecast is shown
     if not (state == "dots" and P.dotW and P.dotW.on) and (P.dotPlace == "right" or P.dotPlace == "above") then

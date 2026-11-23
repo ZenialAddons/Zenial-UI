@@ -26,8 +26,8 @@ end
 -- A part that is switched off still has a rect (the layout arranges every instance): NP.Style hands it to Park, so a hidden
 -- part keeps the size and the place its placement gives it, the way the plate was always measured by what hangs on it.
 
-local function plateWidth()
-    return NP.clamp(NP.M.db.width, 120, 40, 400)
+local function plateWidth(P)
+    return (NP.BaseSize(P))
 end
 
 -- A frame with four lines for its border (the highlight, the hover outline): the lines hang on the frame's edges.
@@ -182,7 +182,7 @@ Widgets.Register("name", {
         if o then
             rowFields(P, o)
         else
-            P.rowX0, P.rowX1, P.rowBadge, P.rowWide = 0, plateWidth(), NP.BADGE, false
+            P.rowX0, P.rowX1, P.rowBadge, P.rowWide = 0, plateWidth(P), NP.BADGE, false
             P.nameColorMode = "default"
         end
         P.nameText:Hide()
@@ -488,7 +488,7 @@ local function refreshCastCfg(P)
     local db = NP.M.db
     local cfg = NP.castCfg
     local cb = NP.sub(db, "castbar")
-    cfg.width, cfg.height = plateWidth(), NP.clamp(cb.height, 10, 4, 30)
+    cfg.width, cfg.height = plateWidth(P), NP.clamp(cb.height, 10, 4, 30)
     -- the time of the cast only at the performance level "Visual", as before the setting existed
     cfg.showTime = P.detail >= 3 and cb.showTime ~= false
     cfg.showName = cb.showName ~= false
@@ -626,7 +626,7 @@ Widgets.Register("castbar", {
             ns.Cast.SetUnit(cast, nil)
         end
         cast:Hide()
-        styleCastTarget(P, cast, plateWidth())
+        styleCastTarget(P, cast, plateWidth(P))
     end,
 })
 

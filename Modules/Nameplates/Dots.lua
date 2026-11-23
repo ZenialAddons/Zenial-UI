@@ -60,7 +60,7 @@ local function create(P, W)
         numKey = "plateNumber", shiftX = P.dotShift })
     if w then
         local db = NP.M.db
-        W.Size(w, NP.clamp(db.width, 120, 40, 400), NP.clamp(db.height, 12, 4, 40))
+        W.Size(w, NP.BaseSize(P))
         place(P, w)
         W.Style(w)
         P.dotW = w

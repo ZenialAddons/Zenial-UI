@@ -59,6 +59,45 @@ local function clamp(v, default, lo, hi)
 end
 NP.clamp = clamp
 
+-- The size of the base surface of a plate ("plate" in the placements, the bar itself): the width and height of the `health` instance
+-- of the plan it is styled with (at least 20 x 2), or the flat settings for a plan without an enabled one and for name plates.
+-- NP.Style sets it (P.baseW / P.baseH) before anything on the styling path reads it.
+local MIN_BASE_W, MIN_BASE_H = 20, 2
+
+function NP.SetBase(P, plan, bar)
+    local w, h
+    if bar then
+        local list = plan.widgets
+        for i = 1, #list do
+            local inst = list[i]
+            if inst.kind == "health" then
+                if inst.enabled and inst.visible then
+                    w, h = inst.width, inst.height
+                    w = w < MIN_BASE_W and MIN_BASE_W or w
+                    h = h < MIN_BASE_H and MIN_BASE_H or h
+                end
+                break
+            end
+        end
+    end
+    if not w then
+        local db = NP.M.db
+        w, h = clamp(db.width, 120, 40, 400), clamp(db.height, 12, 4, 40)
+    end
+    P.baseW, P.baseH = w, h
+    return w, h
+end
+
+-- The base size of a plate: what NP.Style set; a plate that was never styled reads the flat settings.
+function NP.BaseSize(P)
+    local w, h = P.baseW, P.baseH
+    if w then
+        return w, h
+    end
+    local db = NP.M.db
+    return clamp(db.width, 120, 40, 400), clamp(db.height, 12, 4, 40)
+end
+
 -- The value when it is one of the allowed words, else the default (a setting from an older or a hand-edited profile).
 local function pick(set, value, default)
     if set[value] then
@@ -207,7 +246,7 @@ function NP.PlaceName(P, w)
     if P.nameGeneric then
         return NP.PlaceNameRect(P) -- the name of a stored design stands at its rect (Widgets/Core.lua)
     end
-    w = w or clamp(NP.M.db.width, 120, 40, 400)
+    w = w or (NP.BaseSize(P))
     local name = P.nameText
     name:ClearAllPoints()
     if not P.barOn then
@@ -350,7 +389,7 @@ function NP.AuraSpec(P)
     local cap = detail >= 3 and 6 or 4
     local size = clamp(a.size, 18, 10, 40)
     local count = clamp(a.max, 4, 1, cap)
-    local w = clamp(db.width, 120, 40, 400)
+    local w = NP.BaseSize(P)
     local groups = {}
     if P.hostile then
         local crowd = db.pvpAuras == true
@@ -423,8 +462,9 @@ local function auraSignature(P)
     sig = mix(sig, clamp(a.size, 18, 10, 40) - 10, 31)
     sig = mix(sig, clamp(a.buffSize, 14, 10, 40) - 10, 31)
     sig = mix(sig, clamp(a.crowdSize, 32, 14, 64) - 14, 51)
-    sig = mix(sig, clamp(db.width, 120, 40, 400) - 40, 361)
-    sig = mix(sig, clamp(db.height, 12, 4, 40) - 4, 37)
+    local baseW, baseH = NP.BaseSize(P)
+    sig = mix(sig, baseW - 40, 361)
+    sig = mix(sig, baseH - 4, 37)
     -- (the name widget may not have been styled yet when the aura display is: the setting says what it will be)
     sig = mix(sig, (P.barOn and db.showName == true) and 1 or 0, 2)
     sig = mix(sig, (P.barOn and db.target.arrows == true) and 1 or 0, 2)
@@ -578,8 +618,6 @@ function NP.Style(P)
     local bar = mode == "bar"
     local detail = clamp(k.plateDetail, 2, 1, 3)
     detail = detail - detail % 1
-    local w = clamp(db.width, 120, 40, 400)
-    local h = clamp(db.height, 12, 4, 40)
 
     -- the plan of this view first: when it does not exist the plate is left as it was. An element that cannot be created is
     -- tried again on every style; one whose breaker is open is not tried and gives the plate the layout it has without it.
@@ -592,6 +630,11 @@ function NP.Style(P)
         P.detail = oldDetail
         return noPlan(P, kinds)
     end
+
+    -- the base surface of the plate: the size of the design's bar (the flat settings when it has none); every reader below takes it
+    -- from P.baseW / P.baseH
+    local oldBaseW, oldBaseH = P.baseW, P.baseH
+    local w, h = NP.SetBase(P, plan, bar)
 
     P.barOn = bar
     P.colorLevel = nil -- the level colour depends on the player's level, which may have changed
@@ -626,6 +669,11 @@ function NP.Style(P)
         if not second then
             -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
             P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
+            if oldBaseW then
+                P.baseW, P.baseH = oldBaseW, oldBaseH
+                P:SetSize(oldBaseW, oldBaseH)
+                metrics.w, metrics.h = oldBaseW, oldBaseH
+            end
             if styledForView(P) then
                 -- what only the first pass's plan holds goes off again (as after any style), then the old plan is switched back on
                 local had = {}
@@ -643,6 +691,9 @@ function NP.Style(P)
             return noPlan(P, secondKinds)
         end
         plan, kinds, run, used = second, secondKinds, secondRun, secondUsed
+        w, h = NP.SetBase(P, plan, bar)
+        P:SetSize(w, h)
+        metrics.w, metrics.h = w, h
     end
     P.plan = plan
     local all = kindList
