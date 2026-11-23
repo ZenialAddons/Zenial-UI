@@ -769,3 +769,9 @@ define("absorb", {
         el.bar:Show()
     end,
 })
+
+-- The registration helper and the small element builders, for the other widget files (Widgets/Status.lua): one copy of them.
+NP.Kit = {
+    define = define, yes = yes, newFrame = newFrame, newText = newText, newIcon = newIcon, styleText = styleText, tone = tone,
+    SIZES = SIZES, JUSTIFY = JUSTIFY, LEVEL_MARK = LEVEL_MARK,
+}
