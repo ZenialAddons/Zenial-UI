@@ -143,7 +143,7 @@ local PROBLEM = {
     ["when.count"] = L("Zu viele Bedingungen: höchstens 16 je Ebene und 48 je Regel.",
         "Too many conditions: at most 16 per level and 48 per rule."),
     ["when.depth"] = L("Untergruppen lassen sich nur eine Ebene tief verschachteln.", "Subgroups can be nested one level deep only."),
-    ["when.dim"] = L("Eine Bedingung ist unbekannt.", "A condition is unknown."),
+    ["when.dim"] = L("Eine Bedingung gibt es nicht mehr.", "A condition no longer exists."),
     ["when.value"] = L("Eine Bedingung hat einen Wert, der nicht passt.", "A condition has a value that does not fit."),
     ["when.negate"] = L("Das „nicht“ einer Bedingung ist unlesbar.", "The \"not\" of a condition cannot be read."),
     full = L("Mehr als 64 Regeln passen nicht ins Profil.", "A profile holds at most 64 rules."),
@@ -261,12 +261,15 @@ local MODES = { all = true, any = true }
 
 -- A group as the editor holds it: a text mode, a list of entries that are tables, levels beyond the limit dropped; everything else
 -- the group carries stays.
-local function normalGroup(group, level)
+local function normalGroup(group, level, state)
     local out = {}
     for key, value in pairs(group) do
         if key ~= "items" then
             out[key] = deepCopy(value)
         end
+    end
+    if not MODES[group.op] or type(group.items) ~= "table" then
+        state.damaged = true
     end
     out.op = MODES[group.op] and group.op or "all"
     out.items = {}
@@ -277,8 +280,12 @@ local function normalGroup(group, level)
             if item.op == nil then
                 out.items[#out.items + 1] = deepCopy(item)
             elseif level < R.LIMITS.groupLevels then
-                out.items[#out.items + 1] = normalGroup(item, level + 1)
+                out.items[#out.items + 1] = normalGroup(item, level + 1, state)
+            else
+                state.damaged = true
             end
+        else
+            state.damaged = true
         end
     end
     return out
@@ -399,8 +406,8 @@ function W.Explanation(book, sampleKey, placeKey)
             add(format(L("„%s“ greift nie: „%s“ hat dieselben Bedingungen und geht vor.",
                 "\"%s\" never applies: \"%s\" has the same conditions and wins."), loser, winner), "warning")
         else
-            add(format(L("„%s“ greift nie: „%s“ passt dort immer und geht vor.",
-                "\"%s\" never applies: \"%s\" always matches there and wins."), loser, winner), "warning")
+            add(format(L("„%s“ greift nie: „%s“ deckt sie ab und geht vor.",
+                "\"%s\" never applies: \"%s\" covers it and wins."), loser, winner), "warning")
         end
     end
     return lines
@@ -556,7 +563,7 @@ local function build(content)
     end
 
     local function closeDraft()
-        S.draft, S.clean, S.editing, S.base, S.draftError = nil, nil, nil, nil, nil
+        S.draft, S.clean, S.editing, S.base, S.draftError, S.repaired = nil, nil, nil, nil, nil, nil
     end
 
     -- a write of the book that this page makes itself: no repaint from its message, the action repaints once when it is done
@@ -598,16 +605,30 @@ local function build(content)
         end
         local out = deepCopy(rule)
         out.name = type(rule.name) == "string" and rule.name or ""
-        out.enabled = rule.enabled ~= false
-        out.priority = (type(rule.priority) == "number" and rule.priority == rule.priority) and rule.priority or 0
+        -- a field that is absent stays absent until the player changes it; a damaged condition or switch opens the rule switched off
+        local state = {}
+        if rule.enabled ~= nil and type(rule.enabled) ~= "boolean" then
+            state.damaged = true
+        end
+        if rule.priority ~= nil then
+            out.priority = (type(rule.priority) == "number" and rule.priority == rule.priority) and rule.priority or 0
+        end
         out.design = type(rule.design) == "string" and rule.design or defaultDesign()
-        out.when = normalGroup(type(rule.when) == "table" and rule.when or {}, 1)
-        return out
+        if type(rule.when) ~= "table" then
+            state.damaged = true
+        end
+        out.when = normalGroup(type(rule.when) == "table" and rule.when or {}, 1, state)
+        if state.damaged then
+            out.enabled = false
+        elseif rule.enabled ~= nil then
+            out.enabled = rule.enabled
+        end
+        return out, state.damaged == true
     end
 
     local function openNew()
         S.message = nil
-        S.draft, S.clean = blankRule(), nil
+        S.draft, S.clean, S.repaired = blankRule(), nil, nil
         S.editing, S.base, S.draftError = nil, nil, nil
         refresh()
     end
@@ -616,7 +637,7 @@ local function build(content)
     -- rule without a usable id or with the id of another one can be opened as well.
     local function openEdit(index, rule)
         S.message = nil
-        S.draft = draftOf(rule)
+        S.draft, S.repaired = draftOf(rule)
         S.clean = deepCopy(S.draft)
         S.editing, S.base, S.draftError = index, deepCopy(rule), nil
         refresh()
@@ -744,6 +765,13 @@ local function build(content)
         local rules = storedRules()
         local index = S.editing
         if not index or rules[index] == nil then
+            return
+        end
+        local stale = staleMessage(rules)
+        if stale then
+            closeDraft()
+            S.message = { stale, "muted", "list" }
+            refresh()
             return
         end
         local name = ruleName(rules[index])
@@ -1018,6 +1046,10 @@ local function build(content)
     local function editor(book)
         local draft = S.draft
         header(S.editing and L("Regel bearbeiten", "Edit rule") or L("Neue Regel", "New rule"), "editor")
+        if S.repaired then
+            note(L("Die Regel war beschädigt und ist ausgeschaltet. Prüfe die Bedingungen und schalte sie wieder ein.",
+                "The rule was damaged and is switched off. Check the conditions and switch it on again."), "warning")
+        end
         nameRow.frame:Show()
         nameRow:Set("input", { label = L("Name", "Name"), maxLength = 60, get = function()
             return draft.name or ""
@@ -1035,8 +1067,8 @@ local function build(content)
         flow:Row(designRow.frame, Kit.ROW_H)
         priorityRow.frame:Show()
         priorityRow:Set("slider", { label = L("Priorität", "Priority"), min = -R.LIMITS.priority, max = R.LIMITS.priority,
-            step = 1, format = "%d", desc = L("Eine höhere Zahl gewinnt. Bei gleicher Zahl entscheidet die Reihenfolge.",
-                "A higher number wins. With equal numbers the order decides."),
+            step = 1, format = "%d", desc = L("Die höhere Zahl gewinnt, bei gleicher Zahl die obere Regel.",
+                "The higher number wins; with equal numbers the upper rule."),
             get = function()
                 return type(draft.priority) == "number" and draft.priority or 0
             end, set = function(value)
