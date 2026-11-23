@@ -534,7 +534,7 @@ function NP.PlanFor(P)
     -- a bar plate that ends in legacy (nothing chosen, a fallback or rule of "legacy", a design that is gone or does not compile) shows
     -- the default design; without a usable default it stays on the legacy design
     if not stored and (not view.preview) and view.mode == "bar" and NP.DEFAULT_DESIGN ~= "legacy" then
-        stored = NP.ResolvePicked(NP.DEFAULT_DESIGN)
+        stored = NP.ResolveDefault()
         forceLegacy = stored == nil and picked == "legacy"
     end
     if stored then

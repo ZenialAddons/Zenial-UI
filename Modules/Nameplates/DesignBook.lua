@@ -428,6 +428,23 @@ function NP.ResolvePicked(id)
     return nil
 end
 
+-- The compiled entry of the default design for a bar plate that chose nothing. A book of a newer version has no readable edits, so the
+-- template from code applies there; nil when the default is legacy or does not exist / compile.
+function NP.ResolveDefault()
+    local id = NP.DEFAULT_DESIGN
+    if id == "legacy" then
+        return nil
+    end
+    local design = designOf(NP.Book(), id)
+    if design then
+        local entry = entryOf(design)
+        if entry.plan then
+            return entry
+        end
+    end
+    return nil
+end
+
 function NP.ActiveDesign(view)
     local entry, source, problem = NP.ResolveStored(view)
     if entry then
@@ -833,11 +850,12 @@ function NP.StandardDesign(book)
         return NP.DEFAULT_DESIGN
     end
     local override, fallback = book.manualOverride, book.fallback
+    -- "legacy" means the default design for a player; it only leaves this function as "legacy" when the default itself is legacy
     if type(override) == "string" and NP.DesignUsable(book, override) then
-        return override
+        return override == "legacy" and NP.DEFAULT_DESIGN or override
     end
     if type(fallback) == "string" and NP.DesignUsable(book, fallback) then
-        return fallback
+        return fallback == "legacy" and NP.DEFAULT_DESIGN or fallback
     end
     return NP.DEFAULT_DESIGN
 end
