@@ -444,6 +444,7 @@ local function runOf(plan, view)
 end
 
 local cache, cacheVersion = {}, nil
+local previewLogged = {}
 
 -- The module listens to the global events and messages the cached plans of the current version need (Module.lua).
 function NP.PlanEvents(into)
@@ -473,6 +474,30 @@ end
 -- does not compile never gets here: it is passed over for legacy and logged by the book.
 function NP.PlanFor(P)
     local view, key = NP.LegacyView(P)
+    -- a preview plate that carries a design takes it directly: compiled for this plate, never cached, never in the book; a design
+    -- that does not compile leaves the plate on legacy and the problem in P.previewProblem (logged once per id and revision)
+    if view.preview and type(P.previewDesign) == "table" then
+        local design = P.previewDesign
+        local own, errors = NP.Layout.Compile(design)
+        if own then
+            P.previewProblem = nil
+            local ownKinds = {}
+            for _, inst in ipairs(own.widgets) do
+                ownKinds[inst.kind] = true
+            end
+            return own, ownKinds, runOf(own, view)
+        end
+        P.previewProblem = { id = design.id, errors = errors }
+        local first = errors and errors[1]
+        local mark = tostring(design.id) .. "@" .. tostring(design.revision)
+        if not previewLogged[mark] then
+            previewLogged[mark] = true
+            C.LogFailure("plates.design", "preview design " .. tostring(design.id) .. " does not compile: " .. (first
+                and (tostring(first.code) .. " " .. tostring(first.widget) .. " " .. tostring(first.field)) or "?"))
+        end
+    elseif view.preview then
+        P.previewProblem = nil
+    end
     if cacheVersion ~= NP.version then
         cacheVersion = NP.version
         for k in pairs(cache) do

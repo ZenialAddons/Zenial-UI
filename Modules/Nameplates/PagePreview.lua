@@ -34,12 +34,38 @@ local function cast()
         interruptible = true }
 end
 
--- state: nil | "target" | "cast" | "elite" | "control" | "dots"
-local function sampleFor(state)
-    return { name = "Gorvath", level = 60, health = 70, healthMax = 100, current = 840000, missing = 360000, quest = true,
-        debuffs = DEBUFFS, buffs = BUFFS, target = state == "target", cast = state == "cast" and cast() or nil,
-        castTarget = "Kaelwyn", classification = state == "elite" and "elite" or nil,
-        control = state == "control" and CONTROL or nil, dots = state == "dots" and DOTS or nil }
+-- The plain example data of the kinds beyond the core (what their Preview functions read). A missing field is the "unknown" look.
+local function widgetSample(into)
+    into.threat, into.threatPercent, into.threatValue, into.otherTank = "aggro", 85, 420000, true
+    into.targetOfTarget, into.targetIsPlayer, into.focus, into.inRange = "Kaelwyn", true, true, false
+    into.power, into.powerToken, into.absorb = 0.6, "MANA", 25
+    into.guild, into.questProgress, into.combat, into.pvp, into.role = L("Die Wache", "The Watch"), "2/5", true, true, "TANK"
+    into.mouseover, into.aggro = true, true
+    return into
+end
+
+-- state: nil | "target" | "cast" | "elite" | "control" | "dots" | "all" ("all": the target, an uninterruptible cast, a boss and
+-- low health, so that every effect shows). The settings page asks for the first six; "all" is for plates that carry a design.
+-- unknown: the fields of the kinds beyond the core are left out (every one of them shows nothing).
+local function sampleFor(state, unknown)
+    local all = state == "all"
+    local sample = { name = "Gorvath", level = 60, health = all and 30 or 70, healthMax = 100, current = 840000, missing = 360000,
+        quest = true, debuffs = DEBUFFS, buffs = BUFFS, target = state == "target" or all,
+        cast = (state == "cast" or all) and cast() or nil, castTarget = "Kaelwyn",
+        classification = (state == "elite" and "elite") or (all and "worldboss") or nil,
+        control = (state == "control" or all) and CONTROL or nil, dots = (state == "dots" or all) and DOTS or nil }
+    if all and sample.cast then
+        sample.cast.interruptible = false
+    end
+    if not unknown then
+        widgetSample(sample)
+    end
+    return sample
+end
+
+-- The example data for a plate that carries a design (P.previewDesign); `unknown` leaves out the data of the new kinds.
+function NP.PreviewSample(state, unknown)
+    return sampleFor(state, unknown == true)
 end
 
 -- The rows of auras --------------------------------------------------------------------------------------------------------------
@@ -261,6 +287,24 @@ local function fillDots(P, db, sample)
     end
 end
 
+-- The kinds of the plan that have a preview fill (the legacy design has none): each one runs inside the guard of its kind, with
+-- the element NP.Style made for it. Nothing is bound and nothing asks the client.
+local function fillKinds(P, sample)
+    local plan, handles = P.plan, P.handles
+    if not (plan and handles) then
+        return
+    end
+    local widgets = plan.widgets
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        local spec = NP.Widgets.Get(inst.kind)
+        local handle = handles[inst.id]
+        if spec.Preview and handle then
+            C.guard(spec.guardKey, spec.Preview, P, handle, inst, sample)
+        end
+    end
+end
+
 -- Fills the parts of the example plate (after NP.Style) from `sample`. Reads no unit and no client data.
 function NP.FillPreview(P, sample)
     local db = NP.M.db
@@ -310,6 +354,7 @@ function NP.FillPreview(P, sample)
     end
     fillControl(P, db, sample)
     fillDots(P, db, sample)
+    fillKinds(P, sample)
 end
 
 -- The strip ---------------------------------------------------------------------------------------------------------------------
