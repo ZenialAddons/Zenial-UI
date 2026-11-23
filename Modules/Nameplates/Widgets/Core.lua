@@ -662,6 +662,11 @@ Widgets.Register("castbar", {
 -- The widget itself is created and fed by the hooks of Dots.lua (NP.DotBind, DotUpdate, DotHealth, DotStyle, DotUnbind). This
 -- kind stands at the end of the right side and hands them what the layout worked out: how far the forecast is shifted behind
 -- what stands right of the bar, and where its number stands.
+-- The place of the number on this plate: bar plates of hostile units only, from the DoT module's setting.
+local function dotPlaceOf(P)
+    return (P.mode == "bar" and P.hostile) and NP.DotNumberPlace() or nil
+end
+
 Widgets.Register("dotForecast", {
     title = L("DoT-Vorschau", "DoT forecast"),
     defaults = { width = 0, height = 12, priority = 100, placement = { mode = "zone", zone = "right", gap = 0 },
@@ -672,10 +677,15 @@ Widgets.Register("dotForecast", {
     Acquire = function(P)
         return P
     end,
+    -- the setting of the DoT module owns the place of the number, for every design (the option `place` of a stored design decides
+    -- nothing); the room on the right is the one the legacy design reserves for it
+    Measure = function(P, _, inst)
+        local place = dotPlaceOf(P)
+        return (place == "right" or place == "above") and (px(2) + NP.NUM_W + 24) or 0, inst.height
+    end,
     Apply = function(P, _, inst, rect, env)
-        local place = inst.options.place
         P.dotShift = rect.x - env.w
-        P.dotPlace = place ~= "none" and place or nil
+        P.dotPlace = dotPlaceOf(P)
     end,
     Release = function(P)
         P.dotPlace = nil

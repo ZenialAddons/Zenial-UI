@@ -215,6 +215,18 @@ function NP.GenericAuraSignature(P, o)
     return -(sig * 3 + (expiry == "top" and 2 or (expiry == "off" and 0 or 1)))
 end
 
+-- Whether the options give this plate something to show: a group of its reaction is on, or the crowd control icon of the design
+-- needs the display.
+function NP.AurasCanShow(P, o, plan)
+    if o.legacy then
+        return true -- the legacy design switches the instance off itself (Legacy.lua aurasWanted)
+    end
+    if P.hostile then
+        return o.own or o.all or o.purge or o.steal or o.important or crowdInstance(plan) ~= nil
+    end
+    return o.dispel == true
+end
+
 Widgets.Register("auras", {
     title = L("Auren", "Auras"),
     minDetail = 2, -- the old code showed it from detail 2 on
@@ -247,14 +259,27 @@ Widgets.Register("auras", {
             P.aurasOn, P.auraOpts, P.ccInst, P.ccSize = wasOn, wasOpts, wasInst, wasSize
             error(err, 0)
         end
+        -- no group of the options applies to this plate (hostile groups on a friendly plate, the dispel group on a hostile one) and
+        -- no crowd control icon wants the display: the part is off for this plate, it takes no room and no gap
+        if not NP.AurasCanShow(P, inst.options, env.plan) then
+            P.aurasOn = false
+            d.frame:Hide()
+            env.off[inst.id] = true
+        end
         return d
     end,
     -- the rows take the height their display needs (both rows, the largest case)
     Measure = function(P, d, inst, env)
+        if not P.aurasOn then
+            return 0, 0
+        end
         local _, rows = d:Size()
         return env.w, (rows or 0) + 3
     end,
     Apply = function(P, d, inst, rect, env)
+        if not P.aurasOn then
+            return
+        end
         local _, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
         d:SetAnchor(P, relPoint, x, y)
         d.frame:Show()

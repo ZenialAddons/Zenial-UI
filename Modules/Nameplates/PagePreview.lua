@@ -44,13 +44,13 @@ local function widgetSample(into)
     return into
 end
 
--- state: nil | "target" | "cast" | "elite" | "control" | "dots" | "all" ("all": the target, an uninterruptible cast, a boss and
+-- state: nil | "target" | "cast" | "elite" | "control" | "dots" | "quest" | "all" ("all": the target, an uninterruptible cast, a boss and
 -- low health, so that every effect shows). The settings page asks for the first six; "all" is for plates that carry a design.
 -- unknown: the fields of the kinds beyond the core are left out (every one of them shows nothing).
 local function sampleFor(state, unknown)
     local all = state == "all"
     local sample = { name = "Gorvath", level = 60, health = all and 30 or 70, healthMax = 100, current = 840000, missing = 360000,
-        quest = true, debuffs = DEBUFFS, buffs = BUFFS, target = state == "target" or all,
+        quest = state == "quest" or all, debuffs = DEBUFFS, buffs = BUFFS, target = state == "target" or all,
         cast = (state == "cast" or all) and cast() or nil, castTarget = "Kaelwyn",
         classification = (state == "elite" and "elite") or (all and "worldboss") or nil,
         control = (state == "control" or all) and CONTROL or nil, dots = (state == "dots" or all) and DOTS or nil }
@@ -243,11 +243,41 @@ local function fillLevel(P, sample)
     P.levelText:SetTextColor(D.color("text"))
 end
 
+-- The plan a preview plate shows when it carries a design of its own (P.previewDesign, compiled): the parts then decide what the
+-- picture holds. nil without one (the flat settings decide, as ever).
+local function designPlan(P)
+    if type(P.previewDesign) == "table" and P.previewProblem == nil and P.plan and P.plan.id == P.previewDesign.id then
+        return P.plan
+    end
+    return nil
+end
+
+-- The first enabled, visible part of a kind in the plan and its rect (nil when the plan has none).
+local function partOf(P, plan, kind)
+    local widgets = plan.widgets
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        if inst.kind == kind and inst.enabled and inst.visible then
+            local rect = P.rects and P.rects[inst.id]
+            if rect and rect.shown then
+                return inst, rect
+            end
+        end
+    end
+    return nil
+end
+
 local function fillControl(P, db, sample)
     local Auras = ns.Auras
     local one = P.previewCC
-    if sample.control and P.aurasOn and P.hostile and db.pvpAuras == true and P.ccPlace then
-        local size = NP.clamp(db.auras and db.auras.crowdSize, 32, 14, 64)
+    local plan = designPlan(P)
+    local ccInst, ccRect
+    if plan then
+        ccInst, ccRect = partOf(P, plan, "crowdControl")
+    end
+    local wanted = plan and ccInst ~= nil or (not plan and db.pvpAuras == true)
+    if sample.control and P.aurasOn and P.hostile and wanted and P.ccPlace then
+        local size = ccRect and ccRect.w or NP.clamp(db.auras and db.auras.crowdSize, 32, 14, 64)
         if not one then
             one = Auras.NewIcon(P, size)
             P.previewCC = one
@@ -270,7 +300,9 @@ local function fillDots(P, db, sample)
     local Dots = ns.Dots
     local W = Dots and Dots.Widget
     local w = P.dotW
-    if sample.dots and W and Dots.Active() then
+    local plan = designPlan(P)
+    local wanted = sample.dots and (plan == nil or partOf(P, plan, "dotForecast") ~= nil)
+    if wanted and W and Dots.Active() then
         if not w then
             w = W.New(P, P.bar, { place = "right", kind = "stage", iconLevel = P:GetFrameLevel() + 16,
                 numKey = "plateNumber", shiftX = P.dotShift })
@@ -321,7 +353,9 @@ function NP.FillPreview(P, sample)
     fillClass(P, sample.classification)
     fillLevel(P, sample)
     if P.showHealthText then
-        P.healthText:SetText(healthLabel(sample, db.healthText))
+        local plan = designPlan(P)
+        local inst = plan and partOf(P, plan, "healthText")
+        P.healthText:SetText(healthLabel(sample, inst and inst.options.format or db.healthText))
         P.healthText:SetTextColor(D.color("text"))
     end
     if P.raidOn then
@@ -424,7 +458,9 @@ local function update(stage, state)
         state = nil
     end
     NP.Style(P)
-    NP.FillPreview(P, sampleFor(state))
+    local sample = sampleFor(state)
+    sample.quest = true -- (the strip of the settings page always shows its quest mark when the setting is on)
+    NP.FillPreview(P, sample)
     local detail = ns.Perf.k.plateDetail
     note:SetShown(detail < 3 and levelHides(db, detail))
 

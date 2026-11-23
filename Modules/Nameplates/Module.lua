@@ -39,7 +39,7 @@ local all = {}     -- every frame ever created
 local suspended = false
 M.bound, M.all, M.seen, M.byPlate = active, all, seen, byPlate
 
-local attach, detach, suspend
+local attach, detach, suspend, syncHover
 local leftWhy -- why the last attach left a plate alone (short code, for the probe)
 
 local REASON_BIND = L("Wegen wiederholter Fehler zeigt ZENIAL UI keine eigenen Namensplaketten.",
@@ -205,6 +205,12 @@ function detach(P)
     if byPlate[P.plate] == P then
         byPlate[P.plate] = nil
     end
+    if P.hoverPlan then
+        P.hoverPlan = nil
+        if M.running then
+            syncHover() -- (the pass listens only while a bound plate still asks for it)
+        end
+    end
     NP.UnbindExtras(P)
     NP.ReleaseHit(P)
     P:Hide()
@@ -313,6 +319,7 @@ local function bind(P, unit, plate, hostile, mode)
     NP.Context.Rebuild(P)
     if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile or P.styledDesign ~= P.designId then
         NP.Style(P)
+        NP.NoteHoverPlan(P)
     else
         NP.ApplyScale(P)
     end
@@ -478,7 +485,6 @@ local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
 -- not through the normal global dispatch (syncGlobals). `hoverWanted` says whether a cached plan holds such a kind.
 local HOVER_OWNED = { [HOVER_EVENT] = true }
 local hoverWanted = false
-local syncHover
 
 local function onGlobal(event)
     for _, P in pairs(active) do
@@ -610,9 +616,49 @@ local function onMouseover()
     hoverPass()
 end
 
--- The event is only listened to while the setting is on or a cached plan holds a kind that follows the pointer.
+-- Whether the plan a bound bar plate shows holds the outline of the hover pass or a mouse-pointer effect (the plans are immutable:
+-- the answer is worked out once per plan).
+local hoverKinds = setmetatable({}, { __mode = "k" })
+
+local function planHovers(plan)
+    local known = hoverKinds[plan]
+    if known == nil then
+        known = false
+        for _, inst in ipairs(plan.widgets) do
+            if inst.enabled and inst.visible and (inst.kind == "hoverHighlight" or inst.kind == "effectMouseover") then
+                known = true
+                break
+            end
+        end
+        hoverKinds[plan] = known
+    end
+    return known
+end
+
+-- Called after a plate was styled: the pass is wanted while a bound plate shows a plan that holds such a kind.
+function NP.NoteHoverPlan(P)
+    local on = P.mode == "bar" and P.plan ~= nil and planHovers(P.plan)
+    if (P.hoverPlan or false) ~= on then
+        P.hoverPlan = on or nil
+        if M.running then
+            syncHover()
+        end
+    end
+end
+
+local function hoverByPlan()
+    for _, P in pairs(active) do
+        if P.hoverPlan then
+            return true
+        end
+    end
+    return false
+end
+
+-- The event is only listened to while the setting is on, a cached plan holds a kind that follows the pointer, or a bound plate
+-- shows a plan with the outline.
 function syncHover()
-    if M.db.hoverHighlight == true or hoverWanted then
+    if M.db.hoverHighlight == true or hoverWanted or hoverByPlan() then
         E.On(HOVER_EVENT, onMouseover, M.id)
     else
         E.Off(HOVER_EVENT, onMouseover)
@@ -666,6 +712,7 @@ local function refresh(P)
         NP.UnbindWidgets(P)
     end
     NP.Style(P)
+    NP.NoteHoverPlan(P)
     NP.ApplyHit(P, true)
     if NP.AnchorRestyled then
         NP.AnchorRestyled(P)
