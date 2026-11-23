@@ -605,6 +605,7 @@ function NP.Style(P)
     P.dim = clamp(db.nonTargetAlpha, 1, 0.1, 1)
     if P.dim >= 0.999 then
         P:SetAlpha(1)
+        P.alphaSecret = false -- (Update.lua keeps this flag: true exactly while the alpha of the plate came from a secret boolean)
     end
 
     local metrics = P.metrics

@@ -470,6 +470,9 @@ M.listening = listening
 -- The hover pass (below) also serves the mouse-pointer effect kind: its event is not registered through the global events but by
 -- syncHover, which listens while the setting is on or a cached plan of this version holds a kind that asks for the pointer.
 local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
+-- The global events the hover pass owns: a kind that declares one of them gets it through the pass (syncHover, NP.HoverEffects) and
+-- not through the normal global dispatch (syncGlobals). `hoverWanted` says whether a cached plan holds such a kind.
+local HOVER_OWNED = { [HOVER_EVENT] = true }
 local hoverWanted = false
 local syncHover
 
@@ -486,7 +489,7 @@ end
 local function syncGlobals()
     NP.PlanEvents(needed)
     for event in pairs(needed) do
-        if event ~= HOVER_EVENT and not listening[event] and E.On(event, onGlobal, M.id) then
+        if not HOVER_OWNED[event] and not listening[event] and E.On(event, onGlobal, M.id) then
             listening[event] = true
         end
     end
@@ -496,7 +499,12 @@ local function syncGlobals()
             listening[event] = nil
         end
     end
-    local wanted = needed[HOVER_EVENT] == true
+    local wanted = false
+    for event in pairs(HOVER_OWNED) do
+        if needed[event] == true then
+            wanted = true
+        end
+    end
     if wanted ~= hoverWanted then
         hoverWanted = wanted
         if M.running then
@@ -576,7 +584,7 @@ local function hoverPass()
         end
     end
     -- the mouse-pointer effects of the plans (Widgets/Effects.lua) are followed by the same pass
-    if NP.HoverEffects() then
+    if NP.HoverEffects and NP.HoverEffects() then
         any = true
     end
     if any and not hoverRunning then

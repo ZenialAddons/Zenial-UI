@@ -19,8 +19,9 @@ local px = ns.Pixel.px
 -- kind (Update.lua), so a call that raises switches this kind off and no other. No OnUpdate and no ticker of its own: the mouse
 -- pointer is followed by the hover pass of the module (NP.HoverEffects).
 
--- Above the bar and the hairline border (level 5), below the texts of the plate (level 10).
-local LEVEL_OVERLAY = 8
+-- Above the bar and the hairline border (level 5), below every text: the cast bar's text frame (level 8) and the name frame of the
+-- plate (level 10). The effect frames sit one above the overlay (7).
+local LEVEL_OVERLAY = 6
 local FLASH_SECONDS = 0.6
 local GLOW_MARGIN, GLOW_SIZE, GLOW_OUTSET = 24, 64, 24
 local HOVER_EVENT = "UPDATE_MOUSEOVER_UNIT"
@@ -149,6 +150,12 @@ local function follow(el, flag)
     end
 end
 
+-- Animations of ns.Anim read the alpha of the frame they run on, so they run only where that alpha cannot come from a secret: not below a
+-- plate whose own alpha was set from a secret boolean (P.alphaSecret, kept by Update.lua / Frame.lua), and only at animation level 2.
+local function animates(P)
+    return P.alphaSecret ~= true and ns.Perf.k.animLevel >= 2
+end
+
 -- Registration ---------------------------------------------------------------------------------------------------------------------
 
 local function schema(extra)
@@ -185,7 +192,7 @@ local function effect(def)
         end,
         style = function(P, el, inst)
             stopAnimation(el)
-            el.zState, el.zSeen, el.zAggro, el.zMaybe = nil, false, false, false
+            el.zState, el.zSeen, el.zAggro, el.zMaybe, el.zStatic = nil, false, false, false, false
             draw(el, inst.options, def.token)
             if def.prepare then
                 def.prepare(el, inst)
@@ -196,7 +203,7 @@ local function effect(def)
             if def.release then
                 def.release(el)
             end
-            el.zState, el.zSeen, el.zAggro, el.zMaybe = nil, false, false, false
+            el.zState, el.zSeen, el.zAggro, el.zMaybe, el.zStatic = nil, false, false, false, false
             stopAnimation(el)
         end,
         preview = function(P, el, inst, sample)
@@ -224,7 +231,7 @@ effect({
             el:SetAlpha(ALPHA_OFF)
             return
         end
-        follow(el, NP.IsTarget(P))
+        follow(el, NP.IsTargetQuiet(P))
     end,
     preview = function(el, inst, sample)
         return sample ~= nil and sample.target == true
@@ -314,7 +321,8 @@ end
 -- Aggro ----------------------------------------------------------------------------------------------------------------------------
 
 -- A flash when the plain threat status changes to or from 3 (the unit has the aggro of the player). The status of the first answer
--- after Bind is only remembered. A secret status does nothing. Below animation level 2 there is no flash.
+-- after Bind is only remembered. A secret status does nothing. Where no animation may run (animation level below 2, reduced motion, or
+-- a plate whose alpha came from a secret boolean) the drawing shows statically while the status is 3.
 effect({
     kind = "effectAggro",
     title = L("Effekt: Aggro", "Effect: aggro"),
@@ -330,11 +338,21 @@ effect({
             return
         end
         local holds = type(status) == "number" and status >= 3
-        if el.zSeen and holds ~= el.zAggro and ns.Perf.k.animLevel >= 2 then
-            el.zAnimated = true
-            ns.Anim.flash(el, FLASH_SECONDS)
+        local seen, was = el.zSeen, el.zAggro
+        el.zSeen, el.zAggro = true, holds -- (before anything that can raise)
+        if animates(P) then
+            if el.zStatic then
+                el.zStatic = false
+                el:SetAlpha(ALPHA_OFF)
+            end
+            if seen and holds ~= was then
+                el.zAnimated = true
+                ns.Anim.flash(el, FLASH_SECONDS)
+            end
+        else
+            el.zStatic = true
+            el:SetAlpha(holds and ALPHA_ON or ALPHA_OFF)
         end
-        el.zSeen, el.zAggro = true, holds
     end,
     preview = function(el, inst, sample)
         return sample ~= nil and sample.aggro == true
@@ -370,7 +388,7 @@ effect({
         el.zState = on
         if on then
             el:SetAlpha(ALPHA_ON)
-            if ns.Perf.k.animLevel >= 2 then
+            if animates(P) then
                 el.zPulsing, el.zAnimated = true, true
                 ns.Anim.pulse(el, true)
             end

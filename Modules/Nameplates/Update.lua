@@ -311,19 +311,29 @@ end
 
 -- True, false, or a secret boolean; nil when the comparison is not available (unit tokens that cannot be compared).
 -- First the plate the client names for the target; without one (no plate, the preview) UnitIsUnit as before.
-local function isTarget(P)
+local function decideTarget(P, counting)
     local plate = P.plate and targetPlate()
     if plate then
-        count("plate")
+        if counting then
+            count("plate")
+        end
         return plate == P.plate
     end
     local flag = C.guard("plates.target", UnitIsUnit, P.unit, "target")
-    if flag ~= nil then
+    if counting and flag ~= nil then
         count(secret(flag) and "secret" or "plain")
     end
     return flag
 end
-NP.IsTarget = isTarget -- (the effect kinds, Widgets/Effects.lua, ask the same question)
+
+local function isTarget(P)
+    return decideTarget(P, true)
+end
+NP.IsTarget = isTarget
+-- The effect kinds (Widgets/Effects.lua) ask the same question without raising the counters of the probe (P-38).
+function NP.IsTargetQuiet(P)
+    return decideTarget(P, false)
+end
 
 -- Plain flag: ordinary branching. Secret flag: only the boolean-driven setters see it. Without them the highlight
 -- stays off and the plate is not dimmed.
@@ -351,6 +361,7 @@ function NP.UpdateTarget(P)
             hl:SetAlpha(ALPHA_OFF)
         end
         P:SetAlpha(1)
+        P.alphaSecret = false
         if growOn then
             grow(P, false)
         end
@@ -365,14 +376,20 @@ function NP.UpdateTarget(P)
             if hl and C.guard("plates.alphaBoolean", fromBoolean, hl, flag, ALPHA_ON, ALPHA_OFF) ~= true then
                 hl:SetAlpha(ALPHA_OFF)
             end
-            if dimOn and C.guard("plates.alphaBoolean", fromBoolean, P, flag, 1, dim) ~= true then
-                P:SetAlpha(1)
+            if dimOn then
+                if C.guard("plates.alphaBoolean", fromBoolean, P, flag, 1, dim) == true then
+                    P.alphaSecret = true
+                else
+                    P:SetAlpha(1)
+                    P.alphaSecret = false
+                end
             end
         else
             if hl then
                 hl:SetAlpha(ALPHA_OFF)
             end
             P:SetAlpha(1)
+            P.alphaSecret = false
         end
         return
     end
@@ -381,6 +398,7 @@ function NP.UpdateTarget(P)
         hl:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
     end
     P:SetAlpha((on or not dimOn) and 1 or dim)
+    P.alphaSecret = false
     if growOn then
         grow(P, on)
     end
