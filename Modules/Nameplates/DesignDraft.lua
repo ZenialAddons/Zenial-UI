@@ -24,7 +24,7 @@ local insert, remove = table.insert, table.remove
 -- Coordinates are plate units, origin at the bottom-left of the base surface (the `health` part), y upwards: what Arrange returns.
 -- Problems: the keys of the layout engine's errors (shape range id kind count zone point self target cycle options) and part (no such
 -- part), value (not allowed), unknown (no such setting), base (the health bar is the base surface), content (size follows content),
--- single (the part exists once), placement (not in a zone), broken (the design does not compile now), name, design, large, invalid.
+-- single (the part exists once, or the kind is at its maximum), align (no such alignment), placement (not in a zone), broken (the design does not compile now), name, design, large, invalid.
 local Draft = {}
 NP.Draft = Draft
 
@@ -150,7 +150,7 @@ function Draft.SnapSize(rects, except, rect, opts)
     end
     local dx, gx = Geo.snapAxis({ rect.x + rect.w }, tx, opts.grid, opts.threshold)
     local dy, gy = Geo.snapAxis({ rect.y + rect.h }, ty, opts.grid, opts.threshold)
-    return rect.w + dx, rect.h + dy, gx, gy
+    return max(0, rect.w + dx), max(0, rect.h + dy), gx, gy
 end
 
 -- ------------------------------------------------------------------------------------------------------------------ sparse parts
@@ -459,7 +459,7 @@ end
 -- What the plate measured: sizes[id] = { w, h } for parts whose size comes from content, off[id] = true for a part that is off on
 -- this plate. Nothing is stored in the design.
 function Class:SetMetrics(sizes, off)
-    self.sizes, self.off = sizes or {}, off or {}
+    self.sizes, self.off = copy(sizes or {}), copy(off or {})
     self.stamp = self.stamp + 1
 end
 
@@ -562,6 +562,37 @@ local function fixAt(new, rects, W, H, point, relativePoint, relativeTo, rect)
     new.x, new.y = clamp(round3(x), -LIMIT, LIMIT), clamp(round3(y), -LIMIT, LIMIT)
 end
 
+-- The rects with the part `id` forced shown: a zone part that is not shown (disabled, invisible, off on this plate) collapses in the
+-- arrangement, but a fixed offset has to be worked out for the place it takes when it is shown again.
+local function rectsAsShown(self, g, id)
+    local c = g.plan.byId[id]
+    if g.rects[id].shown or c.placement.mode ~= "zone" then
+        return g.rects
+    end
+    local forced = {}
+    for key, value in pairs(c) do
+        forced[key] = value
+    end
+    forced.enabled, forced.visible = true, true
+    local widgets = {}
+    for i, inst in ipairs(g.plan.widgets) do
+        widgets[i] = inst == c and forced or inst
+    end
+    local plan = {}
+    for key, value in pairs(g.plan) do
+        plan[key] = value
+    end
+    plan.widgets = widgets
+    local m = metricsOf(self, plan)
+    local off = {}
+    for key, value in pairs(m.off) do
+        off[key] = value
+    end
+    off[id] = nil
+    m.off = off
+    return (NP.Layout.Arrange(plan, m))
+end
+
 -- The base surface of the current arrangement.
 local function surface(self, g)
     local w, h = baseOf(g.plan, self.fallbackW, self.fallbackH)
@@ -590,6 +621,9 @@ function Class:Move(id, x, y, key)
         point, relativePoint, relativeTo = c.point, c.relativePoint, c.relativeTo
     end
     local r = rects[id]
+    if c.placement.mode == "zone" then
+        r = rectsAsShown(self, geometry(self), id)[id]
+    end
     fixAt(new, rects, W, H, point, relativePoint, relativeTo, { x = x, y = y, w = r.w, h = r.h })
     return replace(self, index, new, key)
 end
@@ -668,6 +702,7 @@ function Class:SetAnchor(id, point, relativePoint, relativeTo, key)
     local g = geometry(self)
     local W, H = surface(self, g)
     local new = copy(inst)
+    rects = rectsAsShown(self, g, id)
     fixAt(new, rects, W, H, point, relativePoint, relativeTo, rects[id])
     return replace(self, index, new, key)
 end
@@ -694,7 +729,7 @@ function Class:ToZone(id, zone, align, key)
         align = was or "start"
     end
     if not ALIGNS[align] then
-        return false, "zone"
+        return false, "align"
     end
     local new = copy(inst)
     new.placement = zonePlacement(zone, gap, offset, align)
@@ -713,6 +748,7 @@ function Class:ToFixed(id, key)
     local g = geometry(self)
     local W, H = surface(self, g)
     local new = copy(inst)
+    rects = rectsAsShown(self, g, id)
     fixAt(new, rects, W, H, "BOTTOMLEFT", "BOTTOMLEFT", "plate", rects[id])
     return replace(self, index, new, key)
 end
@@ -843,11 +879,29 @@ function Class:Add(kind, key)
     if not spec then
         return nil, "kind"
     end
-    if #self.design.widgets >= MAX_WIDGETS or count(self.design, kind) >= (spec.max or 1) then
+    if #self.design.widgets >= MAX_WIDGETS then
         return nil, "count"
     end
+    if count(self.design, kind) >= (spec.max or 1) then
+        return nil, "single"
+    end
     local id = freshId(self.design, kind)
-    local ok, why = commit(self, withPart(self.design, #self.design.widgets + 1, { id = id, kind = kind }), key)
+    local fresh = { id = id, kind = kind }
+    local pl = kindDefault(spec).placement
+    if type(pl) == "table" and pl.mode == "zone" then
+        -- last in its row: above the highest order of the parts that stand in the same zone
+        local plan = current(self).plan
+        local top
+        for _, inst in ipairs(plan and plan.widgets or {}) do
+            if inst.placement.mode == "zone" and inst.placement.zone == pl.zone and (top == nil or inst.priority > top) then
+                top = inst.priority
+            end
+        end
+        if top then
+            fresh.priority = top + 10
+        end
+    end
+    local ok, why = commit(self, withPart(self.design, #self.design.widgets + 1, fresh), key)
     if not ok then
         return nil, why
     end
@@ -904,8 +958,11 @@ function Class:Duplicate(id, key)
     if not spec or (spec.max or 1) < 2 then
         return nil, "single"
     end
-    if #self.design.widgets >= MAX_WIDGETS or count(self.design, inst.kind) >= spec.max then
+    if #self.design.widgets >= MAX_WIDGETS then
         return nil, "count"
+    end
+    if count(self.design, inst.kind) >= spec.max then
+        return nil, "single"
     end
     local new = copy(inst)
     new.id = freshId(self.design, inst.kind)

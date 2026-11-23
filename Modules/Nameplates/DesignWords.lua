@@ -38,7 +38,7 @@ end
 
 local FONT_SIZE = p("Schriftgröße", "Font size")
 local FONT = p("Schriftgröße", "Font size")
-local ALIGNMENT = p("Ausrichtung", "Alignment")
+local ALIGNMENT = p("Textausrichtung", "Text alignment")
 local ICON_SIZE = p("Symbolgröße", "Icon size")
 local OWN_LOOK = p("Wie bei den allgemeinen Einstellungen", "As in the general settings")
 
@@ -115,7 +115,7 @@ local AURA_PARTS = {
 OPTIONS.auras = {
     legacy = OWN_LOOK,
     size = ICON_SIZE,
-    spacing = p("Abstand", "Spacing"),
+    spacing = p("Abstand der Symbole", "Icon spacing"),
     perRow = p("Symbole pro Reihe", "Icons per row"),
     rowWidth = p("Breite der Reihe", "Row width"),
     growth = p("Richtung", "Direction"),
@@ -133,6 +133,7 @@ end
 
 local HIDDEN = {
     name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
+    level = { right = true }, -- only read by the legacy name row
     castbar = { legacy = true },
     auras = { legacy = true },
 }
@@ -144,9 +145,18 @@ local function optionsOf(kind)
     return OPTIONS[kind] or (kind:find("^effect") and OPTIONS.effect) or nil
 end
 
+-- does the kind's schema have the setting?
+local function hasSetting(kind, key)
+    local spec = type(kind) == "string" and NP.Widgets.Get(kind) or nil
+    return type(key) == "string" and spec ~= nil and type(spec.schema) == "table" and spec.schema[key] ~= nil
+end
+
 function Words.Option(kind, key)
     local list = optionsOf(kind)
-    return say(list and type(key) == "string" and list[key] or nil)
+    if not hasSetting(kind, key) then
+        return nil
+    end
+    return say(list and list[key] or nil)
 end
 
 function Words.Hidden(kind, key)
@@ -170,7 +180,7 @@ local JUSTIFY = { LEFT = p("Links", "Left"), CENTER = p("Mitte", "Centre"), RIGH
 
 -- by "kind.key", else by the key alone
 local VALUES = {
-    font = { tiny = p("Sehr klein", "Tiny"), small = p("Klein", "Small"), label = p("Normal", "Normal"), body = p("Groß", "Large") },
+    font = { tiny = p("Klein", "Small"), small = p("Normal", "Normal"), body = p("Größer", "Larger"), label = p("Groß", "Large") },
     colorMode = {
         default = p("Standard", "Default"),
         white = p("Weiß", "White"),
@@ -213,7 +223,7 @@ local VALUES = {
 }
 
 function Words.Value(kind, key, value)
-    if type(kind) ~= "string" or type(key) ~= "string" or type(value) ~= "string" then
+    if type(value) ~= "string" or not hasSetting(kind, key) then
         return nil
     end
     local set = VALUES[kind .. "." .. key] or VALUES[key]
@@ -293,13 +303,13 @@ end
 -- Problems -----------------------------------------------------------------------------------------------------------------------
 
 local PROBLEMS = {
-    part = p("Dieses Teil gibt es nicht.", "There is no such part."),
+    part = p("Diesen Baustein gibt es nicht.", "There is no such part."),
     value = p("Dieser Wert ist nicht erlaubt.", "This value is not allowed."),
-    unknown = p("Diese Einstellung gibt es bei dem Teil nicht.", "The part has no such setting."),
+    unknown = p("Diese Einstellung gibt es bei dem Baustein nicht.", "The part has no such setting."),
     base = p("Der Lebensbalken bleibt immer an seinem Platz.", "The health bar always stays in place."),
     content = p("Die Größe richtet sich nach dem Inhalt.", "The size follows the content."),
-    single = p("Dieses Teil gibt es nur einmal.", "There is only one of this part."),
-    placement = p("Das Teil steht nicht in einem Bereich.", "The part does not stand in an area."),
+    single = p("Diesen Baustein kannst du nicht noch einmal anlegen.", "This part cannot be added again."),
+    placement = p("Der Baustein steht nicht in einem Bereich.", "The part does not stand in an area."),
     broken = p("Das Design ist gerade fehlerhaft.", "The design has an error right now."),
     name = p("Der Name ist leer oder zu lang.", "The name is empty or too long."),
     design = p("Das ist kein Design.", "This is not a design."),
@@ -307,15 +317,16 @@ local PROBLEMS = {
     invalid = p("Das Design ist beschädigt.", "The design is damaged."),
     shape = p("Eine Angabe hat die falsche Form.", "A value has the wrong form."),
     range = p("Ein Wert liegt außerhalb des erlaubten Bereichs.", "A value is outside its allowed range."),
-    id = p("Ein Teil hat einen ungültigen oder doppelten Namen.", "A part has an invalid or repeated name."),
-    kind = p("Diese Version kennt dieses Teil nicht.", "This version does not know this part."),
-    count = p("Es gibt zu viele Teile oder ein Teil zu oft.", "There are too many parts, or a part too often."),
-    zone = p("Ein Teil steht in einem unbekannten Bereich.", "A part is in an unknown area."),
+    id = p("Ein Baustein hat einen ungültigen oder doppelten Namen.", "A part has an invalid or repeated name."),
+    kind = p("Diese Version kennt diesen Baustein nicht.", "This version does not know this part."),
+    count = p("Ein Design hat höchstens 64 Bausteine.", "A design holds at most 64 parts."),
+    zone = p("Ein Baustein steht in einem unbekannten Bereich.", "A part is in an unknown area."),
     point = p("Ein Punkt zum Anhängen ist ungültig.", "A point to attach to is not valid."),
-    self = p("Ein Teil kann nicht an sich selbst hängen.", "A part cannot hang on itself."),
-    target = p("Das Teil, an dem es hängt, gibt es nicht.", "The part it hangs on does not exist."),
-    cycle = p("Die Teile hängen im Kreis aneinander.", "The parts hang on each other in a circle."),
-    options = p("Eine Einstellung eines Teils ist ungültig.", "A setting of a part is not valid."),
+    self = p("Ein Baustein kann nicht an sich selbst hängen.", "A part cannot hang on itself."),
+    target = p("Den Baustein, an dem er hängt, gibt es nicht.", "The part it hangs on does not exist."),
+    cycle = p("Die Bausteine hängen im Kreis aneinander.", "The parts hang on each other in a circle."),
+    align = p("Diese Ausrichtung gibt es nicht.", "There is no such alignment."),
+    options = p("Eine Einstellung eines Bausteins ist ungültig.", "A setting of a part is not valid."),
 }
 
 function Words.Problem(key)
