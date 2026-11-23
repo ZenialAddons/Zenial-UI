@@ -720,6 +720,7 @@ function NP.Style(P)
     -- styled: only now does the plate count as up to date
     P.styleVer = NP.version
     P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
+    P.styledDesign = P.designId -- (the design the rules picked; the frame restyles when its next unit picks another)
 end
 
 -- Colours the frame caches are dropped when the palette changed.

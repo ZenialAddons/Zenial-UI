@@ -175,6 +175,7 @@ Modules\Nameplates\AnchorAPI.lua
 Modules\Nameplates\Update.lua
 Modules\Nameplates\Dots.lua
 Modules\Nameplates\Click.lua
+Modules\Nameplates\Context.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Designs.lua
 Modules\Nameplates\Pages.lua

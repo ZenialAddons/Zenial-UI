@@ -197,6 +197,7 @@ function detach(P)
     P.gen = P.gen + 1
     E.ReleaseUnitFrame(P)
     P.registered = nil
+    P.ctxKey, P.designId = nil, nil
     restoreBlizzard(P)
     if active[P.unit] == P then
         active[P.unit] = nil
@@ -301,13 +302,16 @@ local function bind(P, unit, plate, hostile, mode)
     P.unit, P.plate, P.hostile, P.mode = unit, plate, hostile, mode
     local isPlayer = UnitIsPlayer(unit)
     P.isPlayer = not secret(isPlayer) and isPlayer == true
+    P.playerKnown = not secret(isPlayer) and type(isPlayer) == "boolean" -- (the context: a secret answer is unknown, not "npc")
     P.gen = P.gen + 1
     P.bound = true
     active[unit], byPlate[plate] = P, P
     P:SetParent(plate)
     P:ClearAllPoints()
     P:SetPoint("CENTER", plate, "CENTER", 0, 0)
-    if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile then
+    -- the design the rules give this unit (nothing of the frame's last unit survives; without an enabled rule: nil)
+    NP.Context.Rebuild(P)
+    if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile or P.styledDesign ~= P.designId then
         NP.Style(P)
     else
         NP.ApplyScale(P)
@@ -487,6 +491,7 @@ local function onGlobal(event)
 end
 
 local function syncGlobals()
+    NP.Context.Sync() -- (the global events the rules of the book ask for; none without an enabled rule)
     NP.PlanEvents(needed)
     for event in pairs(needed) do
         if not HOVER_OWNED[event] and not listening[event] and E.On(event, onGlobal, M.id) then
@@ -499,7 +504,7 @@ local function syncGlobals()
             listening[event] = nil
         end
     end
-    local wanted = false
+    local wanted = NP.Context.WantsHover()
     for event in pairs(HOVER_OWNED) do
         if needed[event] == true then
             wanted = true
@@ -587,6 +592,11 @@ local function hoverPass()
     if NP.HoverEffects and NP.HoverEffects() then
         any = true
     end
+    -- and the rules that ask whether the pointer is on the plate (Context.lua; nil while no rule does)
+    local ctxHover = NP.Context.hover
+    if ctxHover and ctxHover() then
+        any = true
+    end
     if any and not hoverRunning then
         hoverRunning = true
         E.Every(HOVER_KEY, 0.2, hoverPass)
@@ -635,6 +645,11 @@ local function runQuest()
     for _, P in pairs(active) do
         NP.UpdateQuest(P)
     end
+    -- the rules that ask about the quest relation follow in the same pass (Context.lua; nil while no rule does)
+    local ctxQuest = NP.Context.quest
+    if ctxQuest then
+        ctxQuest()
+    end
 end
 
 local function onQuest()
@@ -653,9 +668,13 @@ end
 
 -- Restyles a bound frame in place and brings events, cast bar, auras and content up to date.
 local function refresh(P)
-    -- a restyle (the settings or the detail changed: NP.version moved) lets the kinds go with the old plan and handles first and
-    -- binds the new ones afterwards; without one the kinds only get their full Update
-    local restyle = P.styleVer ~= NP.version
+    -- the settings changed: the book, its rules and the dimensions they need may be others, the pick is made afresh
+    if P.styleVer ~= NP.version then
+        NP.Context.Rebuild(P)
+    end
+    -- a restyle (the settings or the detail changed: NP.version moved, or the rules gave the plate another design) lets the kinds go
+    -- with the old plan and handles first and binds the new ones afterwards; without one the kinds only get their full Update
+    local restyle = P.styleVer ~= NP.version or P.styledDesign ~= P.designId
     if restyle then
         NP.UnbindWidgets(P)
     end
@@ -677,6 +696,13 @@ local function refresh(P)
     end
 end
 M.refresh = refresh -- (the tests restyle a plate without a change of the version)
+
+-- The rules gave one bound plate another design (Context.lua): that plate alone is restyled, by the sequence of every restyle.
+function NP.RestylePlate(P)
+    if P.bound then
+        refresh(P)
+    end
+end
 
 -- After a setting or the performance detail changed: every plate the client shows is restyled, attached or
 -- detached as the settings say. Pooled frames restyle when they are next used.
@@ -760,6 +786,7 @@ function M:OnEnable()
         self:On("ZUI_DOTS", NP.DotAll)
         Dots.Widget.OnRestyle(NP.DotRestyle)
     end
+    NP.Context.Reset() -- (the event owner lost what the context had registered)
     syncHover()
     scan()
     syncGlobals() -- (the cached plans of an unchanged version still need their events)

@@ -377,6 +377,24 @@ function NP.ResolveStored(view)
     return nil, "legacy", problem
 end
 
+-- The compiled entry of a design id the rules picked for one plate (a stored design or a template), nil when it does not exist or does
+-- not compile (the plate then takes the profile-wide design). A book of a newer version has none.
+function NP.ResolvePicked(id)
+    local book = NP.Book()
+    local version = book.schemaVersion
+    if type(version) == "number" and version > NP.BOOK_SCHEMA then
+        return nil
+    end
+    local design = designOf(book, id)
+    if design then
+        local entry = entryOf(design)
+        if entry.plan then
+            return entry
+        end
+    end
+    return nil
+end
+
 function NP.ActiveDesign(view)
     local entry, source, problem = NP.ResolveStored(view)
     if entry then

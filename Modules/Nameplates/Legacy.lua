@@ -432,6 +432,17 @@ local function runOf(plan, view)
             end
         end
     end
+    -- the unit events the rules of the book need besides the legacy ones (Context.lua; nil without an enabled rule, and for the plates
+    -- that take no part: name plates and example plates)
+    if view.mode == "bar" and not view.preview and NP.Context then
+        local wanted = NP.Context.UnitEvents()
+        if wanted then
+            extra = extra or {}
+            for i = 1, #wanted do
+                add(extra, wanted[i])
+            end
+        end
+    end
     local base = NP.LegacyEvents(view.mode, detail, castTarget)
     local more
     for i = 1, #(extra or {}) do
@@ -505,8 +516,22 @@ function NP.PlanFor(P)
         end
     end
     local stored = NP.ResolveStored(view)
+    -- the design the rules picked for this plate (Context.lua) comes before the profile-wide one; a manual override never gets here (the
+    -- pick is nil then). "legacy" picked by a rule is the legacy design, whatever the fallback is.
+    local picked = (not view.preview) and view.mode == "bar" and P.designId or nil
+    local forceLegacy = false
+    if picked == "legacy" then
+        stored, forceLegacy = nil, true
+    elseif picked then
+        local entry = NP.ResolvePicked(picked)
+        if entry then
+            stored = entry
+        end
+    end
     if stored then
         key = key .. "|" .. stored.design.id .. "@" .. stored.design.revision
+    elseif forceLegacy then
+        key = key .. "|legacy"
     end
     local entry = (not view.preview) and cache[key] or nil
     if entry then
