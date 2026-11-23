@@ -509,9 +509,21 @@ NP.HANDLER = HANDLER
 -- Widget kinds --------------------------------------------------------------------------------------------------------------------
 
 -- The lifecycle of the kinds that listen or need to know when the plate gets or loses its unit (WidgetRegistry.lua). Every call runs
--- through the breaker of the kind (C.guard looks at it first: a tripped kind is skipped), so a failing kind switches only itself off.
+-- through the breaker of the kind (C.guard), so a failing kind switches only itself off: a kind whose breaker is open is skipped here
+-- and is not acquired by the next style (Frame.lua), and the call that trips it schedules that style (NP.KindTripped, Module.lua).
 -- None of this allocates, and a plate whose plan has no such kind does nothing here.
 local Get = NP.Widgets.Get
+
+local function call(spec, fn, P, handle, inst, event)
+    local key = spec.guardKey
+    if C.broken[key] then
+        return
+    end
+    C.guard(key, fn, P, handle, inst, event)
+    if C.broken[key] and NP.KindTripped then
+        NP.KindTripped()
+    end
+end
 
 -- The instances of a plan that listen to an event, for the plate: only those that are acquired on it. Called by the event handler of
 -- the module with `P.dispatch[event]`.
@@ -522,53 +534,68 @@ function NP.RunKinds(P, list, event)
         local handle = handles[inst.id]
         if handle then
             local spec = Get(inst.kind)
-            C.guard(spec.guardKey, spec.Update, P, handle, inst, event)
+            call(spec, spec.Update, P, handle, inst, event)
         end
     end
 end
 
--- The plate got its unit and showed everything the core updates know: Bind, then the full Update.
+-- The plate got its unit and showed everything the core updates know: every acquired instance is marked as bound (P.kindBound: it
+-- gets its Unbind later), then Bind and the full Update.
 function NP.BindWidgets(P)
     local plan = P.plan
     if not plan then
         return
     end
+    local bound = P.kindBound
+    if not bound then
+        bound = {}
+        P.kindBound = bound
+    end
+    for id in pairs(bound) do
+        bound[id] = nil
+    end
     local widgets, handles = plan.widgets, P.handles
     for i = 1, #widgets do
         local inst = widgets[i]
         local handle = handles[inst.id]
         if handle then
+            bound[inst.id] = true
             local spec = Get(inst.kind)
             if spec.Bind then
-                C.guard(spec.guardKey, spec.Bind, P, handle, inst)
+                call(spec, spec.Bind, P, handle, inst)
             end
             if spec.Update then
-                C.guard(spec.guardKey, spec.Update, P, handle, inst, nil)
+                call(spec, spec.Update, P, handle, inst, nil)
             end
         end
     end
 end
 
--- The plate lets go of its unit: the kinds show nothing of it any more.
+-- The plate lets go of its unit (or is restyled): the kinds that were bound show nothing of it any more. Needs the plan and the
+-- handles of the binding, so it runs before the plan changes.
 function NP.UnbindWidgets(P)
-    local plan = P.plan
-    if not plan then
+    local plan, bound = P.plan, P.kindBound
+    if not plan or not bound then
         return
     end
     local widgets, handles = plan.widgets, P.handles
     for i = 1, #widgets do
         local inst = widgets[i]
         local handle = handles[inst.id]
-        if handle then
+        if handle and bound[inst.id] then
+            bound[inst.id] = nil
             local spec = Get(inst.kind)
             if spec.Unbind then
-                C.guard(spec.guardKey, spec.Unbind, P, handle, inst)
+                call(spec, spec.Unbind, P, handle, inst)
             end
         end
     end
+    for id in pairs(bound) do
+        bound[id] = nil
+    end
 end
 
--- The plate was styled again while it holds its unit: the full Update.
+-- The plate was refreshed while it holds its unit (and not restyled): the full Update.
 function NP.UpdateWidgets(P)
     local plan = P.plan
     if not plan then
@@ -581,7 +608,7 @@ function NP.UpdateWidgets(P)
         if handle then
             local spec = Get(inst.kind)
             if spec.Update then
-                C.guard(spec.guardKey, spec.Update, P, handle, inst, nil)
+                call(spec, spec.Update, P, handle, inst, nil)
             end
         end
     end

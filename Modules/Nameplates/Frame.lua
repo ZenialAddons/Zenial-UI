@@ -522,7 +522,8 @@ local function acquire(P, plan, metrics)
         local spec = NP.Widgets.Get(inst.kind)
         local handle
         -- a kind that needs a higher detail than the plate has counts as off (the legacy design leaves those out itself)
-        if inst.enabled and inst.visible and not (spec.minDetail and detail < spec.minDetail) then
+        -- (and a kind whose breaker is open counts as off, so nothing of it stays visible)
+        if inst.enabled and inst.visible and not (spec.minDetail and detail < spec.minDetail) and not C.broken[spec.guardKey] then
             if spec.Acquire then
                 handle = spec.Acquire(P, inst, metrics)
             else

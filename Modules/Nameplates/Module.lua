@@ -447,12 +447,14 @@ function onPlateEvent(P, event)
         reveal(P, true)
     end
     local fn = HANDLER[event]
+    local gen = P.gen
     if fn then
         fn(P)
     end
-    -- the kinds of the plan that listen to the event (nil for every plan without such a kind)
+    -- the kinds of the plan that listen to the event (nil for every plan without such a kind); a handler may have detached the
+    -- plate (UNIT_FACTION): then nothing is sent to the kinds, the plate is no longer bound to the unit of the event
     local dispatch = P.dispatch
-    if dispatch then
+    if dispatch and P.bound and P.gen == gen then
         local list = dispatch[event]
         if list then
             NP.RunKinds(P, list, event)
@@ -626,6 +628,12 @@ end
 
 -- Restyles a bound frame in place and brings events, cast bar, auras and content up to date.
 local function refresh(P)
+    -- a restyle (the settings or the detail changed: NP.version moved) lets the kinds go with the old plan and handles first and
+    -- binds the new ones afterwards; without one the kinds only get their full Update
+    local restyle = P.styleVer ~= NP.version
+    if restyle then
+        NP.UnbindWidgets(P)
+    end
     NP.Style(P)
     NP.ApplyHit(P, true)
     if NP.AnchorRestyled then
@@ -637,8 +645,13 @@ local function refresh(P)
     end
     NP.BindExtras(P)
     NP.UpdateAll(P)
-    NP.UpdateWidgets(P)
+    if restyle then
+        NP.BindWidgets(P)
+    else
+        NP.UpdateWidgets(P)
+    end
 end
+M.refresh = refresh -- (the tests restyle a plate without a change of the version)
 
 -- After a setting or the performance detail changed: every plate the client shows is restyled, attached or
 -- detached as the settings say. Pooled frames restyle when they are next used.
@@ -659,6 +672,18 @@ local function reconcile()
         end
     end
     syncGlobals()
+end
+
+-- A kind's breaker tripped: the plates restyle once on the next frame (the kind is not acquired any more and its elements go).
+local function restyleAll()
+    if M.running then
+        NP.version = NP.version + 1
+        reconcile()
+    end
+end
+
+function NP.KindTripped()
+    E.NextFrame("zui_plates_kind", restyleAll)
 end
 
 -- Plates that exist when the module starts (a reload, or /zui start in the world).
@@ -710,6 +735,7 @@ function M:OnEnable()
     end
     syncHover()
     scan()
+    syncGlobals() -- (the cached plans of an unchanged version still need their events)
     NP.ApplyStacking()
 end
 
