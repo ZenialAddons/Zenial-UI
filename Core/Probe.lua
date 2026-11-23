@@ -148,6 +148,7 @@ function Probe.RunContext(key)
         end
     end
     p.contexts[key] = { time = now(), seq = seq + 1, results = run.results }
+    Checks.catalogue.Stored(key)
     trim(p.contexts)
     return run.n, run.failed
 end
@@ -164,6 +165,7 @@ function Probe.Clear()
         doneKeys[key] = nil
     end
     Checks.notify.Reset()
+    Checks.catalogue.Reset()
 end
 
 -- Failure log -------------------------------------------------------------------------------------------------

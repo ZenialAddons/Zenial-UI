@@ -1,13 +1,13 @@
 local ADDON, ns = ...
 
 -- Capability probes P-39 to P-49 for the nameplate widget catalogue: what the client reveals about nameplate units, and which
--- events arrive for a nameplate token. Counters and the words plain / secret / nil / error only, never a value, a name or a
+-- events arrive for a nameplate token. Counters and the words plain / secret / nil / error / missing only, never a value, a name or a
 -- GUID (privacy rule in ProbeChecks.lua). Nothing here changes what a plate shows; nothing runs while /zui probe is off.
 --
 -- Sampling: a plate is looked at once when the client adds it and then every PASS seconds while it exists (one shared ticker
 -- that exists only while a plate does). The counters live in the context counters of ProbeContext.lua (Notify.counters), so
 -- Reset, the context limit and the cap are shared. Result keys:
---   P-39 to P-48  <id>.<hostile|friendly>.<field>.<plain|secret|nil|error> = number of samples (a word with 0 is left out)
+--   P-39 to P-48  <id>.<hostile|friendly>.<field>.<plain|secret|nil|error|missing> = number (error: the call raised, missing: no such function) of samples (a word with 0 is left out)
 --   P-39.plates.<hostile|friendly|unknown> = sampled plates, P-39.state = on | off
 --   P-49          P-49.event.<EVENT>.<nameplate|other> = arrivals, P-49.event.PLAYER_FOCUS_CHANGED
 -- Hostile means the unit can be attacked; a plate whose answer is secret or missing is counted as unknown and not sampled.
@@ -22,9 +22,9 @@ local find = string.find
 
 local PASS = 5
 local TICK_KEY = "probePlates"
-local WORDS = { "plain", "secret", "nil", "error" }
+local WORDS = { "plain", "secret", "nil", "error", "missing" }
 local KINDS = { "hostile", "friendly" }
-local PLAIN, SECRET, NIL, ERROR = 1, 2, 3, 4
+local PLAIN, SECRET, NIL, ERROR, MISSING = 1, 2, 3, 4, 5
 
 -- How a call is made: what its arguments are.
 local UNIT, PLAYER_UNIT, UNIT_FOCUS, TARGET, TARGET_PLAYER, UNIT_INTERACT = 1, 2, 3, 4, 5, 6
@@ -169,7 +169,7 @@ local function sample(unit)
     for i = 1, #FIELDS do
         local field = FIELDS[i]
         local fn = lookup(field)
-        local word = fn and wordOf(field.ret, call(field.shape, fn, unit, tunit)) or ERROR
+        local word = fn and wordOf(field.ret, call(field.shape, fn, unit, tunit)) or MISSING
         Notify.bumpKey(c.n, field.keys[base + word])
     end
 end
@@ -317,20 +317,54 @@ function Checks.PlateCatalogue(r)
     r:group("P-49", writeEvents, n)
 end
 
--- The counters keep growing after a context was probed; on logout and reload the stored blocks get their final numbers.
+-- Contexts whose block was stored by a run of this session (Probe.RunContext): only those may be flushed, a block of an earlier
+-- session is never touched (its counters belong to another measurement).
+local stored = {}
+
+function Cat.Stored(key)
+    if type(key) == "string" then
+        stored[key] = true
+    end
+end
+
+function Cat.Reset()
+    for key in pairs(stored) do
+        stored[key] = nil
+    end
+end
+
+local function isCatalogueId(id)
+    local number = type(id) == "string" and tonumber(string.match(id, "^P%-(%d%d)%.")) or nil
+    return number ~= nil and number >= 39 and number <= 49
+end
+
+-- The counters keep growing after a context was probed; on logout and reload the block stored in this session gets the final
+-- numbers: every catalogue key is replaced (none of an older run stays), all other ids and P-39.state (as of the run) are kept.
 function Checks.FlushCatalogue(contexts)
     if type(contexts) ~= "table" then
         return
     end
     for key in pairs(Notify.byCtx) do
         local entry = contexts[key]
-        if type(entry) == "table" and type(entry.results) == "table" then
+        if stored[key] and type(entry) == "table" and type(entry.results) == "table" then
+            local results = entry.results
+            local state = results["P-39.state"]
+            local drop = {}
+            for id in pairs(results) do
+                if isCatalogueId(id) then
+                    drop[#drop + 1] = id
+                end
+            end
+            for i = 1, #drop do
+                results[drop[i]] = nil
+            end
             local run = Checks.NewRun()
             run.key = key
             Checks.PlateCatalogue(run)
             for id, value in pairs(run.results) do
-                entry.results[id] = value
+                results[id] = value
             end
+            results["P-39.state"] = state
         end
     end
 end
