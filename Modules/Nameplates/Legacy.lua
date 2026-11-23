@@ -11,7 +11,7 @@ local px = Pixel.px
 -- old rules (what gives way to what); NP.Style only styles a plate from the plan that is compiled from it.
 --   NP.LegacyView(P)    the part of a plate that the layout depends on besides the settings, and a key that is equal for equal views
 --   NP.LegacyDesign(v)  the design of that view
---   NP.PlanFor(P)       the compiled plan, built once per settings version and view and shared by all plates with that view
+--   NP.PlanFor(P)       (plan, kinds, run, design id the pick named for this call) the compiled plan, built once per settings version and view and shared by all plates with that view
 -- What the automatic zones stack is what can only be measured at run time (the aura rows); every place that is known from the
 -- settings alone is a number in a fixed placement. The stacking bounds and the visual extent of the old code hold numbers that
 -- are not the union of the parts (the symmetric reserve beside a name that is not shortened, side icons that count with an
@@ -435,7 +435,7 @@ local function runOf(plan, view)
     -- the unit events the rules of the book need besides the legacy ones (Context.lua; nil without an enabled rule, and for the plates
     -- that take no part: name plates and example plates)
     if view.mode == "bar" and not view.preview and NP.Context then
-        local wanted = NP.Context.UnitEvents()
+        local wanted = NP.Context.UnitEventsNow() -- (read, never recomputed: whoever styles brought the context up to date first)
         if wanted then
             extra = extra or {}
             for i = 1, #wanted do
@@ -535,7 +535,7 @@ function NP.PlanFor(P)
     end
     local entry = (not view.preview) and cache[key] or nil
     if entry then
-        return entry.plan, entry.kinds, entry.run
+        return entry.plan, entry.kinds, entry.run, picked
     end
     local plan, kinds
     if stored then
@@ -566,5 +566,5 @@ function NP.PlanFor(P)
             NP.OnPlanEvents()
         end
     end
-    return plan, kinds, run
+    return plan, kinds, run, picked
 end

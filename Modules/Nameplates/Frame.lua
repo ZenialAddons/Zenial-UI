@@ -587,7 +587,7 @@ function NP.Style(P)
     P.detail = detail
     P.noCast = not P.cast and C.broken["plates.cast"] == true
     P.noAuras = not P.auras and C.broken["plates.auras"] == true
-    local plan, kinds, run = NP.PlanFor(P)
+    local plan, kinds, run, used = NP.PlanFor(P)
     if not plan then
         P.detail = oldDetail
         return noPlan(P, kinds)
@@ -622,7 +622,7 @@ function NP.Style(P)
         end
         local wasCast, wasAuras = P.noCast, P.noAuras
         P.noCast, P.noAuras = wasCast or failedCast, wasAuras or failedAuras
-        local second, secondKinds, secondRun = NP.PlanFor(P)
+        local second, secondKinds, secondRun, secondUsed = NP.PlanFor(P)
         if not second then
             -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
             P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
@@ -642,7 +642,7 @@ function NP.Style(P)
             end
             return noPlan(P, secondKinds)
         end
-        plan, kinds, run = second, secondKinds, secondRun
+        plan, kinds, run, used = second, secondKinds, secondRun, secondUsed
     end
     P.plan = plan
     local all = kindList
@@ -720,7 +720,7 @@ function NP.Style(P)
     -- styled: only now does the plate count as up to date
     P.styleVer = NP.version
     P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
-    P.styledDesign = P.designId -- (the design the rules picked; the frame restyles when its next unit picks another)
+    P.styledDesign = used -- (the design the plan was built from, as PlanFor used it: the frame restyles when its unit picks another)
 end
 
 -- Colours the frame caches are dropped when the palette changed.

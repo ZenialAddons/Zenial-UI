@@ -627,20 +627,6 @@ local function onRaidTarget()
     end
 end
 
-local function onScale()
-    NP.version = NP.version + 1
-    NP.Context.Active() -- (the global context and the key of every plate follow the new version before the plates are styled)
-    for _, P in pairs(active) do
-        NP.UnbindWidgets(P)
-        NP.Style(P)
-        NP.ApplyHit(P, true)
-        if NP.AnchorRestyled then
-            NP.AnchorRestyled(P)
-        end
-        NP.BindWidgets(P)
-    end
-end
-
 -- The quest log changed: the marks follow, one pass per frame however many events come.
 local function runQuest()
     for _, P in pairs(active) do
@@ -698,6 +684,15 @@ local function refresh(P)
 end
 M.refresh = refresh -- (the tests restyle a plate without a change of the version)
 
+-- The scale changed: every bound plate restyles through the sequence of every restyle.
+local function onScale()
+    NP.version = NP.version + 1
+    NP.Context.Update() -- (the context follows the new version before the plates are styled)
+    for _, P in pairs(active) do
+        refresh(P)
+    end
+end
+
 -- The rules gave one bound plate another design (Context.lua): that plate alone is restyled, by the sequence of every restyle.
 function NP.RestylePlate(P)
     if P.bound then
@@ -708,6 +703,7 @@ end
 -- After a setting or the performance detail changed: every plate the client shows is restyled, attached or
 -- detached as the settings say. Pooled frames restyle when they are next used.
 local function reconcile()
+    NP.Context.Update() -- (the version moved: the context follows before any plate is styled)
     for unit in pairs(seen) do
         local P = active[unit]
         local hostile = isHostile(unit)
@@ -809,6 +805,7 @@ function M:OnTheme()
         NP.ResetColors(all[i])
     end
     NP.version = NP.version + 1
+    NP.Context.Update()
     for _, P in pairs(active) do
         refresh(P)
     end

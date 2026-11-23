@@ -394,6 +394,17 @@ function CTX.UnitEvents()
     return unitEvents
 end
 
+-- What a plan needs, as it stands: never recomputes (styling a plate must not rebuild the context; whoever bumps NP.version calls Update first).
+function CTX.UnitEventsNow()
+    return unitEvents
+end
+
+-- The settings, the detail, the scale or the book changed (NP.version moved): needs, global values, keys and picks of every bound plate
+-- follow now, before any plate is styled. The restyle of the plates is the job of the caller's pass.
+function CTX.Update()
+    fresh()
+end
+
 -- A plate -----------------------------------------------------------------------------------------------------------------------------
 
 function CTX.Pick(P)
@@ -614,7 +625,7 @@ local function onFocus()
 end
 
 local EVENTS = {
-    { event = "PLAYER_ENTERING_WORLD", handler = onEntering, dims = { "instance" } },
+    { event = "PLAYER_ENTERING_WORLD", handler = onEntering, dims = WORLD_DIMS },
     { event = "ZONE_CHANGED_NEW_AREA", handler = onZone, dims = WORLD_DIMS },
     { event = "GROUP_ROSTER_UPDATE", handler = onGroup, dims = GROUP_DIMS },
     { event = "ZUI_ROLE_CHANGED", handler = onRole, dims = ROLE_DIMS },

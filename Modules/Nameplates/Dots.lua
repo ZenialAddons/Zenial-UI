@@ -146,14 +146,9 @@ function NP.DotRestyle()
     local M = NP.M
     if M and (NP.DotNumberPlace() or false) ~= NP.dotSig then
         NP.version = NP.version + 1
+        NP.Context.Update() -- (the context follows the new version before the plates are styled)
         for _, P in pairs(M.bound) do
-            NP.UnbindWidgets(P)
-            NP.Style(P)
-            NP.ApplyHit(P, true)
-            if NP.AnchorRestyled then
-                NP.AnchorRestyled(P)
-            end
-            NP.BindWidgets(P)
+            NP.RestylePlate(P) -- (the sequence of every restyle: Module.lua refresh)
         end
     end
     NP.DotAll()
