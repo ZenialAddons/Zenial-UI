@@ -12,6 +12,9 @@ local Widgets = NP.Widgets
 -- (through NP.Layout.Anchor wherever that gives the old SetPoint arguments, else with the renderer of the element) and writes
 -- the plate fields other files read, Release switches it off the way the old style did when its setting was off, so a pooled
 -- plate that is reused shows nothing of its old design. The calls come from NP.Style (Frame.lua), once per style change.
+-- Two ways to place an element: the legacy design sets `legacy` on the kinds whose old renderer knows more than the rect (the name
+-- row beside the level, the cast bar that follows the flat settings) and keeps its exact old result; a stored design leaves it off
+-- and gets the generic way: the element stands at its rect (NP.Layout.Anchor), has its size and takes its look from its own options.
 
 -- The element of a plate and the anchor of a rect: the same SetPoint arguments the old code issued.
 local function put(P, region, inst, rect, env)
@@ -82,6 +85,43 @@ local function rowFields(P, o)
     P.nameColorMode = o.colorMode
 end
 
+-- The name of a stored design stands at its rect. A unit with a mark has its badge at the start of the rect and the name behind
+-- it (the width of a name is never measured, so it is left-aligned then); without a mark the name is placed by its own anchor and
+-- justification, and a name that is not shortened may reach over the free side by NAME_OVER (both sides when centred).
+local function placeNameRect(P, inst, rect, env)
+    local o = inst.options
+    local name = P.nameText
+    name:ClearAllPoints()
+    local badge = P.classKind and P.classBadge
+    if badge then
+        local size = math.max(math.min(o.badge, rect.h), 1)
+        badge:ClearAllPoints()
+        badge:SetSize(size, size)
+        badge:SetPoint("LEFT", P, "BOTTOMLEFT", rect.x, rect.y + rect.h / 2)
+        name:SetPoint("LEFT", badge, "RIGHT", px(2), 0)
+        name:SetWidth(math.max(rect.w - size - px(2), 1))
+        name:SetJustifyH("LEFT")
+        return
+    end
+    local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
+    name:SetPoint(point, P, relPoint, x, y)
+    local extra = 0
+    if not o.shorten then
+        extra = (point == "CENTER" or point == "TOP" or point == "BOTTOM") and 2 * NP.NAME_OVER or NP.NAME_OVER
+    end
+    name:SetWidth(rect.w + extra)
+    name:SetJustifyH(o.justify)
+end
+
+-- For NP.PlaceName (Frame.lua): the name of a stored design is placed again after the badge came or went.
+function NP.PlaceNameRect(P)
+    local inst = P.nameGeneric
+    local rect = P.rects and P.rects[inst.id]
+    if rect then
+        placeNameRect(P, inst, rect, P.metrics)
+    end
+end
+
 Widgets.Register("name", {
     title = L("Name", "Name"),
     defaults = { width = 120, height = 14, priority = 0, placement = { mode = "zone", zone = "above", gap = 0 },
@@ -95,19 +135,34 @@ Widgets.Register("name", {
         show = { type = "boolean", default = true },
         font = { type = "string", default = "small", values = { "tiny", "small", "label", "body" } },
         colorMode = { type = "string", default = "default", values = { "default", "white", "class", "reaction" } },
+        -- the legacy design sets the row options above and `legacy`; a stored design uses the generic ones below
+        legacy = { type = "boolean", default = false },
+        justify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
+        shorten = { type = "boolean", default = true },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_NAME_UPDATE", "UNIT_FACTION" },
     Acquire = function(P, inst)
         local o = inst.options
         P.showName = o.show
-        rowFields(P, o)
+        if o.legacy then
+            P.nameGeneric = nil
+            rowFields(P, o)
+        else
+            P.nameGeneric = inst
+            P.nameColorMode = o.colorMode
+        end
         D.font(P.nameText, "strong", o.font, "theme")
         return P.nameText
     end,
     -- the row has a place even while the name is hidden (the level stands in it); the name renderer does the rest
     Apply = function(P, name, inst, rect, env)
         local o = inst.options
+        if not o.legacy then
+            placeNameRect(P, inst, rect, env)
+            name:SetShown(o.show)
+            return
+        end
         P.rowPos = o.row ~= "none" and o.row or nil
         if o.row == "above" then
             P.rowY = rect.y - env.h
@@ -122,6 +177,7 @@ Widgets.Register("name", {
     Release = function(P, inst)
         local o = inst and inst.options
         P.showName = false
+        P.nameGeneric = nil
         P.rowPos, P.rowY = nil, nil
         if o then
             rowFields(P, o)
@@ -142,13 +198,14 @@ Widgets.Register("level", {
     schema = {
         right = { type = "boolean", default = false },
         justify = { type = "string", default = "LEFT", values = { "LEFT", "RIGHT" } },
+        font = { type = "string", default = "small", values = { "tiny", "small", "label", "body" } },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_LEVEL", "UNIT_CLASSIFICATION_CHANGED" },
     Acquire = function(P, inst)
         P.showLevel = true
         P.levelRight = inst.options.right
-        D.font(P.levelText, "number", "small", "theme")
+        D.font(P.levelText, "number", inst.options.font, "theme")
         return P.levelText
     end,
     Apply = function(P, level, inst, rect, env)
@@ -208,6 +265,15 @@ Widgets.Register("healthText", {
 
 -- Class border and badge ---------------------------------------------------------------------------------------------------
 
+-- The frame of the border covers the plate as it was created; a stored design may put it around another rect.
+local function restoreClassFrame(P)
+    if P.classMoved then
+        P.classMoved = false
+        P.classFrame:ClearAllPoints()
+        P.classFrame:SetAllPoints(P)
+    end
+end
+
 Widgets.Register("classification", {
     title = L("Elite-Markierung", "Elite mark"),
     minDetail = 2, -- the old code showed it from detail 2 on
@@ -219,8 +285,15 @@ Widgets.Register("classification", {
         P.classOn = true
         return P.classFrame
     end,
-    -- the four lines of the border; the badge itself is placed with the name (NP.PlaceName)
-    Apply = function(P, _, _, _, env)
+    -- the four lines of the border, around the rect (a rect that is the plate leaves the frame as it was created); the badge itself
+    -- is placed with the name (NP.PlaceName)
+    Apply = function(P, _, _, rect, env)
+        if rect.x == 0 and rect.y == 0 and rect.w == env.w and rect.h == env.h then
+            restoreClassFrame(P)
+        else
+            placeOutline(P, P.classFrame, rect, env)
+            P.classMoved = true
+        end
         NP.StyleClassBorder(P)
         -- a badge before a name that is not in the layout (no row at all) still follows the row
         local row = P.rects.name
@@ -230,6 +303,7 @@ Widgets.Register("classification", {
     end,
     Release = function(P)
         P.classOn = false
+        restoreClassFrame(P)
         if P.classKind then
             NP.ClearClass(P, true)
         end
@@ -452,6 +526,41 @@ local function styleCastTarget(P, cast, w)
     end
 end
 
+-- The cast bar of a stored design takes its height from its rect (less the line of the target when it shows one) and its look from
+-- the options of the design. The bar keeps the table it was styled with, and the table of the legacy plates is shared, so a plate
+-- of its own: the settings every plate shares (colours, art) are copied from the shared one each time the plate is styled.
+local function castHeight(inst, rectHeight)
+    return math.max(rectHeight - (inst.options.target and px(12) or 0), 4)
+end
+
+local function ownCastCfg(P, inst, shared)
+    local own = P.castCfgOwn
+    if not own then
+        own = {}
+        P.castCfgOwn = own
+    end
+    for key, value in pairs(shared) do
+        if type(value) == "table" then
+            local c = own[key]
+            if type(c) ~= "table" then
+                c = {}
+                own[key] = c
+            end
+            for i = 1, #value do
+                c[i] = value[i]
+            end
+        else
+            own[key] = value
+        end
+    end
+    local o = inst.options
+    own.icon = o.icon == "off" and "none" or o.icon
+    own.showName = o.showName
+    own.showTime = o.showTime and P.detail >= 3 -- (the time of the cast only at the performance level "Visual", as ever)
+    own.height = castHeight(inst, inst.height or own.height)
+    return own
+end
+
 Widgets.Register("castbar", {
     title = L("Zauberleiste", "Cast bar"),
     minDetail = 2, -- the old code showed it from detail 2 on
@@ -460,6 +569,11 @@ Widgets.Register("castbar", {
     schema = {
         target = { type = "boolean", default = false },
         large = { type = "boolean", default = false },
+        -- the legacy design takes icon, name and time from the flat settings; a stored design says them itself
+        legacy = { type = "boolean", default = false },
+        icon = { type = "string", default = "left", values = { "left", "right", "off" } },
+        showName = { type = "boolean", default = true },
+        showTime = { type = "boolean", default = true },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
@@ -478,12 +592,18 @@ Widgets.Register("castbar", {
         P.castOn, P.castTargetOn = true, inst.options.target
         styleCastTarget(P, cast, inst.width)
         local cfg = NP.castCfg
+        if not inst.options.legacy then
+            cfg = ownCastCfg(P, inst, cfg)
+        end
         Cast.Style(cast, cfg)
         Cast.SetSize(cast, inst.width, cfg.height)
         Cast.SetEmphasis(cast, P.hostile and (emphasisOn or inst.options.large))
         return cast
     end,
     Apply = function(P, cast, inst, rect, env)
+        if not inst.options.legacy then
+            ns.Cast.SetSize(cast, rect.w, castHeight(inst, rect.h))
+        end
         put(P, cast, inst, rect, env)
         local fs = P.castTarget
         if fs and P.castTargetOn then

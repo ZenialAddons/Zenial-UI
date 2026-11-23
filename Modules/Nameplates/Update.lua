@@ -505,3 +505,84 @@ local HANDLER = {
     UNIT_SPELLCAST_INTERRUPTED = NP.ClearCastTarget,
 }
 NP.HANDLER = HANDLER
+
+-- Widget kinds --------------------------------------------------------------------------------------------------------------------
+
+-- The lifecycle of the kinds that listen or need to know when the plate gets or loses its unit (WidgetRegistry.lua). Every call runs
+-- through the breaker of the kind (C.guard looks at it first: a tripped kind is skipped), so a failing kind switches only itself off.
+-- None of this allocates, and a plate whose plan has no such kind does nothing here.
+local Get = NP.Widgets.Get
+
+-- The instances of a plan that listen to an event, for the plate: only those that are acquired on it. Called by the event handler of
+-- the module with `P.dispatch[event]`.
+function NP.RunKinds(P, list, event)
+    local handles = P.handles
+    for i = 1, #list do
+        local inst = list[i]
+        local handle = handles[inst.id]
+        if handle then
+            local spec = Get(inst.kind)
+            C.guard(spec.guardKey, spec.Update, P, handle, inst, event)
+        end
+    end
+end
+
+-- The plate got its unit and showed everything the core updates know: Bind, then the full Update.
+function NP.BindWidgets(P)
+    local plan = P.plan
+    if not plan then
+        return
+    end
+    local widgets, handles = plan.widgets, P.handles
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        local handle = handles[inst.id]
+        if handle then
+            local spec = Get(inst.kind)
+            if spec.Bind then
+                C.guard(spec.guardKey, spec.Bind, P, handle, inst)
+            end
+            if spec.Update then
+                C.guard(spec.guardKey, spec.Update, P, handle, inst, nil)
+            end
+        end
+    end
+end
+
+-- The plate lets go of its unit: the kinds show nothing of it any more.
+function NP.UnbindWidgets(P)
+    local plan = P.plan
+    if not plan then
+        return
+    end
+    local widgets, handles = plan.widgets, P.handles
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        local handle = handles[inst.id]
+        if handle then
+            local spec = Get(inst.kind)
+            if spec.Unbind then
+                C.guard(spec.guardKey, spec.Unbind, P, handle, inst)
+            end
+        end
+    end
+end
+
+-- The plate was styled again while it holds its unit: the full Update.
+function NP.UpdateWidgets(P)
+    local plan = P.plan
+    if not plan then
+        return
+    end
+    local widgets, handles = plan.widgets, P.handles
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        local handle = handles[inst.id]
+        if handle then
+            local spec = Get(inst.kind)
+            if spec.Update then
+                C.guard(spec.guardKey, spec.Update, P, handle, inst, nil)
+            end
+        end
+    end
+end

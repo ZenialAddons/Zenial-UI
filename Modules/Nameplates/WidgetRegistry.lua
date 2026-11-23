@@ -13,6 +13,10 @@ local sort = table.sort
 --   NP.Widgets.Kinds()                        sorted array of the kind names
 --   NP.Widgets.Normalize(kind, options)       a copy with only schema keys and valid values (the rest gets the default)
 --   NP.Widgets.CheckOptions(kind, options)    ok, errors: unknown keys and bad values, nothing is changed
+-- Lifecycle of a kind (all optional): Acquire, Measure, Apply, Park, Release while a plate is styled; Bind(P, handle, inst) when
+-- the plate got its unit, Unbind(P, handle, inst) when it lets go of it, Update(P, handle, inst, event) for the events the kind
+-- lists (`events`: unit events, `globalEvents`: client events without a unit, `messages`: ZUI_ messages; event == nil is a full
+-- update). The runtime (Update.lua) calls them through the guard `spec.guardKey`, so a failing kind only switches itself off.
 local Widgets = {}
 NP.Widgets = Widgets
 
@@ -101,6 +105,24 @@ function Widgets.Register(kind, spec)
             error("widget " .. kind .. ": " .. field .. " must be a table", 2)
         end
     end
+    for _, field in ipairs({ "events", "globalEvents", "messages" }) do
+        local list = spec[field]
+        if list ~= nil then
+            if type(list) ~= "table" then
+                error("widget " .. kind .. ": " .. field .. " must be a table", 2)
+            end
+            for i = 1, #list do
+                if type(list[i]) ~= "string" or list[i] == "" then
+                    error("widget " .. kind .. ": " .. field .. " holds a name that is not a string", 2)
+                end
+            end
+        end
+    end
+    for _, field in ipairs({ "Bind", "Unbind", "Update" }) do
+        if spec[field] ~= nil and type(spec[field]) ~= "function" then
+            error("widget " .. kind .. ": " .. field .. " must be a function", 2)
+        end
+    end
     for key, def in pairs(spec.schema or {}) do
         if type(def) ~= "table" or not OPTION_TYPES[def.type] then
             error("widget " .. kind .. ": option " .. tostring(key) .. " has no valid type", 2)
@@ -125,6 +147,7 @@ function Widgets.Register(kind, spec)
         stored[key] = value
     end
     stored.max = max or 1
+    stored.guardKey = "plates.kind." .. kind -- the breaker of the lifecycle calls (built once: the event path allocates nothing)
     specs[kind] = stored
 end
 

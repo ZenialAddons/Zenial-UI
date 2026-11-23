@@ -318,6 +318,7 @@ local function bind(P, unit, plate, hostile, mode)
     P.registered = P.eventNames
     NP.BindExtras(P)
     NP.UpdateAll(P)
+    NP.BindWidgets(P)
     reveal(P, false)
     return true
 end
@@ -449,7 +450,46 @@ function onPlateEvent(P, event)
     if fn then
         fn(P)
     end
+    -- the kinds of the plan that listen to the event (nil for every plan without such a kind)
+    local dispatch = P.dispatch
+    if dispatch then
+        local list = dispatch[event]
+        if list then
+            NP.RunKinds(P, list, event)
+        end
+    end
 end
+
+-- Global events and messages of the kinds: listened to only while a cached plan needs them. The handler is the same for all of them
+-- and walks the bound plates, so an event reaches every plate whose plan holds a listening kind.
+local listening, needed = {}, {}
+M.listening = listening
+
+local function onGlobal(event)
+    for _, P in pairs(active) do
+        local dispatch = P.dispatch
+        local list = dispatch and dispatch[event]
+        if list then
+            NP.RunKinds(P, list, event)
+        end
+    end
+end
+
+local function syncGlobals()
+    NP.PlanEvents(needed)
+    for event in pairs(needed) do
+        if not listening[event] and E.On(event, onGlobal, M.id) then
+            listening[event] = true
+        end
+    end
+    for event in pairs(listening) do
+        if not needed[event] then
+            E.Off(event, onGlobal)
+            listening[event] = nil
+        end
+    end
+end
+NP.OnPlanEvents = syncGlobals
 
 -- Only the tokens of the client's plates; the personal resource display (unit "player") is not styled.
 local function isPlateUnit(unit)
@@ -597,6 +637,7 @@ local function refresh(P)
     end
     NP.BindExtras(P)
     NP.UpdateAll(P)
+    NP.UpdateWidgets(P)
 end
 
 -- After a setting or the performance detail changed: every plate the client shows is restyled, attached or
@@ -617,6 +658,7 @@ local function reconcile()
             end
         end
     end
+    syncGlobals()
 end
 
 -- Plates that exist when the module starts (a reload, or /zui start in the world).
@@ -651,6 +693,9 @@ function M:OnEnable()
     -- the module is not "active" in the registry before this function returns, but the scan below already binds and
     -- tells the anchor provider's subscribers: its answers follow this flag
     M.running = true
+    for event in pairs(listening) do
+        listening[event] = nil -- (the module's own handlers went with the last disable)
+    end
     self:On("PLAYER_TARGET_CHANGED", onTarget)
     self:On("RAID_TARGET_UPDATE", onRaidTarget)
     self:On("ZUI_SCALE_CHANGED", onScale)
@@ -686,6 +731,7 @@ function M:OnTheme()
     for _, P in pairs(active) do
         refresh(P)
     end
+    syncGlobals()
 end
 
 function M:OnPerf()

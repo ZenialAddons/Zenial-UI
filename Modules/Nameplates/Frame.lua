@@ -204,6 +204,9 @@ local ROW = {
 }
 
 function NP.PlaceName(P, w)
+    if P.nameGeneric then
+        return NP.PlaceNameRect(P) -- the name of a stored design stands at its rect (Widgets/Core.lua)
+    end
     w = w or clamp(NP.M.db.width, 120, 40, 400)
     local name = P.nameText
     name:ClearAllPoints()
@@ -491,6 +494,7 @@ function NP.UnbindExtras(P)
     if NP.DotUnbind then
         NP.DotUnbind(P)
     end
+    NP.UnbindWidgets(P)
 end
 
 -- Style -------------------------------------------------------------------------------------------------------------------
@@ -572,7 +576,7 @@ function NP.Style(P)
     P.detail = detail
     P.noCast = not P.cast and C.broken["plates.cast"] == true
     P.noAuras = not P.auras and C.broken["plates.auras"] == true
-    local plan, kinds = NP.PlanFor(P)
+    local plan, kinds, run = NP.PlanFor(P)
     if not plan then
         P.detail = oldDetail
         return noPlan(P, kinds)
@@ -606,7 +610,7 @@ function NP.Style(P)
         end
         local wasCast, wasAuras = P.noCast, P.noAuras
         P.noCast, P.noAuras = wasCast or failedCast, wasAuras or failedAuras
-        local second, secondKinds = NP.PlanFor(P)
+        local second, secondKinds, secondRun = NP.PlanFor(P)
         if not second then
             -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
             P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
@@ -626,7 +630,7 @@ function NP.Style(P)
             end
             return noPlan(P, secondKinds)
         end
-        plan, kinds = second, secondKinds
+        plan, kinds, run = second, secondKinds, secondRun
     end
     P.plan = plan
     local all = kindList
@@ -643,14 +647,8 @@ function NP.Style(P)
         end
     end
 
-    -- the events follow what the plate shows: the cast target needs the casts of the unit
-    if not bar then
-        P.eventNames = NP.EV_NAME
-    elseif P.castTargetOn then
-        P.eventNames = detail >= 2 and NP.EV_FULL_CAST or NP.EV_BASIC_CAST
-    else
-        P.eventNames = detail >= 2 and NP.EV_FULL or NP.EV_BASIC
-    end
+    -- the events follow what the plan shows (NP.LegacyEvents, extended by the kinds that listen); the kinds get them by dispatch
+    P.eventNames, P.dispatch = run.events, run.dispatch
 
     -- sizes only the elements know (the tables of the plate are reused)
     local widgets, handles, sizes = plan.widgets, P.handles, metrics.sizes

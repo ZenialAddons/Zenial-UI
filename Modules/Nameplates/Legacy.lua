@@ -209,7 +209,7 @@ function NP.LegacyDesign(view)
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0 })
 
     -- name
-    local nameOptions = { row = rowOn and namePos or "none", x0 = rowX0, x1 = rowX1, badge = rowBadge, wide = rowWide == true,
+    local nameOptions = { legacy = true, row = rowOn and namePos or "none", x0 = rowX0, x1 = rowX1, badge = rowBadge, wide = rowWide == true,
         show = showName, font = bar and nameSize.font or "body", colorMode = bar and pick(COLORS_NAME, nm.color, "default") or "default" }
     if not bar then
         -- a name plate: the name is wider than the frame and stands in its middle
@@ -266,7 +266,7 @@ function NP.LegacyDesign(view)
     -- cast bar with its target line, aura rows
     add({ id = "castbar", kind = "castbar", enabled = castOn, width = w, height = castH + targetH,
         priority = castPos == "above" and 10 or 0, placement = zone(castPos, castPos == "above" and px(2) or px(3)),
-        bounds = { stack = "y", visual = "y" }, options = { target = castTargetOn, large = cb.large == true } })
+        bounds = { stack = "y", visual = "y" }, options = { legacy = true, target = castTargetOn, large = cb.large == true } })
     add({ id = "auras", kind = "auras", enabled = aurasOn, width = w, priority = 20,
         placement = zone(auraPos, auraPos == "above" and 0 or px(2)), bounds = { stack = "y", visual = "y" } })
 
@@ -336,13 +336,138 @@ end
 
 -- Plan ---------------------------------------------------------------------------------------------------------------------
 
+-- The unit events of a plate: the old rule (it only looks at the shape of the plate, its detail and whether the cast bar shows the
+-- target of the spell, so a unit that casts is heard too). The lists are the tables of Frame.lua and stay the same tables.
+function NP.LegacyEvents(mode, detail, castTarget)
+    if mode ~= "bar" then
+        return NP.EV_NAME
+    elseif castTarget then
+        return detail >= 2 and NP.EV_FULL_CAST or NP.EV_BASIC_CAST
+    end
+    return detail >= 2 and NP.EV_FULL or NP.EV_BASIC
+end
+
+-- A list that holds the legacy list plus more events is one table for every plan that needs exactly these events (a settings
+-- change builds the plans again, and a bound plate registers its events anew only when the table it listens with is another).
+local interned = {}
+
+local function extended(base, extra)
+    table.sort(extra)
+    local list = {}
+    for i = 1, #base do
+        list[i] = base[i]
+    end
+    for i = 1, #extra do
+        list[#list + 1] = extra[i]
+    end
+    local key = table.concat(list, "|")
+    local known = interned[key]
+    if known then
+        return known
+    end
+    interned[key] = list
+    return list
+end
+
+local function inList(list, name)
+    for i = 1, #list do
+        if list[i] == name then
+            return true
+        end
+    end
+    return false
+end
+
+local function add(list, name)
+    if not inList(list, name) then
+        list[#list + 1] = name
+    end
+end
+
+-- Puts the instance into dispatch[name] for every name and adds the names to `known` (created when the first one comes).
+local function listen(dispatch, inst, names, known)
+    if not names or #names == 0 then
+        return known
+    end
+    known = known or {}
+    for i = 1, #names do
+        local list = dispatch[names[i]]
+        if not list then
+            list = {}
+            dispatch[names[i]] = list
+        end
+        if list[#list] ~= inst then
+            list[#list + 1] = inst
+        end
+        add(known, names[i])
+    end
+    return known
+end
+
+-- What the runtime needs of a plan, worked out once when the plan enters the cache (beside the plan, which stays untouched):
+--   events    the unit events to register: the legacy list, or that list plus the events of the kinds that listen (kinds with an
+--             Update that are on in the plan and not above the detail of the view)
+--   dispatch  event -> array of instances that get Update for it (unit events, global events and messages alike); nil when no kind
+--             listens, which is every plan of the legacy design
+--   globals / messages   the names the module has to listen to for this plan (nil when none)
+-- Whether a kind is acquired on a plate is only known when the plate is styled: the dispatch asks the plate.
+local function runOf(plan, view)
+    local detail = view.detail
+    local castTarget = false
+    local dispatch, extra, globals, messages
+    local widgets = plan.widgets
+    for i = 1, #widgets do
+        local inst = widgets[i]
+        local spec = NP.Widgets.Get(inst.kind)
+        if inst.enabled and inst.visible and not (spec.minDetail and detail < spec.minDetail) then
+            if inst.kind == "castbar" and inst.options.target then
+                castTarget = true
+            end
+            if spec.Update then
+                dispatch = dispatch or {}
+                extra = listen(dispatch, inst, spec.events, extra)
+                globals = listen(dispatch, inst, spec.globalEvents, globals)
+                messages = listen(dispatch, inst, spec.messages, messages)
+            end
+        end
+    end
+    local base = NP.LegacyEvents(view.mode, detail, castTarget)
+    local more
+    for i = 1, #(extra or {}) do
+        if not inList(base, extra[i]) then
+            more = more or {}
+            more[#more + 1] = extra[i]
+        end
+    end
+    return { events = more and extended(base, more) or base, dispatch = dispatch, globals = globals, messages = messages }
+end
+
 local cache, cacheVersion = {}, nil
 
--- The compiled plan of a plate's view and the set of kinds it holds (the others are released on every plate that is styled). The
--- design is the one the profile's design book names for the view (DesignBook.lua), else the legacy design. A plan is immutable and
--- shared: the cache key holds the view and the id and revision of a stored design, and a settings change (NP.version, which every
--- write to the book causes) empties the cache. The example plate of the settings page always compiles afresh: its page may show
--- settings of a module that is off.
+-- The module listens to the global events and messages the cached plans of the current version need (Module.lua).
+function NP.PlanEvents(into)
+    for k in pairs(into) do
+        into[k] = nil
+    end
+    if cacheVersion ~= NP.version then
+        return into
+    end
+    for _, entry in pairs(cache) do
+        local run = entry.run
+        for _, list in ipairs({ run.globals or {}, run.messages or {} }) do
+            for i = 1, #list do
+                into[list[i]] = true
+            end
+        end
+    end
+    return into
+end
+
+-- The compiled plan of a plate's view, the set of kinds it holds (the others are released on every plate that is styled) and its
+-- event data. The design is the one the profile's design book names for the view (DesignBook.lua), else the legacy design. A plan is
+-- immutable and shared: the cache key holds the view and the id and revision of a stored design, and a settings change (NP.version,
+-- which every write to the book causes) empties the cache. The example plate of the settings page always compiles afresh: its page
+-- may show settings of a module that is off.
 -- nil and a text when the legacy design does not compile: that is a mistake of the code, it is logged once. A stored design that
 -- does not compile never gets here: it is passed over for legacy and logged by the book.
 function NP.PlanFor(P)
@@ -359,30 +484,36 @@ function NP.PlanFor(P)
     end
     local entry = (not view.preview) and cache[key] or nil
     if entry then
-        return entry.plan, entry.kinds
+        return entry.plan, entry.kinds, entry.run
     end
+    local plan, kinds
     if stored then
-        entry = { plan = stored.plan, kinds = stored.kinds }
-        cache[key] = entry
-        return entry.plan, entry.kinds
-    end
-    local plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))
-    if not plan then
-        local first = errors and errors[1]
-        local text = "the legacy design does not compile: " .. (first and (tostring(first.code) .. " " .. tostring(first.widget)
-            .. " " .. tostring(first.field)) or "?")
-        if not NP.legacyLogged then
-            NP.legacyLogged = true
-            C.LogFailure("plates.legacy", text)
+        plan, kinds = stored.plan, stored.kinds
+    else
+        local errors
+        plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))
+        if not plan then
+            local first = errors and errors[1]
+            local text = "the legacy design does not compile: " .. (first and (tostring(first.code) .. " " .. tostring(first.widget)
+                .. " " .. tostring(first.field)) or "?")
+            if not NP.legacyLogged then
+                NP.legacyLogged = true
+                C.LogFailure("plates.legacy", text)
+            end
+            return nil, text
         end
-        return nil, text
+        kinds = {}
+        for _, inst in ipairs(plan.widgets) do
+            kinds[inst.kind] = true
+        end
     end
-    local kinds = {}
-    for _, inst in ipairs(plan.widgets) do
-        kinds[inst.kind] = true
-    end
+    local run = runOf(plan, view)
     if not view.preview then
-        cache[key] = { plan = plan, kinds = kinds }
+        cache[key] = { plan = plan, kinds = kinds, run = run }
+        -- a plan that needs global events or messages tells the module at once (it unregisters what no plan needs after a change)
+        if (run.globals or run.messages) and NP.OnPlanEvents then
+            NP.OnPlanEvents()
+        end
     end
-    return plan, kinds
+    return plan, kinds, run
 end
