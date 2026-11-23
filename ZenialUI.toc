@@ -165,6 +165,7 @@ Modules\Nameplates\Widgets\Core.lua
 Modules\Nameplates\Legacy.lua
 Modules\Nameplates\DesignBook.lua
 Modules\Nameplates\Frame.lua
+Modules\Nameplates\AnchorAPI.lua
 Modules\Nameplates\Update.lua
 Modules\Nameplates\Dots.lua
 Modules\Nameplates\Click.lua

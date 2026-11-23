@@ -156,6 +156,10 @@ function NP.NewPlate()
         P.hoverLines[SIDES[i]] = hv:CreateTexture(nil, "OVERLAY")
     end
     P.tscale, P.scaledUp = 1, false
+    -- the place other addons anchor to (AnchorAPI.lua)
+    if NP.AnchorCreate then
+        NP.AnchorCreate(P)
+    end
     return P
 end
 

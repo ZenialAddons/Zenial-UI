@@ -209,6 +209,10 @@ function detach(P)
     P:Hide()
     P:ClearAllPoints()
     P:SetParent(ns.Root)
+    -- the pair that ended, while it is still known and before the frame can serve another unit (AnchorAPI.lua)
+    if NP.AnchorNotify then
+        NP.AnchorNotify(P.unit, P.plate)
+    end
     P.unit, P.plate = nil, nil
     nPool = nPool + 1
     pool[nPool] = P
@@ -272,6 +276,11 @@ local function reveal(P, final)
         P.lateHide = nil
     end
     P:Show()
+    -- shown now: the place for the anchor is final, the answer of the anchor provider changed
+    if NP.AnchorNotify then
+        NP.AnchorPlace(P)
+        NP.AnchorNotify(P.unit, P.plate)
+    end
 end
 
 function runLate()
@@ -313,21 +322,40 @@ local function bind(P, unit, plate, hostile, mode)
     return true
 end
 
+-- The plate is left alone: for the anchor provider the answer for this pair changed from "pending" to "native". The
+-- plate is asked for again with includeForbidden, since a forbidden one is among the outcomes; no answer, no pair.
+local function getAnyPlate(unit)
+    return C_NamePlate.GetNamePlateForUnit(unit, true)
+end
+
+local function left(unit, plate)
+    if not NP.AnchorNotify then
+        return
+    end
+    plate = plate or C.guard(KEY_GET, getAnyPlate, unit)
+    if type(plate) == "table" then
+        NP.AnchorNotify(unit, plate)
+    end
+end
+
 -- Takes a frame for the unit's plate. Called again for a unit that is already bound (the client re-added it for
 -- another unit, or a setting changed): the old binding goes first.
 function attach(unit)
     leftWhy = nil
     if suspended then
         leftWhy = "suspended"
+        left(unit)
         return
     end
     if C.broken[KEY_HIDE] then
         leftWhy = "broken"
         suspend()
+        left(unit)
         return
     elseif C.broken[KEY_BIND] then
         leftWhy = "broken"
         suspend(REASON_BIND)
+        left(unit)
         return
     end
     local plate = plateFor(unit)
@@ -337,6 +365,7 @@ function attach(unit)
     end
     if not plate then
         leftWhy = "no_plate"
+        left(unit)
         return
     end
     -- the client moved a pooled unit frame to this plate while another plate of ours still held it
@@ -353,12 +382,17 @@ function attach(unit)
     local mode = modeFor(hostile)
     if not mode then
         leftWhy = "style_off"
+        left(unit, plate)
         return
     end
     local P = acquire(hostile)
     if C.guard(KEY_BIND, bind, P, unit, plate, hostile, mode) ~= true then
         leftWhy = "bind_failed"
+        local wasBound = P.bound
         release(P)
+        if not wasBound then
+            left(unit, plate) -- a bound frame told its subscribers when it was detached
+        end
         if C.broken[KEY_BIND] then
             suspend(REASON_BIND)
         end
@@ -494,6 +528,9 @@ local function onScale()
     for _, P in pairs(active) do
         NP.Style(P)
         NP.ApplyHit(P, true)
+        if NP.AnchorRestyled then
+            NP.AnchorRestyled(P)
+        end
     end
 end
 
@@ -522,6 +559,9 @@ end
 local function refresh(P)
     NP.Style(P)
     NP.ApplyHit(P, true)
+    if NP.AnchorRestyled then
+        NP.AnchorRestyled(P)
+    end
     if P.eventNames ~= P.registered then
         E.UnitEvents(P, OWNER, P.unit, P.eventNames, onPlateEvent)
         P.registered = P.eventNames

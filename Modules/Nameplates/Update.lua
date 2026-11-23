@@ -300,6 +300,9 @@ local function grow(P, on)
     if P.scaledUp ~= on then
         P.scaledUp = on
         NP.ApplyScale(P)
+        if NP.AnchorRestyled then
+            NP.AnchorRestyled(P)
+        end
     end
 end
 

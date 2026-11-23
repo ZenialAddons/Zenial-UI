@@ -149,6 +149,9 @@ function NP.DotRestyle()
         for _, P in pairs(M.bound) do
             NP.Style(P)
             NP.ApplyHit(P, true)
+            if NP.AnchorRestyled then
+                NP.AnchorRestyled(P)
+            end
         end
     end
     NP.DotAll()
