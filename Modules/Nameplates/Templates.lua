@@ -398,7 +398,7 @@ function T.Duplicate(id, name)
         return nil, "full"
     end
     local newId = NP.FreshDesignId(book)
-    local design = NP.DeepCopy(template)
+    local design = NP.DeepCopy(NP.DesignData(id, book) or template) -- an edited template is copied as it is edited
     design.id, design.name, design.revision = newId, label, 1
     designs[newId] = design
     local nb = {}

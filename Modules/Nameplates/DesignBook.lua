@@ -15,7 +15,7 @@ local huge = math.huge
 -- A design that does not compile stays in the book on purpose: a later editor can show the problem and repair it. Only what is
 -- not a design at all (no valid id, no widget list) is dropped on the way in.
 
-NP.BOOK_SCHEMA = 1
+NP.BOOK_SCHEMA = 2
 
 local MAX_DESIGNS = 40
 local MAX_WIDGETS = 64
@@ -102,12 +102,13 @@ end
 -- The design table is level 1, its widgets list level 2, a widget level 3.
 local FIXED = { id = true, name = true, revision = true, schemaVersion = true, widgets = true }
 
-local function cleanDesign(key, design)
+-- `edit`: the entry of templateEdits, whose id is a template id (`tpl.<name>`) instead of a stored id
+local function cleanDesign(key, design, edit)
     if type(key) ~= "string" or type(design) ~= "table" then
         return nil
     end
     local id, widgets = design.id, design.widgets
-    if not validId(id) or id ~= key or id == "legacy" or type(widgets) ~= "table" then
+    if not (edit and templateId(id) or validId(id)) or id ~= key or id == "legacy" or type(widgets) ~= "table" then
         return nil
     end
     local count = 0
@@ -170,6 +171,24 @@ local function cleanBook(value)
             end
         end
     end
+    -- edited templates: cleaned like a stored design; the key must name a template that exists (looked up now: Templates.lua loads
+    -- after this file)
+    local edits, editCount = {}, 0
+    if type(value.templateEdits) == "table" then
+        local templates = NP.Templates
+        local keys = orderedKeys(value.templateEdits)
+        for i = 1, #keys do
+            local key = keys[i]
+            if type(key) == "string" and templateId(key) and type(templates) == "table" and type(templates.Get) == "function"
+                and templates.Get(key) ~= nil then
+                local design = cleanDesign(key, value.templateEdits[key], true)
+                if design then
+                    edits[key] = design
+                    editCount = editCount + 1
+                end
+            end
+        end
+    end
     local rules
     if type(value.rules) == "table" then
         local list = {}
@@ -194,12 +213,17 @@ local function cleanBook(value)
     if type(override) ~= "string" or (designs[override] == nil and override ~= "legacy" and not templateId(override)) then
         override = nil
     end
-    if count == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy" then
+    if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy" then
         return {} -- nothing but the defaults: stored as nothing
     end
-    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, manualOverride = override }
+    -- a book of version 1 stays one until a write (commit) or an edited template makes it version 2
+    local version = ((type(value.schemaVersion) == "number" and value.schemaVersion >= 2) or editCount > 0) and 2 or 1
+    local book = { schemaVersion = version, fallback = fallback, manualOverride = override }
     if count > 0 then
         book.designs = designs
+    end
+    if editCount > 0 then
+        book.templateEdits = edits
     end
     if rules and #rules > 0 then
         book.rules = rules
@@ -276,6 +300,12 @@ local function designOf(book, id)
     local designs = book.designs
     if type(designs) == "table" and not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
         design = designs[id]
+    end
+    if design == nil and templateId(id) then
+        local edits = book.templateEdits
+        if type(edits) == "table" and not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
+            design = edits[id]
+        end
     end
     if design == nil and templateId(id) then
         local templates = NP.Templates
@@ -556,10 +586,18 @@ local function editable()
     if type(book.rules) == "table" then
         nb.rules = NP.ListCopy(book.rules)
     end
+    if type(book.templateEdits) == "table" then
+        local edits = {}
+        for key, value in pairs(book.templateEdits) do
+            edits[key] = value
+        end
+        nb.templateEdits = edits
+    end
     return nb
 end
 
 local function commit(nb)
+    nb.schemaVersion = NP.BOOK_SCHEMA -- every write stores the current version
     if not ns.DB.Set(BOOK, nb) then
         return false, "write"
     end
@@ -742,4 +780,117 @@ function NP.SetRules(list)
     end
     nb.rules = out
     return commit(nb)
+end
+
+-- Edited templates, the standard design, where a design is used -----------------------------------------------------------------
+--   NP.DesignData(id [, book])      the stored table of a design (read only): own, edited template or template from code; nil for
+--                                   legacy, an unknown id and a book of a newer version
+--   NP.TemplateEdited(id [, book])  does the book hold an edit of this template
+--   NP.ResetTemplate(id)            removes the edit                                                    "design"
+--   NP.StandardDesign([book])       the design plates without a pick use: a usable manual override, else a usable fallback, else legacy
+--   NP.MakeStandard(id)             sets the fallback; a manual override goes and every enabled rule is switched off in the same
+--                                   write; ok, problem, number of rules switched off                   "design"
+--   NP.DesignUse(id [, book])       { standard = boolean, rules = { name ... } } the enabled, valid rules that pick the design
+-- NP.SaveDesign (DesignExchange.lua) replaces the content of a design. Every function can also answer "book" and "write".
+
+function NP.DesignData(id, book)
+    book = book == nil and NP.Book() or book
+    if id == "legacy" or type(book) ~= "table" or NP.BookNewer(book) then
+        return nil
+    end
+    return designOf(book, id)
+end
+
+function NP.TemplateEdited(id, book)
+    book = book == nil and NP.Book() or book
+    if type(book) ~= "table" or NP.BookNewer(book) or type(id) ~= "string" then
+        return false
+    end
+    local edits = book.templateEdits
+    return type(edits) == "table" and type(edits[id]) == "table"
+end
+
+function NP.ResetTemplate(id)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    if type(id) ~= "string" or type(nb.templateEdits) ~= "table" or nb.templateEdits[id] == nil then
+        return false, "design"
+    end
+    nb.templateEdits[id] = nil
+    if next(nb.templateEdits) == nil then
+        nb.templateEdits = nil
+    end
+    return commit(nb)
+end
+
+function NP.StandardDesign(book)
+    book = book == nil and NP.Book() or book
+    if type(book) ~= "table" or NP.BookNewer(book) then
+        return "legacy"
+    end
+    local override, fallback = book.manualOverride, book.fallback
+    if type(override) == "string" and NP.DesignUsable(book, override) then
+        return override
+    end
+    if type(fallback) == "string" and NP.DesignUsable(book, fallback) then
+        return fallback
+    end
+    return "legacy"
+end
+
+function NP.MakeStandard(id)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem, 0
+    end
+    if type(id) ~= "string" or not NP.DesignExists(nb, id) then
+        return false, "design", 0
+    end
+    nb.fallback = id
+    local off = 0
+    if nb.manualOverride ~= nil then
+        nb.manualOverride = nil
+        if type(nb.rules) == "table" then
+            for i = 1, #nb.rules do
+                local rule = nb.rules[i]
+                if type(rule) == "table" and rule.enabled ~= false then
+                    local switched = {}
+                    for key, value in pairs(rule) do
+                        switched[key] = value
+                    end
+                    switched.enabled = false
+                    nb.rules[i] = switched
+                    off = off + 1
+                end
+            end
+        end
+    end
+    local ok, key = commit(nb)
+    if not ok then
+        return false, key, 0
+    end
+    return true, nil, off
+end
+
+function NP.DesignUse(id, book)
+    book = book == nil and NP.Book() or book
+    local out = { standard = false, rules = {} }
+    if type(book) ~= "table" or NP.BookNewer(book) then
+        out.standard = id == "legacy"
+        return out
+    end
+    out.standard = NP.StandardDesign(book) == id
+    local list = book.rules
+    if type(list) == "table" and NP.Rules then
+        local problems = NP.Rules.Problems(book)
+        for i = 1, #list do
+            local rule = list[i]
+            if type(rule) == "table" and rule.enabled ~= false and problems[i] == nil and rule.design == id then
+                out.rules[#out.rules + 1] = type(rule.name) == "string" and rule.name or tostring(rule.id)
+            end
+        end
+    end
+    return out
 end

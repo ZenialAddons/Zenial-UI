@@ -268,11 +268,69 @@ function NP.PutDesign(design, opts)
     return id
 end
 
+-- Replaces the content of an existing design in ONE write: an own design (its entry) or a template (its edit in templateEdits). Id
+-- and name stay what they were, the revision is the stored one + 1. The design must stay whole under the book's budget and compile,
+-- else nothing is written. -> true | false, problem ("design", "invalid", "large", "broken", "book", "write"; "broken" adds the
+-- error list of the layout engine)
+function NP.SaveDesign(id, design)
+    local nb, problem = NP.EditableBook()
+    if not nb then
+        return false, problem
+    end
+    if type(id) ~= "string" or id == "legacy" then
+        return false, "design"
+    end
+    local old, edit = nb.designs[id], false
+    if old == nil and NP.IsTemplateID(id) then
+        local template = NP.Templates.Get(id)
+        if template then
+            edit = true
+            old = type(nb.templateEdits) == "table" and nb.templateEdits[id] or template
+        end
+    end
+    if type(old) ~= "table" then
+        return false, "design"
+    end
+    if type(design) ~= "table" then
+        return false, "invalid"
+    end
+    local ok, copy = pcall(NP.DeepCopy, design)
+    if not ok or type(copy) ~= "table" then
+        return false, "invalid"
+    end
+    local ok2, clean = pcall(known, copy)
+    if not ok2 or type(clean) ~= "table" then
+        return false, "invalid"
+    end
+    clean.id = id
+    clean.name = edit and NP.Templates.Get(id).name or old.name
+    clean.revision = (type(old.revision) == "number" and old.revision or 1) + 1
+    local _, why = reduceDesign(clean)
+    if why then
+        return false, why
+    end
+    local plan, errors = NP.Layout.Compile(clean)
+    if not plan then
+        return false, "broken", errors
+    end
+    if edit then
+        local edits = {}
+        for key, value in pairs(type(nb.templateEdits) == "table" and nb.templateEdits or {}) do
+            edits[key] = value
+        end
+        edits[id] = clean
+        nb.templateEdits = edits
+    else
+        nb.designs[id] = clean
+    end
+    return NP.CommitBook(nb)
+end
+
 function NP.ExportDesign(id)
     if type(id) ~= "string" then
         return nil, "design"
     end
-    local design = NP.IsTemplateID(id) and NP.Templates.Get(id) or nil
+    local design = NP.IsTemplateID(id) and (NP.DesignData(id) or NP.Templates.Get(id)) or nil -- an edited template exports as it is edited
     if not design then
         local book = NP.Book()
         if not NP.BookNewer(book) and type(book.designs) == "table" then
