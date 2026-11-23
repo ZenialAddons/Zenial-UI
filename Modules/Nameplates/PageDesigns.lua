@@ -336,6 +336,9 @@ local function build(content)
 
         header(L("Welches Design gilt", "Which design applies"))
         local fallback = book.fallback or "legacy"
+        if fallback == "legacy" and NP.DEFAULT_DESIGN ~= "legacy" then
+            fallback = NP.DEFAULT_DESIGN -- "nothing chosen" is the default design for the player
+        end
         fallbackRow.frame:Show()
         overrideRow.frame:Show()
         fallbackRow:Set({ title = L("Ohne passende Regel", "When no rule matches"),

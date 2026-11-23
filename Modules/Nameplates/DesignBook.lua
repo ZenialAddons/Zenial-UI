@@ -7,8 +7,9 @@ local sort = table.sort
 local huge = math.huge
 
 -- The design book: the complete nameplate designs a profile holds, stored below modules.nameplates.designBook. Until a user makes
--- one every profile resolves to the built-in design "legacy" (Legacy.lua), which is computed live from the flat settings, so the
--- settings pages and the role / situation overlays keep working and nothing a player sees changes.
+-- one every profile resolves to "legacy" (nothing chosen). For a bar plate "legacy" means the default design NP.DEFAULT_DESIGN
+-- ("tpl.modern", the old flat settings are not migrated; NP.PlanFor does that); name-only plates keep the old look computed live from
+-- the flat settings (Legacy.lua). Only the test harness sets NP.DEFAULT_DESIGN = "legacy" to reach the old look of a bar plate.
 --   NP.ValidateBook(v)   the validator of the open path: runs on load, on import and on every write
 --   NP.Book()            the book of the active profile
 --   NP.ActiveDesign(v)   the design a plate view is styled with, where it comes from, and why a named design was not used
@@ -16,6 +17,7 @@ local huge = math.huge
 -- not a design at all (no valid id, no widget list) is dropped on the way in.
 
 NP.BOOK_SCHEMA = 2
+NP.DEFAULT_DESIGN = "tpl.modern"
 
 local MAX_DESIGNS = 40
 local MAX_WIDGETS = 64
@@ -828,7 +830,7 @@ end
 function NP.StandardDesign(book)
     book = book == nil and NP.Book() or book
     if type(book) ~= "table" or NP.BookNewer(book) then
-        return "legacy"
+        return NP.DEFAULT_DESIGN
     end
     local override, fallback = book.manualOverride, book.fallback
     if type(override) == "string" and NP.DesignUsable(book, override) then
@@ -837,7 +839,7 @@ function NP.StandardDesign(book)
     if type(fallback) == "string" and NP.DesignUsable(book, fallback) then
         return fallback
     end
-    return "legacy"
+    return NP.DEFAULT_DESIGN
 end
 
 function NP.MakeStandard(id)
@@ -878,7 +880,7 @@ function NP.DesignUse(id, book)
     book = book == nil and NP.Book() or book
     local out = { standard = false, rules = {} }
     if type(book) ~= "table" or NP.BookNewer(book) then
-        out.standard = id == "legacy"
+        out.standard = id == NP.DEFAULT_DESIGN
         return out
     end
     out.standard = NP.StandardDesign(book) == id

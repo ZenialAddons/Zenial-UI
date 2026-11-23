@@ -371,13 +371,22 @@ function W.Explanation(book, sampleKey, placeKey)
     elseif trace.source == "rule" then
         add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and wins."), ruleName(byId[trace.rule])))
     elseif trace.source == "fallback" and trace.design == "legacy" then
-        add(L("Keine Regel passt. Es gelten deine Einstellungen.", "No rule matches. Your settings apply."))
+        if NP.DEFAULT_DESIGN == "legacy" then
+            add(L("Keine Regel passt. Es gelten deine Einstellungen.", "No rule matches. Your settings apply."))
+        else
+            add(L("Keine Regel passt.", "No rule matches."))
+        end
     elseif trace.source == "fallback" then
         add(L("Keine Regel passt. Es gilt das Design für „Ohne passende Regel“.",
             "No rule matches. The design for \"When no rule matches\" applies."))
     else
-        add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar, es gelten deine Einstellungen.",
-            "The design for \"When no rule matches\" is not usable; your settings apply."))
+        if NP.DEFAULT_DESIGN == "legacy" then
+            add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar, es gelten deine Einstellungen.",
+                "The design for \"When no rule matches\" is not usable; your settings apply."))
+        else
+            add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar.",
+                "The design for \"When no rule matches\" is not usable."))
+        end
     end
     for i = 1, #trace.rules do
         local entry = trace.rules[i]
@@ -1059,8 +1068,13 @@ local function build(content)
         end })
         flow:Row(nameRow.frame, Kit.ROW_H)
         designRow.frame:Show()
+        -- a stored "legacy" is the default design for the player; it stays stored until another design is picked
+        local shownDesign = draft.design
+        if shownDesign == "legacy" and NP.DEFAULT_DESIGN ~= "legacy" then
+            shownDesign = NP.DEFAULT_DESIGN
+        end
         designRow:Set({ title = L("Dann dieses Design", "Then this design"), select = {
-            values = NP.DesignChoices({ current = draft.design }), current = draft.design, onPick = function(value)
+            values = NP.DesignChoices({ current = shownDesign }), current = shownDesign, onPick = function(value)
                 draft.design = value
                 refresh()
             end } })

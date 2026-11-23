@@ -55,7 +55,10 @@ end
 function NP.DesignName(id, book)
     book = book or NP.Book()
     if id == "legacy" then
-        return LEGACY
+        id = NP.DEFAULT_DESIGN -- "nothing chosen" is the default design for the player
+        if id == "legacy" then
+            return LEGACY
+        end
     end
     local designs = type(book.designs) == "table" and not NP.BookNewer(book) and book.designs or {}
     local design = type(id) == "string" and designs[id] or nil
@@ -79,7 +82,8 @@ function NP.DesignChoices(opts)
     if opts.off then
         values[#values + 1] = { "", L("Aus", "Off") }
     end
-    if not opts.noLegacy and not (NP.LegacyConverted and NP.LegacyConverted()) then
+    -- "legacy" is never offered to a player; only the old-look state of the test harness (NP.DEFAULT_DESIGN == "legacy") lists it
+    if NP.DEFAULT_DESIGN == "legacy" and not opts.noLegacy then
         values[#values + 1] = { "legacy", LEGACY }
     end
     local list = NP.Templates and NP.Templates.List() or {}
@@ -91,6 +95,9 @@ function NP.DesignChoices(opts)
         values[#values + 1] = { own[i].id, own[i].name }
     end
     local current = opts.current
+    if current == "legacy" then
+        current = NP.DEFAULT_DESIGN -- "nothing chosen" is the default design for the player
+    end
     if current and current ~= "" then
         local found = false
         for i = 1, #values do
