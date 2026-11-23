@@ -61,12 +61,6 @@ Schema.Add("auras", {
     overview("toggle", "modules.auras.focus.enabled", L("Fokus", "Focus"), { page = "auras.focus" }),
     overview("toggle", "modules.auras.boss.enabled", L("Bosse", "Bosses"), { page = "auras.boss" }),
 
-    { type = "header", label = L("An Namensplaketten", "On nameplates") },
-    overview("select", "modules.nameplates.auras.debuffs", L("Schwächungen", "Debuffs"),
-        { page = "nameplates", path = "modules.nameplates.auras.debuffs" }, "nameplates"),
-    overview("toggle", "modules.nameplates.pvpAuras", L("Kontrolleffekte", "Crowd control"),
-        { page = "nameplates", path = "modules.nameplates.pvpAuras" }, "nameplates"),
-
     { type = "header", label = L("In Gruppe und Raid", "In party and raid") },
     overview("toggle", "modules.groupframes.party.debuffs.enabled", L("Debuffs in der Gruppe", "Debuffs in party"),
         { page = "groupframes.party", path = "modules.groupframes.party.debuffs.enabled" }, "groupframes"),

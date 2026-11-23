@@ -4,16 +4,12 @@ local C, D, L, Schema, NP = ns.C, ns.D, ns.L, ns.Schema, ns.NP
 
 
 
--- The preview strip of the nameplates page: one example plate built from the real blocks (NP.NewPlate, NP.Style), never bound
+-- The example plate of the designer page: one example plate built from the real blocks (NP.NewPlate, NP.Style), never bound
 -- to a unit, in no list of the real plates, without events and without a read of the game. NP.NewPreviewPlate makes it,
 -- NP.FillPreview fills its parts from a table of plain example data. What only the client's aura area can fill (the rows of
 -- auras) is drawn with the same icons and the same layout (NP.NewPreviewAuras); the crowd control icon is one such icon.
 
-local ROOT = "modules.nameplates."
 local ICONS = "Interface\\Icons\\"
-local HEIGHT = 187   -- tall enough for the default design to be shown at 1.4 times its size
-local MARGIN = 8
-local ZOOM = 2   -- the plate is shown up to twice as large
 local SIDES = { "top", "bottom", "left", "right" }
 local RAID_ROWS, RAID_COLUMNS, SKULL = 4, 4, 8
 local OWN_GROUPS, BUFF_GROUPS = { "own" }, { "purge", "important" }
@@ -45,15 +41,21 @@ local function widgetSample(into)
 end
 
 -- state: nil | "target" | "cast" | "elite" | "control" | "dots" | "quest" | "all" ("all": the target, an uninterruptible cast, a boss and
--- low health, so that every effect shows). The settings page asks for the first six; "all" is for plates that carry a design.
+-- low health, so that every effect shows), or a set of the first six as a table { target = true, cast = true }: several at once.
 -- unknown: the fields of the kinds beyond the core are left out (every one of them shows nothing).
 local function sampleFor(state, unknown)
     local all = state == "all"
+    local function on(name)
+        if type(state) == "table" then
+            return state[name] == true
+        end
+        return state == name
+    end
     local sample = { name = "Gorvath", level = 60, health = all and 30 or 70, healthMax = 100, current = 840000, missing = 360000,
-        quest = state == "quest" or all, debuffs = DEBUFFS, buffs = BUFFS, target = state == "target" or all,
-        cast = (state == "cast" or all) and cast() or nil, castTarget = "Kaelwyn",
-        classification = (state == "elite" and "elite") or (all and "worldboss") or nil,
-        control = (state == "control" or all) and CONTROL or nil, dots = (state == "dots" or all) and DOTS or nil }
+        quest = on("quest") or all, debuffs = DEBUFFS, buffs = BUFFS, target = on("target") or all,
+        cast = (on("cast") or all) and cast() or nil, castTarget = "Kaelwyn",
+        classification = (on("elite") and "elite") or (all and "worldboss") or nil,
+        control = (on("control") or all) and CONTROL or nil, dots = (on("dots") or all) and DOTS or nil }
     if all and sample.cast then
         sample.cast.interruptible = false
     end
@@ -63,7 +65,8 @@ local function sampleFor(state, unknown)
     return sample
 end
 
--- The example data for a plate that carries a design (P.previewDesign); `unknown` leaves out the data of the new kinds.
+-- The example data for a plate that carries a design (P.previewDesign); `state` is one state or a set of states, `unknown` leaves
+-- out the data of the new kinds.
 function NP.PreviewSample(state, unknown)
     return sampleFor(state, unknown == true)
 end
@@ -391,9 +394,8 @@ function NP.FillPreview(P, sample)
     fillKinds(P, sample)
 end
 
--- The strip ---------------------------------------------------------------------------------------------------------------------
-
-local function dotsAvailable()
+-- The forecast can show on plates: the module is on and it draws on plates.
+function NP.PreviewDotsAvailable()
     local Dots = ns.Dots
     if not (Dots and Dots.Widget and Dots.Sample and Dots.Active and Dots.Active()) then
         return false
@@ -402,153 +404,3 @@ local function dotsAvailable()
     local cfg = profile and profile.modules and profile.modules.dots
     return type(cfg) == "table" and cfg.plates ~= false
 end
-
--- True when the performance level leaves out a block that is switched on (the times of the cast bar and of the auras are
--- options of their blocks and do not count).
-local function levelHides(db, detail)
-    if detail >= 2 then
-        return false
-    end
-    local cb, au = db.castbar or {}, db.auras or {}
-    return db.showLevel == true or (db.healthText or "percent") ~= "none" or cb.enabled == true
-        or (au.debuffs or "own") ~= "off" or au.removable == true or au.important == true or db.pvpAuras == true
-        or db.questMark == true or db.highlightElite == true or db.hoverHighlight == true
-end
-
-local function build(stage)
-    assert(NP.M and NP.M.db, "nameplate settings are not loaded")
-    stage.plate = NP.NewPreviewPlate(stage.canvas)
-    local note = D.text(stage.frame, "body", "tiny")
-    note:SetPoint("BOTTOMLEFT", stage.frame, "BOTTOMLEFT", 2, 0)
-    note:SetText(L("Die Leistungsstufe blendet Teile aus.", "The performance level hides some parts."))
-    note:Hide()
-    stage.levelNote = note
-    local zoom = D.text(stage.frame, "body", "tiny")
-    zoom:SetPoint("BOTTOMRIGHT", stage.frame, "BOTTOMRIGHT", -2, 0)
-    zoom:Hide()
-    stage.scaleNote = zoom
-    D.register(stage.frame, function()
-        note:SetTextColor(D.color("muted"))
-        zoom:SetTextColor(D.color("muted"))
-        zoom:SetAlpha(0.7)
-    end)
-    note:SetTextColor(D.color("muted"))
-    zoom:SetTextColor(D.color("muted"))
-    zoom:SetAlpha(0.7)
-end
-
--- "Enlarged ×1.5": one decimal, none when it is whole
-local function zoomText(scale)
-    local number = string.format("%.1f", scale):gsub("%.0$", "")
-    if L("de", "en") == "de" then
-        number = number:gsub("%.", ",")
-    end
-    return L("Vergrößert ×", "Enlarged ×") .. number
-end
-
-local function update(stage, state)
-    local P, note = stage.plate, stage.levelNote
-    local db = NP.M and NP.M.db
-    if not db then
-        P:Hide()
-        note:Hide()
-        return
-    end
-    if state == "dots" and not dotsAvailable() then
-        state = nil
-    end
-    NP.Style(P)
-    local sample = sampleFor(state)
-    sample.quest = true -- (the strip of the settings page always shows its quest mark when the setting is on)
-    NP.FillPreview(P, sample)
-    local detail = ns.Perf.k.plateDetail
-    note:SetShown(detail < 3 and levelHides(db, detail))
-
-    -- the plate is as large as its settings make it (the target at its enlarged size at most), shown up to ZOOM times larger
-    -- as far as the strip allows, smaller when the strip is too small for it
-    local scale = P.pscale or 1
-    local biggest = NP.clamp(db.scale, 1, 0.5, 2) * (P.tscale or 1)
-    local w, h = NP.BaseSize(P)
-    local left, right, top, bottom = P.extL or 0, P.extR or 0, P.extT or 0, P.extB or 0
-    -- the room for the number of the forecast on the right is only kept while the forecast is shown
-    if not (state == "dots" and P.dotW and P.dotW.on) and (P.dotPlace == "right" or P.dotPlace == "above") then
-        local reach = P.dotShift or 0
-        if P.questOn and P.quest and P.quest:IsShown() then
-            local _, _, _, x = P.quest:GetPoint(1)
-            reach = math.max(reach, (x or 0) + (P.quest:GetWidth() or 0))
-        end
-        right = math.min(right, math.max(reach, 0))
-    end
-    local canvas, zoom = stage:Fit((left + w + right) * biggest + 2 * MARGIN, (bottom + h + top) * biggest + 2 * MARGIN, ZOOM)
-    stage.scaleNote:SetText(zoomText(zoom))
-    stage.scaleNote:SetShown(zoom > 1.0001 and zoomText(zoom) ~= zoomText(1))
-    P:ClearAllPoints()
-    -- offsets count in the scale of the plate
-    P:SetPoint("CENTER", canvas, "CENTER", (left - right) / 2, (bottom - top) / 2)
-    P:Show()
-    return scale
-end
-
-local function parts(stage)
-    local P = stage.plate
-    local list = {
-        { frame = P.bar, path = ROOT .. "width" },
-        { frame = P.nameText, path = ROOT .. "name.position" },
-        { frame = P.levelText, path = ROOT .. "showLevel" },
-        { frame = P.healthText, path = ROOT .. "healthText" },
-    }
-    if P.cast then
-        list[#list + 1] = { frame = P.cast, path = ROOT .. "castbar.position" }
-    end
-    if P.auras then
-        list[#list + 1] = { frame = P.auras.frame, path = ROOT .. "auras.position" }
-    end
-    if P.previewCC then
-        list[#list + 1] = { frame = P.previewCC, path = ROOT .. "auras.crowdPosition" }
-    end
-    list[#list + 1] = { frame = P.raidIcon, path = ROOT .. "raidTargetPosition" }
-    if P.dotW then
-        list[#list + 1] = { frame = P.dotW.num, page = "dots" }
-    end
-    return list
-end
-
-local function release(stage)
-    local P = stage.plate
-    if P then
-        P:Hide()
-        stage.levelNote:Hide()
-    end
-end
-
--- The chips: the forecast chip exists only while the forecast can show on plates.
-local CHIPS = {
-    { "target", L("Ziel", "Target") },
-    { "cast", L("Zaubert", "Casting") },
-    { "elite", L("Elite", "Elite") },
-    { "control", L("Kontrolle", "Control") },
-}
-
-local spec = {
-    height = HEIGHT,
-    build = build,
-    update = update,
-    parts = parts,
-    release = release,
-}
-
-setmetatable(spec, { __index = function(_, key)
-    if key == "states" then
-        local list = {}
-        for i = 1, #CHIPS do
-            list[i] = CHIPS[i]
-        end
-        if dotsAvailable() then
-            list[#list + 1] = { "dots", L("Mit DoT", "With DoT") }
-        end
-        return list
-    end
-    return nil
-end })
-
-Schema.Preview("nameplates", spec)

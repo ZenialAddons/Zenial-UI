@@ -183,8 +183,9 @@ Modules\Nameplates\DesignExchange.lua
 Modules\Nameplates\DesignDraft.lua
 Modules\Nameplates\DesignWords.lua
 Modules\Nameplates\DesignShared.lua
-Modules\Nameplates\Pages.lua
-Modules\Nameplates\PageDesigns.lua
+Modules\Nameplates\Designer.lua
+Modules\Nameplates\DesignerCanvas.lua
+Modules\Nameplates\DesignerParts.lua
 Modules\Nameplates\RuleEditor.lua
 Modules\Nameplates\PageBehavior.lua
 Modules\Nameplates\PagePreview.lua
