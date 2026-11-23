@@ -202,6 +202,8 @@ local function short(n)
     end
     return string.format("%d", n)
 end
+Text.Short = short
+Text.Options = OPTIONS
 
 -- fraction 0..1 of `max`; same format names as the real renderers.
 function Text.Plain(format, fraction, max)

@@ -70,9 +70,37 @@ local function otherTankHolds(P, unit)
     return C.guard("plates.threatTarget", heldByTank, token) == true
 end
 
+-- Who holds the enemy, from plain evidence only: "tank" (a group member with the tank role), "other" (somebody who plainly is not the
+-- player and has another role) or nil (nothing exists, or anything needed is secret or unreadable).
+local function holderOf(token)
+    local exists = UnitExists(token)
+    if secret(exists) or not exists then
+        return nil
+    end
+    local me = UnitIsUnit(token, "player")
+    if secret(me) or me ~= false then
+        return nil
+    end
+    local role = UnitGroupRolesAssigned(token)
+    if secret(role) or role == nil then
+        return nil
+    end
+    return role == "TANK" and "tank" or "other"
+end
+
+local function holder(P, unit)
+    local token = P.targetToken
+    if P.targetTokenOf ~= unit then
+        token = unit .. "target"
+        P.targetToken, P.targetTokenOf = token, unit
+    end
+    return C.guard("plates.threatTarget", holderOf, token)
+end
+
 -- The widget kinds of Widgets/Combat.lua use the same two decisions as the bar colour: no second copy of the rules.
 NP.TankRole = tankRole
 NP.OtherTankHolds = otherTankHolds
+NP.Holder = holder
 
 -- Threat status of the player on the unit: 3 securely tanking, 2 insecurely tanking, 1 not tanking but higher
 -- threat than the tank, 0 lower threat, nil not on the threat table. The first colour is "has aggro", the second

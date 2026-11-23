@@ -94,13 +94,10 @@ local function show(el)
     end
 end
 
+-- The number shortener and the abbreviation options of the health text (UnitFrames/Format.lua), looked up when used.
 local function short(n)
-    if n >= 1000000 then
-        return string.format("%.1fM", n / 1000000)
-    elseif n >= 1000 then
-        return string.format("%.1fk", n / 1000)
-    end
-    return string.format("%d", n)
+    local Text = ns.UF and ns.UF.Text
+    return Text and Text.Short and Text.Short(n) or ""
 end
 
 -- The whole number of a percentage, for a "%d%%" format.
@@ -109,28 +106,15 @@ local function whole(v)
     return n - n % 1
 end
 
--- The abbreviation the health text uses (UnitFrames/Format.lua): the same breakpoints, so a number reads alike everywhere.
-local ABBR = {
-    locale = GetLocale(),
-    breakpointData = {
-        { breakpoint = 1000000000, abbreviation = "B", significandDivisor = 100000000, fractionDivisor = 10,
-            abbreviationIsGlobal = false },
-        { breakpoint = 1000000, abbreviation = "M", significandDivisor = 100000, fractionDivisor = 10,
-            abbreviationIsGlobal = false },
-        { breakpoint = 1000, abbreviation = "k", significandDivisor = 100, fractionDivisor = 10,
-            abbreviationIsGlobal = false },
-        { breakpoint = 0, abbreviation = "", significandDivisor = 1, fractionDivisor = 1, abbreviationIsGlobal = false },
-    },
-}
-
 -- Writes a number (plain or secret) into a font string; nothing when the client cannot abbreviate.
 local function writeNumber(fs, value)
     local abbreviate = AbbreviateNumbers
-    if type(abbreviate) ~= "function" then
+    local Text = ns.UF and ns.UF.Text
+    if type(abbreviate) ~= "function" or not (Text and Text.Options) then
         fs:SetText("")
         return false
     end
-    fs:SetText(abbreviate(value, ABBR))
+    fs:SetText(abbreviate(value, Text.Options))
     return true
 end
 
@@ -139,10 +123,15 @@ end
 -- element -> plate, for every bound element of a kind that follows a ticker. A kind that raises is switched off like anywhere else.
 local ticking, ticks = {}, 0
 
+local stopTick
+
 local function tickPass()
     for el, P in pairs(ticking) do
         local key = el.zKey
-        if P.bound and P.unit and not C.broken[key] then
+        if not (P.bound and P.unit) then
+            -- the plate let go without Unbind (the breaker of the kind was open then): the entry is stale
+            stopTick(el)
+        elseif not C.broken[key] then
             C.guard(key, el.zUpdate, P, el, el.zInst, "TICK")
             if C.broken[key] and NP.KindTripped then
                 NP.KindTripped()
@@ -161,7 +150,7 @@ local function startTick(el, P)
     ticking[el] = P
 end
 
-local function stopTick(el)
+function stopTick(el)
     if ticking[el] ~= nil then
         ticking[el] = nil
         ticks = ticks - 1
@@ -293,17 +282,7 @@ local function drawState(el, state)
     end
 end
 
--- A group member who is the unit's target: the proof that someone else holds the unit.
-local function groupMemberTargets(el, unit)
-    local token = targetOf(el, unit)
-    local exists = UnitExists and UnitExists(token)
-    if not yes(exists) then
-        return false
-    end
-    local party, raid = UnitInParty, UnitInRaid
-    return (party ~= nil and yes(party(token))) or (raid ~= nil and yes(raid(token)))
-end
-
+-- The unit is plainly held by somebody else: LOOSE and TAUNT need this evidence. Anything secret or unreadable shows nothing.
 local function threatOf(P, el, unit)
     local fn = UnitThreatSituation
     if type(fn) ~= "function" then
@@ -320,9 +299,14 @@ local function threatOf(P, el, unit)
         if status >= 2 then
             return LOSING
         end
-        local fighting = UnitAffectingCombat and UnitAffectingCombat(unit)
-        if yes(fighting) and not NP.OtherTankHolds(P, unit) then
-            return groupMemberTargets(el, unit) and TAUNT or LOOSE
+        if NP.Holder(P, unit) == "other" then
+            local fighting = UnitAffectingCombat and UnitAffectingCombat(unit)
+            if yes(fighting) then
+                local token = targetOf(el, unit)
+                local party, raid = UnitInParty, UnitInRaid
+                local member = (party ~= nil and yes(party(token))) or (raid ~= nil and yes(raid(token)))
+                return member and TAUNT or LOOSE
+            end
         end
         return status >= 1 and GAINING or NONE
     end
@@ -660,7 +644,10 @@ define("powerBar", {
         if not available then
             return
         end
-        if token ~= bar.zToken then
+        if secret(token) then
+            D.barColor(bar, D.powerColor(token))
+            bar.zToken = nil
+        elseif token ~= bar.zToken then
             bar.zToken = token
             D.barColor(bar, D.powerColor(token))
         end
