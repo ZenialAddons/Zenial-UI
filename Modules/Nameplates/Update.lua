@@ -70,6 +70,10 @@ local function otherTankHolds(P, unit)
     return C.guard("plates.threatTarget", heldByTank, token) == true
 end
 
+-- The widget kinds of Widgets/Combat.lua use the same two decisions as the bar colour: no second copy of the rules.
+NP.TankRole = tankRole
+NP.OtherTankHolds = otherTankHolds
+
 -- Threat status of the player on the unit: 3 securely tanking, 2 insecurely tanking, 1 not tanking but higher
 -- threat than the tank, 0 lower threat, nil not on the threat table. The first colour is "has aggro", the second
 -- "losing or gaining", the third "no aggro"; a tank wants the aggro, everyone else does not. A tank without aggro sees
