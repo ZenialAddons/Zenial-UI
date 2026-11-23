@@ -13,7 +13,8 @@ local ADDON, ns = ...
 --   P-50 to P-55  what the later widget kinds read, same key form as P-39 to P-48: P-50 tooltip lines of the unit (questProgress),
 --                 P-51 flags (combat, pvp, player), P-52 the unit's target (party, raid, role), P-53 the health percentage with a
 --                 step curve (effectLowHealth), P-54 UnitChannelInfo, P-55 UnitIsUnit(unit, "mouseover"). P-50 also has
---                 P-50.<kind>.objectiveUnits = sampled units with at least one quest objective line (a counter, no word).
+--                 P-50.<kind>.objectiveUnits = sampled units with at least one quest objective line (a counter, no word);
+--                 P-50.<kind>.secretLines / .secretTypes = lines skipped because the line itself / its type is secret (counters).
 --   P-56          P-56.event.<EVENT>.<nameplate|other> = arrivals, same form as P-49
 -- Hostile means the unit can be attacked; a plate whose answer is secret or missing is counted as unknown and not sampled.
 
@@ -57,7 +58,7 @@ local TOPICS = {
         { "duration", nil, "UnitCastingDuration", UNIT, 1 } },
     { id = "P-48", { "related", "C_QuestLog", "UnitIsRelatedToActiveQuest", UNIT, 1 } },
     -- P-50: fields of the tooltip data, read by sampleTooltip (not by the generic loop); objectiveUnits is a counter without a word
-    { id = "P-50", counter = "objectiveUnits", { "data", "C_TooltipInfo", "GetUnit", TOOLTIP, 1 },
+    { id = "P-50", counter = "objectiveUnits", extraCounters = { "secretLines", "secretTypes" }, { "data", "C_TooltipInfo", "GetUnit", TOOLTIP, 1 },
         { "lines", "C_TooltipInfo", "GetUnit", TOOLTIP, 1 }, { "enum", nil, "", TOOLTIP, 1 },
         { "completed", nil, "", TOOLTIP, 1 }, { "leftText", nil, "", TOOLTIP, 1 } },
     { id = "P-51", { "combat", nil, "UnitAffectingCombat", UNIT, 1 }, { "pvp", nil, "UnitIsPVP", UNIT, 1 },
@@ -81,6 +82,7 @@ local UNIT_EVENTS_2 = { "UNIT_IN_RANGE_UPDATE", "UNIT_DISPLAYPOWER", "UNIT_SPELL
 -- Every key is built once here, so counting later builds no string.
 local FIELDS, PLATE_KEYS, EVENT_KEYS = {}, {}, {}
 local TOOLTIP_FIELDS, OBJECTIVE_KEYS = {}, {}
+local SECRET_LINE_KEYS, SECRET_TYPE_KEYS = {}, {}
 for t = 1, #TOPICS do
     local topic = TOPICS[t]
     for i = 1, #topic do
@@ -104,6 +106,14 @@ for t = 1, #TOPICS do
             topic.counterKeys[k] = topic.id .. "." .. KINDS[k] .. "." .. topic.counter
         end
         OBJECTIVE_KEYS = topic.counterKeys
+        if topic.extraCounters then
+            for k = 1, #KINDS do
+                SECRET_LINE_KEYS[k] = topic.id .. "." .. KINDS[k] .. "." .. topic.extraCounters[1]
+                SECRET_TYPE_KEYS[k] = topic.id .. "." .. KINDS[k] .. "." .. topic.extraCounters[2]
+                topic.counterKeys[#KINDS + 2 * k - 1] = SECRET_LINE_KEYS[k]
+                topic.counterKeys[#KINDS + 2 * k] = SECRET_TYPE_KEYS[k]
+            end
+        end
     end
 end
 for k = 1, #KINDS do
@@ -228,17 +238,23 @@ local function wordOfValue(value)
 end
 
 -- P-50: counts the words of the fields "completed" and "leftText" of the quest objective lines; never keeps a text.
-local function readLines(lines, objective, c, base)
+local function readLines(lines, objective, c, base, plateKind)
     local completed, leftText = TOOLTIP_FIELDS.completed.keys, TOOLTIP_FIELDS.leftText.keys
     local count = 0
     for i = 1, #lines do
         local line = lines[i]
-        if type(line) == "table" and not isSecret(line) then
-            local kind = line.type
-            if not isSecret(kind) and kind == objective then
-                count = count + 1
-                Notify.bumpKey(c.n, completed[base + wordOfValue(line.completed)])
-                Notify.bumpKey(c.n, leftText[base + wordOfValue(line.leftText)])
+        if type(line) == "table" then
+            if isSecret(line) then
+                Notify.bumpKey(c.n, SECRET_LINE_KEYS[plateKind])
+            else
+                local kind = line.type
+                if isSecret(kind) then
+                    Notify.bumpKey(c.n, SECRET_TYPE_KEYS[plateKind])
+                elseif kind == objective then
+                    count = count + 1
+                    Notify.bumpKey(c.n, completed[base + wordOfValue(line.completed)])
+                    Notify.bumpKey(c.n, leftText[base + wordOfValue(line.leftText)])
+                end
             end
         end
     end
@@ -276,7 +292,7 @@ local function sampleTooltip(c, kind, unit)
     if linesWord ~= PLAIN or objective == nil then
         return
     end
-    local okRead, found = pcall(readLines, lines, objective, c, base)
+    local okRead, found = pcall(readLines, lines, objective, c, base, kind)
     if okRead and found > 0 then
         Notify.bumpKey(c.n, OBJECTIVE_KEYS[kind])
     end
