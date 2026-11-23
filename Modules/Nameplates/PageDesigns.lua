@@ -1,0 +1,447 @@
+local ADDON, ns = ...
+
+local L, Config, Controls, Schema, NP = ns.L, ns.Config, ns.Controls, ns.Schema, ns.NP
+local Kit = Config.Kit
+
+-- The settings page "Designs" below the nameplates page: which design the plates use when no rule matches, a design that
+-- replaces all rules, the templates (copy one to get an own design) and the own designs (rename, copy, delete). Every change
+-- is one write of the design book (NP.SetFallback and the others in DesignBook.lua). The page also holds what the page of the
+-- rules uses too: the names of designs, the list of designs for a select and a settings row for any control kind of the
+-- schema pages.
+
+Schema.Page({ id = "nameplates.designs", parent = "nameplates", order = 10, icon = "nameplate", module = "nameplates",
+    title = L("Designs", "Designs"),
+    desc = L("Welches Design die Plaketten zeigen, Vorlagen und eigene Designs.",
+        "Which design the plates show, templates and own designs.") })
+
+local LEGACY = L("Deine Einstellungen", "Your settings")
+local GONE = L("Gelöschtes Design", "Deleted design")
+
+-- Names -----------------------------------------------------------------------------------------------------------------------
+
+local function templateName(id)
+    local list = NP.Templates and NP.Templates.List() or {}
+    for i = 1, #list do
+        if list[i].id == id then
+            return list[i].name
+        end
+    end
+end
+
+-- What the player calls a design: legacy, a template or an own design; a design that is gone has a plain name too.
+function NP.DesignName(id, book)
+    book = book or NP.Book()
+    if id == "legacy" then
+        return LEGACY
+    end
+    local designs = type(book.designs) == "table" and book.designs or {}
+    local design = type(id) == "string" and designs[id] or nil
+    if design then
+        return design.name or id
+    end
+    return templateName(id) or GONE
+end
+
+-- The values of a select that chooses a design: your settings, every template, every own design (sorted by name); `off` adds a
+-- first entry "Off" with the value "". `current` is added as "Deleted design" when it is none of them, so the select never
+-- shows a bare id.
+function NP.DesignChoices(opts)
+    opts = opts or {}
+    local book = NP.Book()
+    local values = {}
+    if opts.off then
+        values[#values + 1] = { "", L("Aus", "Off") }
+    end
+    if not opts.noLegacy then
+        values[#values + 1] = { "legacy", LEGACY }
+    end
+    local list = NP.Templates and NP.Templates.List() or {}
+    for i = 1, #list do
+        values[#values + 1] = { list[i].id, list[i].name, list[i].note }
+    end
+    local own = {}
+    for id, design in pairs(type(book.designs) == "table" and book.designs or {}) do
+        own[#own + 1] = { id, design.name or id }
+    end
+    table.sort(own, function(a, b)
+        if a[2] ~= b[2] then
+            return a[2] < b[2]
+        end
+        return a[1] < b[1]
+    end)
+    for i = 1, #own do
+        values[#values + 1] = own[i]
+    end
+    local current = opts.current
+    if current and current ~= "" then
+        local found = false
+        for i = 1, #values do
+            if values[i][1] == current then
+                found = true
+            end
+        end
+        if not found then
+            values[#values + 1] = { current, GONE }
+        end
+    end
+    return values
+end
+
+-- Words for the problems of the book helpers that concern designs.
+function NP.DesignProblemText(key)
+    if key == "name" then
+        return L("Gib einen Namen mit höchstens 60 Zeichen ein.", "Enter a name of at most 60 characters.")
+    elseif key == "full" then
+        return L("Ein Profil hält höchstens 40 eigene Designs.", "A profile holds at most 40 own designs.")
+    elseif key == "book" then
+        return L("Dieses Profil stammt aus einer neueren Version und lässt sich hier nicht ändern.",
+            "This profile comes from a newer version and cannot be changed here.")
+    elseif key == "design" or key == "template" then
+        return L("Dieses Design gibt es nicht mehr.", "This design no longer exists.")
+    end
+    return L("Das Design konnte nicht gespeichert werden.", "The design could not be saved.")
+end
+
+-- A sentence for the pages: rules rest while a manual choice is set (and usable).
+function NP.RulesRestText()
+    return L("Die Regeln ruhen, solange „Immer dieses Design“ gesetzt ist.",
+        "Rules rest while \"Always this design\" is set.")
+end
+
+function NP.OverrideActive()
+    local book = NP.Book()
+    local id = book.manualOverride
+    return type(id) == "string" and NP.DesignUsable(book, id)
+end
+
+-- A settings row for one control kind of the schema pages (select, toggle, input, slider), the way Kit.Setting holds a select
+-- or a switch: the same row, only that the kind and every field of the definition are given by the caller.
+local FieldRow = {}
+FieldRow.__index = FieldRow
+
+function FieldRow:Set(kind, def)
+    if self.control and self.kind ~= kind then
+        self.control:Release()
+        self.control = nil
+    end
+    if not self.control then
+        self.control, self.kind = Controls.Acquire(kind, self.frame), kind
+        self.control.frame:SetAllPoints(self.frame)
+    end
+    local c = self.control
+    c.frame:Show()
+    def.type = kind
+    c:Bind(def)
+    self.frame.zuiFlat = c.height
+end
+
+function NP.FieldRow(parent)
+    local r = setmetatable({}, FieldRow)
+    r.frame = CreateFrame("Frame", nil, parent)
+    r.frame.zuiFlat = Kit.ROW_H
+    return r
+end
+
+-- A search entry for a row or header of a Kit page (Config/Search.lua): the entry names a setting and the page scrolls to it.
+function NP.SearchItem(label, desc, frameOf, controlOf)
+    local c = setmetatable({ Flash = function()
+        local control = controlOf and controlOf()
+        if control then
+            control:Flash()
+        end
+    end }, { __index = function(_, key)
+        if key == "frame" then
+            return frameOf()
+        end
+    end })
+    return { def = { label = label, desc = desc }, c = c }
+end
+
+-- The page -----------------------------------------------------------------------------------------------------------------------
+
+local function trim(text)
+    return string.match(text or "", "^%s*(.-)%s*$")
+end
+
+local function ownList(book)
+    local list = {}
+    for id, design in pairs(type(book.designs) == "table" and book.designs or {}) do
+        list[#list + 1] = { id = id, name = design.name or id }
+    end
+    table.sort(list, function(a, b)
+        if a.name ~= b.name then
+            return a.name < b.name
+        end
+        return a.id < b.id
+    end)
+    return list
+end
+
+local function rulesUsing(book, id)
+    local n = 0
+    for _, rule in ipairs(type(book.rules) == "table" and book.rules or {}) do
+        if type(rule) == "table" and rule.design == id then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function build(content)
+    local S = {}
+    local page = Kit.Page("nameplates.designs", content)
+    local child = page.scroll.child
+    local headers = Kit.Pool(function() return Kit.Header(child) end)
+    local notes = Kit.Pool(function() return Kit.Note(child) end)
+    local tplRows = Kit.Pool(function() return Kit.ListRow(child) end)
+    local ownRows = Kit.Pool(function() return Kit.ListRow(child) end)
+    local form = Kit.Form(child)
+    local fallbackRow = Kit.Setting(child)
+    local overrideRow = Kit.Setting(child)
+    local anchors = {}
+
+    local function refresh()
+        page:Refresh()
+    end
+
+    local function header(text, key)
+        local h = headers:Next()
+        h:Set(text)
+        page.flow:Row(h.frame, 38)
+        if key then
+            anchors[key] = h.frame
+        end
+    end
+
+    local function note(text, color)
+        local n = notes:Next()
+        local height = n:Set(text, color, page.flow.inner)
+        page.flow:Row(n.frame, height + 4)
+    end
+
+    local function say(where)
+        if S.message and S.message[3] == where then
+            note(S.message[1], S.message[2])
+        end
+    end
+
+    local function closeForm()
+        S.mode, S.source, S.formText, S.formError = nil, nil, nil, nil
+    end
+
+    local function openForm(mode, source, text)
+        S.mode, S.source, S.formText, S.formError, S.message = mode, source, text, nil, nil
+        refresh()
+    end
+
+    local function submitForm(text)
+        local name = trim(text)
+        local ok, key, result
+        if S.mode == "template" then
+            result, key = NP.Templates.Duplicate(S.source, name)
+            ok = result ~= nil
+        elseif S.mode == "copy" then
+            result, key = NP.CopyDesign(S.source, name)
+            ok = result ~= nil
+        else
+            ok, key = NP.RenameDesign(S.source, name)
+        end
+        if not ok then
+            S.formText, S.formError = text, NP.DesignProblemText(key)
+            refresh()
+            return
+        end
+        if S.mode == "rename" then
+            S.message = { string.format(L("Das Design heißt jetzt „%s“.", "The design is now called \"%s\"."), name), "success",
+                "own" }
+        else
+            S.message = { string.format(L("„%s“ steht jetzt unter Eigene Designs.", "\"%s\" is now under Own designs."), name),
+                "success", "own" }
+        end
+        closeForm()
+        refresh()
+    end
+
+    -- The form stands in the section its action belongs to: copying a template under "Templates", renaming and copying an own
+    -- design under "Own designs".
+    local function placeForm(where)
+        local at = S.mode == "template" and "templates" or S.mode and "own" or nil
+        if at ~= where then
+            return
+        end
+        local title
+        if S.mode == "rename" then
+            title = string.format(L("„%s“ umbenennen", "Rename \"%s\""), NP.DesignName(S.source))
+        else
+            title = string.format(L("„%s“ kopieren", "Copy \"%s\""), NP.DesignName(S.source))
+        end
+        local def = { title = title, placeholder = L("Name des Designs", "Design name"), text = S.formText or "",
+            okLabel = S.mode == "rename" and L("Umbenennen", "Rename") or L("Kopieren", "Copy"), error = S.formError,
+            onOk = submitForm, onChange = function(text)
+                S.formText = text
+            end, onCancel = function()
+                closeForm()
+                refresh()
+            end }
+        local height = form:Set(def, page.flow.inner)
+        form.frame:Show()
+        page.flow:Row(form.frame, height)
+        page.flow:Gap(10)
+    end
+
+    local function pick(write, value, where)
+        local ok, key = write(value)
+        if not ok then
+            S.message = { NP.DesignProblemText(key), "danger", where }
+        else
+            S.message = nil
+        end
+        refresh()
+    end
+
+    local function ownButtons(entry)
+        return {
+            { label = L("Umbenennen", "Rename"), run = function()
+                openForm("rename", entry.id, entry.name)
+            end },
+            { label = L("Kopieren", "Copy"), run = function()
+                openForm("copy", entry.id, entry.name .. L(" Kopie", " copy"))
+            end },
+            { label = L("Löschen", "Delete"), danger = true, confirm = L("Wirklich löschen?", "Really delete?"), run = function()
+                local used = rulesUsing(NP.Book(), entry.id)
+                local ok, key = NP.DeleteDesign(entry.id)
+                if ok then
+                    local text = string.format(L("„%s“ wurde gelöscht.", "\"%s\" was deleted."), entry.name)
+                    if used > 0 then
+                        text = text .. " " .. L("Regeln mit diesem Design bleiben gespeichert und zeigen „Design fehlt“.",
+                            "Rules with this design stay stored and show \"Design missing\".")
+                    end
+                    S.message = { text, "success", "own" }
+                    if S.source == entry.id then
+                        closeForm()
+                    end
+                else
+                    S.message = { NP.DesignProblemText(key), "danger", "own" }
+                end
+                refresh()
+            end },
+        }
+    end
+
+    page.build = function(p)
+        local flow = p.flow
+        headers:Reset()
+        notes:Reset()
+        tplRows:Reset()
+        ownRows:Reset()
+        local book = NP.Book()
+        local own = ownList(book)
+        if S.mode == "rename" or S.mode == "copy" then
+            local found = false
+            for i = 1, #own do
+                found = found or own[i].id == S.source
+            end
+            if not found then
+                closeForm() -- the design is gone (profile switch, import): nothing to rename or copy
+            end
+        end
+
+        header(L("Welches Design gilt", "Which design applies"))
+        local fallback = book.fallback or "legacy"
+        fallbackRow:Set({ title = L("Ohne passende Regel", "When no rule matches"),
+            sub = L("Dieses Design gilt, solange keine Regel zutrifft.", "This design applies while no rule matches."),
+            select = { values = NP.DesignChoices({ current = fallback }), current = fallback, onPick = function(value)
+                pick(NP.SetFallback, value, "choice")
+            end } })
+        flow:Row(fallbackRow.frame, Kit.ROW_H)
+        local override = book.manualOverride or ""
+        overrideRow:Set({ title = L("Immer dieses Design", "Always this design"),
+            sub = L("Gilt für alle Plaketten und lässt die Regeln ruhen.", "Applies to all plates and lets the rules rest."),
+            select = { values = NP.DesignChoices({ off = true, current = override }), current = override,
+                onPick = function(value)
+                    pick(NP.SetOverride, value ~= "" and value or nil, "choice")
+                end } })
+        flow:Row(overrideRow.frame, Kit.ROW_H)
+        anchors.fallback, anchors.override = fallbackRow.frame, overrideRow.frame
+        if NP.OverrideActive() then
+            flow:Gap(6)
+            note(NP.RulesRestText(), "muted")
+        end
+        say("choice")
+        flow:Gap(8)
+
+        header(L("Vorlagen", "Templates"), "templates")
+        form.frame:Hide()
+        placeForm("templates")
+        local list = NP.Templates and NP.Templates.List() or {}
+        for i = 1, #list do
+            local entry = list[i]
+            local row = tplRows:Next()
+            row:Set({ title = entry.name, sub = entry.note, buttons = { { label = L("Kopieren", "Copy"), run = function()
+                openForm("template", entry.id, entry.name)
+            end } } })
+            flow:Row(row.frame, Kit.ROW_H)
+            flow:Gap(6)
+        end
+        flow:Gap(8)
+
+        header(L("Eigene Designs", "Own designs"), "own")
+        say("own")
+        placeForm("own")
+        if #own == 0 then
+            note(L("Noch kein eigenes Design. Kopiere eine Vorlage, dann erscheint sie hier.",
+                "No own design yet. Copy a template and it shows up here."), "muted")
+        end
+        for i = 1, #own do
+            local entry = own[i]
+            local row = ownRows:Next()
+            local sub = {}
+            if book.fallback == entry.id then
+                sub[#sub + 1] = L("Gilt ohne passende Regel.", "Applies when no rule matches.")
+            end
+            if book.manualOverride == entry.id then
+                sub[#sub + 1] = L("Gilt immer.", "Always applies.")
+            end
+            local used = rulesUsing(book, entry.id)
+            if used > 0 then
+                sub[#sub + 1] = string.format(L("In %d Regel(n) verwendet.", "Used by %d rule(s)."), used)
+            end
+            local usable = NP.DesignUsable(book, entry.id)
+            row:Set({ title = entry.name, tag = not usable and L("nicht nutzbar", "unusable") or nil, tagColor = "danger",
+                sub = table.concat(sub, " "), buttons = ownButtons(entry) })
+            flow:Row(row.frame, Kit.ROW_H)
+            flow:Gap(6)
+        end
+    end
+
+    page.onShow = function(p)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if path == nil or string.sub(path, 1, 22) == "modules.nameplates.des" then
+                p:Refresh()
+            end
+        end)
+        p:Listen({ "ZUI_PROFILE_CHANGED" }, function()
+            p:Refresh()
+        end)
+    end
+    page.onHide = function()
+        S.message = nil
+    end
+    page.items = {
+        NP.SearchItem(L("Ohne passende Regel", "When no rule matches"),
+            L("Dieses Design gilt, solange keine Regel zutrifft.", "This design applies while no rule matches."),
+            function() return fallbackRow.frame end, function() return fallbackRow.control end),
+        NP.SearchItem(L("Immer dieses Design", "Always this design"),
+            L("Gilt für alle Plaketten und lässt die Regeln ruhen.", "Applies to all plates and lets the rules rest."),
+            function() return overrideRow.frame end, function() return overrideRow.control end),
+        NP.SearchItem(L("Vorlagen", "Templates"), L("Eine Vorlage kopieren.", "Copy a template."),
+            function() return anchors.templates or fallbackRow.frame end),
+        NP.SearchItem(L("Eigene Designs", "Own designs"), L("Umbenennen, kopieren, löschen.", "Rename, copy, delete."),
+            function() return anchors.own or fallbackRow.frame end),
+    }
+    page.ui = { tplRows = tplRows, ownRows = ownRows, notes = notes, form = form, fallbackRow = fallbackRow,
+        overrideRow = overrideRow, state = S }
+    return page
+end
+
+Config.RegisterCustomPage("nameplates.designs", build)

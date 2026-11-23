@@ -402,3 +402,252 @@ function NP.ActiveDesign(view)
     end
     return NP.LegacyDesign(view), "legacy", problem
 end
+
+-- Writes of the book ---------------------------------------------------------------------------------------------------------
+-- What the settings pages (and the later designer) change. Every function is ONE validated write of the whole book through
+-- DB.Set (a new table, one version bump, one restyle) and returns ok, problemKey. A write keeps everything it was not asked to
+-- change (the other designs, the rules, the fallback and the manual override); nothing is written when a check fails.
+--   NP.SetFallback(id)            id: legacy, a stored design or a template            "design"
+--   NP.SetOverride(id | nil)      the same ids; nil switches the manual override off  "design"
+--   NP.RenameDesign(id, name)     an own design; the name is trimmed                  "design", "name"
+--   NP.CopyDesign(id, name)       an own design, as a new one with a fresh id; name nil = "<name> copy" -> newID  "design", "name", "full"
+--   NP.DeleteDesign(id)           an own design; a fallback or override on it goes back to legacy / off; rules stay as they are  "design"
+--   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, ids unique, at most 64)
+--                                 "full", "list", "id" and the keys of NP.Rules.Check; a third result names the position of the rule
+-- Every function can also answer "book" (the book is of a newer version) and "write" (DB.Set refused).
+
+local BOOK = "modules.nameplates.designBook"
+
+local function deepCopy(v)
+    if type(v) ~= "table" then
+        return v
+    end
+    local out = {}
+    for key, value in pairs(v) do
+        out[key] = deepCopy(value)
+    end
+    return out
+end
+
+local function deepEqual(a, b)
+    if type(a) ~= type(b) then
+        return false
+    end
+    if type(a) ~= "table" then
+        return a == b
+    end
+    for key, value in pairs(a) do
+        if not deepEqual(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+NP.DeepEqual = deepEqual
+
+-- A shallow copy of the active book that may be changed (designs and rules are copied as lists, their entries are shared).
+-- nil, "book" for a book of a newer version.
+local function editable()
+    local book = NP.Book()
+    local version = book.schemaVersion
+    if type(version) == "number" and version > NP.BOOK_SCHEMA then
+        return nil, "book"
+    end
+    local nb = {}
+    for key, value in pairs(book) do
+        nb[key] = value
+    end
+    local designs = {}
+    for key, value in pairs(type(book.designs) == "table" and book.designs or {}) do
+        designs[key] = value
+    end
+    nb.designs = designs
+    if type(book.rules) == "table" then
+        local rules = {}
+        for i = 1, #book.rules do
+            rules[i] = book.rules[i]
+        end
+        nb.rules = rules
+    end
+    return nb
+end
+
+local function commit(nb)
+    if not ns.DB.Set(BOOK, nb) then
+        return false, "write"
+    end
+    return true
+end
+
+function NP.SetFallback(id)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    if type(id) ~= "string" or not NP.DesignExists(nb, id) then
+        return false, "design"
+    end
+    nb.fallback = id
+    return commit(nb)
+end
+
+function NP.SetOverride(id)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    if id ~= nil and (type(id) ~= "string" or not NP.DesignExists(nb, id)) then
+        return false, "design"
+    end
+    nb.manualOverride = id
+    return commit(nb)
+end
+
+local function trimmed(name)
+    if type(name) ~= "string" then
+        return nil
+    end
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" or #name > MAX_NAME then
+        return nil
+    end
+    return name
+end
+
+local function stored(nb, id)
+    return type(id) == "string" and nb.designs[id] or nil
+end
+
+function NP.RenameDesign(id, name)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    local design = stored(nb, id)
+    if not design then
+        return false, "design"
+    end
+    local label = trimmed(name)
+    if not label then
+        return false, "name"
+    end
+    local renamed = deepCopy(design)
+    renamed.name = label
+    nb.designs[id] = renamed
+    return commit(nb)
+end
+
+function NP.CopyDesign(id, name)
+    local nb, problem = editable()
+    if not nb then
+        return nil, problem
+    end
+    local design = stored(nb, id)
+    if not design then
+        return nil, "design"
+    end
+    local label
+    if name == nil then
+        label = (design.name or id)
+        label = (label .. " " .. ns.L("Kopie", "copy")):sub(1, MAX_NAME)
+    else
+        label = trimmed(name)
+        if not label then
+            return nil, "name"
+        end
+    end
+    local count = 0
+    for _ in pairs(nb.designs) do
+        count = count + 1
+    end
+    if count >= MAX_DESIGNS then
+        return nil, "full"
+    end
+    local n = 1
+    while nb.designs["d" .. n] do
+        n = n + 1
+    end
+    local newId = "d" .. n
+    local copy = deepCopy(design)
+    copy.id, copy.name, copy.revision = newId, label, 1
+    nb.designs[newId] = copy
+    local ok, key = commit(nb)
+    if not ok then
+        return nil, key
+    end
+    return newId
+end
+
+function NP.DeleteDesign(id)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    if not stored(nb, id) then
+        return false, "design"
+    end
+    nb.designs[id] = nil
+    if nb.fallback == id then
+        nb.fallback = "legacy"
+    end
+    if nb.manualOverride == id then
+        nb.manualOverride = nil
+    end
+    return commit(nb)
+end
+
+function NP.SetRules(list)
+    local nb, problem = editable()
+    if not nb then
+        return false, problem
+    end
+    if type(list) ~= "table" then
+        return false, "list"
+    end
+    local n = #list
+    if n > MAX_RULES then
+        return false, "full"
+    end
+    local old = type(NP.Book().rules) == "table" and NP.Book().rules or {}
+    local unchanged = {}
+    for i = 1, #old do
+        unchanged[#unchanged + 1] = old[i]
+    end
+    local count = {}
+    for i = 1, n do
+        local id = type(list[i]) == "table" and list[i].id
+        if type(id) == "string" then
+            count[id] = (count[id] or 0) + 1
+        end
+    end
+    for i = 1, n do
+        local rule = list[i]
+        local same = false
+        for k = 1, #unchanged do
+            if deepEqual(rule, unchanged[k]) then
+                same = true
+                break
+            end
+        end
+        if not same then
+            local ok, key = NP.Rules.Check(rule)
+            if not ok then
+                return false, key, i
+            end
+            if count[rule.id] > 1 then
+                return false, "id", i
+            end
+        end
+    end
+    local out = {}
+    for i = 1, n do
+        out[i] = deepCopy(list[i])
+    end
+    nb.rules = out
+    return commit(nb)
+end
