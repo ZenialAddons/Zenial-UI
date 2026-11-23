@@ -118,11 +118,8 @@ end
 -- Stops what ns.Anim started on the frame (a pulse through its own switch, a flash through the groups of the frame) and hides the
 -- effect. Only frames that ever animated are asked, and only at Unbind, Release and the end of a cast: never on an event path of
 -- an effect that does not animate.
-local function stopAnimation(el)
-    if el.zPulsing then
-        el.zPulsing = false
-        ns.Anim.pulse(el, false)
-    end
+-- Only the running groups, the alpha stays as it is (the static drawing of the aggro effect leaves a running flash this way).
+local function stopGroups(el)
     if el.zAnimated then
         local get = el.GetAnimationGroups
         if type(get) == "function" then
@@ -133,6 +130,14 @@ local function stopAnimation(el)
             if d then d:Stop() end
         end
     end
+end
+
+local function stopAnimation(el)
+    if el.zPulsing then
+        el.zPulsing = false
+        ns.Anim.pulse(el, false)
+    end
+    stopGroups(el)
     el:SetAlpha(ALPHA_OFF)
 end
 
@@ -350,6 +355,7 @@ effect({
                 ns.Anim.flash(el, FLASH_SECONDS)
             end
         else
+            stopGroups(el)
             el.zStatic = true
             el:SetAlpha(holds and ALPHA_ON or ALPHA_OFF)
         end
