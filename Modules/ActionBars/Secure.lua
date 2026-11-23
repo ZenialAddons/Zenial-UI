@@ -70,6 +70,30 @@ local page = self:GetAttribute("actionpage") or 1
 return "action", (page - 1) * 12 + self:GetID()
 ]]
 
+-- Clicks. A key binding reaches the button as the virtual button "Keybind" (Bindings.lua) and is passed on as
+-- "LeftButton", exactly as before. A real mouse press arrives under its own name: with the PICKUPACTION modifier
+-- held it must not use the action, because the drag that picks the action up starts after the down press. The
+-- down press is cancelled (returning false); on the release the button is told to act on the release
+-- (useOnKeyDown = false) and the message "release" makes the post body reset the attribute after the click.
+AB.CLICK_PRE = [[
+if button == "Keybind" then
+    return "LeftButton"
+end
+if IsModifiedClick("PICKUPACTION") then
+    if down then
+        return false
+    end
+    self:SetAttribute("useOnKeyDown", false)
+    return nil, "release"
+end
+]]
+
+AB.CLICK_POST = [[
+if message == "release" then
+    self:SetAttribute("useOnKeyDown", nil)
+end
+]]
+
 -- The attributes Blizzard's own action buttons carry (ActionBarActionButtonMixin:OnLoad): the secure click
 -- resolves self cast, focus cast and mouse-over cast from the client's own modifier settings.
 function AB.SecureButton(button, index, page)
@@ -81,13 +105,14 @@ function AB.SecureButton(button, index, page)
     button:SetAttribute("checkmouseovercast", true)
     button:SetAttribute("actionpage", page)
     button:RegisterForDrag("LeftButton", "RightButton")
-    -- useOnKeyDown is left unset: SecureActionButton_OnClick (SecureTemplates.lua:793) then follows the
-    -- ActionButtonUseKeyDown CVar. Both press types are registered, as on Blizzard's buttons.
+    -- useOnKeyDown is unset, except for the one release described at AB.CLICK_PRE: SecureActionButton_OnClick
+    -- (SecureTemplates.lua:793) otherwise follows the ActionButtonUseKeyDown CVar. Both press types are registered,
+    -- as on Blizzard's buttons.
     button:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown")
 end
 
-local function wrap(button, script, header, body)
-    SecureHandlerWrapScript(button, script, header, body)
+local function wrap(button, script, header, body, post)
+    SecureHandlerWrapScript(button, script, header, body, post)
     return true
 end
 
@@ -96,6 +121,11 @@ function AB.WrapDrag(header, button)
     local a = C.guard("actionbars.wrap.start", wrap, button, "OnDragStart", header, AB.DRAG_START)
     local b = C.guard("actionbars.wrap.receive", wrap, button, "OnReceiveDrag", header, AB.DRAG_RECEIVE)
     return a == true and b == true
+end
+
+-- Returns true when the click wrapper was installed.
+function AB.WrapClick(header, button)
+    return C.guard("actionbars.wrap.click", wrap, button, "OnClick", header, AB.CLICK_PRE, AB.CLICK_POST) == true
 end
 
 local function drive(header, state, value)

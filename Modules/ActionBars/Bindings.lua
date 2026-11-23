@@ -5,7 +5,8 @@ local C, AB = ns.C, ns.AB
 -- Key bindings. The client keeps firing Blizzard's (hidden) buttons for ACTIONBUTTONn and MULTIACTIONBARnBUTTONn,
 -- so every ZenialUI button mirrors the keys of its binding command with an override binding that clicks the
 -- button itself (SetOverrideBindingClick, signature as used by RestrictedFrames.lua:545). Override bindings are
--- protected: they are rebuilt out of combat only.
+-- protected: they are rebuilt out of combat only. A button with the click wrapper (AB.WrapClick) is clicked with the
+-- virtual button "Keybind", so its wrapper can tell a key from a real mouse press; the others keep "LeftButton".
 
 local MODIFIERS = {
     SHIFT = { "SHIFT_KEY_TEXT", "S" },
@@ -127,8 +128,9 @@ local function setBindings(bar, header)
     for i = 1, count do
         local b = bar.buttons[i]
         local keys = { GetBindingKey(AB.BindingCommand(b)) }
+        local click = b.zuiClickGuard == true and "Keybind" or "LeftButton"
         for j = 1, #keys do
-            SetOverrideBindingClick(header, false, keys[j], b:GetName(), "LeftButton")
+            SetOverrideBindingClick(header, false, keys[j], b:GetName(), click)
         end
     end
     return true

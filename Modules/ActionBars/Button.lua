@@ -254,6 +254,7 @@ function AB.NewButton(bar, index)
     b:HookScript("OnMouseDown", onDown)
     b:HookScript("OnMouseUp", onUp)
     AB.WrapDrag(bar.header, b)
+    b.zuiClickGuard = AB.WrapClick(bar.header, b)
     AB.StyleButton(b)
     return b
 end
