@@ -376,7 +376,7 @@ function attach(unit, arrival)
     end
     if not plate then
         leftWhy = "no_plate"
-        if arrival then
+        if arrival or p1 ~= nil then
             left(unit)
         end
         ended(u1, p1)
@@ -394,11 +394,14 @@ function attach(unit, arrival)
         u2, p2 = stale.unit, plate
         detach(stale)
     end
+    -- the answer for the new pair changed when the plate is new to the module or this attach ended a binding of the token
+    -- (on another plate) or of the plate (of another unit): the pair was "pending" before and may not be after
+    local changed = arrival or (p1 ~= nil and p1 ~= plate) or u2 ~= nil
     local hostile = isHostile(unit)
     local mode = modeFor(hostile)
     if not mode then
         leftWhy = "style_off"
-        if arrival then
+        if changed then
             left(unit, plate)
         end
         ended(u1, p1)
@@ -410,7 +413,7 @@ function attach(unit, arrival)
         leftWhy = "bind_failed"
         local wasBound = P.bound
         release(P)
-        if arrival and not wasBound then
+        if changed and not wasBound then
             left(unit, plate) -- a bound frame told its subscribers when it was detached
         end
         if C.broken[KEY_BIND] then
@@ -495,7 +498,7 @@ local function onRemoved(_, unit)
     local P = active[unit]
     if P then
         detach(P)
-    elseif wasSeen and NP.AnchorNotify then
+    elseif wasSeen and not suspended and NP.AnchorNotify then
         NP.AnchorNotify(unit) -- a plate left alone is gone: "native" became "pending"
     end
 end
