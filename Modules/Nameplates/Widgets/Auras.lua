@@ -289,7 +289,11 @@ Widgets.Register("crowdControl", {
     schema = {},
     capabilities = { "secretSafe" },
     events = { "UNIT_AURA" },
+    -- hostile plates only (the aura display creates the icon only there): on any other plate the instance is off, it reserves no slot
     Acquire = function(P)
+        if not P.hostile then
+            return nil
+        end
         return NP.CrowdPlace(P)
     end,
     Apply = function(P, cc, inst, rect, env)

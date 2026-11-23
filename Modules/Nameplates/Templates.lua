@@ -136,6 +136,11 @@ local function questMark(s)
     zoned(s, "questMark", "questMark", 14, 14, "left", 2, "center", 9, nil, { stack = "y", visual = "xy" })
 end
 
+-- The quest mark of the presets: right of the bar, above its upper edge (where the legacy design puts it); hostile plates only.
+local function questMarkRight(s)
+    onBar(s, "questMark", "questMark", 14, 14, "BOTTOMLEFT", 2, 2, nil, { stack = "y", visual = "xy" }, "TOPRIGHT")
+end
+
 -- The number of the DoT forecast stands behind everything on the right; nothing goes further right.
 local function forecast(s)
     zoned(s, "dotForecast", "dotForecast", FORECAST_W, s.h, "right", 0, "start", 100, { place = "right" }, { visual = "x" })
@@ -162,7 +167,7 @@ BUILD.plain = function(s)
     auraRows(s, 18, {})
     crowd(s)
     raidMark(s, 19)
-    questMark(s)
+    questMarkRight(s)
 end
 
 BUILD.compact = function(s)
@@ -187,7 +192,7 @@ BUILD.numbers = function(s)
     auraRows(s, 20, {})
     crowd(s)
     raidMark(s, 24)
-    questMark(s)
+    questMarkRight(s)
 end
 
 BUILD.bare = function(s)

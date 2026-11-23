@@ -345,7 +345,11 @@ Widgets.Register("questMark", {
     schema = {},
     capabilities = { "secretSafe" },
     events = { "QUEST_LOG_UPDATE" },
+    -- hostile plates only (as the legacy design enables it): on any other plate the instance is off
     Acquire = function(P)
+        if not P.hostile then
+            return nil
+        end
         P.questOn = true
         local r, g, b = D.color("accent")
         P.quest:SetVertexColor(r, g, b)
