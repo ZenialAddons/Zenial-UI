@@ -123,8 +123,8 @@ end
 
 local ONLY_OWN = { purge = false, steal = false, important = false }
 
-local function crowd(s)
-    zoned(s, "crowdControl", "crowdControl", 32, 32, "left", 4, "center", 0)
+local function crowd(s, priority)
+    zoned(s, "crowdControl", "crowdControl", 32, 32, "left", 4, "center", priority or 0)
 end
 
 local function raidMark(s, size)
@@ -132,7 +132,7 @@ local function raidMark(s, size)
 end
 
 local function questMark(s)
-    zoned(s, "questMark", "questMark", 14, 14, "left", 2, "center", 9, nil, { stack = "y", visual = "xy" })
+    zoned(s, "questMark", "questMark", 14, 14, "left", 2, "center", 0, nil, { stack = "y", visual = "xy" })
 end
 
 -- The quest mark of the presets: right of the bar, above its upper edge (where the legacy design puts it); hostile plates only.
@@ -208,7 +208,7 @@ BUILD.modern = function(s)
     effect(s, "effectTarget")
     castBar(s, 10)
     auraRows(s, 16, { purge = false, steal = false })
-    crowd(s)
+    crowd(s, 10)
     raidMark(s, 20)
     questMark(s)
     forecast(s)
@@ -266,7 +266,6 @@ BUILD.questing = function(s)
     bar(s)
     nameRow(s, "tiny", "default")
     questMark(s)
-    zoned(s, "questProgress", "questProgress", s.w, 12, "below", 1, "center", 5, nil, { stack = "y", visual = "y" })
     auraRows(s, 14, { purge = false, steal = false, important = false, ownMax = 3 })
     forecast(s)
 end
@@ -303,7 +302,7 @@ end
 -- id, bar width, bar height, build function key, name and sentence (the first four are the texts of the presets)
 local ORDER = {
     { "plain", 120, 12 }, { "compact", 100, 8 }, { "numbers", 150, 16 }, { "bare", 120, 12 },
-    { "modern", 130, 12 }, { "minimal", 110, 6 }, { "pvp", 120, 12 }, { "tank", 130, 14 }, { "raid", 160, 16 },
+    { "modern", 130, 16 }, { "minimal", 110, 6 }, { "pvp", 120, 12 }, { "tank", 130, 14 }, { "raid", 160, 16 },
     { "questing", 100, 8 }, { "highcontrast", 140, 14 }, { "boss", 180, 18 }, { "nameonly", 100, 3 },
 }
 
