@@ -522,6 +522,9 @@ local function counters(key)
     return c
 end
 
+-- The counters of ProbePlates.lua (P-39 to P-49) live in the same context entries.
+Notify.counters, Notify.bumpKey = counters, bumpKey
+
 function Notify.Reset()
     Notify.byCtx, Notify.contexts, Notify.sample, Notify.sampleAt, Notify.pending = {}, 0, nil, nil, false
 end
@@ -1539,6 +1542,7 @@ function Checks.NotifyContext(r)
     r:group("P-36", ctxTracked)
     r:group("P-37", ctxDots)
     r:group("P-38", ctxTargetCounters)
+    r:group("P-39", Checks.PlateCatalogue)
 end
 
 function Checks.Context(r)

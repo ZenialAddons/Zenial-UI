@@ -208,8 +208,17 @@ local function saveFailures()
     p.failures, p.broken = out, broken
 end
 
+-- The counters of P-39 to P-49 keep growing after a context was probed: the stored blocks get their final numbers now.
+local function flushCatalogue()
+    local p = store()
+    if p then
+        Checks.FlushCatalogue(p.contexts)
+    end
+end
+
 E.On("PLAYER_LOGOUT", function()
     pcall(saveFailures)
+    pcall(flushCatalogue)
 end, "probeLogout")
 
 -- Automatic probing: events exist only while it is on --------------------------------------------------------
@@ -291,6 +300,11 @@ end
 local function onPlateAdded(_, unit)
     counters.plateAdded = counters.plateAdded + 1
     rememberPlate(unit, "normal")
+    Checks.catalogue.Added(unit)
+end
+
+local function onPlateRemoved(_, unit)
+    Checks.catalogue.Removed(unit)
 end
 
 local function onForbiddenPlate(_, unit)
@@ -402,6 +416,7 @@ local function start()
     E.On("PLAYER_ENTERING_WORLD", onWorldOrGroup, OWNER)
     E.On("GROUP_ROSTER_UPDATE", onWorldOrGroup, OWNER)
     E.On("NAME_PLATE_UNIT_ADDED", onPlateAdded, OWNER)
+    E.On("NAME_PLATE_UNIT_REMOVED", onPlateRemoved, OWNER)
     E.On("FORBIDDEN_NAME_PLATE_UNIT_ADDED", onForbiddenPlate, OWNER)
     E.On("PLAYER_REGEN_DISABLED", markKey, OWNER)
     E.On("PLAYER_REGEN_ENABLED", markKey, OWNER)
@@ -427,6 +442,7 @@ local function start()
         frame:SetScript("OnEvent", onUnitAura)
     end
     C.unitEvent(frame, "UNIT_AURA", "player")
+    Checks.catalogue.Start()
 end
 
 local function stop()
@@ -443,6 +459,7 @@ local function stop()
         castFrame:UnregisterAllEvents()
     end
     Checks.notify.Stop()
+    Checks.catalogue.Stop()
     pendingCombat, pendingRest = false, false
 end
 
