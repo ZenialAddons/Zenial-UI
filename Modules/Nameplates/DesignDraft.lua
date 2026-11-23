@@ -683,7 +683,7 @@ end
 -- Sets the size of the bar and takes along what was tied to the old size (see the rules below); one history step.
 --   1. a part (not the content-sized ones) as wide as the bar gets the new width; a name as wide as the bar minus the level too
 --   2. a fixed part on the bar of the bar's size (or one unit out on every side) gets the new size (or one unit out)
---   3. a fixed part on the bar of the bar's height gets the new height
+--   3. a fixed part on the bar that spans the bar (same y and height as the bar's rect) gets the new height
 --   4. the aura row: rowWidth, and perRow when it was what the old width gave
 --   5. the dot forecast of the bar's height gets the new height
 -- A part with a size of its own stays as it is. Sizes are the effective ones (the part's field, or the kind's default).
@@ -696,6 +696,8 @@ function Class:ResizeBase(w, h, key)
         return false, current(self).plan and "part" or "broken"
     end
     local oldW, oldH = cbar.width, cbar.height
+    local rects = geometry(self).rects
+    local barRect = rects[bar.id]
     local newW = w ~= nil and clamp(round3(w), MIN_BASE_W, SIZE_LIMIT) or oldW
     local newH = h ~= nil and clamp(round3(h), MIN_BASE_H, SIZE_LIMIT) or oldH
     local list, changed = {}, false
@@ -719,7 +721,9 @@ function Class:ResizeBase(w, h, key)
                         wNew = max(newW - 28, 0)
                     end
                 end
-                if (tied or inst.kind == "dotForecast") and height == oldH then
+                local r = rects[inst.id]
+                local spans = tied and r and barRect and abs(r.y - barRect.y) < 0.001 and abs(r.h - barRect.h) < 0.001
+                if (spans or inst.kind == "dotForecast") and height == oldH then
                     hNew = newH
                 end
             end
@@ -743,9 +747,10 @@ function Class:ResizeBase(w, h, key)
                     local size = eff("size")
                     local rows = eff("perRow") == floor(oldW / (size + 2))
                     new.options = copy(o)
-                    new.options.rowWidth = clamp(newW, schema.rowWidth.min, schema.rowWidth.max)
+                    local rowWidth = clamp(newW, schema.rowWidth.min, schema.rowWidth.max)
+                    new.options.rowWidth = rowWidth
                     if rows then
-                        new.options.perRow = clamp(floor(newW / (size + 2)), schema.perRow.min, schema.perRow.max)
+                        new.options.perRow = clamp(floor(rowWidth / (size + 2)), schema.perRow.min, schema.perRow.max)
                     end
                 end
             end
