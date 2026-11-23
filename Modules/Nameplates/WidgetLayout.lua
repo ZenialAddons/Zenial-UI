@@ -49,6 +49,12 @@ local function validId(id)
     return #id >= 1 and #id <= MAX_ID and id:match("^[%w_]+$") ~= nil
 end
 
+-- The id of a design: the form of a widget id, or a template id `tpl.<name>` (Templates.lua). A stored design can never carry a dot
+-- (the design book refuses it), so the plan cache keys of stored designs and templates cannot collide.
+local function validDesignId(id)
+    return validId(id) or (#id <= MAX_ID and id:match("^tpl%.%w+$") ~= nil)
+end
+
 -- ------------------------------------------------------------------------------------------------------------------ compile
 
 -- Check one instance and return its compiled copy. Problems go to `err(code, field)`; the copy is only used when there are none.
@@ -245,7 +251,7 @@ function Layout.Compile(design, env)
     if design.id ~= nil then
         if type(design.id) ~= "string" then
             add("shape", nil, "id")
-        elseif not validId(design.id) then
+        elseif not validDesignId(design.id) then
             add("id", nil, "id")
         else
             planId = design.id

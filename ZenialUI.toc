@@ -178,6 +178,7 @@ Modules\Nameplates\Click.lua
 Modules\Nameplates\Context.lua
 Modules\Nameplates\Module.lua
 Modules\Nameplates\Designs.lua
+Modules\Nameplates\Templates.lua
 Modules\Nameplates\Pages.lua
 Modules\Nameplates\PagePreview.lua
 Modules\GroupFrames\Defaults.lua
