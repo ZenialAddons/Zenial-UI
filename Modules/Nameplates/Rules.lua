@@ -14,9 +14,9 @@ local concat, sort = table.concat, table.sort
 --   NP.Rules.Resolve(book, context, override) -> designID, ruleID     (no allocation once the book is known)
 --   NP.Rules.Explain(book, context, override) -> trace                (editor only, allocates)
 --   NP.Rules.Conflicts(book) -> { { kind, rule, other }, ... }
---   NP.Rules.Dimensions(book) -> set of the dimensions enabled, valid rules mention
---   NP.Rules.Problems(book) -> { [position] = problemKey } of the rules that are not part of the active set
--- Whether a design id exists or compiles is asked of the design book (NP.DesignExists / NP.DesignUsable, looked up when called).
+--   NP.Rules.Dimensions(book) -> set of the dimensions enabled, valid rules with a usable design mention
+--   NP.Rules.Problems(book) -> { [position] = problemKey } of the rules that are not part of the active set (form only)
+-- Whether a design id exists and compiles is asked of the design book (NP.DesignUsable, looked up when called), never cached.
 
 local R = {}
 NP.Rules = R
@@ -127,7 +127,7 @@ local function checkGroup(group, level, state)
     return nil
 end
 
-local function checkRule(rule, known)
+local function checkRule(rule)
     if type(rule) ~= "table" then
         return "rule"
     end
@@ -152,17 +152,6 @@ local function checkRule(rule, known)
     if not designForm(design) then
         return "design"
     end
-    if known ~= nil and design ~= "legacy" then
-        local exists
-        if type(known) == "function" then
-            exists = known(design)
-        elseif type(known) == "table" then
-            exists = known[design]
-        end
-        if not exists then
-            return "design"
-        end
-    end
     local when = rule.when
     if type(when) ~= "table" then
         return "when"
@@ -170,10 +159,10 @@ local function checkRule(rule, known)
     return checkGroup(when, 1, { conditions = 0 })
 end
 
--- ok, problemKey. `known` is a function(id) -> boolean or a set { [id] = true } that says whether a design id exists (nil: only the
--- form of the id is checked). Never raises.
+-- ok, problemKey. Only the form of the rule is checked, the design id too (a stored id, a template id or legacy); whether the design
+-- exists is asked when a plate resolves. `known` is accepted for old callers and ignored. Never raises.
 function R.Check(rule, known)
-    local ok, problem = pcall(checkRule, rule, known)
+    local ok, problem = pcall(checkRule, rule)
     if not ok then
         return false, "rule"
     end
@@ -263,14 +252,11 @@ local function infoOf(book)
     if info.ignored or type(rules) ~= "table" then
         return info
     end
-    local known = function(id)
-        return NP.DesignExists(book, id)
-    end
     local seen = {}
     info.n = #rules
     for i = 1, info.n do
         local rule = rules[i]
-        local ok, problem = R.Check(rule, known)
+        local ok, problem = R.Check(rule)
         if ok and seen[rule.id] then
             ok, problem = false, "id"
         end
@@ -488,7 +474,7 @@ function R.Conflicts(book)
     local rules, active = book.rules, {}
     for i = 1, info.n do
         local rule = rules[i]
-        if info.problems[i] == nil and rule.enabled ~= false then
+        if info.problems[i] == nil and rule.enabled ~= false and NP.DesignUsable(book, rule.design) then
             local text, set = canon(rule.when)
             active[#active + 1] = { index = i, rule = rule, priority = rule.priority or 0, text = text, set = set }
         end
@@ -525,7 +511,8 @@ local function collect(group, set)
     end
 end
 
--- The dimensions the enabled, valid rules mention.
+-- The dimensions the enabled, valid rules mention whose design is usable when called (computed per call, never cached, so a design
+-- that starts or stops being usable is seen at once).
 function R.Dimensions(book)
     local set = {}
     local info = infoOf(book)
@@ -534,7 +521,7 @@ function R.Dimensions(book)
     end
     for i = 1, info.n do
         local rule = book.rules[i]
-        if info.problems[i] == nil and rule.enabled ~= false then
+        if info.problems[i] == nil and rule.enabled ~= false and NP.DesignUsable(book, rule.design) then
             collect(rule.when, set)
         end
     end
