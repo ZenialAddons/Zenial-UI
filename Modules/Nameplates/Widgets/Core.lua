@@ -396,6 +396,22 @@ Widgets.Register("targetHighlight", {
     end,
 })
 
+-- Hides the arrow of `side` when the plan holds no enabled, visible instance for it (a reused frame keeps the arrows of the
+-- design it was styled for before).
+local function hideUnusedArrow(P, metrics, side)
+    local list = metrics and metrics.plan and metrics.plan.widgets
+    if not list then
+        return
+    end
+    for i = 1, #list do
+        local o = list[i]
+        if o.kind == "targetArrows" and o.enabled and o.visible and o.options.side == side then
+            return
+        end
+    end
+    (side == "left" and P.arrowL or P.arrowR):Hide()
+end
+
 Widgets.Register("targetArrows", {
     title = L("Zielpfeile", "Target arrows"),
     max = 2,
@@ -410,19 +426,7 @@ Widgets.Register("targetArrows", {
         local left = inst.options.side == "left"
         local arrow = left and P.arrowL or P.arrowR
         -- the side the plan holds no shown arrow for shows nothing of an earlier design on a reused frame
-        local other = left and "right" or "left"
-        local keep = false
-        local list = metrics.plan.widgets
-        for i = 1, #list do
-            local o = list[i]
-            if o.kind == "targetArrows" and o.enabled and o.visible and o.options.side == other then
-                keep = true
-                break
-            end
-        end
-        if not keep then
-            (left and P.arrowR or P.arrowL):Hide()
-        end
+        hideUnusedArrow(P, metrics, left and "right" or "left")
         local r, g, b = D.color("accent")
         arrow:SetVertexColor(r, g, b)
         arrow:SetShown(inst.options.show)
@@ -442,6 +446,10 @@ Widgets.Register("targetArrows", {
         end
         if not inst or inst.options.side == "right" then
             P.arrowR:Hide()
+        end
+        -- a disabled instance never reaches Acquire: the other side is checked here as well
+        if inst then
+            hideUnusedArrow(P, P.metrics, inst.options.side == "left" and "right" or "left")
         end
     end,
 })
