@@ -297,6 +297,21 @@ end
 -- observations survive a load; anything else is dropped.
 local RECORD_NUMBERS = { "conf", "short", "changes", "at" }
 
+-- The client settings the damage text module changed for this character: { [cvar name] = original value }. Strings only.
+local function cleanCvarOriginals(saved)
+    if type(saved) ~= "table" then
+        return nil
+    end
+    local out
+    for name, value in pairs(saved) do
+        if type(name) == "string" and type(value) == "string" then
+            out = out or {}
+            out[name] = value
+        end
+    end
+    return out
+end
+
 local function cleanCharNotify(saved)
     if type(saved) ~= "table" or type(saved.dur) ~= "table" then
         return nil
@@ -496,6 +511,8 @@ function DB.Validate()
                 notify = cleanCharNotify(char.notify),
                 -- learned DoT ticks (Modules/DotForecast/Learn.lua sanitises the table on first access)
                 dots = type(char.dots) == "table" and char.dots or nil,
+                -- client settings the damage text module overwrote (Modules/DamageText/CVars.lua), put back when it is switched off
+                cvarOriginals = cleanCvarOriginals(char.cvarOriginals),
             }
         end
     end
@@ -607,6 +624,23 @@ function DB.Resolve()
     -- activate builds a new DB.profile table, and the design layer (theme, pixel root) was set up from the
     -- one that Validate built: consumers re-fetch on this message.
     E.Fire("ZUI_PROFILE_CHANGED", char.profile)
+end
+
+-- The saved record of this character and the saved overrides of its profile, read straight from the saved variables: usable
+-- from ADDON_LOADED on, before Validate and Resolve ran (the damage text module needs its font setting that early). Nothing is
+-- built or changed except the key bookkeeping that Resolve does as well. Returns nil, nil when nothing usable is saved yet.
+function DB.Peek()
+    local db = _G.ZenialUIDB
+    if type(db) ~= "table" or type(db.global) ~= "table" or type(db.chars) ~= "table" or type(db.profiles) ~= "table" then
+        return nil, nil
+    end
+    local ok, key = pcall(charKey)
+    local char = ok and db.chars[key]
+    if type(char) ~= "table" then
+        return nil, nil
+    end
+    local profile = type(char.profile) == "string" and db.profiles[char.profile] or db.profiles[DEFAULT_PROFILE]
+    return char, type(profile) == "table" and profile or nil
 end
 
 function DB.Char()
