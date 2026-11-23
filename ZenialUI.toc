@@ -169,6 +169,7 @@ Modules\Nameplates\Widgets\Status.lua
 Modules\Nameplates\Widgets\Effects.lua
 Modules\Nameplates\Legacy.lua
 Modules\Nameplates\DesignBook.lua
+Modules\Nameplates\Rules.lua
 Modules\Nameplates\Frame.lua
 Modules\Nameplates\AnchorAPI.lua
 Modules\Nameplates\Update.lua

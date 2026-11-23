@@ -31,6 +31,12 @@ local function validId(id)
     return type(id) == "string" and #id >= 1 and #id <= 40 and id:match("^[%w_]+$") ~= nil
 end
 
+-- A template id: `tpl.<name>` (U3, Templates.lua). Whether the template exists is a question for resolution.
+local function templateId(id)
+    return type(id) == "string" and #id <= 40 and id:match("^tpl%.%w+$") ~= nil
+end
+NP.IsTemplateID = templateId
+
 -- The keys a stored table may have, in a fixed order (integers ascending, then strings): what an overflow removes does not
 -- depend on the order `pairs` happens to give.
 local function orderedKeys(t)
@@ -178,12 +184,13 @@ local function cleanBook(value)
         end
         rules = list
     end
+    -- fallback and manual override name a stored design, a template (its existence is checked when a plate resolves) or legacy
     local fallback = value.fallback
-    if type(fallback) ~= "string" or designs[fallback] == nil then
+    if type(fallback) ~= "string" or (designs[fallback] == nil and not templateId(fallback)) then
         fallback = "legacy"
     end
     local override = value.manualOverride
-    if type(override) ~= "string" or designs[override] == nil then
+    if type(override) ~= "string" or (designs[override] == nil and override ~= "legacy" and not templateId(override)) then
         override = nil
     end
     if count == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy" then
@@ -257,6 +264,78 @@ local function note(id, revision, errors)
         .. tostring(first.widget) .. " " .. tostring(first.field)) or "?"))
 end
 
+-- The design a stored id names: a stored design of the book, or a template through NP.Templates.Get once that module exists
+-- (looked up at call time, so there is no load order). nil for legacy, a missing design and a book of a newer version.
+local function designOf(book, id)
+    if type(id) ~= "string" or type(book) ~= "table" then
+        return nil
+    end
+    local design
+    local version = book.schemaVersion
+    local designs = book.designs
+    if type(designs) == "table" and not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
+        design = designs[id]
+    end
+    if design == nil and templateId(id) then
+        local templates = NP.Templates
+        if type(templates) == "table" and type(templates.Get) == "function" then
+            design = templates.Get(id)
+        end
+    end
+    if type(design) == "table" and type(design.id) == "string" then
+        return design
+    end
+    return nil
+end
+
+-- Does the id name something that exists: legacy, a stored design (compiling or not) or a template.
+function NP.DesignExists(book, id)
+    return id == "legacy" or designOf(book, id) ~= nil
+end
+
+-- Can a plate be styled with the id: legacy always, a stored design or template that exists and compiles (the compiled entry is
+-- cached, so this allocates only the first time).
+function NP.DesignUsable(book, id)
+    if id == "legacy" then
+        return true
+    end
+    local design = designOf(book, id)
+    return design ~= nil and entryOf(design).plan ~= nil
+end
+
+-- Why a rule of the active book is not part of the active set: { [ruleID] = problemKey }. A rule without a usable id, or one
+-- whose id an earlier rule already has, is listed as "#<position>". Built once per book (every write hands out a new book).
+local problemsOf = setmetatable({}, { __mode = "k" })
+
+function NP.RuleProblems()
+    local book = NP.Book()
+    local out = problemsOf[book]
+    if out then
+        return out
+    end
+    out = {}
+    local rules = NP.Rules
+    local list = type(book.rules) == "table" and book.rules or nil
+    if rules and list then
+        local byIndex = rules.Problems(book)
+        local claimed = {}
+        for i = 1, #list do
+            local rule = list[i]
+            local id = type(rule) == "table" and rule.id or nil
+            local key = "#" .. i
+            if validId(id) and not claimed[id] then
+                claimed[id] = true
+                key = id
+            end
+            if byIndex[i] then
+                out[key] = byIndex[i]
+            end
+        end
+    end
+    problemsOf[book] = out
+    return out
+end
+
 -- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the view uses legacy. Name-only
 -- plates and the example plate of the settings page always use legacy; so does a book of a newer version.
 -- NP.designProblem describes the book of the active profile, not the last view: a bar-view resolution sets it when a named design
@@ -268,21 +347,29 @@ function NP.ResolveStored(view)
     end
     local book = NP.Book()
     local version = book.schemaVersion
-    local designs = book.designs
     local problem
-    if designs and not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
-        local candidates = { { book.manualOverride, "override" }, { book.fallback, "fallback" } }
+    if not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
         for i = 1, 2 do
-            local id = candidates[i][1]
-            local design = type(id) == "string" and id ~= "legacy" and designs[id] or nil
+            local id, source
+            if i == 1 then
+                id, source = book.manualOverride, "override"
+            else
+                id, source = book.fallback, "fallback"
+            end
+            if id == "legacy" then
+                break -- named explicitly: nothing after it counts
+            end
+            local design = designOf(book, id)
             if design then
                 local entry = entryOf(design)
                 if entry.plan then
                     NP.designProblem = problem
-                    return entry, candidates[i][2], problem
+                    return entry, source, problem
                 end
                 note(design.id, design.revision, entry.errors)
                 problem = problem or { id = design.id, errors = entry.errors }
+            elseif templateId(id) then
+                problem = problem or { id = id, errors = { { code = "template" } } }
             end
         end
     end
