@@ -73,11 +73,16 @@ return "action", (page - 1) * 12 + self:GetID()
 -- Clicks. A key binding reaches the button as the virtual button "Keybind" (Bindings.lua) and is passed on as
 -- "LeftButton", exactly as before. A real mouse press arrives under its own name: with the PICKUPACTION modifier
 -- held it must not use the action, because the drag that picks the action up starts after the down press. The
--- down press is cancelled (returning false); on the release the button is told to act on the release
+-- down press is cancelled (returning false); the buttons that have this wrapper register for "AnyDown" (WrapClick),
+-- so the down press of the virtual button reaches them, and the down press of the other mouse buttons (middle,
+-- Button4 ...), which was never delivered before, is cancelled to keep that behaviour. On the release the button is told to act on the release
 -- (useOnKeyDown = false) and the message "release" makes the post body reset the attribute after the click.
 AB.CLICK_PRE = [[
 if button == "Keybind" then
     return "LeftButton"
+end
+if down and button ~= "LeftButton" and button ~= "RightButton" then
+    return false
 end
 if IsModifiedClick("PICKUPACTION") then
     if down then
@@ -107,7 +112,7 @@ function AB.SecureButton(button, index, page)
     button:RegisterForDrag("LeftButton", "RightButton")
     -- useOnKeyDown is unset, except for the one release described at AB.CLICK_PRE: SecureActionButton_OnClick
     -- (SecureTemplates.lua:793) otherwise follows the ActionButtonUseKeyDown CVar. Both press types are registered,
-    -- as on Blizzard's buttons.
+    -- as on Blizzard's buttons; AB.WrapClick widens this to "AnyDown" when the click wrapper is installed.
     button:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown")
 end
 
@@ -123,9 +128,16 @@ function AB.WrapDrag(header, button)
     return a == true and b == true
 end
 
--- Returns true when the click wrapper was installed.
+local function wrapClick(button, header)
+    wrap(button, "OnClick", header, AB.CLICK_PRE, AB.CLICK_POST)
+    -- the down press of a virtual button ("Keybind") is delivered for sure only with "AnyDown"
+    button:RegisterForClicks("AnyUp", "AnyDown")
+    return true
+end
+
+-- Returns true when the click wrapper was installed (and the button registered for every down press).
 function AB.WrapClick(header, button)
-    return C.guard("actionbars.wrap.click", wrap, button, "OnClick", header, AB.CLICK_PRE, AB.CLICK_POST) == true
+    return C.guard("actionbars.wrap.click", wrapClick, button, header) == true
 end
 
 local function drive(header, state, value)
