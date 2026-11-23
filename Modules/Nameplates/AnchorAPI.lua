@@ -20,6 +20,12 @@ local CreateFrame = CreateFrame
 --   "pending", nil, generation   in transition: the arrival is not handled yet, the frame is bound but not shown yet, or
 --                                the pair is not the current binding; the consumer waits for the callback and asks again
 -- The generation is the plate frame's binding counter (P.gen); it only means something together with the pair.
+--
+-- Callbacks: callback(unitToken, nativePlate) comes after every change of the answer for that pair and after the right
+-- edge or the scale of a shown plate changed. nativePlate is nil when ZENIAL UI holds no reference to the plate (a plate it
+-- never asked for: a forbidden one, or one that is already gone); the consumer then asks again by its unit token. ZENIAL UI
+-- never requests a forbidden plate, and a plate that arrives only through a FORBIDDEN_NAME_PLATE_* event is never seen by
+-- the module: it stays "pending" and no callback comes for it, so a consumer cannot hold such a pair.
 
 local MAX_LOGGED = 3
 local KEY = "plates.anchor"
@@ -46,7 +52,7 @@ function NP.AnchorPlace(P)
     if not a then
         return false
     end
-    local extent, scale = P.extR or 0, P:GetScale()
+    local extent, scale = P.extR or 0, P.appliedScale -- what NP.ApplyScale gave the plate; the frame is not read
     if P.anchorExt == extent and P.anchorScale == scale then
         return false
     end
@@ -87,7 +93,7 @@ function NP.AnchorNotify(unitToken, nativePlate)
             local ok, err = pcall(fn, unitToken, nativePlate)
             if not ok and logged < MAX_LOGGED then
                 logged = logged + 1
-                C.LogFailure(KEY, err)
+                pcall(C.LogFailure, KEY, err) -- the log itself must not break the loop (tostring of a foreign error)
             end
         end
     end
@@ -115,7 +121,8 @@ local function status(unitToken, nativePlate)
     end
     local M = NP.M
     -- a module that was switched off but needs a reload still shows its plates: what is really shown counts
-    if not M or not ns.Modules.IsActive(NP.OWNER) or M.IsSuspended() then
+    -- M.running, not the registry's "active": the registry sets that only after OnEnable, whose scan already binds plates
+    if not M or not M.running or M.IsSuspended() then
         return "native", nil, 0
     end
     local P, Q = M.bound[unitToken], M.byPlate[nativePlate]

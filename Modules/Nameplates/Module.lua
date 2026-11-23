@@ -322,50 +322,64 @@ local function bind(P, unit, plate, hostile, mode)
     return true
 end
 
--- The plate is left alone: for the anchor provider the answer for this pair changed from "pending" to "native". The
--- plate is asked for again with includeForbidden, since a forbidden one is among the outcomes; no answer, no pair.
-local function getAnyPlate(unit)
-    return C_NamePlate.GetNamePlateForUnit(unit, true)
+-- For the anchor provider (AnchorAPI.lua). A plate that is left alone on its arrival goes from "pending" to "native": the
+-- subscribers hear of it with the plate this attach already holds (nil when it holds none: a forbidden plate, no plate;
+-- the plate is never asked for again, and a forbidden one never at all).
+local function left(unit, plate)
+    if NP.AnchorNotify then
+        NP.AnchorNotify(unit, plate)
+    end
 end
 
-local function left(unit, plate)
-    if not NP.AnchorNotify then
+-- A pair that ended while attach rebound the token or the plate: the notification at its detach saw nothing bound yet, but
+-- the pair is "pending" now that another binding stands. Told once more, unless the pair is the binding itself.
+local function ended(unit, plate)
+    if unit == nil or not NP.AnchorNotify then
         return
     end
-    plate = plate or C.guard(KEY_GET, getAnyPlate, unit)
-    if type(plate) == "table" then
+    local P, Q = active[unit], byPlate[plate]
+    if (P or Q) and P ~= Q then
         NP.AnchorNotify(unit, plate)
     end
 end
 
 -- Takes a frame for the unit's plate. Called again for a unit that is already bound (the client re-added it for
--- another unit, or a setting changed): the old binding goes first.
-function attach(unit)
+-- another unit, or a setting changed): the old binding goes first. `arrival`: the plate is new to the module (not a
+-- re-attach after a setting), so a plate that stays unstyled is news for the anchor provider.
+function attach(unit, arrival)
     leftWhy = nil
     if suspended then
         leftWhy = "suspended"
-        left(unit)
-        return
+        return -- nothing changed for the anchor provider: it said "native" all along
     end
     if C.broken[KEY_HIDE] then
         leftWhy = "broken"
         suspend()
-        left(unit)
+        if arrival then
+            left(unit)
+        end
         return
     elseif C.broken[KEY_BIND] then
         leftWhy = "broken"
         suspend(REASON_BIND)
-        left(unit)
+        if arrival then
+            left(unit)
+        end
         return
     end
     local plate = plateFor(unit)
     local stale = active[unit]
+    local u1, p1
     if stale then
+        u1, p1 = unit, stale.plate
         detach(stale)
     end
     if not plate then
         leftWhy = "no_plate"
-        left(unit)
+        if arrival then
+            left(unit)
+        end
+        ended(u1, p1)
         return
     end
     -- the client moved a pooled unit frame to this plate while another plate of ours still held it
@@ -375,14 +389,20 @@ function attach(unit)
         restoreBlizzard(holder)
     end
     stale = byPlate[plate]
+    local u2, p2
     if stale then
+        u2, p2 = stale.unit, plate
         detach(stale)
     end
     local hostile = isHostile(unit)
     local mode = modeFor(hostile)
     if not mode then
         leftWhy = "style_off"
-        left(unit, plate)
+        if arrival then
+            left(unit, plate)
+        end
+        ended(u1, p1)
+        ended(u2, p2)
         return
     end
     local P = acquire(hostile)
@@ -390,13 +410,15 @@ function attach(unit)
         leftWhy = "bind_failed"
         local wasBound = P.bound
         release(P)
-        if not wasBound then
+        if arrival and not wasBound then
             left(unit, plate) -- a bound frame told its subscribers when it was detached
         end
         if C.broken[KEY_BIND] then
             suspend(REASON_BIND)
         end
     end
+    ended(u1, p1)
+    ended(u2, p2)
 end
 
 -- Events -----------------------------------------------------------------------------------------------------------------------
@@ -452,13 +474,14 @@ end
 
 local function onAdded(_, unit)
     if isPlateUnit(unit) then
+        local fresh = not seen[unit]
         seen[unit] = true
         -- Blizzard has just set fresh hit-test points: whatever was saved for this plate is stale (Click.lua)
         local plate = plateFor(unit)
         if plate then
             NP.ForgetHit(plate)
         end
-        attach(unit)
+        attach(unit, fresh)
         C.guard("plates.probe", notePlate, unit)
     end
 end
@@ -467,10 +490,13 @@ local function onRemoved(_, unit)
     if type(unit) ~= "string" then
         return
     end
+    local wasSeen = seen[unit]
     seen[unit] = nil
     local P = active[unit]
     if P then
         detach(P)
+    elseif wasSeen and NP.AnchorNotify then
+        NP.AnchorNotify(unit) -- a plate left alone is gone: "native" became "pending"
     end
 end
 
@@ -603,8 +629,9 @@ local function scan()
     for i = 1, #plates do
         local unit = C.guard(KEY_SCAN, plateUnit, plates[i])
         if isPlateUnit(unit) then
+            local fresh = not seen[unit]
             seen[unit] = true
-            attach(unit)
+            attach(unit, fresh)
         end
     end
 end
@@ -618,6 +645,9 @@ function M:OnEnable()
     if not (self:On("NAME_PLATE_UNIT_ADDED", onAdded) and self:On("NAME_PLATE_UNIT_REMOVED", onRemoved)) then
         error("the client has no NAME_PLATE_UNIT_ADDED / NAME_PLATE_UNIT_REMOVED events")
     end
+    -- the module is not "active" in the registry before this function returns, but the scan below already binds and
+    -- tells the anchor provider's subscribers: its answers follow this flag
+    M.running = true
     self:On("PLAYER_TARGET_CHANGED", onTarget)
     self:On("RAID_TARGET_UPDATE", onRaidTarget)
     self:On("ZUI_SCALE_CHANGED", onScale)

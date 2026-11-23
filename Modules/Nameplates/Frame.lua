@@ -184,7 +184,9 @@ function NP.ApplyScale(P)
     if type(base) ~= "number" or base <= 0 then
         base = 1
     end
-    P:SetScale(base * s)
+    -- remembered for the anchor provider, which tells its subscribers when the scale changed and never reads the frame
+    P.appliedScale = base * s
+    P:SetScale(P.appliedScale)
 end
 
 -- Name and classification badge ------------------------------------------------------------------------------------------
