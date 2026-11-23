@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
--- Capability probes P-39 to P-49 for the nameplate widget catalogue: what the client reveals about nameplate units, and which
+-- Capability probes P-39 to P-56 for the nameplate widget catalogue: what the client reveals about nameplate units, and which
 -- events arrive for a nameplate token. Counters and the words plain / secret / nil / error / missing only, never a value, a name or a
 -- GUID (privacy rule in ProbeChecks.lua). Nothing here changes what a plate shows; nothing runs while /zui probe is off.
 --
@@ -10,6 +10,11 @@ local ADDON, ns = ...
 --   P-39 to P-48  <id>.<hostile|friendly>.<field>.<plain|secret|nil|error|missing> = number (error: the call raised, missing: no such function) of samples (a word with 0 is left out)
 --   P-39.plates.<hostile|friendly|unknown> = sampled plates, P-39.state = on | off
 --   P-49          P-49.event.<EVENT>.<nameplate|other> = arrivals, P-49.event.PLAYER_FOCUS_CHANGED
+--   P-50 to P-55  what the later widget kinds read, same key form as P-39 to P-48: P-50 tooltip lines of the unit (questProgress),
+--                 P-51 flags (combat, pvp, player), P-52 the unit's target (party, raid, role), P-53 the health percentage with a
+--                 step curve (effectLowHealth), P-54 UnitChannelInfo, P-55 UnitIsUnit(unit, "mouseover"). P-50 also has
+--                 P-50.<kind>.objectiveUnits = sampled units with at least one quest objective line (a counter, no word).
+--   P-56          P-56.event.<EVENT>.<nameplate|other> = arrivals, same form as P-49
 -- Hostile means the unit can be attacked; a plate whose answer is secret or missing is counted as unknown and not sampled.
 
 local C, E = ns.C, ns.E
@@ -28,6 +33,7 @@ local PLAIN, SECRET, NIL, ERROR, MISSING = 1, 2, 3, 4, 5
 
 -- How a call is made: what its arguments are.
 local UNIT, PLAYER_UNIT, UNIT_FOCUS, TARGET, TARGET_PLAYER, UNIT_INTERACT = 1, 2, 3, 4, 5, 6
+local UNIT_MOUSEOVER, UNIT_CURVE, TOOLTIP = 7, 8, 9
 
 -- { field, global table (nil: _G), function, arguments, number of the return that is recorded }
 local TOPICS = {
@@ -50,15 +56,31 @@ local TOPICS = {
     { id = "P-47", { "name", nil, "UnitCastingInfo", UNIT, 1 }, { "notInterruptible", nil, "UnitCastingInfo", UNIT, 8 },
         { "duration", nil, "UnitCastingDuration", UNIT, 1 } },
     { id = "P-48", { "related", "C_QuestLog", "UnitIsRelatedToActiveQuest", UNIT, 1 } },
+    -- P-50: fields of the tooltip data, read by sampleTooltip (not by the generic loop); objectiveUnits is a counter without a word
+    { id = "P-50", counter = "objectiveUnits", { "data", "C_TooltipInfo", "GetUnit", TOOLTIP, 1 },
+        { "lines", "C_TooltipInfo", "GetUnit", TOOLTIP, 1 }, { "enum", nil, "", TOOLTIP, 1 },
+        { "completed", nil, "", TOOLTIP, 1 }, { "leftText", nil, "", TOOLTIP, 1 } },
+    { id = "P-51", { "combat", nil, "UnitAffectingCombat", UNIT, 1 }, { "pvp", nil, "UnitIsPVP", UNIT, 1 },
+        { "player", nil, "UnitIsPlayer", UNIT, 1 } },
+    { id = "P-52", { "inParty", nil, "UnitInParty", TARGET, 1 }, { "inRaid", nil, "UnitInRaid", TARGET, 1 },
+        { "role", nil, "UnitGroupRolesAssigned", TARGET, 1 } },
+    { id = "P-53", { "curve", nil, "UnitHealthPercent", UNIT_CURVE, 1 } },
+    { id = "P-54", { "name", nil, "UnitChannelInfo", UNIT, 1 }, { "notInterruptible", nil, "UnitChannelInfo", UNIT, 7 } },
+    { id = "P-55", { "isMouseover", nil, "UnitIsUnit", UNIT_MOUSEOVER, 1 } },
 }
 
 -- Events of P-49: unit events counted by what the unit is, and the one without a unit.
 local UNIT_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_TARGET", "UNIT_FLAGS",
     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" }
 local FOCUS_EVENT = "PLAYER_FOCUS_CHANGED"
+-- P-56: unit events the later widget kinds depend on
+local UNIT_EVENTS_2 = { "UNIT_IN_RANGE_UPDATE", "UNIT_DISPLAYPOWER", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START",
+    "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_THREAT_LIST_UPDATE",
+    "UNIT_THREAT_SITUATION_UPDATE", "UNIT_CLASSIFICATION_CHANGED" }
 
 -- Every key is built once here, so counting later builds no string.
 local FIELDS, PLATE_KEYS, EVENT_KEYS = {}, {}, {}
+local TOOLTIP_FIELDS, OBJECTIVE_KEYS = {}, {}
 for t = 1, #TOPICS do
     local topic = TOPICS[t]
     for i = 1, #topic do
@@ -69,8 +91,19 @@ for t = 1, #TOPICS do
                 field.keys[(k - 1) * #WORDS + w] = topic.id .. "." .. KINDS[k] .. "." .. field.name .. "." .. WORDS[w]
             end
         end
-        FIELDS[#FIELDS + 1] = field
+        if field.shape == TOOLTIP then
+            TOOLTIP_FIELDS[field.name] = field
+        else
+            FIELDS[#FIELDS + 1] = field
+        end
         topic[i] = field
+    end
+    if topic.counter then
+        topic.counterKeys = {}
+        for k = 1, #KINDS do
+            topic.counterKeys[k] = topic.id .. "." .. KINDS[k] .. "." .. topic.counter
+        end
+        OBJECTIVE_KEYS = topic.counterKeys
     end
 end
 for k = 1, #KINDS do
@@ -80,6 +113,10 @@ PLATE_KEYS.unknown = "P-39.plates.unknown"
 for i = 1, #UNIT_EVENTS do
     local event = UNIT_EVENTS[i]
     EVENT_KEYS[event] = { plate = "P-49.event." .. event .. ".nameplate", other = "P-49.event." .. event .. ".other" }
+end
+for i = 1, #UNIT_EVENTS_2 do
+    local event = UNIT_EVENTS_2[i]
+    EVENT_KEYS[event] = { plate = "P-56.event." .. event .. ".nameplate", other = "P-56.event." .. event .. ".other" }
 end
 local FOCUS_KEY = "P-49.event." .. FOCUS_EVENT
 
@@ -120,8 +157,35 @@ local function lookup(field)
     return type(fn) == "function" and fn or nil
 end
 
+-- The step curve of P-53, built once (the way the low health effect builds its curve); nil when the client has no curves.
+local curve, curveTried
+local function buildCurve()
+    local has = C.has
+    if not (has and has.curves and has.healthPercent) then
+        return nil
+    end
+    local made = C_CurveUtil.CreateCurve()
+    made:SetType(Enum.LuaCurveType.Step)
+    made:AddPoint(0, 1)
+    made:AddPoint(0.35, 0)
+    return made
+end
+
+local function getCurve()
+    if not curveTried then
+        curveTried = true
+        local ok, made = pcall(buildCurve)
+        curve = ok and made or nil
+    end
+    return curve
+end
+
 local function call(shape, fn, unit, tunit)
-    if shape == UNIT then
+    if shape == UNIT_MOUSEOVER then
+        return pcall(fn, unit, "mouseover")
+    elseif shape == UNIT_CURVE then
+        return pcall(fn, unit, true, curve)
+    elseif shape == UNIT then
         return pcall(fn, unit)
     elseif shape == PLAYER_UNIT then
         return pcall(fn, "player", unit)
@@ -150,6 +214,74 @@ local function wordOf(n, ok, ...)
     return PLAIN
 end
 
+local function getField(t, key)
+    return t[key]
+end
+
+local function wordOfValue(value)
+    if isSecret(value) then
+        return SECRET
+    elseif value == nil then
+        return NIL
+    end
+    return PLAIN
+end
+
+-- P-50: counts the words of the fields "completed" and "leftText" of the quest objective lines; never keeps a text.
+local function readLines(lines, objective, c, base)
+    local completed, leftText = TOOLTIP_FIELDS.completed.keys, TOOLTIP_FIELDS.leftText.keys
+    local count = 0
+    for i = 1, #lines do
+        local line = lines[i]
+        if type(line) == "table" and not isSecret(line) then
+            local kind = line.type
+            if not isSecret(kind) and kind == objective then
+                count = count + 1
+                Notify.bumpKey(c.n, completed[base + wordOfValue(line.completed)])
+                Notify.bumpKey(c.n, leftText[base + wordOfValue(line.leftText)])
+            end
+        end
+    end
+    return count
+end
+
+local function sampleTooltip(c, kind, unit)
+    local base = (kind - 1) * #WORDS
+    local dataField, linesField = TOOLTIP_FIELDS.data, TOOLTIP_FIELDS.lines
+    local objective
+    local enums = _G.Enum
+    local lineTypes = type(enums) == "table" and enums.TooltipDataLineType or nil
+    if type(lineTypes) == "table" then
+        objective = lineTypes.QuestObjective
+    end
+    Notify.bumpKey(c.n, TOOLTIP_FIELDS.enum.keys[base + (objective ~= nil and PLAIN or MISSING)])
+    local fn = lookup(dataField)
+    if not fn then
+        Notify.bumpKey(c.n, dataField.keys[base + MISSING])
+        Notify.bumpKey(c.n, linesField.keys[base + MISSING])
+        return
+    end
+    local ok, data = pcall(fn, unit)
+    local word = wordOf(1, ok, data)
+    Notify.bumpKey(c.n, dataField.keys[base + word])
+    if word ~= PLAIN or type(data) ~= "table" then
+        return
+    end
+    local okLines, lines = pcall(getField, data, "lines")
+    local linesWord = okLines and wordOfValue(lines) or ERROR
+    if linesWord == PLAIN and type(lines) ~= "table" then
+        linesWord = ERROR
+    end
+    Notify.bumpKey(c.n, linesField.keys[base + linesWord])
+    if linesWord ~= PLAIN or objective == nil then
+        return
+    end
+    local okRead, found = pcall(readLines, lines, objective, c, base)
+    if okRead and found > 0 then
+        Notify.bumpKey(c.n, OBJECTIVE_KEYS[kind])
+    end
+end
+
 local function sample(unit)
     local c = Notify.counters(Notify.keyOf and Notify.keyOf() or nil)
     if not c then
@@ -169,9 +301,13 @@ local function sample(unit)
     for i = 1, #FIELDS do
         local field = FIELDS[i]
         local fn = lookup(field)
+        if fn and field.shape == UNIT_CURVE and getCurve() == nil then
+            fn = nil
+        end
         local word = fn and wordOf(field.ret, call(field.shape, fn, unit, tunit)) or MISSING
         Notify.bumpKey(c.n, field.keys[base + word])
     end
+    sampleTooltip(c, kind, unit)
 end
 
 local function pass()
@@ -258,6 +394,9 @@ function Cat.Start()
     for i = 1, #UNIT_EVENTS do
         C.event(frame, UNIT_EVENTS[i])
     end
+    for i = 1, #UNIT_EVENTS_2 do
+        C.event(frame, UNIT_EVENTS_2[i])
+    end
     C.event(frame, FOCUS_EVENT)
     seed()
 end
@@ -285,6 +424,14 @@ local function writeTopic(r, topic, n)
             end
         end
     end
+    if topic.counterKeys then
+        for k = 1, #topic.counterKeys do
+            local v = n[topic.counterKeys[k]]
+            if v and v > 0 then
+                r:put(topic.counterKeys[k], v)
+            end
+        end
+    end
 end
 
 local function writeSamples(r, n)
@@ -304,6 +451,14 @@ local function writeEvents(r, n)
     r:put(FOCUS_KEY, n[FOCUS_KEY] or 0)
 end
 
+local function writeEvents2(r, n)
+    for i = 1, #UNIT_EVENTS_2 do
+        local keys = EVENT_KEYS[UNIT_EVENTS_2[i]]
+        r:put(keys.plate, n[keys.plate] or 0)
+        r:put(keys.other, n[keys.other] or 0)
+    end
+end
+
 local EMPTY = {}
 
 -- Registered in Checks.NotifyContext (ProbeContext.lua): one group per topic, so a failing one leaves the others.
@@ -315,6 +470,7 @@ function Checks.PlateCatalogue(r)
         r:group(TOPICS[i].id, writeTopic, TOPICS[i], n)
     end
     r:group("P-49", writeEvents, n)
+    r:group("P-56", writeEvents2, n)
 end
 
 -- Contexts whose block was stored by a run of this session (Probe.RunContext): only those may be flushed, a block of an earlier
@@ -335,7 +491,7 @@ end
 
 local function isCatalogueId(id)
     local number = type(id) == "string" and tonumber(string.match(id, "^P%-(%d%d)%.")) or nil
-    return number ~= nil and number >= 39 and number <= 49
+    return number ~= nil and number >= 39 and number <= 56
 end
 
 -- The counters keep growing after a context was probed; on logout and reload the block stored in this session gets the final
