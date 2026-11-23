@@ -108,10 +108,14 @@ function NP.DesignChoices(opts)
     return values
 end
 
--- Words for the problems of the book helpers that concern designs.
-function NP.DesignProblemText(key)
+-- Words for the problems of the book helpers that concern designs. For "name" the text that was refused tells which of the two it
+-- is: nothing left after cleaning (empty), or too long (the limit counts bytes).
+function NP.DesignProblemText(key, name)
     if key == "name" then
-        return L("Gib einen Namen mit höchstens 60 Zeichen ein.", "Enter a name of at most 60 characters.")
+        if type(name) == "string" and NP.StripName(name) == "" then
+            return L("Gib einen Namen ein.", "Enter a name.")
+        end
+        return L("Der Name ist zu lang.", "The name is too long.")
     elseif key == "full" then
         return L("Ein Profil hält höchstens 40 eigene Designs.", "A profile holds at most 40 own designs.")
     elseif key == "book" then
@@ -127,7 +131,7 @@ end
 -- engine for "broken"; only its first entry is told, in words, never what the text itself holds.
 local BROKEN = {
     range = L("ein Wert liegt außerhalb des erlaubten Bereichs", "a value is outside its allowed range"),
-    count = L("es gibt zu viele Teile oder doppelte Teile", "there are too many parts or a part twice"),
+    count = L("es gibt zu viele oder doppelte Teile", "there are too many or repeated parts"),
     id = L("ein Teil hat einen ungültigen oder doppelten Namen", "a part has an invalid or repeated name"),
     options = L("eine Einstellung eines Teils ist ungültig", "a setting of a part is invalid"),
     zone = L("ein Teil steht in einem unbekannten Bereich", "a part is in an unknown area"),
@@ -137,7 +141,7 @@ local BROKEN = {
     self = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
 }
 
-function NP.ImportProblemText(key, detail)
+function NP.ImportProblemText(key, detail, name)
     if key == "text" then
         return L("Das ist kein Design von ZENIAL UI.", "This is not a ZENIAL UI design.")
     elseif key == "profile" then
@@ -156,7 +160,7 @@ function NP.ImportProblemText(key, detail)
         end
         return L("Das Design ist beschädigt.", "The design is damaged.")
     end
-    return NP.DesignProblemText(key)
+    return NP.DesignProblemText(key, name)
 end
 
 -- A sentence for the pages: rules rest while a manual choice is set (and usable).
@@ -308,7 +312,7 @@ local function build(content)
             ok, key = quiet(NP.RenameDesign, S.source, name)
         end
         if not ok then
-            S.formText, S.formError = text, NP.DesignProblemText(key)
+            S.formText, S.formError = text, NP.DesignProblemText(key, text)
             refresh()
             return
         end
@@ -389,8 +393,34 @@ local function build(content)
         }
     end
 
-    -- the name field follows the pasted text until the player types a name of their own
+    -- a pending "Really replace?" does not survive a change of what would be replaced or with what
+    local function disarm()
+        local button = importBar.buttons[1]
+        if button then
+            Controls.Button.Cancel(button)
+        end
+    end
+
+    -- the name field follows the pasted text until the player types a name of their own. The length comes first: a text over the
+    -- limit is only said to be too large (nothing is read), and a text that did not change is not read again.
     importArea.onChange = function(text)
+        if text == S.pasted then
+            return
+        end
+        S.pasted = text
+        disarm()
+        if #text > NP.MAX_DESIGN_TEXT then
+            if not S.pasteLarge then
+                S.pasteLarge = true
+                S.importMessage = { NP.ImportProblemText("large"), "danger" }
+                refresh()
+            end
+            return
+        end
+        if S.pasteLarge then
+            S.pasteLarge, S.importMessage = false, nil
+            refresh()
+        end
         if not S.nameTyped then
             local design = NP.Trim(text) ~= "" and NP.ReadDesign(text) or nil
             nameEdit:SetText(design and design.name or "")
@@ -398,6 +428,7 @@ local function build(content)
     end
     nameEdit.onChange = function(text)
         S.nameTyped = NP.Trim(text) ~= ""
+        disarm()
     end
 
     local function doImport()
@@ -427,9 +458,9 @@ local function build(content)
             end
             importArea:SetText("")
             nameEdit:SetText("")
-            S.nameTyped, S.target = false, ""
+            S.nameTyped, S.target, S.pasted, S.pasteLarge = false, "", nil, false
         else
-            S.importMessage = { NP.ImportProblemText(result.key, result.detail), "danger" }
+            S.importMessage = { NP.ImportProblemText(result.key, result.detail, opts.name), "danger" }
         end
         refresh()
     end
@@ -438,7 +469,13 @@ local function build(content)
         if S.exportFor ~= id or S.exportBook ~= book then
             S.exportFor, S.exportBook = id, book
             local text, key = NP.ExportDesign(id)
-            S.exportText = text or NP.DesignProblemText(key)
+            if text then
+                S.exportText = text
+            elseif key == "large" then
+                S.exportText = L("Dieses Design lässt sich nicht als Text ausgeben.", "This design cannot be exported as text.")
+            else
+                S.exportText = NP.DesignProblemText(key)
+            end
         end
         return S.exportText
     end
@@ -585,7 +622,7 @@ local function build(content)
         local targets = { { "", L("Neues Design", "New design") } }
         local found = target == ""
         for i = 1, #own do
-            targets[#targets + 1] = { own[i].id, string.format(L("Ersetzt „%s“", "Replaces \"%s\""), own[i].name) }
+            targets[#targets + 1] = { own[i].id, string.format(L("Ersatz für „%s“", "Replacement for \"%s\""), own[i].name) }
             found = found or own[i].id == target
         end
         if not found then
@@ -595,6 +632,7 @@ local function build(content)
         targetRow:Set({ title = L("Importieren als", "Import as"),
             select = { values = targets, current = target, onPick = function(value)
                 S.target = value
+                disarm()
                 refresh()
             end } })
         flow:Row(targetRow.frame, Kit.ROW_H)
@@ -631,7 +669,7 @@ local function build(content)
         end)
     end
     page.onHide = function()
-        S.message, S.importMessage = nil, nil
+        S.message, S.importMessage, S.pasteLarge = nil, nil, false
     end
     page.items = {
         NP.SearchItem(L("Ohne passende Regel", "When no rule matches"), nil,

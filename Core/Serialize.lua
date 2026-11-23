@@ -228,6 +228,20 @@ parseValue = function(text, pos, depth, ctx, keyOnly)
     return nil, nil, ns.L("Unbekanntes Datenformat.", "Unknown data format.")
 end
 
+-- The text without the white space around it. Linear: a long run of white space inside the text is never scanned twice (a
+-- pattern anchored at the end tries every run from its start).
+local function trim(text)
+    local first = find(text, "%S")
+    if not first then
+        return ""
+    end
+    local last = #text
+    while find(text, "^%s", last) do
+        last = last - 1
+    end
+    return sub(text, first, last)
+end
+
 function Serialize.Decode(input)
     if type(input) ~= "string" then
         return failure("Keine Daten.", "No data.")
@@ -235,7 +249,7 @@ function Serialize.Decode(input)
     if #input > MAX_INPUT then
         return failure("Die Eingabe ist zu groß.", "The input is too large.")
     end
-    input = input:gsub("^%s+", ""):gsub("%s+$", "")
+    input = trim(input)
     if sub(input, 1, #PREFIX) ~= PREFIX then
         return failure("Das ist kein ZENIAL-UI-Profil.", "This is not a ZENIAL UI profile.")
     end

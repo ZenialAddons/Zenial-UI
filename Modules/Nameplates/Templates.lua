@@ -20,7 +20,6 @@ NP.Templates = T
 
 local BOOK = "modules.nameplates.designBook"
 local MAX_DESIGNS = 40
-local MAX_NAME = 60
 
 -- Sizes the legacy design uses (Legacy.lua) -----------------------------------------------------------------------------------
 
@@ -380,10 +379,10 @@ function T.Duplicate(id, name)
     end
     local label = template.name
     if name ~= nil then
-        if type(name) ~= "string" or not name:find("%S") or #name > MAX_NAME then
+        label = NP.CleanName(name)
+        if not label then
             return nil, "name"
         end
-        label = name
     end
     local book = NP.Book()
     local version = book.schemaVersion

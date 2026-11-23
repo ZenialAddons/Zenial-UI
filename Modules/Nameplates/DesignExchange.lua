@@ -13,13 +13,90 @@ local huge = math.huge
 --   NP.ExportDesign(id)             the text of a template or an own design                                     -> text | nil, problem
 --   NP.ImportDesign(text, opts)     ReadDesign, then PutDesign
 -- Problems: text (not a ZENIAL UI design), profile (a profile export), newer (made by a newer version), invalid (not a usable
--- design), large (the validator had to cut it), broken (does not compile; detail = the error list of the layout engine), kind (uses
--- a part this version does not know; detail = the same list), full (40 own designs), name, design (unknown id, template as target),
--- book (the book is of a newer version), write (DB.Set refused).
+-- design), large (the validator had to cut it; for ExportDesign: the stored design does not fit the text container), broken (does
+-- not compile; detail = the error list of the layout engine), kind (uses a part this version does not know; detail = the same
+-- list), full (40 own designs), name, design (unknown id, template as target), book (the book is of a newer version), write
+-- (DB.Set refused).
+-- Reading keeps only the fields below and drops everything else silently (normalisation, not a refusal): the names of a design
+-- are cleaned (NP.StripName), what a design text may carry is listed in NP.DesignFields.
 
 local VERSION = 1
 local MAX_TEXT = 256 * 1024 -- the container limit of Core/Serialize; a longer text is "large" without being decoded
+NP.MAX_DESIGN_TEXT = MAX_TEXT
 local NEUTRAL = "imported" -- the id a design has while it is only read: valid in the stored form, no dot, never a stored design
+
+-- The ONE list of what a design holds, field by field: exactly what the layout engine reads (WidgetLayout.lua, Compile and
+-- compileInst; a test fails when the engine reads a field that is not listed here). The design book keeps unknown fields of a
+-- design, a design text must not bring any in.
+local FIELDS = {
+    design = { "id", "name", "revision", "schemaVersion", "zones", "widgets" },
+    zones = { "above", "below", "left", "right" },
+    zone = { "start" },
+    widget = { "id", "kind", "enabled", "visible", "width", "height", "layer", "priority", "placement", "point", "relativePoint",
+        "relativeTo", "x", "y", "bounds", "reserve", "options" },
+    placement = { "mode", "zone", "gap", "offset", "align" },
+    bounds = { "hit", "stack", "visual" },
+    reserve = { "hit", "stack", "visual" },
+    side = { "l", "r", "t", "b" },
+}
+NP.DesignFields = FIELDS
+
+-- A new table with the listed fields of `source` (a field that is nil stays nil).
+local function keep(source, list)
+    local out = {}
+    for i = 1, #list do
+        local value = source[list[i]]
+        if value ~= nil then
+            out[list[i]] = value
+        end
+    end
+    return out
+end
+
+-- The design reduced to the known fields. A value that is no table where the engine expects one is kept as it is (the engine
+-- refuses it); the keys of the widget list are kept as they are (a hole or a stray key is the validator's to refuse).
+local function known(design)
+    local out = keep(design, FIELDS.design)
+    if type(out.name) == "string" then
+        out.name = NP.StripName(out.name)
+        if out.name == "" then
+            out.name = nil
+        end
+    end
+    if type(out.zones) == "table" then
+        local zones = {}
+        for _, name in ipairs(FIELDS.zones) do
+            local zone = out.zones[name]
+            zones[name] = type(zone) == "table" and keep(zone, FIELDS.zone) or zone
+        end
+        out.zones = zones
+    end
+    if type(out.widgets) == "table" then
+        local list = {}
+        for key, inst in pairs(out.widgets) do
+            if type(inst) == "table" then
+                local widget = keep(inst, FIELDS.widget)
+                for _, name in ipairs({ "placement", "bounds" }) do
+                    if type(widget[name]) == "table" then
+                        widget[name] = keep(widget[name], FIELDS[name])
+                    end
+                end
+                if type(widget.reserve) == "table" then
+                    local reserve = {}
+                    for _, box in ipairs(FIELDS.reserve) do
+                        local sides = widget.reserve[box]
+                        reserve[box] = type(sides) == "table" and keep(sides, FIELDS.side) or sides
+                    end
+                    widget.reserve = reserve
+                end
+                inst = widget
+            end
+            list[key] = inst
+        end
+        out.widgets = list
+    end
+    return out
+end
 
 local function shallow(t)
     local out = {}
@@ -100,12 +177,12 @@ local function read(text)
     else
         return nil, "text"
     end
-    local given = data.design
+    local given = known(data.design)
     local reduced, problem = reduceDesign(given)
     if not reduced then
         return nil, problem
     end
-    if type(given.name) ~= "string" or NP.Trim(given.name) == "" then
+    if type(given.name) ~= "string" then
         reduced.name = ns.L("Importiertes Design", "Imported design")
     end
     reduced.revision = 1
@@ -156,7 +233,7 @@ function NP.PutDesign(design, opts)
     elseif old then
         label = old.name
     else
-        label = NP.FitName(type(design.name) == "string" and design.name or "", "")
+        label = NP.FitName(NP.StripName(design.name), "")
         if label == "" then
             label = ns.L("Neues Design", "New design")
         end
@@ -177,10 +254,6 @@ function NP.PutDesign(design, opts)
     local id = old and replace or NP.FreshDesignId(nb)
     copy.id, copy.name = id, label
     copy.revision = old and (type(old.revision) == "number" and old.revision or 1) + 1 or 1
-    if type(copy.schemaVersion) ~= "number" or copy.schemaVersion ~= copy.schemaVersion or copy.schemaVersion == huge
-        or copy.schemaVersion == -huge then
-        copy.schemaVersion = 1
-    end
     -- what the book would cut or drop is refused instead of stored shortened
     local _, why = reduceDesign(copy)
     if why then
@@ -209,8 +282,10 @@ function NP.ExportDesign(id)
         return nil, "design"
     end
     local ok, text = pcall(ns.Serialize.Encode, { zuiDesign = VERSION, design = design })
-    if not ok or type(text) ~= "string" then
+    if not ok then
         return nil, "text"
+    elseif type(text) ~= "string" then
+        return nil, "large" -- the container refused it: too many values, too deep or too long
     end
     return text
 end

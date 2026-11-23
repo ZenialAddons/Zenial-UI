@@ -410,7 +410,7 @@ end
 -- change (the other designs, the rules, the fallback and the manual override); nothing is written when a check fails.
 --   NP.SetFallback(id)            id: legacy, a stored design or a template            "design"
 --   NP.SetOverride(id | nil)      the same ids; nil switches the manual override off  "design"
---   NP.RenameDesign(id, name)     an own design; the name is trimmed                  "design", "name"
+--   NP.RenameDesign(id, name)     an own design; the name is cleaned (NP.CleanName)                  "design", "name"
 --   NP.CopyDesign(id, name)       an own design, as a new one with a fresh id; name nil = "<name> copy" -> newID  "design", "name", "full"
 --   NP.DeleteDesign(id)           an own design; a fallback or override on it goes back to legacy / off; rules stay as they are  "design"
 --   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, no id more often than before, at most 64)
@@ -432,9 +432,21 @@ end
 
 NP.DeepCopy = deepCopy
 
--- Text without the white space around it (a non-string is nothing).
+-- Text without the white space around it (a non-string is nothing). Linear for every text: no pattern that backtracks (a long run
+-- of white space inside a pasted text must not cost more than its length), see the test of the design exchange.
 function NP.Trim(text)
-    return type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    if type(text) ~= "string" then
+        return ""
+    end
+    local first = text:find("%S")
+    if not first then
+        return ""
+    end
+    local last = #text
+    while text:find("^%s", last) do
+        last = last - 1
+    end
+    return text:sub(first, last)
 end
 
 -- A copy of a list (its entries are shared): what a write changes while the stored list stays as it is.
@@ -580,17 +592,26 @@ function NP.SetOverride(id)
     return commit(nb)
 end
 
+-- A design name without what would garble a list or a message: control characters (a new line, a tab) and every "|" (which starts
+-- a colour or texture escape of the game) are dropped, then the white space around it.
+function NP.StripName(name)
+    if type(name) ~= "string" then
+        return ""
+    end
+    return NP.Trim((name:gsub("[%z\1-\31\127|]", "")))
+end
+
 local function trimmed(name)
     if type(name) ~= "string" then
         return nil
     end
-    name = NP.Trim(name)
+    name = NP.StripName(name)
     if name == "" or #name > MAX_NAME then
         return nil
     end
     return name
 end
-NP.CleanName = trimmed -- a name for a design: trimmed, 1 to 60 characters, or nil
+NP.CleanName = trimmed -- a name for a design: without control characters and "|", trimmed, 1 to 60 bytes, or nil
 
 local function stored(nb, id)
     return type(id) == "string" and nb.designs[id] or nil
