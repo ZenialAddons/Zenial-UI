@@ -323,6 +323,7 @@ local function isTarget(P)
     end
     return flag
 end
+NP.IsTarget = isTarget -- (the effect kinds, Widgets/Effects.lua, ask the same question)
 
 -- Plain flag: ordinary branching. Secret flag: only the boolean-driven setters see it. Without them the highlight
 -- stays off and the plate is not dimmed.

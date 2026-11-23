@@ -467,6 +467,12 @@ end
 local listening, needed = {}, {}
 M.listening = listening
 
+-- The hover pass (below) also serves the mouse-pointer effect kind: its event is not registered through the global events but by
+-- syncHover, which listens while the setting is on or a cached plan of this version holds a kind that asks for the pointer.
+local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
+local hoverWanted = false
+local syncHover
+
 local function onGlobal(event)
     for _, P in pairs(active) do
         local dispatch = P.dispatch
@@ -480,7 +486,7 @@ end
 local function syncGlobals()
     NP.PlanEvents(needed)
     for event in pairs(needed) do
-        if not listening[event] and E.On(event, onGlobal, M.id) then
+        if event ~= HOVER_EVENT and not listening[event] and E.On(event, onGlobal, M.id) then
             listening[event] = true
         end
     end
@@ -488,6 +494,13 @@ local function syncGlobals()
         if not needed[event] then
             E.Off(event, onGlobal)
             listening[event] = nil
+        end
+    end
+    local wanted = needed[HOVER_EVENT] == true
+    if wanted ~= hoverWanted then
+        hoverWanted = wanted
+        if M.running then
+            syncHover()
         end
     end
 end
@@ -553,8 +566,6 @@ end
 
 -- Hover highlight: the plate under the mouse pointer gets a light outline. The event comes when the pointer moves to another
 -- unit; nothing tells when it leaves for the open world, so a check runs every 0.2 s, only while a plate is highlighted.
-local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
-
 local hoverRunning = false
 
 local function hoverPass()
@@ -563,6 +574,10 @@ local function hoverPass()
         if NP.UpdateHover(P) then
             any = true
         end
+    end
+    -- the mouse-pointer effects of the plans (Widgets/Effects.lua) are followed by the same pass
+    if NP.HoverEffects() then
+        any = true
     end
     if any and not hoverRunning then
         hoverRunning = true
@@ -577,9 +592,9 @@ local function onMouseover()
     hoverPass()
 end
 
--- The event is only listened to while the setting is on.
-local function syncHover()
-    if M.db.hoverHighlight == true then
+-- The event is only listened to while the setting is on or a cached plan holds a kind that follows the pointer.
+function syncHover()
+    if M.db.hoverHighlight == true or hoverWanted then
         E.On(HOVER_EVENT, onMouseover, M.id)
     else
         E.Off(HOVER_EVENT, onMouseover)
