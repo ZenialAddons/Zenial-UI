@@ -226,6 +226,8 @@ Widgets.Register("auras", {
     -- the display follows the options of the instance (a stored design) or the settings of the plate (legacy); nil when it
     -- cannot be created
     Acquire = function(P, inst, env)
+        -- what the plate had before: when the sync raises, the plate keeps the options of the plan it still shows
+        local wasOn, wasOpts, wasInst, wasSize = P.aurasOn, P.auraOpts, P.ccInst, P.ccSize
         P.aurasOn = false
         P.auraOpts = inst.options
         P.ccInst = P.hostile and crowdInstance(env.plan) or nil
@@ -239,7 +241,11 @@ Widgets.Register("auras", {
             return nil
         end
         P.aurasOn = true
-        NP.SyncAuras(P)
+        local ok, err = pcall(NP.SyncAuras, P)
+        if not ok then
+            P.aurasOn, P.auraOpts, P.ccInst, P.ccSize = wasOn, wasOpts, wasInst, wasSize
+            error(err, 0)
+        end
         return d
     end,
     -- the rows take the height their display needs (both rows, the largest case)

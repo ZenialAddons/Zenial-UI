@@ -53,7 +53,8 @@ local function validList(value)
     if type(value) ~= "table" then
         return false
     end
-    local n = 0
+    -- the keys are distinct positive integers, so they are exactly 1..n when none is larger than the count n (no use of #)
+    local n, top = 0, 0
     for key, id in pairs(value) do
         n = n + 1
         if n > LIST_MAX or type(key) ~= "number" or key < 1 or key % 1 ~= 0 or key > LIST_MAX then
@@ -62,8 +63,11 @@ local function validList(value)
         if type(id) ~= "number" or id ~= id or id < 1 or id % 1 ~= 0 or id > LIST_ID_MAX then
             return false
         end
+        if key > top then
+            top = key
+        end
     end
-    return n == #value
+    return top == n
 end
 
 local function inValues(def, value)
