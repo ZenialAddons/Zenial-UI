@@ -10,6 +10,7 @@ local Perf = ns.Perf
 
 local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
 local type = type
+local EMPTY = {}
 
 -- growth -> the corner the display is anchored at, then the sign of the horizontal and the vertical offsets
 local GROWTH = {
@@ -121,6 +122,20 @@ function Auras.KindLimit(kind)
     return type(limit) == "number" and limit or 8
 end
 
+-- spec.lists = { allow, block, highlight } (arrays of spell ids) -> sets keyed by spell id, built once per normalise. They
+-- apply on the own icon path only (Display.lua); the client container filters by itself and never reads them.
+local function idSet(list)
+    local set
+    for i = 1, type(list) == "table" and min(#list, 64) or 0 do
+        local id = list[i]
+        if type(id) == "number" and id >= 1 and id % 1 == 0 then
+            set = set or {}
+            set[id] = true
+        end
+    end
+    return set
+end
+
 -- spec -> a normalized copy: numbers clamped, growth known, groups complete with the effective maximum
 -- min(group max, perf knob). The group tables of `into` are reused when it is given.
 function Auras.Normalize(spec, into)
@@ -147,6 +162,9 @@ function Auras.Normalize(spec, into)
     out.enchants = spec.enchants == true
     out.engine = spec.engine
     out.timeBelow = out.showTime and spec.timeBelow == true
+    local given = type(spec.lists) == "table" and spec.lists or EMPTY
+    local allow, block, highlight = idSet(given.allow), idSet(given.block), idSet(given.highlight)
+    out.lists = (allow or block or highlight) and { allow = allow, block = block, highlight = highlight } or nil
     local limit = Auras.KindLimit(out.kind)
     local groups = out.groups or {}
     out.groups = groups

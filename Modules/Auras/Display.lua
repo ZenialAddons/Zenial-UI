@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, Auras = ns.C, ns.E, ns.Auras
+local C, D, E, Auras = ns.C, ns.D, ns.E, ns.Auras
 
 local type = type
 local UnitExists = UnitExists
@@ -19,6 +19,8 @@ Auras.Display = Display
 local READ = Auras.KEYS.READ
 local A = Auras.Container
 local EVENTS = { "UNIT_AURA" }
+-- how many auras the client is asked for per group when the spec has lists (a blocked aura leaves no hole)
+local LIST_ASK = 40
 local seq = 0
 -- Every display ever attached (weak): a setting that all displays share restyles them without their owners knowing.
 local everyDisplay = setmetatable({}, { __mode = "k" })
@@ -80,6 +82,43 @@ end
 
 -- Path B update ------------------------------------------------------------------------------------------------------------------
 
+-- Lists of the spec (spec.lists, built by Normalize; this path outside the restriction only). A spell id that is missing or
+-- secret is never a hit: the aura shows as the native filter returned it, unhighlighted. false = hidden, 2 = highlighted.
+local function listMark(lists, aura)
+    local id = aura.spellId
+    if type(id) ~= "number" or C.secret(id) then
+        return true
+    end
+    if (lists.block and lists.block[id]) or (lists.allow and not lists.allow[id]) then
+        return false
+    end
+    return lists.highlight and lists.highlight[id] and 2 or true
+end
+
+-- Drops the hidden auras from the result in place (no allocation); returns how many are left, at most `limit`.
+local function keepListed(lists, auras, n, limit)
+    local kept = 0
+    for i = 1, n do
+        if kept < limit and listMark(lists, auras[i]) then
+            kept = kept + 1
+            auras[kept] = auras[i]
+        end
+    end
+    return kept
+end
+
+-- The border of a highlighted icon is the accent colour; the others keep what FillIcon gave them.
+local function markListed(spec, icons, auras, n)
+    for i = 1, n do
+        if listMark(spec.lists, auras[i]) == 2 then
+            icons[i].dispel:SetVertexColor(D.color("accent"))
+            icons[i].dispel:SetAlpha(1)
+        elseif not spec.dispelBorder then
+            icons[i].dispel:SetAlpha(0)
+        end
+    end
+end
+
 local function fillGroups(d)
     local spec, unit = d.spec, d.unit
     local GetUnitAuras = C_UnitAuras.GetUnitAuras
@@ -91,16 +130,21 @@ local function fillGroups(d)
         -- show everything its filter string lets through, so on this path it shows nothing
         local limit, n = group.candidate ~= nil and 0 or group.max, 0
         if limit > 0 then
+            local lists = spec.lists
+            local ask = lists and LIST_ASK or limit
             local auras
             if group.sortRule ~= nil then
-                auras = GetUnitAuras(unit, group.filter, limit, group.sortRule, group.sortDir)
+                auras = GetUnitAuras(unit, group.filter, ask, group.sortRule, group.sortDir)
             else
-                auras = GetUnitAuras(unit, group.filter, limit)
+                auras = GetUnitAuras(unit, group.filter, ask)
             end
             if auras then
                 n = #auras
-                if n > limit then
-                    n = limit
+                if n > ask then
+                    n = ask
+                end
+                if lists then
+                    n = keepListed(lists, auras, n, limit)
                 end
             end
             local icons = group.icons
@@ -111,6 +155,9 @@ local function fillGroups(d)
                     icon.zuiOn = true
                     icon:Show()
                 end
+            end
+            if lists and n > 0 then
+                markListed(spec, icons, auras, n)
             end
         end
         trim(group, n)

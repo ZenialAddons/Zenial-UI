@@ -22,19 +22,48 @@ NP.Widgets = Widgets
 
 local specs = {}
 
-local OPTION_TYPES = { boolean = true, number = true, string = true, color = true }
+local OPTION_TYPES = { boolean = true, number = true, string = true, color = true, list = true }
+
+-- A list option: an array of positive integers (spell ids) without holes, at most LIST_MAX entries.
+local LIST_MAX = 64
+local LIST_ID_MAX = 2 ^ 53
 
 local function finite(v)
     return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
--- Only a colour is a table value (an array of 3 or 4 numbers, as everywhere in the addon), so only its entries are copied: a
--- table that points back to itself cannot loop.
-local function copy(v)
+-- A colour (an array of 3 or 4 numbers, as everywhere in the addon) or a list (an array of integers) is a table value, so only
+-- its entries are copied: a table that points back to itself cannot loop. A stored table is never shared with an instance.
+local function copy(v, def)
     if type(v) ~= "table" then
         return v
     end
+    if def and def.type == "list" then
+        local out = {}
+        for i = 1, #v do
+            out[i] = v[i]
+        end
+        return out
+    end
     return { v[1], v[2], v[3], v[4] }
+end
+
+-- Plain array of positive integers: the keys are exactly 1..n (no hole, no string or fractional key, no nested table).
+local function validList(value)
+    if type(value) ~= "table" then
+        return false
+    end
+    local n = 0
+    for key, id in pairs(value) do
+        n = n + 1
+        if n > LIST_MAX or type(key) ~= "number" or key < 1 or key % 1 ~= 0 or key > LIST_MAX then
+            return false
+        end
+        if type(id) ~= "number" or id ~= id or id < 1 or id % 1 ~= 0 or id > LIST_ID_MAX then
+            return false
+        end
+    end
+    return n == #value
 end
 
 local function inValues(def, value)
@@ -71,6 +100,8 @@ local function valid(def, value)
             end
         end
         return true
+    elseif kind == "list" then
+        return validList(value)
     end
     return false
 end
@@ -169,7 +200,9 @@ function Widgets.Normalize(kind, options)
     for key, def in pairs(spec.schema or {}) do
         local value = given[key]
         if value ~= nil and valid(def, value) then
-            out[key] = copy(value)
+            out[key] = copy(value, def)
+        elseif def.type == "list" then
+            out[key] = copy(def.default or {}, def)
         else
             out[key] = copy(def.default)
         end

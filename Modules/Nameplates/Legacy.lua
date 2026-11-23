@@ -268,7 +268,8 @@ function NP.LegacyDesign(view)
         priority = castPos == "above" and 10 or 0, placement = zone(castPos, castPos == "above" and px(2) or px(3)),
         bounds = { stack = "y", visual = "y" }, options = { legacy = true, target = castTargetOn, large = cb.large == true } })
     add({ id = "auras", kind = "auras", enabled = aurasOn, width = w, priority = 20,
-        placement = zone(auraPos, auraPos == "above" and 0 or px(2)), bounds = { stack = "y", visual = "y" } })
+        placement = zone(auraPos, auraPos == "above" and 0 or px(2)), bounds = { stack = "y", visual = "y" },
+        options = { legacy = true } })
 
     -- crowd control icon: above the bar it stacks with the rows, on the sides it is centred on the name and the bar
     if hostile and db.pvpAuras == true then

@@ -314,6 +314,7 @@ NP.castCfg = { width = 120, height = 10, icon = "left", showName = true, showTim
 -- what the client itself flags for plates.
 local BUFFS_PURGE, BUFFS_STEAL, BUFFS_IMPORTANT = 2, 1, 2
 local FALLBACK_MAX = 2
+NP.AURA_LIMITS = { fallback = FALLBACK_MAX } -- the generic spec of Widgets/Auras.lua shares the room rule of the second own group
 
 local function debuffMode(db)
     local mode = db.auras.debuffs
@@ -338,6 +339,10 @@ end
 NP.CrowdPlace = crowdPlace
 
 function NP.AuraSpec(P)
+    local opts = P.auraOpts
+    if opts and not opts.legacy then
+        return NP.GenericAuraSpec(P, opts) -- a stored design: the options of the instance (Widgets/Auras.lua)
+    end
     local db = NP.M.db
     local a = db.auras
     local detail = P.detail or k.plateDetail
@@ -400,6 +405,10 @@ local function mix(sig, value, range)
 end
 
 local function auraSignature(P)
+    local opts = P.auraOpts
+    if opts and not opts.legacy then
+        return NP.GenericAuraSignature(P, opts)
+    end
     local db = NP.M.db
     local a = db.auras
     local mode = debuffMode(db)
@@ -514,6 +523,7 @@ local function acquire(P, plan, metrics)
     local widgets = plan.widgets
     local detail = P.detail
     local cast, auras = false, false
+    metrics.plan = plan -- the aura display asks it whether the design holds a crowd control icon
     for id in pairs(off) do
         off[id] = nil
     end
