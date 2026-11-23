@@ -605,6 +605,17 @@ function NP.Style(P)
             -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
             P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
             if styledForView(P) then
+                -- what only the first pass's plan holds goes off again (as after any style), then the old plan is switched back on
+                local had = {}
+                for _, inst in ipairs(P.plan.widgets) do
+                    had[inst.kind] = true
+                end
+                for _, inst in ipairs(plan.widgets) do
+                    local spec = NP.Widgets.Get(inst.kind)
+                    if not had[inst.kind] and spec.Release then
+                        spec.Release(P, inst)
+                    end
+                end
                 acquire(P, P.plan, metrics)
             end
             return noPlan(P, secondKinds)

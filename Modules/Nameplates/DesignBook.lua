@@ -259,6 +259,9 @@ end
 
 -- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the view uses legacy. Name-only
 -- plates and the example plate of the settings page always use legacy; so does a book of a newer version.
+-- NP.designProblem describes the book of the active profile, not the last view: a bar-view resolution sets it when a named design
+-- does not compile and clears it when the named design is usable or the book names none; name-only and example plates return
+-- before and leave it as it is, so a profile switch or a book write is re-evaluated by the next bar plate that is styled.
 function NP.ResolveStored(view)
     if view.mode ~= "bar" or view.preview then
         return nil, "legacy"
