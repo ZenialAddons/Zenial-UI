@@ -597,11 +597,13 @@ end
 local function onScale()
     NP.version = NP.version + 1
     for _, P in pairs(active) do
+        NP.UnbindWidgets(P)
         NP.Style(P)
         NP.ApplyHit(P, true)
         if NP.AnchorRestyled then
             NP.AnchorRestyled(P)
         end
+        NP.BindWidgets(P)
     end
 end
 
@@ -683,6 +685,8 @@ local function restyleAll()
 end
 
 function NP.KindTripped()
+    -- a plate that is detached and reused within this frame must not acquire the kind again: the new version drops it at once
+    NP.version = NP.version + 1
     E.NextFrame("zui_plates_kind", restyleAll)
 end
 

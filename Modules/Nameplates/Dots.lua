@@ -147,11 +147,13 @@ function NP.DotRestyle()
     if M and (NP.DotNumberPlace() or false) ~= NP.dotSig then
         NP.version = NP.version + 1
         for _, P in pairs(M.bound) do
+            NP.UnbindWidgets(P)
             NP.Style(P)
             NP.ApplyHit(P, true)
             if NP.AnchorRestyled then
                 NP.AnchorRestyled(P)
             end
+            NP.BindWidgets(P)
         end
     end
     NP.DotAll()
