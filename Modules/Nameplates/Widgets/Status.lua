@@ -43,8 +43,9 @@ define("guildName", {
     end,
     update = function(P, el)
         local text, unit = el.text, P.unit
-        local info, isPlayer = GetGuildInfo, UnitIsPlayer
-        if type(info) ~= "function" or type(isPlayer) ~= "function" or not yes(isPlayer(unit)) then
+        -- (P.isPlayer: set once at Bind from a plain answer of UnitIsPlayer, false for a secret one)
+        local info = GetGuildInfo
+        if type(info) ~= "function" or not P.isPlayer then
             text:SetText("")
             return
         end
@@ -109,7 +110,8 @@ local function readQuest(P, el)
         local line = lines[i]
         if not secret(line) and type(line) == "table" then
             local kind, done = line.type, line.completed
-            if not secret(kind) and kind == objective and not secret(done) and not done and type(line.leftText) == "string" then
+            -- only a PLAINLY false flag counts as unfinished: nil, secret or anything else is not shown
+            if not secret(kind) and kind == objective and not secret(done) and done == false and type(line.leftText) == "string" then
                 text:SetText(line.leftText)
                 return
             end
@@ -281,13 +283,14 @@ define("roleIcon", {
         return el
     end,
     style = function(P, el)
+        -- hidden directly: drawRole would return early for a cached nil while the icon of a former role is still shown
         el.zRole = nil
-        drawRole(el, nil)
+        el.icon:Hide()
     end,
     update = function(P, el)
         local unit = P.unit
-        local roles, isPlayer = UnitGroupRolesAssigned, UnitIsPlayer
-        if type(roles) ~= "function" or type(isPlayer) ~= "function" or not yes(isPlayer(unit)) then
+        local roles = UnitGroupRolesAssigned
+        if type(roles) ~= "function" or not P.isPlayer then
             drawRole(el, nil)
             return
         end
