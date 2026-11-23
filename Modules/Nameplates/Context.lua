@@ -120,16 +120,21 @@ local function instanceNow()
     return C.guard(KEY.instance, rawInstance)
 end
 
+-- instance == world AND the player's PvP flag, three-valued: false as soon as one part is plainly false (a plainly non-world instance
+-- needs no flag), else unknown when a part is unknown, else true.
 local function rawWorldPvp()
     local kind = instanceNow()
     if kind ~= nil and kind ~= "world" then
-        return false -- plainly not the open world: the flag does not matter
+        return false
     end
     local flag = plainBool(UnitIsPVP("player"))
+    if flag == false then
+        return false
+    end
     if kind == nil or flag == nil then
         return nil
     end
-    return flag
+    return true
 end
 
 local GLOBAL_READ = { instance = rawInstance, group = rawGroup, role = rawRole, worldPvp = rawWorldPvp }
@@ -160,13 +165,15 @@ local function rawClassification(P)
         return "rare"
     elseif kind == "rare" or kind == "boss" then
         return kind
+    elseif kind == "elite" then
+        -- an elite of level "??" is a boss; a secret or missing level never makes one (a non-elite unit keeps its own class)
+        local level = UnitLevel(unit)
+        if not secret(level) and level == -1 then
+            return "boss"
+        end
+        return "elite"
     end
-    -- a boss-level unit (level "??") is a boss whatever the client calls it, unless it is a rare
-    local level = UnitLevel(unit)
-    if not secret(level) and level == -1 then
-        return "boss"
-    end
-    return kind or "normal"
+    return "normal"
 end
 
 local function rawQuest(P)
@@ -210,10 +217,11 @@ local needsVersion, needsBook
 local gKey = 0
 local picks = {}   -- context key -> design id | false (no rule matched / the profile-wide design is the same), per revision of the book
 local scratch = {} -- the context handed to the resolver on a cache miss
-local COMBAT_EVENTS = { "UNIT_FLAGS" }
+local COMBAT_EVENTS, LEVEL_EVENTS, BOTH_EVENTS = { "UNIT_FLAGS" }, { "UNIT_LEVEL" }, { "UNIT_FLAGS", "UNIT_LEVEL" }
 local unitEvents
 
 local origClassification = HANDLER.UNIT_CLASSIFICATION_CHANGED
+local origLevel = HANDLER.UNIT_LEVEL
 
 local function keyOfGlobal()
     local key = 0
@@ -265,25 +273,78 @@ local function pickOf(P, key)
     return cached or nil
 end
 
-local hoverPass, questPass, flagsHandler, classificationHandler
+local hoverPass, questPass, flagsHandler, classificationHandler, levelHandler
 
 local function applyHooks()
     HANDLER.UNIT_CLASSIFICATION_CHANGED = needs.classification and classificationHandler or origClassification
+    HANDLER.UNIT_LEVEL = needs.classification and levelHandler or origLevel
     HANDLER.UNIT_FLAGS = needs.combat and flagsHandler or nil
     CTX.hover = needs.mouseover and hoverPass or nil
     CTX.quest = needs.quest and questPass or nil
-    unitEvents = needs.combat and COMBAT_EVENTS or nil
+    if needs.combat and needs.classification then
+        unitEvents = BOTH_EVENTS
+    elseif needs.combat then
+        unitEvents = COMBAT_EVENTS
+    elseif needs.classification then
+        unitEvents = LEVEL_EVENTS -- (the level decides whether an elite is a boss)
+    else
+        unitEvents = nil
+    end
+end
+
+-- a usable manual override decides every plate: the rules can never pick, so nothing is needed
+local function overrideUsable(book)
+    local manual = book.manualOverride
+    return type(manual) == "string" and NP.DesignUsable(book, manual)
+end
+
+-- All unit dimensions of a plate, read afresh (the needed ones; the others are cleared).
+local function rereadUnit(P)
+    local ctx = P.ctx
+    for i = 1, #UNIT do
+        local dim = UNIT[i]
+        if needs[dim] then
+            ctx[dim] = read(dim, P)
+        else
+            ctx[dim] = nil
+        end
+    end
+end
+
+-- Context, key and design of one plate from scratch (no freshness check: the callers did it). A plate that does not take part (the
+-- context is off, a name plate, an example plate) has no key and no design.
+local function build(P)
+    local ctx = P.ctx
+    if not needsOn or P.mode ~= "bar" or P.preview then
+        if ctx then
+            for i = 1, #UNIT do
+                ctx[UNIT[i]] = nil
+            end
+        end
+        P.ctxKey, P.designId = nil, nil
+        return
+    end
+    if not ctx then
+        ctx = {}
+        P.ctx = ctx
+    end
+    rereadUnit(P)
+    local key = gKey * UNIT_SPAN + unitKey(ctx)
+    P.ctxKey = key
+    P.designId = pickOf(P, key)
 end
 
 local function recompute()
     needsVersion, needsBook = NP.version, NP.Book()
-    local set = Rules.Dimensions(needsBook)
     for dim in pairs(needs) do
         needs[dim] = nil
     end
-    for dim in pairs(set) do
-        if CODE[dim] then
-            needs[dim] = true
+    if not overrideUsable(needsBook) then
+        local set = Rules.Dimensions(needsBook)
+        for dim in pairs(set) do
+            if CODE[dim] then
+                needs[dim] = true
+            end
         end
     end
     needsOn = next(needs) ~= nil
@@ -300,6 +361,16 @@ local function recompute()
         picks[key] = nil
     end
     applyHooks()
+    -- the global part of every key changed with the global values: the plates are keyed and picked again in the same step (their
+    -- restyle is the job of whatever moved the version: the settings pass, the scale pass)
+    local bound = activePlates()
+    if bound then
+        for _, P in pairs(bound) do
+            if P.ctxKey ~= nil or (needsOn and P.bound == true) then
+                build(P)
+            end
+        end
+    end
 end
 
 local function fresh()
@@ -333,35 +404,10 @@ function CTX.Pick(P)
     return pickOf(P, gKey * UNIT_SPAN + unitKey(P.ctx))
 end
 
--- All unit dimensions of a bar plate, read afresh. Nothing of the last unit of the frame survives. A plate that does not take part
--- (the context is off, a name plate, an example plate) has no key and no design.
+-- All unit dimensions of a bar plate, read afresh. Nothing of the last unit of the frame survives.
 function CTX.Rebuild(P)
-    local ctx = P.ctx
     fresh()
-    if not needsOn or P.mode ~= "bar" or P.preview then
-        if ctx then
-            for i = 1, #UNIT do
-                ctx[UNIT[i]] = nil
-            end
-        end
-        P.ctxKey, P.designId = nil, nil
-        return
-    end
-    if not ctx then
-        ctx = {}
-        P.ctx = ctx
-    end
-    for i = 1, #UNIT do
-        local dim = UNIT[i]
-        if needs[dim] then
-            ctx[dim] = read(dim, P)
-        else
-            ctx[dim] = nil
-        end
-    end
-    local key = gKey * UNIT_SPAN + unitKey(ctx)
-    P.ctxKey = key
-    P.designId = pickOf(P, key)
+    build(P)
 end
 
 local function restyle(P)
@@ -444,6 +490,13 @@ function classificationHandler(P)
     touch(P, "classification")
 end
 
+function levelHandler(P)
+    if origLevel then
+        origLevel(P)
+    end
+    touch(P, "classification")
+end
+
 function flagsHandler(P)
     touch(P, "combat")
 end
@@ -504,14 +557,13 @@ local function rebuildGlobal(dims)
     end
 end
 
-local ALL_GLOBAL = GLOBAL
 local WORLD_DIMS = { "instance", "worldPvp" }
 local GROUP_DIMS = { "group" }
 local ROLE_DIMS = { "role" }
 local PVP_DIMS = { "worldPvp" }
 
 local function onEntering()
-    rebuildGlobal(ALL_GLOBAL)
+    rebuildGlobal(WORLD_DIMS)
 end
 local function onZone()
     rebuildGlobal(WORLD_DIMS)
@@ -528,6 +580,32 @@ local function onFlags(_, unit)
     end
     rebuildGlobal(PVP_DIMS)
 end
+-- The restriction state changed (an encounter, a challenge mode, the combat): nothing read before may stand. One pass reads the needed
+-- global dimensions and every needed unit dimension of every bound bar plate again; an unchanged key is nothing, a changed design
+-- restyles that plate. No allocation.
+local function onRestriction()
+    fresh()
+    if not needsOn then
+        return
+    end
+    for i = 1, #GLOBAL do
+        local dim = GLOBAL[i]
+        if needs[dim] then
+            G[dim] = read(dim)
+        end
+    end
+    keyOfGlobal()
+    local bound = activePlates()
+    if not bound then
+        return
+    end
+    for _, P in pairs(bound) do
+        if eligible(P) then
+            rereadUnit(P)
+            update(P)
+        end
+    end
+end
 local function onTarget()
     touchAll("target")
 end
@@ -536,13 +614,17 @@ local function onFocus()
 end
 
 local EVENTS = {
-    { event = "PLAYER_ENTERING_WORLD", handler = onEntering, dims = GLOBAL },
+    { event = "PLAYER_ENTERING_WORLD", handler = onEntering, dims = { "instance" } },
     { event = "ZONE_CHANGED_NEW_AREA", handler = onZone, dims = WORLD_DIMS },
     { event = "GROUP_ROSTER_UPDATE", handler = onGroup, dims = GROUP_DIMS },
     { event = "ZUI_ROLE_CHANGED", handler = onRole, dims = ROLE_DIMS },
     { event = "PLAYER_FLAGS_CHANGED", handler = onFlags, dims = PVP_DIMS },
     { event = "PLAYER_TARGET_CHANGED", handler = onTarget, dims = { "target" } },
     { event = "PLAYER_FOCUS_CHANGED", handler = onFocus, dims = { "focus" } },
+    -- whatever the rules need: the restriction state decides what is readable
+    { event = "ADDON_RESTRICTION_STATE_CHANGED", handler = onRestriction, always = true },
+    { event = "PLAYER_REGEN_DISABLED", handler = onRestriction, always = true },
+    { event = "PLAYER_REGEN_ENABLED", handler = onRestriction, always = true },
 }
 local registered = {}
 local factionFrame, factionOn
@@ -566,7 +648,7 @@ function CTX.Sync()
     fresh()
     for i = 1, #EVENTS do
         local spec = EVENTS[i]
-        local want = wanted(spec.dims)
+        local want = spec.always and needsOn or (spec.dims and wanted(spec.dims))
         if want and not registered[spec.event] then
             if E.On(spec.event, spec.handler, NP.OWNER) then
                 registered[spec.event] = true

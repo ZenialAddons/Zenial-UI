@@ -629,6 +629,7 @@ end
 
 local function onScale()
     NP.version = NP.version + 1
+    NP.Context.Active() -- (the global context and the key of every plate follow the new version before the plates are styled)
     for _, P in pairs(active) do
         NP.UnbindWidgets(P)
         NP.Style(P)
