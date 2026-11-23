@@ -434,9 +434,9 @@ local function build(content)
         NP.SearchItem(L("Immer dieses Design", "Always this design"),
             L("Gilt für alle Plaketten und lässt die Regeln ruhen.", "Applies to all plates and lets the rules rest."),
             function() return overrideRow.frame end, function() return overrideRow.control end),
-        NP.SearchItem(L("Vorlagen", "Templates"), L("Eine Vorlage kopieren.", "Copy a template."),
+        NP.SearchItem(L("Vorlagen", "Templates"), nil,
             function() return anchors.templates or fallbackRow.frame end),
-        NP.SearchItem(L("Eigene Designs", "Own designs"), L("Umbenennen, kopieren, löschen.", "Rename, copy, delete."),
+        NP.SearchItem(L("Eigene Designs", "Own designs"), nil,
             function() return anchors.own or fallbackRow.frame end),
     }
     page.ui = { tplRows = tplRows, ownRows = ownRows, notes = notes, form = form, fallbackRow = fallbackRow,
