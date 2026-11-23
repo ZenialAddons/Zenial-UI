@@ -3,8 +3,8 @@ local ADDON, ns = ...
 local L, Schema = ns.L, ns.Schema
 
 -- Settings page of the nameplates module. Every default below modules.nameplates has exactly one control. The page is
--- organised by block (health bar, name, health text, cast bar, debuffs and buffs, crowd control, target, markers, threat,
--- friendly units); each block shows its switch and its place, the rest is behind "more options".
+-- organised by block (health bar, name, health text, cast bar, debuffs and buffs, crowd control, target, markers); each block
+-- shows its switch and its place, the rest is behind "more options". What applies to every design is on the page "Verhalten".
 Schema.Page({ id = "nameplates", order = 80, icon = "nameplate", module = "nameplates",
     title = L("Namensplaketten", "Nameplates"),
     desc = L("Lebensbalken, Name, Zielhervorhebung, Bedrohungsfarben, Castbar und Auren.",
@@ -102,17 +102,6 @@ Schema.Add("nameplates", {
         label = L("Breite", "Width") },
     { type = "slider", path = P .. "height", min = 4, max = 40, step = 1, unit = "px",
         label = L("Höhe", "Height") },
-    { type = "slider", more = true, path = P .. "scale", min = 0.5, max = 2, step = 0.05, format = "%.2f",
-        label = L("Skalierung", "Scale") },
-    { type = "toggle", more = true, path = P .. "classColors",
-        label = L("Klassenfarben bei Spielern", "Class colours for players") },
-    { type = "select", more = true, path = P .. "stacking",
-        hidden = function() return not ns.NP.StackingAvailable() end,
-        label = L("Plaketten stapeln statt überlappen", "Stack plates instead of overlapping"),
-        desc = L("Ändert eine Einstellung des Spiels.", "Changes a setting of the game."),
-        values = { { "game", L("Wie im Spiel eingestellt", "As set in the game") },
-            { "stack", L("Stapeln", "Stack") }, { "overlap", L("Überlappen", "Overlap") } } },
-
     { type = "header", label = L("Name", "Name") },
     { type = "toggle", path = P .. "showName",
         label = L("Name anzeigen", "Show name") },
@@ -223,15 +212,8 @@ Schema.Add("nameplates", {
     { type = "header", label = L("Ziel", "Target") },
     { type = "toggle", path = P .. "target.outline",
         label = L("Umrandung des Ziels", "Target outline") },
-    { type = "slider", path = P .. "target.scale", min = 1, max = 1.5, step = 0.05, format = "%.2f",
-        label = L("Ziel vergrößern", "Enlarge target"),
-        desc = L("Bei 1 bleibt alles unverändert.", "At 1 nothing changes.") },
     { type = "toggle", more = true, path = P .. "target.arrows",
         label = L("Pfeile am Ziel", "Target arrows") },
-    { type = "slider", more = true, path = P .. "nonTargetAlpha", min = 0.1, max = 1, step = 0.05, format = "%.2f",
-        label = L("Andere Plaketten abdunkeln", "Dim other plates"),
-        desc = L("Deckkraft der Plaketten, die nicht dein Ziel sind. Bei 1 bleibt alles unverändert.",
-            "Opacity of the plates that are not your target. At 1 nothing changes.") },
     { type = "toggle", more = true, path = P .. "hoverHighlight",
         label = L("Hervorhebung unter der Maus", "Highlight under the mouse") },
 
@@ -252,28 +234,4 @@ Schema.Add("nameplates", {
         label = L("Elite und seltene Gegner hervorheben", "Highlight elite and rare mobs"),
         desc = L("Zeigt einen farbigen Rand und ein Symbol vor dem Namen.",
             "Shows a coloured border and a badge before the name.") },
-
-    { type = "header", label = L("Bedrohung", "Threat") },
-    { type = "toggle", path = P .. "threat.enabled",
-        label = L("Bedrohungsfarben", "Threat colours") },
-    { type = "select", more = true, path = P .. "threat.role",
-        label = L("Rolle für die Farben", "Role for the colours"),
-        desc = L("Automatisch nutzt die Rolle deines Charakters.", "Automatic uses your character's role."),
-        values = { { "auto", L("Automatisch", "Automatic") }, { "TANK", L("Tank", "Tank") },
-            { "DAMAGER", L("Schaden oder Heilung", "Damage or healing") } } },
-
-    { type = "header", label = L("Freundliche Einheiten", "Friendly units") },
-    { type = "select", path = P .. "friendly.style",
-        label = L("Darstellung", "Style"),
-        desc = L("Bei „Aus“ bleibt die Darstellung des Spiels.", "With \"Off\" the game's own look stays."),
-        values = { { "name", L("Nur Name", "Name only") }, { "bar", L("Lebensbalken", "Health bar") },
-            { "off", L("Aus", "Off") } } },
-    { type = "text", more = true, text = L("Braucht die Spieloption für Namensplaketten freundlicher Einheiten.",
-        "Needs the game option for friendly nameplates.") },
-    { type = "action", more = true, button = L("Einschalten", "Turn on"),
-        hidden = function() return not ns.NP.FriendlyOptionAvailable() end,
-        label = L("Spieloption für freundliche Spieler", "Game option for friendly players"),
-        desc = L("Ändert eine Einstellung des Spiels.", "Changes a setting of the game."),
-        disabled = function() return ns.NP.FriendlyOptionOn() or ns.C.inCombat() end,
-        run = function() ns.NP.EnableFriendlyOption() end },
 })
