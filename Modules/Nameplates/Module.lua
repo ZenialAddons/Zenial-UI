@@ -319,10 +319,10 @@ local function bind(P, unit, plate, hostile, mode)
     NP.Context.Rebuild(P)
     if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile or P.styledDesign ~= P.designId then
         NP.Style(P)
-        NP.NoteHoverPlan(P)
     else
         NP.ApplyScale(P)
     end
+    NP.NoteHoverPlan(P) -- (also for a pooled frame that keeps its look: detach cleared the note)
     -- the tick the unit is assigned: the one moment tainted code may always change the hit-test points
     NP.ApplyHit(P, true)
     E.UnitEvents(P, OWNER, unit, P.eventNames, onPlateEvent)

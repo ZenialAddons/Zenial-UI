@@ -24,7 +24,10 @@ local NUM_W = 36   -- room for the number of the DoT forecast
 local BADGE = 14   -- the classification badge before the name
 -- the name row renderer (NP.PlaceName) needs these two as well
 NP.NAME_OVER, NP.BADGE = NAME_OVER, BADGE
-NP.NUM_W = NUM_W -- (the forecast kind reserves the same room as the legacy design)
+-- The room the forecast reserves on the right of the bar for a place of its number (legacy design and forecast kind alike).
+function NP.DotReserve(place)
+    return (place == "right" or place == "above") and (px(2) + NUM_W + 24) or 0
+end
 -- name sizes: font size key and the height of the line
 local NAME_SIZES = { small = { font = "tiny", h = 12 }, normal = { font = "small", h = NAME_H }, large = { font = "label", h = 16 } }
 -- width of the health text per format
@@ -326,9 +329,8 @@ function NP.LegacyDesign(view)
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPRIGHT", x = questNear, y = px(2) })
 
     -- the forecast of the DoTs stands behind everything on the right: it takes no room itself, its place is the end of the zone
-    add({ id = "dotForecast", kind = "dotForecast", enabled = true, width = (dotPlace == "right" or dotPlace == "above")
-        and (px(2) + NUM_W + 24) or 0, height = h, priority = 100, placement = zone("right", 0), bounds = { visual = "x" },
-        options = { place = dotPlace or "none" } })
+    add({ id = "dotForecast", kind = "dotForecast", enabled = true, width = NP.DotReserve(dotPlace), height = h,
+        priority = 100, placement = zone("right", 0), bounds = { visual = "x" }, options = { place = dotPlace or "none" } })
 
     return { id = "legacy", name = "Legacy", revision = 1, schemaVersion = 1,
         zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = side0 + arrowsW },

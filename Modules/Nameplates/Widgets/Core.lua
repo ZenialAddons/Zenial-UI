@@ -680,8 +680,7 @@ Widgets.Register("dotForecast", {
     -- the setting of the DoT module owns the place of the number, for every design (the option `place` of a stored design decides
     -- nothing); the room on the right is the one the legacy design reserves for it
     Measure = function(P, _, inst)
-        local place = dotPlaceOf(P)
-        return (place == "right" or place == "above") and (px(2) + NP.NUM_W + 24) or 0, inst.height
+        return NP.DotReserve(dotPlaceOf(P)), inst.height
     end,
     Apply = function(P, _, inst, rect, env)
         P.dotShift = rect.x - env.w
