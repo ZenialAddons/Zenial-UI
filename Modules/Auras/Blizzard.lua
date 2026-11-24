@@ -5,7 +5,7 @@ local C, E, Auras = ns.C, ns.E, ns.Auras
 -- Silences Blizzard's buff and debuff frames (Blizzard_BuffFrame/BuffFrame.xml: "BuffFrame", "DebuffFrame")
 -- once the ZenialUI replacement exists, with the technique of Modules/UnitFrames/Blizzard.lua: drop all events,
 -- hide, and re-parent to a hidden frame so an unexpected Show() stays invisible. Out of combat only; each step
--- is guarded. Nothing here is undone at runtime (no OnDisable).
+-- is guarded. Nothing here is undone at runtime: the module's OnDisable asks for a reload instead (needsReload).
 
 local FRAMES = { buffs = "BuffFrame", debuffs = "DebuffFrame" }
 

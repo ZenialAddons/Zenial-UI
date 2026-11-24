@@ -495,6 +495,7 @@ local function onSettingElsewhere(_, path)
 end
 
 function M:OnEnable()
+    self.needsReload = false
     createAll()
     local any = false
     for _, d in pairs(self.displays) do
@@ -522,9 +523,11 @@ function M:OnEnable()
 end
 
 -- Switching off at runtime: the warning work stops and every display is released; switching on runs OnEnable again.
+-- Blizzard's buff frames stay silenced (Blizzard.lua), so the module still asks for a reload to bring them back.
 function M:OnDisable()
     Auras.Warn.Disable()
     releaseAll()
+    self.needsReload = true
 end
 
 function M:OnSettings(path)
