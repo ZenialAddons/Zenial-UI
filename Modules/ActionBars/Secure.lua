@@ -75,19 +75,35 @@ return "action", (page - 1) * 12 + self:GetID()
 -- held it must not use the action, because the drag that picks the action up starts after the down press. The
 -- down press is cancelled (returning false); the buttons that have this wrapper register for "AnyDown" (WrapClick),
 -- so the down press of the virtual button reaches them, and the down press of the other mouse buttons (middle,
--- Button4 ...), which was never delivered before, is cancelled to keep that behaviour. On the release the button is told to act on the release
--- (useOnKeyDown = false) and the message "release" makes the post body reset the attribute after the click.
+-- Button4 ...), which was never delivered before, is cancelled to keep that behaviour. The release of a left or right press acts exactly
+-- when this wrapper cancelled the matching down press (the attribute "zuiheld" marks that), not when the modifier happens to be held
+-- at the release: Shift pressed after the button, or let go before it, must neither use the action twice nor not at all. On such a
+-- release the button is told to act on the release (useOnKeyDown = false) and the message "release" makes the post body reset the
+-- attribute after the click. A drag that starts after the cancelled press never delivers the release; the next down press clears the mark.
 AB.CLICK_PRE = [[
 if button == "Keybind" then
     return "LeftButton"
 end
-if down and button ~= "LeftButton" and button ~= "RightButton" then
+if button == "LeftButton" or button == "RightButton" then
+    if down then
+        if IsModifiedClick("PICKUPACTION") then
+            self:SetAttribute("zuiheld", true)
+            return false
+        end
+        self:SetAttribute("zuiheld", nil)
+        return
+    end
+    if self:GetAttribute("zuiheld") then
+        self:SetAttribute("zuiheld", nil)
+        self:SetAttribute("useOnKeyDown", false)
+        return nil, "release"
+    end
+    return
+end
+if down then
     return false
 end
 if IsModifiedClick("PICKUPACTION") then
-    if down then
-        return false
-    end
     self:SetAttribute("useOnKeyDown", false)
     return nil, "release"
 end
