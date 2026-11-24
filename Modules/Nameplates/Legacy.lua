@@ -3,41 +3,27 @@ local ADDON, ns = ...
 local C, Pixel, NP = ns.C, ns.Pixel, ns.NP
 
 local type = type
-local max, min = math.max, math.min
 local px = Pixel.px
 
--- The design of the look the nameplates always had, as data: the flat settings (NP.M.db) of one plate view go in, a design table
--- in the format of the layout engine (WidgetLayout.lua) comes out. This is the only place that knows the old constants and the
--- old rules (what gives way to what); NP.Style only styles a plate from the plan that is compiled from it.
---   NP.LegacyView(P)    the part of a plate that the layout depends on besides the settings, and a key that is equal for equal views
---   NP.LegacyDesign(v)  the design of that view
---   NP.PlanFor(P)       (plan, kinds, run, design id the pick named for this call) the compiled plan, built once per settings version and view and shared by all plates with that view
--- What the automatic zones stack is what can only be measured at run time (the aura rows); every place that is known from the
--- settings alone is a number in a fixed placement. The stacking bounds and the visual extent of the old code hold numbers that
--- are not the union of the parts (the symmetric reserve beside a name that is not shortened, side icons that count with an
--- extra bar height at the top): they are pinned on purpose and written as `reserve`.
+-- The plan of a plate: which design styles it, compiled once per settings version and view and shared by all plates with that view.
+-- Bar plates are styled with a design of the book or a template (DesignBook.lua); name-only plates keep the look they always had,
+-- a fixed design that only reads the hidden flat sizes `width` and `height`.
+--   NP.LegacyView(P)       the part of a plate that the layout depends on besides the settings, and a key that is equal for equal views
+--   NP.NameOnlyDesign(v)   the design of a name-only plate of that view
+--   NP.BUILTIN_DESIGN      the last resort of a bar plate when neither a design of the book nor the default template compiles
+--   NP.PlanFor(P)          (plan, kinds, run, design id the pick named for this call) the compiled plan of the plate's view
 
 local LEVEL_W = 28 -- room for the level text left of the name
-local NAME_H = 14  -- height reserved for one line of name text (size "normal")
+local NAME_H = 14  -- height reserved for one line of name text
 local NAME_OVER = 40 -- how far a name that is not shortened reaches over each side of the bar
 local NUM_W = 36   -- room for the number of the DoT forecast
 local BADGE = 14   -- the classification badge before the name
 -- the name row renderer (NP.PlaceName) needs these two as well
 NP.NAME_OVER, NP.BADGE = NAME_OVER, BADGE
--- The room the forecast reserves on the right of the bar for a place of its number (legacy design and forecast kind alike).
+-- The room the forecast reserves on the right of the bar for a place of its number.
 function NP.DotReserve(place)
     return (place == "right" or place == "above") and (px(2) + NUM_W + 24) or 0
 end
--- name sizes: font size key and the height of the line
-local NAME_SIZES = { small = { font = "tiny", h = 12 }, normal = { font = "small", h = NAME_H }, large = { font = "label", h = 16 } }
--- width of the health text per format
-local HEALTH_W = { percent = 34, current = 38, both = 70, deficit = 42 }
-local HEALTH_FORMATS = { none = true, percent = true, current = true, both = true, deficit = true }
-local POS_NAME = { above = true, inside = true, below = true }
-local POS_HEALTH = { left = true, center = true, right = true }
-local POS_RAID = { above = true, left = true, right = true }
-local POS_CROWD = { above = true, left = true, right = true }
-local COLORS_NAME = { default = true, white = true, class = true, reaction = true }
 
 -- View ---------------------------------------------------------------------------------------------------------------------
 
@@ -59,263 +45,62 @@ function NP.LegacyView(P)
     return view, key
 end
 
--- Design -------------------------------------------------------------------------------------------------------------------
+-- Designs -------------------------------------------------------------------------------------------------------------------
 
 local NONE = {} -- bounds of a part that adds nothing to the stack, the visual extent or the click area
-
-local function aurasWanted(db, hostile)
-    local a = NP.sub(db, "auras")
-    if hostile then
-        return NP.DebuffMode(db) ~= "off" or a.removable == true or a.important == true or db.pvpAuras == true
-    end
-    return a.friendlyDispel == true
-end
 
 local function zone(name, gap, align, offset)
     return { mode = "zone", zone = name, gap = gap, align = align or "start", offset = offset or 0 }
 end
 
-function NP.LegacyDesign(view)
+-- A name-only plate: the name stands in the middle of a frame of the hidden flat size and is wider than it. The parts that are off
+-- keep the places the old look gave them (a part that is off is still parked at its rect).
+function NP.NameOnlyDesign(view)
     local db = NP.M.db
-    local clamp, pick, sub = NP.clamp, NP.pick, NP.sub
-    local bar, hostile, detail = view.mode == "bar", view.hostile, view.detail
+    local clamp = NP.clamp
     local w = clamp(db.width, 120, 40, 400)
     local h = clamp(db.height, 12, 4, 40)
-    local nm, au, cb, target = sub(db, "name"), sub(db, "auras"), sub(db, "castbar"), sub(db, "target")
-
-    -- what is switched on
-    local format = pick(HEALTH_FORMATS, db.healthText, "percent")
-    local namePos = pick(POS_NAME, nm.position, "above")
-    local nameSize = NAME_SIZES[nm.size] or NAME_SIZES.normal
-    local nameH = nameSize.h
-    local showName = (not bar) or db.showName == true
-    local showLevel = bar and detail >= 2 and db.showLevel == true
-    local levelRight = db.levelPosition == "right"
-    local showHealth = bar and detail >= 2 and format ~= "none" and view.text
-    local raidOn = bar and db.raidTarget == true
-    local castOn = bar and detail >= 2 and cb.enabled == true and view.cast
-    local castTargetOn = castOn and cb.targetName == true
-    local aurasOn = bar and detail >= 2 and aurasWanted(db, hostile) and view.auras
-    local crowdOn = aurasOn and hostile and db.pvpAuras == true
-    local questOn = bar and hostile and detail >= 2 and db.questMark == true
-    local classOn = bar and detail >= 2 and db.highlightElite == true
-    local outline = bar and target.outline == true
-    local arrowOn = bar and target.arrows == true
-    local hoverOn = bar and detail >= 2 and db.hoverHighlight == true
-    local rowOn = bar and (showName or showLevel)
-    local dotNumber = view.dot ~= "none" and view.dot or nil
-    local dotPlace = (bar and hostile) and dotNumber or nil
-
-    -- sizes and places chosen by the settings
-    local castPos = cb.position == "above" and "above" or "below"
-    local castH = clamp(cb.height, 10, 4, 30)
-    local targetH = castTargetOn and px(12) or 0
-    local auraPos = au.position == "below" and "below" or "above"
-    local crowdS = clamp(au.crowdSize, 32, 14, 64)
-    local crowdPos = pick(POS_CROWD, au.crowdPosition, "left")
-    local raidPos = pick(POS_RAID, db.raidTargetPosition, "above")
     local raidSize = clamp(h * 1.6, 16, 14, 24)
-    if type(db.raidTargetSize) == "number" and db.raidTargetSize > 0 then
-        raidSize = clamp(db.raidTargetSize, 12, 12, 32)
-    end
-    local qsize = clamp(NAME_H, 14, 10, 20)
-    local arrowSize = clamp(h + 4, 12, 10, 20)
-    local arrowsW = arrowOn and (arrowSize + px(3)) or 0
-    -- a name that is not shortened reaches over the sides of the bar: everything on the sides starts behind it
-    local rowWide = rowOn and namePos ~= "inside" and nm.shorten == false
-    local side0 = rowWide and NAME_OVER or 0
-    local nameShift = (rowOn and namePos == "above") and (nameH + px(2)) / 2 or 0
-
-    -- how far the sides are taken by the time a part is placed (the zones stack the same way; the quest mark and the number of
-    -- the forecast stand behind what is on the right, the raid marker only needs a gap that depends on what is before it)
-    local leftEnd, rightEnd = side0 + arrowsW, side0 + arrowsW
-    if crowdOn and crowdPos == "left" then
-        leftEnd = leftEnd + px(4) + crowdS
-    end
-    local raidGapL = leftEnd > 0 and px(2) or px(3)
-    if raidOn and raidPos == "left" then
-        leftEnd = leftEnd + raidGapL + raidSize
-    end
-    if crowdOn and crowdPos == "right" then
-        rightEnd = rightEnd + px(4) + crowdS
-    end
-    local raidGapR = rightEnd > 0 and px(2) or px(3)
-    if raidOn and raidPos == "right" then
-        rightEnd = rightEnd + raidGapR + raidSize
-    end
-    local questNear = rightEnd > side0 + arrowsW and rightEnd + px(2) or side0 + px(2)
-    if dotPlace == "above" then
-        questNear = max(questNear, px(2) + rightEnd + NUM_W + px(2))
-    end
-
-    -- the name row: where the name and the level stand (inside the bar: together with the health text); the name row of a
-    -- plate that has the name below the bar stands below the cast bar when that is below as well
-    local rowY
-    if rowOn and namePos == "above" then
-        rowY = px(2)
-    elseif rowOn and namePos == "below" then
-        rowY = ((castOn and castPos == "below") and (px(3) + castH + targetH) or 0) + px(2)
-    end
-    local pad = px(3)
-    local healthPos = pick(POS_HEALTH, db.healthTextPosition, "center")
-    if rowOn and namePos == "inside" then
-        healthPos = "right" -- the name takes the left, the health text goes right
-    end
-    local healthW = HEALTH_W[format] or HEALTH_W.percent
-    local bandR = w - ((dotPlace == "inside") and (NUM_W + pad) or 0)
-    local rowX0, rowX1, rowBadge = 0, w, BADGE
-    local levelPoint, levelRel, levelX, levelY
-    if rowOn and namePos == "inside" then
-        -- from the left: level (or not), name; from the right: number of the forecast, health text, level (or not). The health
-        -- text gives way when the bar is too narrow for all of it, the name keeps what is left
-        rowBadge = min(BADGE, max(h - 2, 8))
-        local right = bandR - pad
-        rowX0 = pad
-        if not levelRight then
-            levelPoint, levelRel, levelX, levelY = "LEFT", "LEFT", pad, 0
-            rowX0 = pad + LEVEL_W
-        end
-        local tail = levelRight and (LEVEL_W + px(2)) or 0
-        if showHealth then
-            healthW = max(1, min(healthW, right - rowX0 - tail - px(3)))
-            right = right - healthW - px(2)
-        end
-        if levelRight then
-            levelPoint, levelRel, levelX, levelY = "RIGHT", "RIGHT", -(w - right), 0
-            right = right - LEVEL_W - px(2)
-        end
-        rowX1 = max(right, rowX0 + 1)
-    else
-        if showLevel then
-            if levelRight then
-                rowX1 = w - LEVEL_W
-            else
-                rowX0 = LEVEL_W
-            end
-        end
-        local y = rowY or px(2)
-        if rowOn and namePos == "below" then
-            levelPoint, levelRel, levelX, levelY = levelRight and "TOPRIGHT" or "TOPLEFT",
-                levelRight and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -y
-        else
-            levelPoint, levelRel, levelX, levelY = levelRight and "BOTTOMRIGHT" or "BOTTOMLEFT",
-                levelRight and "TOPRIGHT" or "TOPLEFT", 0, y
-        end
-    end
-
     local widgets = {}
     local function add(inst)
         inst.visible = true
         widgets[#widgets + 1] = inst
     end
-
-    -- the bar with its sections: the health text at its old place (the band beside a number inside a narrow bar can be nothing:
-    -- the text gives way, it never gets a negative width), the border of elite units, the target outline (2 px on the bar grown by
-    -- one pixel) with the arrows beside the bar, the outline under the mouse pointer (1 px)
-    local hX, hW, hJustify = (bandR - w) / 2, max(1, bandR), "CENTER"
-    if healthPos == "left" then
-        hX, hW, hJustify = pad, healthW, "LEFT"
-    elseif healthPos == "right" then
-        hX, hW, hJustify = -(w - bandR + pad), healthW, "RIGHT"
-    end
-    -- (the room of the arrows beside the bar is kept by the layout: NP.Layout.Arrange starts the side zones behind them)
-    add({ id = "health", kind = "health", enabled = bar, width = w, height = h, bounds = NONE,
+    add({ id = "health", kind = "health", enabled = false, width = w, height = h, bounds = NONE,
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0,
-        options = { textFormat = showHealth and format or "none", textJustify = hJustify, textX = hX, textWidth = hW,
-            rank = classOn, target = outline or arrowOn, targetThickness = 2, targetOutline = outline,
-            targetArrows = arrowOn and "both" or "none", mouse = hoverOn, mouseThickness = 1 } })
-
-    -- name (the icon of elite units before it follows the same setting as the border)
-    local nameOptions = { legacy = true, row = rowOn and namePos or "none", x0 = rowX0, x1 = rowX1, badge = rowBadge, wide = rowWide == true,
-        show = showName, font = bar and nameSize.font or "body", colorMode = bar and pick(COLORS_NAME, nm.color, "default") or "default",
-        rankIcon = classOn }
-    if not bar then
-        -- a name plate: the name is wider than the frame and stands in its middle
-        add({ id = "name", kind = "name", enabled = true, width = w + 60, height = nameH, bounds = NONE,
-            reserve = { hit = { l = 30, r = 30 } }, placement = { mode = "fixed" }, point = "CENTER",
-            relativePoint = "CENTER", x = 0, y = 0, options = nameOptions })
-    elseif namePos == "inside" then
-        add({ id = "name", kind = "name", enabled = rowOn, width = max(rowX1 - rowX0, 1), height = nameH, bounds = NONE,
-            reserve = { stack = { l = side0, r = side0 }, visual = { l = side0, r = side0 } }, placement = { mode = "fixed" },
-            point = "LEFT", relativePoint = "LEFT", x = rowX0, y = 0, options = nameOptions })
-    else
-        local above = namePos == "above"
-        add({ id = "name", kind = "name", enabled = rowOn, width = w, height = nameH,
-            priority = above and 0 or 10, placement = zone(above and "above" or "below", above and 0 or px(2)),
-            bounds = { stack = "y", visual = "y", hit = showName and "y" or nil },
-            reserve = { stack = { l = side0, r = side0 }, visual = { l = side0, r = side0 } }, options = nameOptions })
-    end
-
-    -- level
-    add({ id = "level", kind = "level", enabled = showLevel, width = LEVEL_W, height = nameH, bounds = NONE,
-        placement = { mode = "fixed" }, point = levelPoint, relativePoint = levelRel, x = levelX, y = levelY,
-        options = { right = levelRight, justify = levelPoint:find("RIGHT") and "RIGHT" or "LEFT" } })
-
-    -- cast bar with its target line, aura rows
-    add({ id = "castbar", kind = "castbar", enabled = castOn, width = w, height = castH + targetH,
-        priority = castPos == "above" and 10 or 0, placement = zone(castPos, castPos == "above" and px(2) or px(3)),
-        bounds = { stack = "y", visual = "y" }, options = { legacy = true, target = castTargetOn, large = cb.large == true } })
-    add({ id = "auras", kind = "auras", enabled = aurasOn, width = w, priority = 20,
-        placement = zone(auraPos, auraPos == "above" and 0 or px(2)), bounds = { stack = "y", visual = "y" },
-        options = { legacy = true } })
-
-    -- crowd control icon: above the bar it stacks with the rows, on the sides it is centred on the name and the bar
-    if hostile and db.pvpAuras == true then
-        local inst = { id = "crowdControl", kind = "crowdControl", enabled = crowdOn == true, width = crowdS, height = crowdS }
-        if not crowdOn then
-            -- the slot of the aura display keeps the place it would have beside the bar (the spec holds it)
-            inst.bounds, inst.placement = NONE, { mode = "fixed" }
-            if crowdPos == "left" then
-                inst.point, inst.relativePoint, inst.x, inst.y = "RIGHT", "LEFT", -px(4), nameShift
-            elseif crowdPos == "right" then
-                inst.point, inst.relativePoint, inst.x, inst.y = "LEFT", "RIGHT", px(4), nameShift
-            else
-                inst.point, inst.relativePoint, inst.x, inst.y = "BOTTOM", "TOP", 0, 0
-            end
-        elseif crowdPos == "above" then
-            inst.priority, inst.placement, inst.bounds = 30, zone("above", px(2), "center"), { stack = "y", visual = "y" }
-        else
-            local reach = h / 2 + nameShift + crowdS / 2
-            inst.priority, inst.placement = 0, zone(crowdPos, px(4), "center", nameShift)
-            inst.bounds, inst.reserve = { stack = "y", visual = "xy" }, { stack = { t = reach }, visual = { t = reach } }
-        end
-        add(inst)
-    end
-
-    -- raid marker (outermost on the sides); one that is off is not in the stack: it stands where its zone starts
-    do
-        local inst = { id = "raidMarker", kind = "raidMarker", enabled = raidOn, width = raidSize, height = raidSize }
-        if not raidOn then
-            local start = raidPos == "above" and px(2) or side0 + arrowsW
-            inst.bounds, inst.placement = NONE, { mode = "fixed" }
-            if raidPos == "above" then
-                inst.point, inst.relativePoint, inst.x, inst.y = "BOTTOM", "TOP", 0, start + px(2)
-            elseif raidPos == "left" then
-                inst.point, inst.relativePoint, inst.x, inst.y = "RIGHT", "LEFT", -(start + raidGapL), 0
-            else
-                inst.point, inst.relativePoint, inst.x, inst.y = "LEFT", "RIGHT", start + raidGapR, 0
-            end
-        elseif raidPos == "above" then
-            inst.priority, inst.placement, inst.bounds = 40, zone("above", px(2), "center"), { stack = "y", visual = "y" }
-        else
-            local reach = h / 2 + raidSize / 2
-            inst.priority = 10
-            inst.placement = zone(raidPos, raidPos == "left" and raidGapL or raidGapR, "center")
-            inst.bounds, inst.reserve = { stack = "y", visual = "xy" }, { stack = { t = reach }, visual = { t = reach } }
-        end
-        add(inst)
-    end
-
-    -- quest mark: right of the bar at the height of the name, behind what stands on the right
-    local reach = h + px(2) + qsize
-    add({ id = "questMark", kind = "questMark", enabled = questOn, width = qsize, height = qsize,
+        options = { textFormat = "none", textJustify = "CENTER", rank = false, target = false, targetThickness = 2,
+            targetArrows = "none", mouse = false, mouseThickness = 1 } })
+    add({ id = "name", kind = "name", enabled = true, width = w + 60, height = NAME_H, bounds = NONE,
+        reserve = { hit = { l = 30, r = 30 } }, placement = { mode = "fixed" }, point = "CENTER",
+        relativePoint = "CENTER", x = 0, y = 0, options = { legacy = true, row = "none", x0 = 0, x1 = w, badge = BADGE,
+            wide = false, show = true, font = "body", colorMode = "default", rankIcon = false } })
+    add({ id = "level", kind = "level", enabled = false, width = LEVEL_W, height = NAME_H, bounds = NONE,
+        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPLEFT", x = 0, y = px(2),
+        options = { right = false, justify = "LEFT" } })
+    add({ id = "castbar", kind = "castbar", enabled = false, width = w, height = 10, priority = 0,
+        placement = zone("below", px(3)), bounds = { stack = "y", visual = "y" }, options = { target = false, large = false } })
+    add({ id = "auras", kind = "auras", enabled = false, width = w, priority = 20, placement = zone("above", 0),
+        bounds = { stack = "y", visual = "y" } })
+    add({ id = "raidMarker", kind = "raidMarker", enabled = false, width = raidSize, height = raidSize, bounds = NONE,
+        placement = { mode = "fixed" }, point = "BOTTOM", relativePoint = "TOP", x = 0, y = px(2) + px(2) })
+    local reach = h + px(2) + NAME_H
+    add({ id = "questMark", kind = "questMark", enabled = false, width = NAME_H, height = NAME_H,
         bounds = { stack = "y", visual = "xy" }, reserve = { stack = { t = reach }, visual = { t = reach } },
-        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPRIGHT", x = questNear, y = px(2) })
-
-    return { id = "legacy", name = "Legacy", revision = 1, schemaVersion = 1,
-        zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = side0 }, right = { start = side0 } },
+        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPRIGHT", x = px(2), y = px(2) })
+    return { id = "names", name = "Name only", revision = 1, schemaVersion = 1,
+        zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = 0 }, right = { start = 0 } },
         widgets = widgets }
 end
+
+-- The bar and the name above it: what a bar plate shows when no design compiles (a mistake of the code).
+NP.BUILTIN_DESIGN = { id = "builtin", name = "Built-in", revision = 1, schemaVersion = 2,
+    zones = { above = { start = 2 }, below = { start = 0 } },
+    widgets = {
+        { id = "health", kind = "health", width = 120, height = 12, placement = { mode = "fixed" }, relativeTo = "plate",
+            point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0, bounds = { hit = "xy" } },
+        { id = "name", kind = "name", width = 120, height = 14, priority = 0,
+            placement = { mode = "zone", zone = "above", gap = 0, align = "start", offset = 0 } },
+    } }
 
 -- Plan ---------------------------------------------------------------------------------------------------------------------
 
@@ -391,8 +176,7 @@ end
 --   events    the unit events to register: the legacy list, or that list plus the events of the kinds that listen (kinds with an
 --             Update that are on in the plan and not above the detail of the view)
 --   dispatch  event -> array of instances that get Update for it (unit events, global events and messages alike); nil when no kind
---             listens (the legacy design listens only through the sections of its bar: UPDATE_MOUSEOVER_UNIT while its hover outline
---             is on, which the hover pass owns)
+--             listens (a name-only plate listens to nothing beyond the legacy list)
 --   globals / messages   the names the module has to listen to for this plan (nil when none)
 -- Whether a kind is acquired on a plate is only known when the plate is styled: the dispatch asks the plate.
 local function runOf(plan, view)
@@ -469,16 +253,18 @@ function NP.PlanEvents(into)
 end
 
 -- The compiled plan of a plate's view, the set of kinds it holds (the others are released on every plate that is styled) and its
--- event data. The design is the one the profile's design book names for the view (DesignBook.lua), else the legacy design. A plan is
--- immutable and shared: the cache key holds the view and the id and revision of a stored design, and a settings change (NP.version,
--- which every write to the book causes) empties the cache. The example plate of the settings page always compiles afresh: its page
--- may show settings of a module that is off.
--- nil and a text when the legacy design does not compile: that is a mistake of the code, it is logged once. A stored design that
--- does not compile never gets here: it is passed over for legacy and logged by the book.
+-- event data. A bar plate takes the design the rules picked for it, else the profile's standard design, else the default design
+-- (NP.DEFAULT_DESIGN, its code template when an edit of it does not compile), else NP.BUILTIN_DESIGN; a name-only plate takes
+-- NP.NameOnlyDesign. A plan is immutable and shared: the cache key holds the view and the id and revision of a stored design, and a
+-- settings change (NP.version, which every write to the book causes) empties the cache. The example plate of the settings page always
+-- compiles afresh: its page may show settings of a module that is off.
+-- nil and a text when the name-only or the built-in design does not compile: that is a mistake of the code, it is logged once. A
+-- stored design that does not compile never gets here: it is passed over and logged by the book.
 function NP.PlanFor(P)
     local view, key = NP.LegacyView(P)
     -- a preview plate that carries a design takes it directly: compiled for this plate, never cached, never in the book; a design
-    -- that does not compile leaves the plate on legacy and the problem in P.previewProblem (logged once per id and revision)
+    -- that does not compile leaves the plate on the standard design and the problem in P.previewProblem (logged once per id and
+    -- revision)
     if view.preview and type(P.previewDesign) == "table" then
         local design = P.previewDesign
         local own, errors = NP.Layout.Compile(design)
@@ -507,30 +293,36 @@ function NP.PlanFor(P)
             cache[k] = nil
         end
     end
-    local stored = NP.ResolveStored(view)
-    -- the design the rules picked for this plate (Context.lua) comes before the profile-wide one; a manual override never gets here (the
-    -- pick is nil then). "legacy" picked by a rule is not looked up as a design: below the plate takes the default design (the legacy
-    -- design itself only while the default is "legacy", which is the case in tests).
-    local picked = (not view.preview) and view.mode == "bar" and P.designId or nil
-    local forceLegacy = false
-    if picked == "legacy" then
-        stored, forceLegacy = nil, true
-    elseif picked then
-        local entry = NP.ResolvePicked(picked)
-        if entry then
-            stored = entry
+    local bar = view.mode == "bar"
+    local stored, picked
+    if bar and view.preview then
+        -- an example plate without a design of its own shows the standard design
+        stored = NP.ResolvePicked(NP.StandardDesign())
+    elseif bar then
+        stored = NP.ResolveStored(view)
+        -- the design the rules picked for this plate (Context.lua) comes before the profile-wide one. "legacy" picked by a rule is
+        -- not looked up as a design: it means the default design
+        picked = P.designId
+        if picked == "legacy" then
+            stored = nil
+        elseif picked then
+            local entry = NP.ResolvePicked(picked)
+            if entry then
+                stored = entry
+            end
         end
     end
-    -- a bar plate that ends in legacy (nothing chosen, a fallback or rule of "legacy", a design that is gone or does not compile) shows
-    -- the default design; without a usable default it stays on the legacy design
-    if not stored and (not view.preview) and view.mode == "bar" and NP.DEFAULT_DESIGN ~= "legacy" then
+    if bar and not stored then
         stored = NP.ResolveDefault()
-        forceLegacy = stored == nil and picked == "legacy"
     end
+    local fixed -- the design of a name-only plate, or the built-in one
     if stored then
         key = key .. "|" .. stored.design.id .. "@" .. stored.design.revision
-    elseif forceLegacy then
-        key = key .. "|legacy"
+    elseif bar then
+        fixed = NP.BUILTIN_DESIGN
+        key = key .. "|builtin"
+    else
+        fixed = NP.NameOnlyDesign(view)
     end
     local entry = (not view.preview) and cache[key] or nil
     if entry then
@@ -541,11 +333,11 @@ function NP.PlanFor(P)
         plan, kinds = stored.plan, stored.kinds
     else
         local errors
-        plan, errors = NP.Layout.Compile(NP.LegacyDesign(view))
+        plan, errors = NP.Layout.Compile(fixed)
         if not plan then
             local first = errors and errors[1]
-            local text = "the legacy design does not compile: " .. (first and (tostring(first.code) .. " " .. tostring(first.widget)
-                .. " " .. tostring(first.field)) or "?")
+            local text = "the " .. fixed.id .. " design does not compile: " .. (first and (tostring(first.code) .. " "
+                .. tostring(first.widget) .. " " .. tostring(first.field)) or "?")
             if not NP.legacyLogged then
                 NP.legacyLogged = true
                 C.LogFailure("plates.legacy", text)

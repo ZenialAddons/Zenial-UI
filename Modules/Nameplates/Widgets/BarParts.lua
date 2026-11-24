@@ -246,7 +246,7 @@ local TEXT_W = { percent = 34, current = 38, both = 70, deficit = 42 }
 local TEXT_PAD = 3
 
 -- Drawn by NP.UpdateHealth (Update.lua) on the base events of the plate: the section only sets the flags and the place.
--- The legacy design gives the exact place of the old look (textX, textWidth); every other design places it by its alignment.
+-- The text is placed by its alignment.
 BarParts.Register("text", {
     minDetail = 2, -- the old code showed it from detail 2 on
     make = function(P)
@@ -262,9 +262,7 @@ BarParts.Register("text", {
         D.font(fs, "number", "tiny", "theme")
         local justify = o.textJustify
         local x, w
-        if o.textWidth > 0 then
-            x, w = o.textX, o.textWidth
-        elseif justify == "CENTER" then
+        if justify == "CENTER" then
             x, w = 0, (NP.BaseSize(P))
         else
             w = TEXT_W[format] or TEXT_W.percent

@@ -11,7 +11,8 @@ local type, ipairs, pairs = type, ipairs, pairs
 --   NP.DesignWords.Kind(kind)              the registry's title
 --   NP.DesignWords.Option(kind, key)       the label of a setting, nil for a key the kind does not have
 --   NP.DesignWords.Value(kind, key, value) the label of one value of a setting with a fixed list of values, nil otherwise
---   NP.DesignWords.Hidden(kind, key)       true for the settings the legacy design sets for itself (nothing a player would choose)
+--   NP.DesignWords.Hidden(kind, key)       true for the settings the design of name-only plates sets for itself (nothing a player
+--                                          would choose)
 --   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras), GroupName(key), Groups()
 --   NP.DesignWords.Problem(key)            the sentence for a problem key of NP.Draft
 --   NP.DesignWords.Field(name)             a field of every part (width, height, x, y, gap, offset, align, priority, enabled, visible,
@@ -67,10 +68,7 @@ local OPTIONS = {
         textFormat = p("Anzeige", "Display"),
         textJustify = ALIGNMENT,
         rank = p("Rangrahmen", "Rank border"),
-        textX = p("Versatz des Lebenstexts", "Health text offset"),
-        textWidth = p("Breite des Lebenstexts", "Health text width"),
         targetArrows = p("Pfeile", "Arrows"),
-        targetOutline = p("Umrandung", "Outline"),
         lowThreshold = p("Bei Leben unter", "When health below"),
         absorb = p("Absorption", "Absorb"),
         absorbStyle = p("Darstellung", "Style"),
@@ -80,7 +78,6 @@ local OPTIONS = {
     castbar = {
         target = p("Ziel des Zaubers", "Cast target"),
         large = p("Bei Gegnern hervorheben", "Emphasise on enemies"),
-        legacy = OWN_LOOK,
         icon = p("Symbol", "Icon"),
         showName = p("Zaubername", "Spell name"),
         showTime = p("Restzeit", "Time left"),
@@ -140,7 +137,6 @@ local AURA_PARTS = {
     ShowTime = p("Restzeit", "Time left"),
 }
 OPTIONS.auras = {
-    legacy = OWN_LOOK,
     size = ICON_SIZE,
     spacing = p("Abstand der Symbole", "Icon spacing"),
     perRow = p("Symbole pro Reihe", "Icons per row"),
@@ -160,11 +156,7 @@ end
 
 local HIDDEN = {
     name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
-    -- the place of the old health text and the old target arrows without the outline, only set by the legacy design
-    health = { textX = true, textWidth = true, targetOutline = true },
-    level = { right = true }, -- only read by the legacy name row
-    castbar = { legacy = true },
-    auras = { legacy = true },
+    level = { right = true }, -- only read by the old name row
 }
 
 local function optionsOf(kind)

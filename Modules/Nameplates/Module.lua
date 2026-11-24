@@ -651,8 +651,7 @@ local function hoverByPlan()
     return false
 end
 
--- The event is only listened to while a cached plan holds a section that follows the pointer (the old look too: its setting switches
--- that section of the legacy design) or a bound plate shows a plan with it.
+-- The event is only listened to while a cached plan holds a section that follows the pointer or a bound plate shows a plan with it.
 function syncHover()
     if hoverWanted or hoverByPlan() then
         E.On(HOVER_EVENT, onMouseover, M.id)

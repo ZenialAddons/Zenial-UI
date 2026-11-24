@@ -8,8 +8,7 @@ local concat, floor, min, max = table.concat, math.floor, math.min, math.max
 local tostring, type = tostring, type
 
 -- The aura display of a plate (one `auras` instance, one `crowdControl` instance per design) and the crowd control icon, which
--- is a slot of that display. The legacy design builds the spec of the display from the flat settings (NP.AuraSpec, Frame.lua) and
--- keeps doing so; a stored design gives the instance typed options and the spec is built from them (GenericAuraSpec below). The
+-- is a slot of that display. A design gives the instance typed options and the spec is built from them (GenericAuraSpec below). The
 -- options only choose what the module's own filters, sorts and layout already offer: which groups show, how many icons per group,
 -- how big, in which order, and the rows. The lists (allow, block, highlight) name spell ids; the display applies them on its
 -- own icon path outside the aura restriction only (Modules/Auras/Display.lua), nowhere else.
@@ -31,8 +30,7 @@ end
 
 -- Options of the generic display --------------------------------------------------------------------------------------------
 
--- The groups a stored design can switch on, with what each one defaults to (the numbers the legacy design shows with the default
--- settings). size 0 = the size of the display. `hostile` says on which plates the group exists: own (debuffs of the player, two
+-- The groups a design can switch on, with what each one defaults to. size 0 = the size of the display. `hostile` says on which plates the group exists: own (debuffs of the player, two
 -- native groups) and all (every debuff) replace each other, purge / steal / important are the buffs worth acting on, dispel is
 -- what the group can dispel on a friendly unit.
 local GROUPS = {
@@ -45,8 +43,6 @@ local GROUPS = {
 }
 
 local schema = {
-    -- the legacy design builds its spec from the flat settings and marks its instance
-    legacy = { type = "boolean", default = false },
     size = { type = "number", default = 18, min = 10, max = 40 },
     spacing = { type = "number", default = 2, min = 0, max = 32 },
     perRow = { type = "number", default = 8, min = 1, max = 40 },
@@ -94,7 +90,7 @@ local function crowdInstance(plan)
     return nil
 end
 
--- `def.showTime`: nil = the display's setting (as the legacy groups), false = this group shows no time (container path).
+-- `def.showTime`: nil = the display's setting, false = this group shows no time (container path).
 local function timeOf(o, key)
     if o[key .. "ShowTime"] then
         return nil
@@ -107,8 +103,8 @@ local function add(groups, def)
     return def
 end
 
--- The spec of the display from the options of the instance. Filters, candidates and borders are the ones NP.AuraSpec uses for the
--- same group; `max` is capped as the legacy spec caps it (the module caps it again by the performance profile).
+-- The spec of the display from the options of the instance (filters, candidates and borders: see the aura display spec in
+-- Frame.lua); `max` is capped at 4, at the performance level "Visual" at 6 (the module caps it again by the performance profile).
 function NP.GenericAuraSpec(P, o)
     local detail = P.detail or ns.Perf.k.plateDetail
     local cap = detail >= 3 and 6 or 4
@@ -180,7 +176,7 @@ end
 
 -- Signature of the generic spec: the options of an instance never change (a design is compiled once), so their text is built
 -- once per option table and turned into a small number once per distinct text (equal options of two designs give the same
--- number); the plate's own facts are mixed in as numbers. Negative, so it never equals a legacy signature.
+-- number); the plate's own facts are mixed in as numbers.
 local optionSig = setmetatable({}, { __mode = "k" })
 local interned, internedCount = {}, 0
 
@@ -218,9 +214,6 @@ end
 -- Whether the options give this plate something to show: a group of its reaction is on, or the crowd control icon of the design
 -- needs the display.
 function NP.AurasCanShow(P, o, plan)
-    if o.legacy then
-        return true -- the legacy design switches the instance off itself (Legacy.lua aurasWanted)
-    end
     if P.hostile then
         return o.own or o.all or o.purge or o.steal or o.important or crowdInstance(plan) ~= nil
     end
@@ -236,8 +229,7 @@ Widgets.Register("auras", {
     schema = schema,
     capabilities = { "secretSafe" },
     events = { "UNIT_AURA" },
-    -- the display follows the options of the instance (a stored design) or the settings of the plate (legacy); nil when it
-    -- cannot be created
+    -- the display follows the options of the instance; nil when it cannot be created
     Acquire = function(P, inst, env)
         -- what the plate had before: when the sync raises, the plate keeps the options of the plan it still shows
         local wasOn, wasOpts, wasInst, wasSize = P.aurasOn, P.auraOpts, P.ccInst, P.ccSize

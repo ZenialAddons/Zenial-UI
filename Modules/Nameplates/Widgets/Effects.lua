@@ -302,7 +302,7 @@ Register("target", {
         P.hlOn = true
         placeOnBar(P, hl)
         local r, g, b, a = colorOf(o.targetColor, "accent")
-        drawSplit(P, hl, P.lines, "hlGlow", o.targetStyle, o.targetThickness, r, g, b, a, o.targetOutline)
+        drawSplit(P, hl, P.lines, "hlGlow", o.targetStyle, o.targetThickness, r, g, b, a, true)
         local _, h = NP.BaseSize(P)
         local size = NP.Layout.ArrowSize(h) -- (the layout keeps the room of the arrows free beside the bar)
         local shown = ARROWS[o.targetArrows] or ARROWS.none

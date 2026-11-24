@@ -8,8 +8,7 @@ local huge = math.huge
 
 -- The design book: the complete nameplate designs a profile holds, stored below modules.nameplates.designBook. Until a user makes
 -- one every profile resolves to "legacy" (nothing chosen). For a bar plate "legacy" means the default design NP.DEFAULT_DESIGN
--- ("tpl.modern", the old flat settings are not migrated; NP.PlanFor does that); name-only plates keep the old look computed live from
--- the flat settings (Legacy.lua). Only the test harness sets NP.DEFAULT_DESIGN = "legacy" to reach the old look of a bar plate.
+-- ("tpl.modern"; NP.PlanFor does that); name-only plates keep their fixed look (NP.NameOnlyDesign, Legacy.lua).
 --   NP.ValidateBook(v)   the validator of the open path: runs on load, on import and on every write
 --   NP.Book()            the book of the active profile
 --   NP.ActiveDesign(v)   the design a plate view is styled with, where it comes from, and why a named design was not used
@@ -401,8 +400,9 @@ function NP.RuleProblems()
     return out
 end
 
--- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the view uses legacy. Name-only
--- plates and the example plate of the settings page always use legacy; so does a book of a newer version.
+-- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the book names none (the plate then
+-- takes the default design). Name-only plates and the example plate of the settings page always get nil; so does a book of a newer
+-- version.
 -- NP.designProblem describes the book of the active profile, not the last view: a bar-view resolution sets it when a named design
 -- does not compile and clears it when the named design is usable or the book names none; name-only and example plates return
 -- before and leave it as it is, so a profile switch or a book write is re-evaluated by the next bar plate that is styled.
@@ -454,12 +454,9 @@ end
 
 -- The compiled entry of the default design for a bar plate that chose nothing. A book of a newer version has no readable edits, so the
 -- template from code applies there; so it does when the stored edit of the default does not compile (the problem is reported like
--- that of any other design). nil when the default is legacy or neither compiles.
+-- that of any other design). nil when neither compiles.
 function NP.ResolveDefault()
     local id = NP.DEFAULT_DESIGN
-    if id == "legacy" then
-        return nil
-    end
     local design = designOf(NP.Book(), id)
     if design then
         local entry = entryOf(design)
@@ -476,12 +473,21 @@ function NP.ResolveDefault()
     return nil
 end
 
+-- A bar view without a usable stored design takes the default design (as NP.PlanFor does), and NP.BUILTIN_DESIGN when that does not
+-- compile either; a name-only view takes its fixed design.
 function NP.ActiveDesign(view)
     local entry, source, problem = NP.ResolveStored(view)
     if entry then
         return entry.design, source, problem
     end
-    return NP.LegacyDesign(view), "legacy", problem
+    if view.mode ~= "bar" then
+        return NP.NameOnlyDesign(view), "names", problem
+    end
+    local default = NP.ResolveDefault()
+    if default then
+        return default.design, "default", problem
+    end
+    return NP.BUILTIN_DESIGN, "builtin", problem
 end
 
 -- Writes of the book ---------------------------------------------------------------------------------------------------------
@@ -819,7 +825,7 @@ end
 --                                   legacy, an unknown id and a book of a newer version
 --   NP.TemplateEdited(id [, book])  does the book hold an edit of this template
 --   NP.ResetTemplate(id)            removes the edit                                                    "design"
---   NP.StandardDesign([book])       the design plates without a pick use: a usable fallback, else legacy
+--   NP.StandardDesign([book])       the design plates without a pick use: a usable fallback, else the default design
 --   NP.MakeStandard(id)             sets the fallback                                                   "design"
 --   NP.DesignUse(id [, book])       { standard = boolean, rules = { name ... } } the enabled, valid rules that pick the design
 -- NP.SaveDesign (DesignExchange.lua) replaces the content of a design. Every function can also answer "book" and "write".
@@ -862,7 +868,7 @@ function NP.StandardDesign(book)
         return NP.DEFAULT_DESIGN
     end
     local fallback = book.fallback
-    -- "legacy" means the default design for a player; it only leaves this function as "legacy" when the default itself is legacy
+    -- "legacy" means the default design for a player
     if type(fallback) == "string" and NP.DesignUsable(book, fallback) then
         return fallback == "legacy" and NP.DEFAULT_DESIGN or fallback
     end
@@ -894,7 +900,7 @@ function NP.DesignUse(id, book)
         local problems = NP.Rules.Problems(book)
         for i = 1, #list do
             local rule = list[i]
-            -- a rule that stores "legacy" shows the default design in production
+            -- a rule that stores "legacy" shows the default design
             local target = type(rule) == "table" and (rule.design == "legacy" and NP.DEFAULT_DESIGN or rule.design) or nil
             if type(rule) == "table" and rule.enabled ~= false and problems[i] == nil and target == id then
                 out.rules[#out.rules + 1] = type(rule.name) == "string" and rule.name or tostring(rule.id)

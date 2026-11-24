@@ -9,8 +9,8 @@ local k = Perf.k
 
 -- The ZenialUI plate frame: a plain, non-secure frame that is parented to the client's plate, anchored to the plate's
 -- centre and never measured against it. One frame per visible plate, taken from a pool and bound to a unit.
--- NP.Style does not know where the parts stand: it asks for the plan of the plate's view (Legacy.lua: the design of the look as
--- data, compiled and arranged by WidgetLayout.lua) and lets one adapter per widget kind (Widgets/Core.lua) switch on, place and
+-- NP.Style does not know where the parts stand: it asks for the plan of the plate's view (Legacy.lua: the design of the plate,
+-- compiled and arranged by WidgetLayout.lua) and lets one adapter per widget kind (Widgets/Core.lua) switch on, place and
 -- switch off the elements that NP.NewPlate creates. The blocks have fixed places that the settings choose between and that
 -- never overlap; the order from the bar outwards is the design's business.
 -- Two plain child frames carry no art and take no mouse: `hit` (name and bar: the click area handed to the client,
@@ -20,7 +20,7 @@ local EMPTY = {}
 local RAID_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
 local SIDES = { "top", "bottom", "left", "right" }
 NP.SIDES = SIDES
--- the name row renderer (NP.PlaceName) is told by the legacy design how far a name reaches and how big the badge is
+-- the name row renderer (NP.PlaceName) is told by the design of name-only plates how far a name reaches and how big the badge is
 local NAME_OVER, BADGE = NP.NAME_OVER, NP.BADGE
 
 -- Event lists per plate shape; the module registers one of them through ns.E.UnitEvents.
@@ -360,7 +360,8 @@ NP.CastAvailable, NP.AurasAvailable = castAvailable, aurasAvailable
 NP.castCfg = { width = 120, height = 10, icon = "left", showName = true, showTime = false, showShield = true,
     flashOnInterrupt = false, colorCast = { 1, 1, 1 }, colorChannel = { 1, 1, 1 }, colorShielded = { 1, 1, 1 } }
 
--- Aura display spec. All of it is client filters and candidate options, nothing is matched in Lua.
+-- Aura display spec (built from the options of the `auras` part by NP.GenericAuraSpec, Widgets/Auras.lua). All of it is client
+-- filters and candidate options, nothing is matched in Lua.
 --   enemies: the debuffs (own or all) in the lower row, in the row above it the buffs worth acting on:
 --     purge    HELPFUL|RAID_PLAYER_DISPELLABLE   what the player's group can dispel (including enrages)
 --     steal    HELPFUL|!RAID_PLAYER_DISPELLABLE  + candidate isStealable: what can be stolen but not dispelled
@@ -376,18 +377,7 @@ NP.castCfg = { width = 120, height = 10, icon = "left", showName = true, showTim
 -- (Blizzard_NamePlateAuras.lua:49-53, 176): auras whose source is not PLAYER, or cannot be told, show when the client flags
 -- them as relevant on a plate. Where the source is known the first group takes the own debuffs and the second only adds
 -- what the client itself flags for plates.
-local BUFFS_PURGE, BUFFS_STEAL, BUFFS_IMPORTANT = 2, 1, 2
-local FALLBACK_MAX = 2
-NP.AURA_LIMITS = { fallback = FALLBACK_MAX } -- the generic spec of Widgets/Auras.lua shares the room rule of the second own group
-
-local function debuffMode(db)
-    local mode = db.auras.debuffs
-    if mode == "all" or mode == "off" then
-        return mode
-    end
-    return "own"
-end
-NP.DebuffMode = debuffMode
+NP.AURA_LIMITS = { fallback = 2 } -- the most icons of the second own group (the room rule of the generic spec)
 
 -- Where the crowd control icon sits (relative to the plate): the plate owns the table, the crowd control widget writes the
 -- place into it (left or right of the bar, vertically centred on name and bar, or above the bar) and restyles the display when
@@ -402,102 +392,14 @@ local function crowdPlace(P)
 end
 NP.CrowdPlace = crowdPlace
 
+-- The spec of the plate's aura display from the options of its `auras` part (P.auraOpts, set while the part is acquired).
 function NP.AuraSpec(P)
-    local opts = P.auraOpts
-    if opts and not opts.legacy then
-        return NP.GenericAuraSpec(P, opts) -- a stored design: the options of the instance (Widgets/Auras.lua)
-    end
-    local db = NP.M.db
-    local a = db.auras
-    local detail = P.detail or k.plateDetail
-    local below = a.position == "below"
-    local cap = detail >= 3 and 6 or 4
-    local size = clamp(a.size, 18, 10, 40)
-    local count = clamp(a.max, 4, 1, cap)
-    local w = NP.BaseSize(P)
-    local groups = {}
-    if P.hostile then
-        local crowd = db.pvpAuras == true
-        local mode = debuffMode(db)
-        if mode ~= "off" then
-            groups[#groups + 1] = { key = "own", filter = (mode == "all" and "HARMFUL" or "HARMFUL|PLAYER")
-                .. (crowd and "|!CROWD_CONTROL" or ""), max = count, size = size, own = mode == "own", order = 1,
-                forceNew = false }
-        end
-        if mode == "own" then
-            -- room in the row: the first group's icons and these share one line when they fit
-            local perLine = math.floor((w + 2) / (size + 2))
-            groups[#groups + 1] = { key = "ownx", filter = "HARMFUL|INCLUDE_NAME_PLATE_ONLY|!PLAYER"
-                .. (crowd and "|!CROWD_CONTROL" or ""), candidate = { nameplateShowPersonal = true },
-                max = math.max(1, math.min(FALLBACK_MAX, perLine - count)), size = size, order = 1.5, forceNew = false }
-        end
-        local removable, important = a.removable == true, a.important == true
-        local bsize = clamp(a.buffSize, 14, 10, 40)
-        local newRow = true -- the first buff group starts the upper row
-        if removable then
-            groups[#groups + 1] = { key = "purge", filter = "HELPFUL|RAID_PLAYER_DISPELLABLE",
-                max = math.min(BUFFS_PURGE, count), size = bsize, border = "helpful", order = 2, forceNew = newRow }
-            newRow = false
-            groups[#groups + 1] = { key = "steal",
-                filter = "HELPFUL|!RAID_PLAYER_DISPELLABLE" .. (important and "|!IMPORTANT" or ""),
-                candidate = { isStealable = true }, max = BUFFS_STEAL, size = bsize, border = "steal", order = 3,
-                forceNew = false }
-        end
-        if important then
-            groups[#groups + 1] = { key = "important",
-                filter = "HELPFUL|IMPORTANT" .. (removable and "|!RAID_PLAYER_DISPELLABLE" or ""),
-                max = math.min(BUFFS_IMPORTANT, count), size = bsize, order = 4, forceNew = newRow }
-        end
-        if crowd then
-            groups[#groups + 1] = { key = "cc", slot = true, filter = "HARMFUL|CROWD_CONTROL",
-                size = clamp(a.crowdSize, 32, 14, 64), showTime = true, place = crowdPlace(P) }
-        end
-    else
-        groups[1] = { key = "dispel", filter = "HARMFUL|RAID_PLAYER_DISPELLABLE", max = count, size = size,
-            border = "harmful", order = 1, forceNew = false }
-    end
-    -- rowWidth: no row is wider than the plate; the next icon wraps to a row above
-    -- above the bar the rows grow upwards (debuffs in the lower row), below it downwards (debuffs in the upper row)
-    return { groups = groups, size = size, spacing = 2, rowWidth = w, growth = below and "RIGHT_DOWN" or "RIGHT_UP",
-        kind = "group", showTime = detail >= 3 and a.showTime ~= false, showStacks = false, dispelBorder = false,
-        tooltips = false, cancelable = false }
+    return NP.GenericAuraSpec(P, P.auraOpts)
 end
 
 -- Everything the spec depends on in one number (no table, no string): a plate that is bound again compares it.
-local function mix(sig, value, range)
-    return sig * range + (value - value % 1)
-end
-
 local function auraSignature(P)
-    local opts = P.auraOpts
-    if opts and not opts.legacy then
-        return NP.GenericAuraSignature(P, opts)
-    end
-    local db = NP.M.db
-    local a = db.auras
-    local mode = debuffMode(db)
-    local sig = P.detail - 1
-    sig = mix(sig, P.hostile and 1 or 0, 2)
-    sig = mix(sig, mode == "all" and 2 or (mode == "off" and 0 or 1), 3)
-    sig = mix(sig, a.removable == true and 1 or 0, 2)
-    sig = mix(sig, a.important == true and 1 or 0, 2)
-    sig = mix(sig, db.pvpAuras == true and 1 or 0, 2)
-    sig = mix(sig, a.friendlyDispel == true and 1 or 0, 2)
-    sig = mix(sig, clamp(a.max, 4, 1, P.detail >= 3 and 6 or 4) - 1, 6)
-    sig = mix(sig, clamp(a.size, 18, 10, 40) - 10, 31)
-    sig = mix(sig, clamp(a.buffSize, 14, 10, 40) - 10, 31)
-    sig = mix(sig, clamp(a.crowdSize, 32, 14, 64) - 14, 51)
-    local baseW, baseH = NP.BaseSize(P)
-    sig = mix(sig, baseW - 40, 361)
-    sig = mix(sig, baseH - 4, 37)
-    -- (the name widget may not have been styled yet when the aura display is: the setting says what it will be)
-    sig = mix(sig, (P.barOn and db.showName == true) and 1 or 0, 2)
-    sig = mix(sig, (P.barOn and db.target.arrows == true) and 1 or 0, 2)
-    sig = mix(sig, a.position == "below" and 1 or 0, 2)
-    sig = mix(sig, (P.detail >= 3 and a.showTime ~= false) and 1 or 0, 2)
-    -- the shared expiry display is part of it: a plate that was pooled keeps no old look
-    local expiry = ns.Auras.ExpiryMode()
-    return mix(sig, expiry == "top" and 2 or (expiry == "off" and 0 or 1), 3)
+    return NP.GenericAuraSignature(P, P.auraOpts)
 end
 
 NP.AuraSignature = auraSignature
@@ -596,7 +498,7 @@ local function acquire(P, plan, metrics)
         local inst = widgets[i]
         local spec = NP.Widgets.Get(inst.kind)
         local handle
-        -- a kind that needs a higher detail than the plate has counts as off (the legacy design leaves those out itself)
+        -- a kind that needs a higher detail than the plate has counts as off
         -- (and a kind whose breaker is open counts as off, so nothing of it stays visible)
         if inst.enabled and inst.visible and not (spec.minDetail and detail < spec.minDetail) and not C.broken[spec.guardKey] then
             if spec.Acquire then

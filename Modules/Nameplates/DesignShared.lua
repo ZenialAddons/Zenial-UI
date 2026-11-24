@@ -6,7 +6,6 @@ local Kit = Config.Kit
 -- What the pages of designs and rules share: the names of designs, the list of designs for a select, the words for the problems
 -- of the book helpers, and a settings row for any control kind of the schema pages. Loaded before the pages that use them.
 
-local LEGACY = L("Meine Plakette", "My plate")
 local GONE = L("Gelöschtes Design", "Deleted design")
 local EDITED = L("%s (angepasst)", "%s (edited)")
 
@@ -51,14 +50,11 @@ function NP.OwnDesigns(book)
     return list
 end
 
--- What the player calls a design: legacy, a template or an own design; a design that is gone has a plain name too.
+-- What the player calls a design: legacy (the default design), a template or an own design; a design that is gone has a plain name too.
 function NP.DesignName(id, book)
     book = book or NP.Book()
     if id == "legacy" then
         id = NP.DEFAULT_DESIGN -- "nothing chosen" is the default design for the player
-        if id == "legacy" then
-            return LEGACY
-        end
     end
     local designs = type(book.designs) == "table" and not NP.BookNewer(book) and book.designs or {}
     local design = type(id) == "string" and designs[id] or nil
@@ -82,10 +78,7 @@ function NP.DesignChoices(opts)
     if opts.off then
         values[#values + 1] = { "", L("Aus", "Off") }
     end
-    -- "legacy" is never offered to a player; only the old-look state of the test harness (NP.DEFAULT_DESIGN == "legacy") lists it
-    if NP.DEFAULT_DESIGN == "legacy" and not opts.noLegacy then
-        values[#values + 1] = { "legacy", LEGACY }
-    end
+    -- ("legacy" is never offered to a player)
     local list = NP.Templates and NP.Templates.List() or {}
     for i = 1, #list do
         values[#values + 1] = { list[i].id, NP.DesignName(list[i].id, book), list[i].note }

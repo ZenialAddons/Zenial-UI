@@ -612,7 +612,7 @@ local ZONE_ANCHOR = {
 }
 
 -- The SetPoint arguments (point, relativePoint, x, y) that put a compiled instance at its rect, always relative to the plate,
--- so a stored design and the legacy design are placed by the same rule. No table is allocated.
+-- so every design is placed by the same rule. No table is allocated.
 function Layout.Anchor(inst, rect, metrics)
     local point, relativePoint
     local pl = inst.placement

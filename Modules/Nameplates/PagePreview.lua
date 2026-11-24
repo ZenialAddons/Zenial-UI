@@ -253,13 +253,9 @@ local function fillLevel(P, sample)
     P.levelText:SetTextColor(D.color("text"))
 end
 
--- The plan a preview plate shows when it carries a design of its own (P.previewDesign, compiled): the parts then decide what the
--- picture holds. nil without one (the flat settings decide, as ever).
+-- The plan the preview plate shows (its own design, else the standard design): the parts decide what the picture holds.
 local function designPlan(P)
-    if type(P.previewDesign) == "table" and P.previewProblem == nil and P.plan and P.plan.id == P.previewDesign.id then
-        return P.plan
-    end
-    return nil
+    return P.plan
 end
 
 -- The first enabled, visible part of a kind in the plan and its rect (nil when the plan has none).
@@ -277,7 +273,7 @@ local function partOf(P, plan, kind)
     return nil
 end
 
-local function fillControl(P, db, sample)
+local function fillControl(P, sample)
     local Auras = ns.Auras
     local one = P.previewCC
     local plan = designPlan(P)
@@ -285,9 +281,8 @@ local function fillControl(P, db, sample)
     if plan then
         ccInst, ccRect = partOf(P, plan, "crowdControl")
     end
-    local wanted = plan and ccInst ~= nil or (not plan and db.pvpAuras == true)
-    if sample.control and P.aurasOn and P.hostile and wanted and P.ccPlace then
-        local size = ccRect and ccRect.w or NP.clamp(db.auras and db.auras.crowdSize, 32, 14, 64)
+    if sample.control and P.aurasOn and P.hostile and ccInst ~= nil and P.ccPlace then
+        local size = ccRect.w
         if not one then
             one = Auras.NewIcon(P, size)
             P.previewCC = one
@@ -306,7 +301,7 @@ local function fillControl(P, db, sample)
     end
 end
 
-local function fillDots(P, db, sample)
+local function fillDots(P, sample)
     local Dots = ns.Dots
     local W = Dots and Dots.Widget
     local w = P.dotW
@@ -327,7 +322,7 @@ local function fillDots(P, db, sample)
     end
 end
 
--- The kinds of the plan that have a preview fill (the legacy design has none): each one runs inside the guard of its kind, with
+-- The kinds of the plan that have a preview fill: each one runs inside the guard of its kind, with
 -- the element NP.Style made for it. Nothing is bound and nothing asks the client.
 local function fillKinds(P, sample)
     local plan, handles = P.plan, P.handles
@@ -347,7 +342,6 @@ end
 
 -- Fills the parts of the example plate (after NP.Style) from `sample`. Reads no unit and no client data.
 function NP.FillPreview(P, sample)
-    local db = NP.M.db
     P.bar:SetShown(true)
     D.barColor(P.bar, D.tint(D.color("danger")))
     D.setBar(P.bar, sample.health, sample.healthMax)
@@ -362,7 +356,7 @@ function NP.FillPreview(P, sample)
     if P.showHealthText then
         local plan = designPlan(P)
         local inst = plan and partOf(P, plan, "health")
-        P.healthText:SetText(healthLabel(sample, inst and inst.options.textFormat or db.healthText))
+        P.healthText:SetText(healthLabel(sample, inst and inst.options.textFormat or "percent"))
         P.healthText:SetTextColor(D.color("text"))
     end
     if P.raidOn then
@@ -392,8 +386,8 @@ function NP.FillPreview(P, sample)
     if P.auras and P.aurasOn then
         P.auras:SetItems(sample.debuffs, sample.buffs)
     end
-    fillControl(P, db, sample)
-    fillDots(P, db, sample)
+    fillControl(P, sample)
+    fillDots(P, sample)
     fillKinds(P, sample)
 end
 

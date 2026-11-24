@@ -12,9 +12,9 @@ local Widgets = NP.Widgets
 -- (through NP.Layout.Anchor wherever that gives the old SetPoint arguments, else with the renderer of the element) and writes
 -- the plate fields other files read, Release switches it off the way the old style did when its setting was off, so a pooled
 -- plate that is reused shows nothing of its old design. The calls come from NP.Style (Frame.lua), once per style change.
--- Two ways to place an element: the legacy design sets `legacy` on the kinds whose old renderer knows more than the rect (the name
--- row beside the level, the cast bar that follows the flat settings) and keeps its exact old result; a stored design leaves it off
--- and gets the generic way: the element stands at its rect (NP.Layout.Anchor), has its size and takes its look from its own options.
+-- Two ways to place the name: the design of a name-only plate (Legacy.lua) sets `legacy` on it and keeps the old name row renderer
+-- (NP.PlaceName); every other design gets the generic way: the element stands at its rect (NP.Layout.Anchor), has its size and takes
+-- its look from its own options.
 
 -- The element of a plate and the anchor of a rect: the same SetPoint arguments the old code issued.
 local function put(P, region, inst, rect, env)
@@ -41,9 +41,6 @@ Widgets.Register("health", {
     schema = {
         textFormat = { type = "string", default = "percent", values = { "none", "percent", "current", "both", "deficit" } },
         textJustify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
-        -- the legacy design gives the exact place of the old health text (textWidth 0: placed by textJustify)
-        textX = { type = "number", default = 0, min = -1000, max = 1000 },
-        textWidth = { type = "number", default = 0, min = 0, max = 1000 },
         rank = { type = "boolean", default = false },
         -- the highlights (Widgets/Effects.lua): a switch each, the look, the colour (none stored: the token of the section), the
         -- thickness of the lines
@@ -52,8 +49,6 @@ Widgets.Register("health", {
         targetColor = { type = "color" },
         targetThickness = { type = "number", default = 1, min = 1, max = 4 },
         targetArrows = { type = "string", default = "none", values = { "none", "left", "right", "both" } },
-        -- the legacy design shows the arrows without the outline when the old setting says so
-        targetOutline = { type = "boolean", default = true },
         mouse = { type = "boolean", default = false },
         mouseStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
         mouseColor = { type = "color" },
@@ -118,8 +113,8 @@ Widgets.Register("health", {
 
 -- Name ---------------------------------------------------------------------------------------------------------------------
 
--- The fields of the name row that NP.PlaceName reads, and the ones other files read (the options hold the row the layout of
--- the legacy design worked out: where it starts and ends beside the level, how big the badge is, whether the name reaches over).
+-- The fields of the name row that NP.PlaceName reads, and the ones other files read (the options of the name of a name-only plate
+-- hold the row: where it starts and ends, how big the badge is, whether the name reaches over).
 local function rowFields(P, o)
     P.rowX0, P.rowX1, P.rowBadge, P.rowWide = o.x0, o.x1, o.badge, o.wide
     P.nameColorMode = o.colorMode
@@ -175,7 +170,7 @@ Widgets.Register("name", {
         show = { type = "boolean", default = true },
         font = { type = "string", default = "small", values = { "tiny", "small", "label", "body" } },
         colorMode = { type = "string", default = "default", values = { "default", "white", "class", "reaction" } },
-        -- the legacy design sets the row options above and `legacy`; a stored design uses the generic ones below
+        -- the name of a name-only plate sets the row options above and `legacy`; every other design uses the generic ones below
         legacy = { type = "boolean", default = false },
         justify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
         shorten = { type = "boolean", default = true },
@@ -194,6 +189,7 @@ Widgets.Register("name", {
             rowFields(P, o)
         else
             P.nameGeneric = inst
+            P.rowX0, P.rowX1, P.rowBadge, P.rowWide = nil, nil, nil, nil -- a reused frame keeps no row of a name-only plate
             P.nameColorMode = o.colorMode
         end
         D.font(P.nameText, "strong", o.font, "theme")
@@ -266,11 +262,7 @@ Widgets.Register("level", {
     end,
     Release = function(P, inst)
         P.showLevel = false
-        if inst then
-            P.levelRight = inst.options.right
-        else
-            P.levelRight = NP.M.db.levelPosition == "right"
-        end
+        P.levelRight = inst ~= nil and inst.options.right or false
         P.levelText:Hide()
     end,
 })
@@ -323,7 +315,7 @@ Widgets.Register("questMark", {
     schema = {},
     capabilities = { "secretSafe" },
     events = { "QUEST_LOG_UPDATE" },
-    -- hostile plates only (as the legacy design enables it): on any other plate the instance is off
+    -- hostile plates only: on any other plate the instance is off
     Acquire = function(P)
         if not P.hostile then
             return nil
@@ -349,8 +341,6 @@ Widgets.Register("questMark", {
 
 -- Cast bar -----------------------------------------------------------------------------------------------------------------
 
-local ICON_SIDES = { left = true, right = true, off = true }
-
 local function castAvailable()
     return NP.CastAvailable()
 end
@@ -370,17 +360,15 @@ local function copyColor(into, from, key)
 end
 
 -- The cast bar takes the colours of the target cast bar of the castbars module when it exists. The configuration is shared by
--- every plate and follows the settings, so a plate without a cast bar refreshes it as well.
+-- every plate (each cast bar takes its own copy with the options of its design, ownCastCfg), so a plate without a cast bar
+-- refreshes it as well.
 local function refreshCastCfg(P)
-    local db = NP.M.db
     local cfg = NP.castCfg
-    local cb = NP.sub(db, "castbar")
-    cfg.width, cfg.height = plateWidth(P), NP.clamp(cb.height, 10, 4, 30)
-    -- the time of the cast only at the performance level "Visual", as before the setting existed
-    cfg.showTime = P.detail >= 3 and cb.showTime ~= false
-    cfg.showName = cb.showName ~= false
-    local side = NP.pick(ICON_SIDES, cb.icon, "left")
-    cfg.icon = side == "off" and "none" or side
+    cfg.width, cfg.height = plateWidth(P), 10
+    -- the time of the cast only at the performance level "Visual"
+    cfg.showTime = P.detail >= 3
+    cfg.showName = true
+    cfg.icon = "left"
     local profile = ns.DB.profile
     local shared = profile and profile.modules and profile.modules.castbars
     local source = shared and shared.target
@@ -413,9 +401,9 @@ local function styleCastTarget(P, cast, w)
     end
 end
 
--- The cast bar of a stored design takes its height from its rect (less the line of the target when it shows one) and its look from
--- the options of the design. The bar keeps the table it was styled with, and the table of the legacy plates is shared, so a plate
--- of its own: the settings every plate shares (colours, art) are copied from the shared one each time the plate is styled.
+-- The cast bar takes its height from its rect (less the line of the target when it shows one) and its look from the options of the
+-- design. The bar keeps the table it was styled with and the shared table is shared by every plate, so each plate has a table of
+-- its own: the settings every plate shares (colours, art) are copied from the shared one each time the plate is styled.
 local function castHeight(inst, rectHeight)
     return math.max(rectHeight - (inst.options.target and px(12) or 0), 4)
 end
@@ -464,8 +452,6 @@ Widgets.Register("castbar", {
     schema = {
         target = { type = "boolean", default = false },
         large = { type = "boolean", default = false },
-        -- the legacy design takes icon, name and time from the flat settings; a stored design says them itself
-        legacy = { type = "boolean", default = false },
         icon = { type = "string", default = "left", values = { "left", "right", "off" } },
         showName = { type = "boolean", default = true },
         showTime = { type = "boolean", default = true },
@@ -488,24 +474,19 @@ Widgets.Register("castbar", {
         end
         P.castOn, P.castTargetOn = true, inst.options.target
         styleCastTarget(P, cast, inst.width)
-        local cfg = NP.castCfg
-        if not inst.options.legacy then
-            cfg = ownCastCfg(P, inst, cfg)
-        end
+        local cfg = ownCastCfg(P, inst, NP.castCfg)
         Cast.Style(cast, cfg)
         Cast.SetSize(cast, inst.width, cfg.height)
         Cast.SetEmphasis(cast, P.hostile and (emphasisOn or inst.options.large))
         return cast
     end,
     Apply = function(P, cast, inst, rect, env)
-        if not inst.options.legacy then
-            local height = castHeight(inst, rect.h)
-            local own = P.castCfgOwn
-            if own and cast.zuiCfg == own then
-                own.shieldSize = castShield(height)
-            end
-            ns.Cast.SetSize(cast, rect.w, height)
+        local height = castHeight(inst, rect.h)
+        local own = P.castCfgOwn
+        if own and cast.zuiCfg == own then
+            own.shieldSize = castShield(height)
         end
+        ns.Cast.SetSize(cast, rect.w, height)
         put(P, cast, inst, rect, env)
         local fs = P.castTarget
         if fs and P.castTargetOn then
