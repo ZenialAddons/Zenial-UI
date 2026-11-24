@@ -17,7 +17,7 @@ local API = { "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemI
     "C_Container.SortBags", "C_Container.SortBankBags", "C_Container.UseContainerItem", "C_Item.GetItemInfoInstant",
     "C_Item.GetItemNameByID", "C_Item.IsItemDataCachedByID", "C_Item.RequestLoadItemDataByID", "C_NewItems.IsNewItem",
     "C_ActionBar.ShouldShowKeyring", "ToggleAllBags", "ToggleBackpack", "ToggleBag", "OpenAllBags",
-    "OpenAllBagsMatchingContext", "OpenBackpack", "CloseAllBags", "ContainerFrame_AllowedToOpenBags",
+    "OpenAllBagsMatchingContext", "OpenBackpack", "OpenBag", "CloseAllBags", "ContainerFrame_AllowedToOpenBags",
     "ContainerFrame_SetFullScreenFrame", "ClearItemButtonOverlay", "SetItemButtonQuality", "SetItemButtonCount",
     "SetItemButtonDesaturated", "ContainerFrameCombinedBags", "UISpecialFrames" }
 local METHODS = { "SetBagID", "GetBagID", "SetID", "Initialize", "SetHasItem", "HasItem", "SetItemButtonTexture",

@@ -32,6 +32,23 @@ function Blizz.IsSilenced(frame)
     return silenced[frame] ~= nil
 end
 
+-- The one controlled exception to "never Hide": a silenced frame that sits under the hidden parent is invisible, so a plain
+-- Hide runs no OnHide script and no Blizzard code; it only clears the frame's shown flag. Used when an own replacement
+-- closes outside Blizzard's flow (the bags window closed with its X or ESC) and Blizzard's bookkeeping reads that flag
+-- (IsAnyBagOpen, CloseAllBags). Does nothing for any other frame. Returns true when it hid the frame.
+function Blizz.MarkHidden(frame)
+    if not silenced[frame] or not hidden or type(frame.GetParent) ~= "function" or frame:GetParent() ~= hidden then
+        return false
+    end
+    if type(frame.IsShown) ~= "function" or not frame:IsShown() then
+        return false
+    end
+    -- an Edit Mode frame's Hide is Blizzard's override: its original (HideBase) instead, as in Silence
+    local hide = type(frame.HideBase) == "function" and frame.HideBase or frame.Hide
+    C.guard(silenced[frame].key .. ".markhidden" .. silenced[frame].tail, hide, frame)
+    return not frame:IsShown()
+end
+
 local function markMoved(frame)
     if not moved[frame] then
         moved[frame] = true

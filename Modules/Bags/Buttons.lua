@@ -54,7 +54,7 @@ end
 function Buttons.Update(button)
     local bag, slot = button:GetBagID(), button:GetID()
     local info = C_Container.GetContainerItemInfo(bag, slot)
-    local texture, count, locked, quality, link, bound
+    local texture, count, locked, quality, link, bound, readable
     if info then
         texture = plain(info.iconFileID)
         count = plain(info.stackCount)
@@ -62,6 +62,7 @@ function Buttons.Update(button)
         quality = plain(info.quality)
         link = plain(info.hyperlink)
         bound = plain(info.isBound)
+        readable = plain(info.isReadable)
     end
     local clear = _G.ClearItemButtonOverlay
     if clear then
@@ -76,7 +77,19 @@ function Buttons.Update(button)
     _G.SetItemButtonQuality(button, quality, link, false, bound)
     _G.SetItemButtonCount(button, count)
     _G.SetItemButtonDesaturated(button, locked)
+    -- the template's cheap updates, where this client has them: context match (grey-out for an open trade window and so
+    -- on), readable (the cursor over a letter), the tooltip of the hovered slot follows its new contents
+    if button.UpdateItemContextMatching then
+        button:UpdateItemContextMatching()
+    end
     button:UpdateCooldown(texture)
+    if button.SetReadable then
+        button:SetReadable(readable)
+    end
+    local tip = _G.GameTooltip
+    if button.CheckUpdateTooltip and tip and tip.GetOwner then
+        button:CheckUpdateTooltip(tip:GetOwner())
+    end
 end
 
 -- Only the cooldown (BAG_UPDATE_COOLDOWN).
