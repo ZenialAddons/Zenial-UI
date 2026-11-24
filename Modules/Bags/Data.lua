@@ -1,0 +1,353 @@
+local ADDON, ns = ...
+
+local L = ns.L
+
+-- Modules/Bags: the data layer. It reads the containers (no frames here), decides the category of every slot from numbers
+-- (item class, quality, quest information, the "new" flag of the game) and returns the ordered sections of a view.
+-- Display names are own texts; nothing here depends on the language of the client.
+ns.Bags = ns.Bags or {}
+local Data = {}
+ns.Bags.Data = Data
+
+local C_Container = _G.C_Container
+local C_Item = _G.C_Item
+local C_NewItems = _G.C_NewItems
+local C_ActionBar = _G.C_ActionBar
+local Enum = _G.Enum
+
+-- The order of the groups (spec 5.3).
+Data.ORDER = { "new", "equipment", "consumable", "quest", "tradegoods", "recipe", "misc", "junk" }
+
+local TITLES = {
+    new = L("Neu", "New"),
+    equipment = L("Ausrüstung", "Equipment"),
+    consumable = L("Verbrauchbar", "Consumables"),
+    quest = L("Questgegenstände", "Quest items"),
+    tradegoods = L("Handwerk", "Trade goods"),
+    recipe = L("Rezepte", "Recipes"),
+    misc = L("Sonstiges", "Miscellaneous"),
+    junk = L("Müll", "Junk"),
+    free = L("Frei", "Free"),
+    all = L("Alle", "All"),
+}
+
+-- Ids of the item classes: the client's enum, the known numbers only where the enum lacks the name.
+local CLASS = Enum and Enum.ItemClass or {}
+local WEAPON = CLASS.Weapon or 2
+local ARMOR = CLASS.Armor or 4
+local CONSUMABLE = CLASS.Consumable or 0
+local QUESTITEM = CLASS.Questitem or 12
+local TRADEGOODS = CLASS.Tradegoods or 7
+local REAGENT = CLASS.Reagent or 5
+local RECIPE = CLASS.Recipe or 9
+local POOR = Enum and Enum.ItemQuality and Enum.ItemQuality.Poor or 0
+
+local BAGINDEX = Enum and Enum.BagIndex or {}
+
+local pending = {}
+
+local function plain(v)
+    if ns.C and ns.C.plain then
+        return ns.C.plain(v)
+    end
+    return v
+end
+
+-- The display name of a group or section key.
+function Data.Title(key)
+    return TITLES[key]
+end
+
+-- ids the data of which was requested and has not arrived; a copy, sorted.
+function Data.Pending()
+    local out = {}
+    for id in pairs(pending) do
+        out[#out + 1] = id
+    end
+    table.sort(out)
+    return out
+end
+
+-- The data of an item arrived (ITEM_DATA_LOAD_RESULT): it is no longer pending.
+function Data.Loaded(itemID)
+    pending[itemID] = nil
+end
+
+local function request(itemID)
+    if pending[itemID] then
+        return
+    end
+    pending[itemID] = true
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
+end
+
+local function nameOf(itemID, info, link)
+    local name = info.itemName
+    if type(name) ~= "string" or name == "" then
+        name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID) or nil
+    end
+    if (type(name) ~= "string" or name == "") and type(link) == "string" then
+        name = link:match("|h%[(.-)%]|h")
+    end
+    if type(name) ~= "string" or name == "" then
+        return nil
+    end
+    return name
+end
+
+-- One record of a slot; an empty slot has no itemID.
+local function record(bag, slot)
+    local rec = { bag = bag, slot = slot, loaded = true }
+    local info = C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot) or nil
+    if type(info) ~= "table" then
+        return rec
+    end
+    local itemID = plain(info.itemID)
+    if itemID == nil then
+        return rec
+    end
+    rec.itemID = itemID
+    rec.link = plain(info.hyperlink)
+    rec.count = plain(info.stackCount) or 1
+    rec.quality = plain(info.quality)
+    rec.icon = plain(info.iconFileID)
+    rec.locked = plain(info.isLocked) == true
+    if C_Item and C_Item.GetItemInfoInstant then
+        local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+        rec.classID, rec.subClassID = classID, subClassID
+    end
+    if C_Container.GetContainerItemQuestInfo then
+        local q = C_Container.GetContainerItemQuestInfo(bag, slot)
+        if type(q) == "table" then
+            local questID = plain(q.questID)
+            rec.isQuest = plain(q.isQuestItem) == true or (type(questID) == "number" and questID ~= 0)
+        end
+    end
+    rec.isQuest = rec.isQuest == true
+    rec.isNew = (C_NewItems and C_NewItems.IsNewItem and C_NewItems.IsNewItem(bag, slot)) == true
+    rec.name = nameOf(itemID, info, rec.link)
+    local cached = true
+    if C_Item and C_Item.IsItemDataCachedByID then
+        cached = C_Item.IsItemDataCachedByID(itemID) ~= false
+    end
+    rec.loaded = rec.name ~= nil and cached
+    if not rec.loaded then
+        request(itemID)
+    end
+    return rec
+end
+
+-- The slots of the given containers as a list, bag by bag and slot by slot; empty slots have no itemID.
+function Data.Scan(bagIDs)
+    local out = {}
+    if not (C_Container and C_Container.GetContainerNumSlots) then
+        return out
+    end
+    for i = 1, #bagIDs do
+        local bag = bagIDs[i]
+        local n = C_Container.GetContainerNumSlots(bag) or 0
+        for slot = 1, n do
+            out[#out + 1] = record(bag, slot)
+        end
+    end
+    return out
+end
+
+-- The key of the group a slot belongs to; nil for an empty slot. Not loaded -> "misc".
+-- Order of the rules: new, not loaded, quest, junk, class.
+function Data.Category(slot)
+    if slot == nil or slot.itemID == nil then
+        return nil
+    end
+    if slot.isNew then
+        return "new"
+    end
+    if not slot.loaded then
+        return "misc"
+    end
+    local class = slot.classID
+    if slot.isQuest or class == QUESTITEM then
+        return "quest"
+    end
+    if slot.quality == POOR then
+        return "junk"
+    end
+    if class == WEAPON or class == ARMOR then
+        return "equipment"
+    end
+    if class == CONSUMABLE then
+        return "consumable"
+    end
+    if class == TRADEGOODS or class == REAGENT then
+        return "tradegoods"
+    end
+    if class == RECIPE then
+        return "recipe"
+    end
+    return "misc"
+end
+
+-- The containers of the bags window: backpack, bags, reagent bag; the base list without the key ring.
+local base = { BAGINDEX.Backpack or 0 }
+for i = 1, 4 do
+    base[#base + 1] = BAGINDEX["Bag_" .. i] or i
+end
+if BAGINDEX.ReagentBag ~= nil then
+    base[#base + 1] = BAGINDEX.ReagentBag
+end
+Data.BAGS = base
+
+-- BAGS plus the key ring when the client shows one.
+function Data.BagIDs()
+    local out = {}
+    for i = 1, #base do
+        out[i] = base[i]
+    end
+    local keyring = BAGINDEX.Keyring
+    if keyring ~= nil and C_ActionBar and C_ActionBar.ShouldShowKeyring and C_ActionBar.ShouldShowKeyring() then
+        out[#out + 1] = keyring
+    end
+    return out
+end
+
+-- The containers of the bank, as far as the client has them: Forever's bank tabs (the first one without a bag) that have
+-- slots, otherwise the classic bank and its bags. Sorted by id.
+function Data.BankBags()
+    local out = {}
+    local function add(id)
+        if id ~= nil and C_Container and C_Container.GetContainerNumSlots and (C_Container.GetContainerNumSlots(id) or 0) > 0 then
+            out[#out + 1] = id
+        end
+    end
+    if BAGINDEX.CharacterBankTab_1 ~= nil then
+        local n = 1
+        while BAGINDEX["CharacterBankTab_" .. n] ~= nil do
+            add(BAGINDEX["CharacterBankTab_" .. n])
+            n = n + 1
+        end
+    else
+        add(BAGINDEX.Bank or BAGINDEX.Characterbanktab)
+        local n = 1
+        while BAGINDEX["BankBag_" .. n] ~= nil do
+            add(BAGINDEX["BankBag_" .. n])
+            n = n + 1
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- The title of a container section.
+function Data.BagTitle(bag)
+    if bag == (BAGINDEX.Backpack or 0) then
+        return L("Rucksack", "Backpack")
+    end
+    if BAGINDEX.ReagentBag ~= nil and bag == BAGINDEX.ReagentBag then
+        return L("Reagenzientasche", "Reagent bag")
+    end
+    if BAGINDEX.Keyring ~= nil and bag == BAGINDEX.Keyring then
+        return L("Schlüsselring", "Key ring")
+    end
+    local tab = BAGINDEX.CharacterBankTab_1
+    if tab ~= nil and bag >= tab and BAGINDEX["CharacterBankTab_" .. (bag - tab + 1)] == bag then
+        return L("Bankfach ", "Bank tab ") .. (bag - tab + 1)
+    end
+    return L("Tasche ", "Bag ") .. tostring(bag)
+end
+
+local function lowerName(slot)
+    return (slot.name or ""):lower()
+end
+
+-- Quality descending, then name, then position.
+local function byQuality(a, b)
+    local qa, qb = a.quality or 0, b.quality or 0
+    if qa ~= qb then
+        return qa > qb
+    end
+    local na, nb = lowerName(a), lowerName(b)
+    if na ~= nb then
+        return na < nb
+    end
+    if a.bag ~= b.bag then
+        return a.bag < b.bag
+    end
+    return a.slot < b.slot
+end
+
+-- The ordered sections of a view.
+--   view     "all" (one section, positions as they are, empty slots included), "groups" (one section per group, empty groups
+--            left out, sorted), "bags" (one section per container, positions as they are)
+--   filter   a group key: only slots of this group remain (empty slots go; in "bags" a container without a match is left out)
+--   sortKey  nil/"quality": groups sorted by quality descending, then name; "slot": scan order
+-- A section is { key, title, slots }; "bags" sections also carry bag. With "groups" or a filter a section "free" follows:
+-- slots holds the first free slot (or nothing), free the number of free slots.
+function Data.View(slots, view, filter, sortKey)
+    local sections = {}
+    local firstFree, freeCount = nil, 0
+    for i = 1, #slots do
+        local s = slots[i]
+        if s.itemID == nil then
+            freeCount = freeCount + 1
+            firstFree = firstFree or s
+        end
+    end
+    local function wanted(s)
+        if filter == nil then
+            return true
+        end
+        return Data.Category(s) == filter
+    end
+    if view == "groups" then
+        local byKey = {}
+        for i = 1, #slots do
+            local s = slots[i]
+            local key = Data.Category(s)
+            if key ~= nil and (filter == nil or key == filter) then
+                local list = byKey[key]
+                if list == nil then
+                    list = {}
+                    byKey[key] = list
+                end
+                list[#list + 1] = s
+            end
+        end
+        for _, key in ipairs(Data.ORDER) do
+            local list = byKey[key]
+            if list ~= nil then
+                if sortKey ~= "slot" then
+                    table.sort(list, byQuality)
+                end
+                sections[#sections + 1] = { key = key, title = TITLES[key], slots = list }
+            end
+        end
+    elseif view == "bags" then
+        local bySection = {}
+        for i = 1, #slots do
+            local s = slots[i]
+            if wanted(s) then
+                local section = bySection[s.bag]
+                if section == nil then
+                    section = { key = "bag" .. tostring(s.bag), bag = s.bag, title = Data.BagTitle(s.bag), slots = {} }
+                    bySection[s.bag] = section
+                    sections[#sections + 1] = section
+                end
+                section.slots[#section.slots + 1] = s
+            end
+        end
+    else
+        local list = {}
+        for i = 1, #slots do
+            if wanted(slots[i]) then
+                list[#list + 1] = slots[i]
+            end
+        end
+        sections[1] = { key = "all", title = TITLES.all, slots = list }
+    end
+    if view == "groups" or filter ~= nil then
+        sections[#sections + 1] = { key = "free", title = TITLES.free, slots = firstFree and { firstFree } or {}, free = freeCount }
+    end
+    return sections
+end

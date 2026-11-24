@@ -95,3 +95,42 @@ end
 
 E.On("ZUI_THEME_CHANGED", restyleAll, "design")
 E.On("ZUI_SCALE_CHANGED", restyleAll, "design")
+
+-- Cold start ---------------------------------------------------------------------------------------------------------
+-- Measured in the game (2026-11-24, build 71037): after a login from the character screen the player name and the key
+-- texts of the action bars stayed undrawn, although font, size, alpha and text were in place and the text fitted its
+-- width (94.5 of 145.75). Setting the same text again drew it; after /reload nothing was missing. Why the client skips
+-- these texts is not known, and nothing readable tells when it is ready. So after an initial login every styled font
+-- string gets its text set again, three times while the client settles.
+local REDRAW_AT = { 1, 4, 12 } -- seconds after the first PLAYER_ENTERING_WORLD
+
+local function redraw(fs)
+    -- edit boxes are styled here too: their text change runs scripts and moves the cursor
+    if type(fs.GetObjectType) ~= "function" or fs:GetObjectType() ~= "FontString" then
+        return
+    end
+    local text = fs:GetText()
+    -- a secret text belongs to a value that changes by itself
+    if C.secret(text) or text == nil or text == "" then
+        return
+    end
+    fs:SetText("")
+    fs:SetText(text)
+end
+
+local function redrawAll()
+    for fs in pairs(registry) do
+        pcall(redraw, fs) -- a font string the client forbids raises: that concerns this one only
+    end
+end
+
+local function onWorld(_, initial)
+    E.Off("PLAYER_ENTERING_WORLD", onWorld)
+    if C.plain(initial) ~= true or not (C_Timer and C_Timer.After) then
+        return
+    end
+    for i = 1, #REDRAW_AT do
+        C_Timer.After(REDRAW_AT[i], redrawAll)
+    end
+end
+E.On("PLAYER_ENTERING_WORLD", onWorld, "design")
