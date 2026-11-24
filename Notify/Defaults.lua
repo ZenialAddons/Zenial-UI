@@ -25,11 +25,9 @@ DB.RegisterDefaults("notify", {
     procs = { mode = "both" },
     auras = { mode = "visual" },
     kinds = {
-        reset = { on = true, sound = "chime", text = false },
-        ready = { on = true, sound = "none" },
-        proc = { on = true, sound = "bell" },
-        expire = { on = true },
-        missing = { on = true, sound = "none" },
+        reset = { sound = "chime", text = false },
+        proc = { sound = "bell" },
+        missing = { sound = "none" },
     },
     expireAt = 5,
     iconStates = true,
@@ -37,11 +35,7 @@ DB.RegisterDefaults("notify", {
 
 -- notify.spells.<CLASS>.<spellID> = { off = { cooldowns = true, procs = true, auras = true } }: only the areas that
 -- are off are stored, an empty entry disappears. Spell ids are string keys (the settings paths are strings).
--- An entry of the old shape (off = true) means "off for all three areas".
 local function cleanOff(off)
-    if off == true then
-        return { cooldowns = true, procs = true, auras = true }
-    end
     if type(off) ~= "table" then
         return nil
     end
@@ -118,7 +112,7 @@ function Notify.SpellOff(spellID, category, class)
 end
 
 -- Switches one area of a spell of the player's class (or `class`) off or on again. Fires the usual setting-changed
--- message. An old-shape entry is rewritten in the new shape.
+-- message.
 function Notify.SetSpellOff(spellID, category, off, class)
     class = class or classToken()
     spellID = plainId(spellID)
@@ -134,7 +128,7 @@ function Notify.SetSpellOff(spellID, category, off, class)
     return DB.Set(path, { off = areas })
 end
 
--- Does a notification of this kind apply: globally, for its category, for the kind and for the spell in that category.
+-- Does a notification of this kind apply: globally, for its category and for the spell in that category.
 function Notify.On(kind, spellID)
     local db = settings()
     local category = Notify.CATEGORY[kind]
@@ -143,10 +137,6 @@ function Notify.On(kind, spellID)
     end
     local group = db[category]
     if not group or group.mode == "off" then
-        return false
-    end
-    local entry = db.kinds and db.kinds[kind]
-    if not entry or entry.on ~= true then
         return false
     end
     if spellID ~= nil and Notify.SpellOff(spellID, category) then
@@ -167,7 +157,7 @@ function Notify.SoundFor(kind)
     if not group or group.mode ~= "both" or not entry then
         return nil
     end
-    local key = kind ~= "expire" and entry.sound or nil
+    local key = entry.sound
     if type(key) ~= "string" or key == "" or key == "none" then
         return nil
     end

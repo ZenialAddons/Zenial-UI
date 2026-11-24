@@ -521,6 +521,12 @@ function M:OnEnable()
     refreshAll()
 end
 
+-- Switching off at runtime: the warning work stops and every display is released; switching on runs OnEnable again.
+function M:OnDisable()
+    Auras.Warn.Disable()
+    releaseAll()
+end
+
 function M:OnSettings(path)
     if not path then
         restyleAll()

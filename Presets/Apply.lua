@@ -76,7 +76,6 @@ Presets.CLASS_SETTINGS = {
 Presets.PVP_SETTINGS = {
     { "modules.castbars.emphasizeEnemy", true },
     { "modules.auras.pvpEmphasis", true },
-    { "modules.nameplates.pvpAuras", true },
 }
 
 -- The cautious start: these modules stay with the Blizzard interface until they are switched on at the dashboard.

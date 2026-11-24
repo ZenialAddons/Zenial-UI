@@ -62,7 +62,7 @@ function Warn.DangerAt()
     return min(DANGER_MAX, Warn.ExpireAt() / 2)
 end
 
--- Does the warning apply: all four settings levels (notify.enabled, notify.auras.mode, notify.kinds.expire.on) are in
+-- Does the warning apply: all settings levels (notify.enabled, notify.auras.mode) are in
 -- Notify.On. False once the client refused the colour curve (the feature then stays off for the session).
 function Warn.Active()
     local Notify = ns.Notify
@@ -926,7 +926,7 @@ local function onWeaponSlot()
     end
 end
 
--- Starts or stops the work with the module's enabled flag (no OnDisable: the module only asks for a reload).
+-- Starts or stops the work with the module's enabled flag.
 function Warn.Sync()
     local on = module ~= nil and module.enabled == true
     if on == running then
@@ -960,8 +960,7 @@ local function onSetting(_, path)
     if path == "modules.auras.enabled" then
         Warn.Sync()
     elseif path:find("^notify%.") then
-        if path == "notify.expireAt" or path == "notify.enabled" or path == "notify.auras.mode"
-            or path == "notify.kinds.expire.on" then
+        if path == "notify.expireAt" or path == "notify.enabled" or path == "notify.auras.mode" then
             Auras.RestyleAll()
         end
         onChange()
