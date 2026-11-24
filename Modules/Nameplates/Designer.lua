@@ -674,6 +674,9 @@ local function build(content)
         if newer then
             note(L("Dieses Profil stammt aus einer neueren Version.", "This profile comes from a newer version."), "warning")
         end
+        if book.notice == "discarded" then
+            note(L("Eigene Designs aus älteren Versionen wurden entfernt.", "Own designs from older versions were removed."), "muted")
+        end
         if S.message then
             note(S.message[1], S.message[2])
         end

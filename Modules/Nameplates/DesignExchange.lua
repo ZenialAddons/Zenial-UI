@@ -20,7 +20,7 @@ local huge = math.huge
 -- Reading keeps only the fields below and drops everything else silently (normalisation, not a refusal): the names of a design
 -- are cleaned (NP.StripName), what a design text may carry is listed in NP.DesignFields.
 
-local VERSION = 1
+local VERSION = 2
 local MAX_TEXT = 256 * 1024 -- the container limit of Core/Serialize; a longer text is "large" without being decoded
 NP.MAX_DESIGN_TEXT = MAX_TEXT
 local NEUTRAL = "imported" -- the id a design has while it is only read: valid in the stored form, no dot, never a stored design
@@ -169,7 +169,9 @@ local function read(text)
         return nil, "text"
     end
     local version = data.zuiDesign
-    if version == VERSION and type(data.design) == "table" then
+    if type(version) == "number" and version < VERSION then
+        return nil, "older"
+    elseif version == VERSION and type(data.design) == "table" then
         -- the shape of an export of this version
     elseif type(version) == "number" and version > VERSION then
         return nil, "newer"

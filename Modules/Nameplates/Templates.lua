@@ -357,7 +357,7 @@ local built = {}
 local function make(key, w, h)
     local s = { w = w, h = h, list = {}, zones = { above = { start = 2 }, below = { start = 0 } } }
     BUILD[key](s)
-    return { id = "tpl." .. key, name = (textsOf(key)), revision = 1, schemaVersion = 1, zones = s.zones, widgets = s.list }
+    return { id = "tpl." .. key, name = (textsOf(key)), revision = 1, schemaVersion = 2, zones = s.zones, widgets = s.list }
 end
 
 local SPEC = {}
@@ -424,6 +424,8 @@ function T.Duplicate(id, name)
         nb[key] = value
     end
     nb.designs = designs
+    nb.notice = nil
+    nb.schemaVersion = NP.BOOK_SCHEMA -- a book of an older version would lose this copy
     local ok = ns.DB.Set(BOOK, nb)
     if not ok then
         return nil, "write"

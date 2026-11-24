@@ -39,6 +39,9 @@ function NP.ImportProblemText(key, detail, name)
         return L("Das ist ein Profil. Importiere es auf der Seite „Profile“.", "This is a profile. Import it on the Profiles page.")
     elseif key == "newer" then
         return L("Dieses Design stammt aus einer neueren Version.", "This design was made by a newer version.")
+    elseif key == "older" then
+        return L("Dieser Text stammt aus einer älteren Version und lässt sich nicht mehr einlesen.",
+            "This text comes from an older version and can no longer be imported.")
     elseif key == "kind" then
         return L("Das Design nutzt einen Baustein, den diese Version nicht kennt.", "The design uses a part this version does not know.")
     elseif key == "large" then

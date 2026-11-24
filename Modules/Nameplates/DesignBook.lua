@@ -16,7 +16,7 @@ local huge = math.huge
 -- A design that does not compile stays in the book on purpose: a later editor can show the problem and repair it. Only what is
 -- not a design at all (no valid id, no widget list) is dropped on the way in.
 
-NP.BOOK_SCHEMA = 2
+NP.BOOK_SCHEMA = 3
 NP.DEFAULT_DESIGN = "tpl.modern"
 
 local MAX_DESIGNS = 40
@@ -160,6 +160,13 @@ local function cleanBook(value)
     end
     local designs, count = {}, 0
     local given = value.designs
+    -- a book older than version 3 that holds own designs or template edits loses both (never converted): the book says so once
+    local discarded = false
+    if not (type(version) == "number" and version >= 3) and (type(given) == "table" and next(given) ~= nil
+        or type(value.templateEdits) == "table" and next(value.templateEdits) ~= nil) then
+        discarded = true
+        given = nil
+    end
     if type(given) == "table" then
         local keys = orderedKeys(given)
         for i = 1, #keys do
@@ -176,7 +183,7 @@ local function cleanBook(value)
     -- edited templates: cleaned like a stored design; the key must name a template that exists (looked up now: Templates.lua loads
     -- after this file)
     local edits, editCount = {}, 0
-    if type(value.templateEdits) == "table" then
+    if not discarded and type(value.templateEdits) == "table" then
         local templates = NP.Templates
         local keys = orderedKeys(value.templateEdits)
         for i = 1, #keys do
@@ -200,6 +207,10 @@ local function cleanBook(value)
             if type(keys[i]) == "number" and type(rule) == "table" and #list < MAX_RULES then
                 local sub = reduce(rule, 1, { left = RULE.values, depth = RULE.depth, cut = true })
                 if sub ~= nil then
+                    local target = type(sub) == "table" and sub.design
+                    if discarded and type(target) == "string" and designs[target] == nil and not templateId(target) then
+                        sub.design = "legacy"
+                    end
                     list[#list + 1] = sub
                 end
             end
@@ -215,12 +226,12 @@ local function cleanBook(value)
     if type(override) ~= "string" or (designs[override] == nil and override ~= "legacy" and not templateId(override)) then
         override = nil
     end
-    if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy" then
+    local notice = (discarded or value.notice == "discarded") and "discarded" or nil
+    if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy"
+        and notice == nil then
         return {} -- nothing but the defaults: stored as nothing
     end
-    -- a book of version 1 stays one until a write (commit) or an edited template makes it version 2
-    local version = ((type(value.schemaVersion) == "number" and value.schemaVersion >= 2) or editCount > 0) and 2 or 1
-    local book = { schemaVersion = version, fallback = fallback, manualOverride = override }
+    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, manualOverride = override, notice = notice }
     if count > 0 then
         book.designs = designs
     end
@@ -650,6 +661,7 @@ end
 
 local function commit(nb)
     nb.schemaVersion = NP.BOOK_SCHEMA -- every write stores the current version
+    nb.notice = nil -- the sentence about discarded designs is shown until the next write
     if not ns.DB.Set(BOOK, nb) then
         return false, "write"
     end
