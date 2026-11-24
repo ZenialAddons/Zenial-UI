@@ -213,6 +213,54 @@ function Words.Order(kind)
     return nil
 end
 
+-- The sections of the settings area of the bars: a title, the switch that shows the rest (nil: always shown) and the keys under it.
+--   NP.DesignWords.Sections(kind) -> { { key, title, switch, keys }, ... } for health and castbar, nil for any other kind
+local SECTION_TITLES = {
+    text = p("Lebenstext", "Health text"),
+    rank = p("Rangrahmen", "Rank border"),
+    absorb = p("Absorption", "Absorb"),
+    range = p("Reichweite", "Range"),
+    uninterruptible = p("Nicht unterbrechbar", "Not interruptible"),
+}
+local function highlightKeys(key)
+    return { key .. "Style", key .. "Color", key .. "Thickness" }
+end
+local SECTIONS = {
+    health = {
+        { key = "text", keys = { "textFormat", "textJustify" } },
+        { key = "target", switch = "target", keys = { "targetStyle", "targetColor", "targetThickness", "targetArrows" } },
+        { key = "mouse", switch = "mouse", keys = highlightKeys("mouse") },
+        { key = "focus", switch = "focus", keys = highlightKeys("focus") },
+        { key = "aggro", switch = "aggro", keys = highlightKeys("aggro") },
+        { key = "cast", switch = "cast", keys = highlightKeys("cast") },
+        { key = "low", switch = "low", keys = { "lowStyle", "lowColor", "lowThickness", "lowThreshold" } },
+        { key = "boss", switch = "boss", keys = highlightKeys("boss") },
+        { key = "rank", switch = "rank", keys = {} },
+        { key = "absorb", switch = "absorb", keys = { "absorbStyle" } },
+        { key = "range", switch = "range", keys = { "rangeStrength" } },
+    },
+    castbar = {
+        { key = "uninterruptible", keys = { "shield", "shieldBar" } },
+    },
+}
+
+function Words.Sections(kind)
+    local list = type(kind) == "string" and SECTIONS[kind] or nil
+    if not list then
+        return nil
+    end
+    local out = {}
+    for i, section in ipairs(list) do
+        local keys = {}
+        for j, key in ipairs(section.keys) do
+            keys[j] = key
+        end
+        local title = SECTION_TITLES[section.key] or HIGHLIGHTS[section.key]
+        out[i] = { key = section.key, title = say(title), switch = section.switch, keys = keys }
+    end
+    return out
+end
+
 -- Values ------------------------------------------------------------------------------------------------------------------------
 
 local SORTS = {

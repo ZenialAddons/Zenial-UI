@@ -418,24 +418,6 @@ function Designer.Paint()
     end
 end
 
--- The parts that lie on the bar and are no text (highlights, outlines, rank frames): the canvas does not select them by a click,
--- the list does. The health text stays a target: a click on the bar where it lies finds it.
-function Designer.OverlayIds()
-    local out = {}
-    local draft = S.draft
-    if draft then
-        local bar = draft:Groups()[1]
-        for i = 2, #bar.ids do
-            for _, inst in ipairs(draft.design.widgets) do
-                if type(inst) == "table" and inst.id == bar.ids[i] and not NP.Draft.TEXT_KINDS[inst.kind] then
-                    out[inst.id] = true
-                end
-            end
-        end
-    end
-    return out
-end
-
 -- The page ---------------------------------------------------------------------------------------------------------------------
 
 -- The designs a player can pick: the own designs first, then the templates (an edited one says so).

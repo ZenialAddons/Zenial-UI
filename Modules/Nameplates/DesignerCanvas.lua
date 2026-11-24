@@ -272,7 +272,7 @@ local function profileKey()
     return type(char) == "table" and char.profile or nil
 end
 
--- A part that a press may drag: not the bar, not what lies on the bar (highlights, rank frames, the health text), not the forecast.
+-- A part that a press may drag: every part but the bar.
 function Canvas.Draggable(id)
     local draft = Designer.Draft()
     if not draft or type(id) ~= "string" then
@@ -286,14 +286,6 @@ function Canvas.Draggable(id)
     end
     if not inst or inst.kind == "health" then
         return false
-    end
-    local bar = draft:Groups()[1]
-    if bar and bar.key == "bar" then
-        for _, member in ipairs(bar.ids) do
-            if member == id then
-                return false
-            end
-        end
     end
     return true
 end
@@ -495,7 +487,7 @@ local function onPress()
     Canvas.CancelDrag()
     local cx, cy = cursor()
     local px, py = Canvas.ToPlate(cx, cy)
-    local id = px and Designer.PartAt(P.rects, px, py, Designer.OverlayIds()) or nil
+    local id = px and Designer.PartAt(P.rects, px, py) or nil
     Designer.SelectPart(id)
     P = Canvas.plate
     local rect = id and P and P.rects and P.rects[id]

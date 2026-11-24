@@ -712,7 +712,6 @@ end
 --   2. a fixed part on the bar of the bar's size (or one unit out on every side) gets the new size (or one unit out)
 --   3. a fixed part on the bar that spans the bar (same y and height as the bar's rect) gets the new height
 --   4. the aura row: rowWidth, and perRow when it was what the old width gave
---   5. the dot forecast of the bar's height gets the new height
 -- A part with a size of its own stays as it is. Sizes are the effective ones (the part's field, or the kind's default).
 function Class:ResizeBase(w, h, key)
     if (w ~= nil and not finite(w)) or (h ~= nil and not finite(h)) then
@@ -805,7 +804,7 @@ function Class:ResizeBase(w, h, key)
 end
 
 -- The parts by place: { { key = group, ids = { id ... } } ... } in the fixed order bar, above, below, left, right, free. bar = the
--- health part, then the fixed parts on it of its size or two larger (effects, outlines); above .. right = the parts of that row
+-- health part alone; above .. right = the parts of that row
 -- from the one nearest to the bar outwards; free = every other fixed part. Every part is in exactly one group, disabled and
 -- invisible ones too. A design that does not compile has no rows: every part but the bar is free.
 function Class:Groups()
@@ -834,10 +833,7 @@ function Class:Groups()
     end
     for _, inst in ipairs(self.design.widgets) do
         if type(inst) == "table" and type(inst.id) == "string" and not used[inst.id] then
-            local c = plan and plan.byId[inst.id]
-            local onBar = c and cbar and c.placement.mode == "fixed" and c.relativeTo == bar.id
-                and ((c.width == cbar.width and c.height == cbar.height) or (c.width == cbar.width + 2 and c.height == cbar.height + 2))
-            local ids = groups[onBar and 1 or 6].ids
+            local ids = groups[6].ids
             ids[#ids + 1] = inst.id
             used[inst.id] = true
         end

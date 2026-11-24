@@ -130,6 +130,33 @@ local function layoutOf(draft, id, inst)
     local kind = inst.kind
     local group = groupOf(draft, id)
     local lay = { keys = orderedKeys(kind) }
+    -- the keys of a section stand under its title, not among the loose ones
+    lay.sections = Words.Sections(kind)
+    if lay.sections then
+        local inSection = {}
+        for _, section in ipairs(lay.sections) do
+            for _, key in ipairs(section.keys) do
+                inSection[key] = true
+            end
+            if section.switch then
+                inSection[section.switch] = true
+            end
+        end
+        local loose = {}
+        for _, key in ipairs(lay.keys) do
+            if not inSection[key] then
+                loose[#loose + 1] = key
+            end
+        end
+        lay.keys = loose
+        local options = NP.Widgets.Normalize(kind, inst.options)
+        lay.on = {}
+        for _, section in ipairs(lay.sections) do
+            if section.switch then
+                lay.on[section.switch] = options[section.switch] == true
+            end
+        end
+    end
     lay.place = kind ~= "health" and group ~= "bar" and draft:Plan() ~= nil
     if kind == "health" then
         lay.size = "base"
@@ -147,7 +174,13 @@ local function layoutOf(draft, id, inst)
 end
 
 local function signature(id, inst, lay, locked)
-    return table.concat({ id, inst.kind, lay.place and "p" or "-", lay.size or "-", locked and "l" or "-" }, "|")
+    local switches = {}
+    for _, section in ipairs(lay.sections or {}) do
+        if section.switch then
+            switches[#switches + 1] = lay.on[section.switch] and "1" or "0"
+        end
+    end
+    return table.concat({ id, inst.kind, lay.place and "p" or "-", lay.size or "-", locked and "l" or "-", table.concat(switches) }, "|")
 end
 
 -- The value a setting shows: the stored one, else the default of the schema (an effect's colour: the colour of its palette token).
@@ -379,9 +412,9 @@ local function optionLabels(kind, key, def)
     return values
 end
 
-local function buildOption(st, id, kind, key)
+local function buildOption(st, id, kind, key, label)
     local def = NP.Widgets.Get(kind).schema[key]
-    local label = Words.Option(kind, key)
+    label = label or Words.Option(kind, key)
     local entry
     -- a slider and a colour change many times in a row: their changes share one key and so are one step to undo; a switch and a
     -- choice are steps of their own
@@ -420,6 +453,21 @@ local function buildOption(st, id, kind, key)
     end
     if entry then
         entry.option = true
+    end
+end
+
+-- A section: its title, its switch and, while the switch is on (or there is none), its settings.
+local function buildSection(st, id, kind, section, on)
+    local header = addRow(st, "section:" .. section.key, "header", { label = section.title })
+    header.option = false
+    if section.switch then
+        buildOption(st, id, kind, section.switch, L("Anzeigen", "Show"))
+        if not on then
+            return
+        end
+    end
+    for _, key in ipairs(section.keys) do
+        buildOption(st, id, kind, key)
     end
 end
 
@@ -523,6 +571,9 @@ function Designer.FillInspector(container, body, x, y, w)
         end
         for _, key in ipairs(lay.keys) do
             buildOption(st, id, inst.kind, key)
+        end
+        for _, section in ipairs(lay.sections or {}) do
+            buildSection(st, id, inst.kind, section, not section.switch or lay.on[section.switch])
         end
         st.sig = sig
     else
