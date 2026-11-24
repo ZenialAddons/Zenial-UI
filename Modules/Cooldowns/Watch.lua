@@ -306,7 +306,7 @@ function W.Duration(id)
     return nil
 end
 
--- Sets a confirmed duration directly (tests, and anything that knows the exact value).
+-- Sets a confirmed duration directly. A test seam: no runtime caller.
 function W.SetConfirmed(id, seconds)
     if not validSeconds(seconds) then
         return false

@@ -16,8 +16,6 @@ local insert, remove = table.insert, table.remove
 --   draft:Design()      a copy of the current design (what NP.PutDesign takes); draft:Dirty()
 --   draft:Plan()        the compiled plan of the current design, or nil, errors
 --   draft:Check()       ok, problems                       problems = { { key, part, field } ... }
---   draft:Arrange(metrics)   rects, boxes | nil, errors    pure Compile + Arrange; metrics = { w, h, sizes, off } (all optional)
---   draft:SetMetrics(sizes, off)   what the plate measured (aura rows) and which parts are off on this plate; drops the cached rects
 -- Operations return ok, problem (Add and Duplicate: id | nil, problem); the last argument of every one is an optional coalescing key:
 --   Move Resize ResizeBase Shift Nudge SetAnchor ToZone ToFixed SetEnabled SetVisible SetOption Add Remove Duplicate Rename;
 --   history: Undo Redo CanUndo CanRedo Count.
@@ -26,7 +24,7 @@ local insert, remove = table.insert, table.remove
 --   draft:Restore(token)  ok     puts design and history back exactly as the token holds them (a later Undo / Redo / merge behaves as
 --                                it did then); false and no change for a token that is none or comes from another draft
 --   draft:Groups()   the parts by place: { { key = bar | above | below | left | right | free, ids = { id ... } } ... }
--- Coordinates are plate units, origin at the bottom-left of the base surface (the `health` part), y upwards: what Arrange returns.
+-- Coordinates are plate units, origin at the bottom-left of the base surface (the `health` part), y upwards: what the layout engine returns.
 -- Problems: the keys of the layout engine's errors (shape range id kind count zone point self target cycle options) and part (no such
 -- part), value (not allowed), unknown (no such setting), base (the health bar is the base surface), content (size follows content),
 -- single (the part exists once, or the kind is at its maximum), align (no such alignment), placement (not in a zone), broken (the design does not compile now), name, design, large, invalid.
@@ -278,14 +276,9 @@ local function baseOf(plan, fallbackW, fallbackH)
     return fallbackW, fallbackH
 end
 
-local function metricsOf(self, plan, given)
+local function metricsOf(self, plan)
     local w, h = baseOf(plan, self.fallbackW, self.fallbackH)
-    local m = { w = w, h = h, sizes = self.sizes, off = self.off }
-    if given then
-        m.w, m.h = given.w or w, given.h or h
-        m.sizes, m.off = given.sizes or self.sizes, given.off or self.off
-    end
-    return m
+    return { w = w, h = h }
 end
 
 local function current(self)
@@ -409,8 +402,6 @@ function Draft.Open(design, opts)
         clock = type(opts.clock) == "function" and opts.clock or function()
             return 0
         end,
-        sizes = {},
-        off = {},
         stamp = 0,
         fallbackW = 120,
         fallbackH = 12,
@@ -428,25 +419,6 @@ end
 function Class:Plan()
     local a = current(self)
     return a.plan, a.errors
-end
-
--- What the plate measured: sizes[id] = { w, h } for parts whose size comes from content, off[id] = true for a part that is off on
--- this plate. Nothing is stored in the design.
-function Class:SetMetrics(sizes, off)
-    self.sizes, self.off = copy(sizes or {}), copy(off or {})
-    self.stamp = self.stamp + 1
-end
-
-function Class:Arrange(metrics)
-    local a = current(self)
-    if not a.plan then
-        return nil, a.errors
-    end
-    if metrics == nil then
-        local g = geometry(self)
-        return g.rects, g.boxes
-    end
-    return NP.Layout.Arrange(a.plan, metricsOf(self, a.plan, metrics))
 end
 
 -- Does the design hold together? ok, problems: the engine's errors as { key, part, field }, `large` (the book would cut it), `invalid`.
@@ -555,7 +527,7 @@ local function fixAt(new, rects, W, H, point, relativePoint, relativeTo, rect)
     new.x, new.y = clamp(round3(x), -LIMIT, LIMIT), clamp(round3(y), -LIMIT, LIMIT)
 end
 
--- The rects with the part `id` forced shown: a zone part that is not shown (disabled, invisible, off on this plate) collapses in the
+-- The rects with the part `id` forced shown: a zone part that is not shown (disabled, invisible) collapses in the
 -- arrangement, but a fixed offset has to be worked out for the place it takes when it is shown again.
 local function rectsAsShown(self, g, id)
     local c = g.plan.byId[id]
@@ -576,14 +548,7 @@ local function rectsAsShown(self, g, id)
         plan[key] = value
     end
     plan.widgets = widgets
-    local m = metricsOf(self, plan)
-    local off = {}
-    for key, value in pairs(m.off) do
-        off[key] = value
-    end
-    off[id] = nil
-    m.off = off
-    return (NP.Layout.Arrange(plan, m))
+    return (NP.Layout.Arrange(plan, metricsOf(self, plan)))
 end
 
 -- The base surface of the current arrangement.
