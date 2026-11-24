@@ -437,7 +437,19 @@ local function note(st, text, color, y, w)
     return n, height + 4
 end
 
+-- Every colour control whose picker is still open is cancelled, also the ones of rows that are hidden by now: the pool only hides
+-- its rows, so a picker of a row that is no longer shown would otherwise stay bound and write into whatever draft is open later.
+local function detach(st)
+    for _, row in ipairs(st.rows.items) do
+        local control = row.control
+        if control and control.picking == true then
+            control:Cancel()
+        end
+    end
+end
+
 local function clear(st)
+    detach(st)
     st.rows:Reset()
     for i = #st.list, 1, -1 do
         st.list[i] = nil
@@ -471,6 +483,11 @@ function Designer.FillInspector(container, body, x, y, w)
     local inst = draft and id and instOf(draft, id)
     local height = 0
     if not inst then
+        -- the selection is gone while a slider drag or a colour picker is pending: its value is written as an action of its own,
+        -- as when another part is selected (after a design or profile switch nothing is pending any more: Designer.OnLeave)
+        if st.drag then
+            finish(st)
+        end
         clear(st)
         st.failedFor = nil
         if draft then
@@ -552,12 +569,7 @@ Designer.OnLeave(function()
     if not st then
         return
     end
-    for _, entry in ipairs(st.list) do
-        local control = entry.row and entry.row.control
-        if control and control.picking == true then
-            control:Cancel()
-        end
-    end
+    -- the draft goes back first, so the cancel of a control (which reports "cancelled" to its row) finds nothing pending
     local drag = st.drag
     if drag then
         st.drag, st.ui.drag = nil, nil
@@ -565,6 +577,7 @@ Designer.OnLeave(function()
             drag.draft:Restore(drag.token)
         end
     end
+    detach(st)
 end)
 
 -- Any other write of the page ends a pending drag or picker first: its last value is written as one action, then the other write

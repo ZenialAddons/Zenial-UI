@@ -162,21 +162,27 @@ local function buildMenu()
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetFrameLevel(20)
     frame:EnableMouse(true)
-    frame:EnableKeyboard(true)
     frame:Hide()
     D.panel(frame, { surface = "raised" }):SetBackgroundAlpha(1) -- opaque: the list under the menu must not show through
-    frame:SetScript("OnHide", function()
-        catcher:Hide()
-    end)
-    -- the keyboard of the menu follows the rules of the canvas keys: resting state "let keys through", no propagate call in a
-    -- fight (protected), and the menu closes when a fight begins
-    local function letThrough()
+    -- the keyboard of the menu follows the rules of the canvas keys (Canvas.SyncKeys): resting state "let keys through", the
+    -- keyboard only while the menu is open outside a fight, no propagate call in a fight (protected), and the menu closes when a
+    -- fight begins. A frame that has the keyboard and never was told to let keys through swallows every key.
+    local function keys(open)
         if not C.inCombat() and frame.SetPropagateKeyboardInput then
             C.call(frame.SetPropagateKeyboardInput, frame, true)
         end
+        frame:EnableKeyboard(open == true and not C.inCombat() and not C.fighting())
     end
-    letThrough()
-    frame:SetScript("OnShow", letThrough)
+    keys(false)
+    frame:SetScript("OnShow", function()
+        keys(true)
+    end)
+    frame:SetScript("OnHide", function()
+        catcher:Hide()
+        -- only the keyboard goes: the propagate state is not touched here, because the menu also hides inside its own key
+        -- handler (Escape), where a change would let that Escape go on to the window
+        frame:EnableKeyboard(false)
+    end)
     frame:SetScript("OnKeyDown", function(self, key)
         if C.inCombat() then
             if key == "ESCAPE" then
@@ -193,7 +199,7 @@ local function buildMenu()
     end)
     E.On("PLAYER_REGEN_DISABLED", function()
         closeMenu()
-        letThrough()
+        keys(false)
     end, "plates.designer.menu")
     menu.frame, menu.catcher, menu.heads, menu.items = frame, catcher, {}, {}
 
@@ -266,6 +272,10 @@ end
 
 -- Opens the menu below `anchor` (above it when there is no room below). `parts` is the list that asked for it.
 function Designer.OpenAddMenu(parts, anchor)
+    -- not in a fight: the menu would be built or shown with the keyboard while no key can be passed on (see buildMenu)
+    if C.inCombat() or C.fighting() then
+        return
+    end
     Controls.CloseAll()
     local m = buildMenu()
     m.parts = parts

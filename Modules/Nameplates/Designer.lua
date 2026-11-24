@@ -134,17 +134,27 @@ function Designer.OnLeave(fn)
     end
 end
 
+-- Runs the hooks: what is pending on the current draft is abandoned. Also called before the content of the design that is being
+-- edited is replaced as a whole (reset of a template, an import over it), where the design stays the same but its draft does not.
+local function leave()
+    if not S.draft then
+        return
+    end
+    for i = 1, #leaveHooks do
+        local ok, err = pcall(leaveHooks[i])
+        if not ok then
+            geterrorhandler()(err)
+        end
+    end
+end
+Designer.Leave = leave
+
 local function selectQuiet(id)
     if dataOf(id) == nil then
         id = standard()
     end
-    if S.draft and (S.current ~= id or S.profile ~= profileKey()) then
-        for i = 1, #leaveHooks do
-            local ok, err = pcall(leaveHooks[i])
-            if not ok then
-                geterrorhandler()(err)
-            end
-        end
+    if S.current ~= id or S.profile ~= profileKey() then
+        leave()
     end
     S.message, S.mode, S.formError, S.formText = nil, nil, nil, nil
     S.profile = profileKey()
@@ -590,6 +600,7 @@ local function build(content)
 
     local function resetTemplate()
         local id = S.current
+        leave() -- an open colour picker must not write its colour back into the design that was just reset
         local ok, key = call(NP.ResetTemplate, id)
         if not ok then
             S.message = { NP.DesignProblemText(key), "danger" }

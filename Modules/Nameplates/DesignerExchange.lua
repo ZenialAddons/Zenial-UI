@@ -121,6 +121,9 @@ function Exchange.Build(p, child, ctx)
         elseif name ~= "" then
             opts.name = name
         end
+        if opts.replace ~= nil and opts.replace == NP.Designer.Current() then
+            NP.Designer.Leave() -- the design that is being edited is replaced: what is pending on its draft is abandoned
+        end
         local result = {}
         NP.Quiet(S, function()
             result.id, result.key, result.detail = NP.ImportDesign(text, opts)
