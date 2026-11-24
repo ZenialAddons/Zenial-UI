@@ -242,6 +242,11 @@ local function change(st, entry, op, value, key)
             return
         end
         local drag = st.drag
+        if drag and drag.draft ~= draft then
+            -- the draft was opened again since: the checkpoint belongs to the other one, nothing is restored or written
+            st.drag, st.ui.drag = nil, nil
+            drag = nil
+        end
         if drag and drag.control ~= control then
             finish(st)
             drag = nil
@@ -268,7 +273,7 @@ local function change(st, entry, op, value, key)
         else
             local drag = st.drag
             st.drag, st.ui.drag = nil, nil
-            if Designer.Draft() ~= drag.draft or not drag.draft:Restore(drag.token) then
+            if Designer.Draft() == drag.draft and not drag.draft:Restore(drag.token) then
                 Designer.Refresh()
                 return
             end
@@ -537,3 +542,13 @@ function Designer.FillInspector(container, body, x, y, w)
     container:SetHeight(height)
     return height
 end
+
+-- Any other write of the page ends a pending drag or picker first: its last value is written as one action, then the other write
+-- runs on the draft as it is then (Designer.OnBeforeWrite).
+Designer.OnBeforeWrite(function()
+    local container = Designer.Inspector
+    local st = container and container.zuiInspector
+    if st and st.drag then
+        finish(st)
+    end
+end)

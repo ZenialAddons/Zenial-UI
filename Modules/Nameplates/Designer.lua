@@ -213,6 +213,32 @@ end
 
 -- The write path ---------------------------------------------------------------------------------------------------------------
 
+-- Functions that run before every write of the page (Apply without a preview, Undo, Redo): the settings area ends a slider drag or a
+-- colour picker that is still pending, so its value is written as an action of its own BEFORE the other write. A function called from
+-- here that writes itself (through Apply) does not start the hooks again.
+local beforeWrite = {}
+local beforeBusy = false
+
+function Designer.OnBeforeWrite(fn)
+    if type(fn) == "function" then
+        beforeWrite[#beforeWrite + 1] = fn
+    end
+end
+
+local function runBeforeWrite()
+    if beforeBusy or #beforeWrite == 0 then
+        return
+    end
+    beforeBusy = true
+    for i = 1, #beforeWrite do
+        local ok, err = pcall(beforeWrite[i])
+        if not ok then
+            geterrorhandler()(err)
+        end
+    end
+    beforeBusy = false
+end
+
 -- Writes the draft's design. -> true | false, problem key
 local function save()
     local ok, problem = call(NP.SaveDesign, S.current, S.draft:Design())
@@ -266,6 +292,9 @@ end
 -- NP.SaveDesign; the book may refuse it, then the step is taken back and the sentence says why. opts.preview: the operation runs
 -- and the canvas shows it, nothing is written (for a drag).
 function Designer.Apply(fn, opts)
+    if not (opts and opts.preview) then
+        runBeforeWrite()
+    end
     local draft = S.draft
     if not draft then
         return false, "design"
@@ -311,6 +340,7 @@ function Designer.Apply(fn, opts)
 end
 
 local function step(forward)
+    runBeforeWrite()
     local draft = S.draft
     if not draft or locked() then
         return false
