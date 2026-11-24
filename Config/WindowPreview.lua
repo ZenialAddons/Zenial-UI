@@ -20,15 +20,19 @@ end
 
 -- Build ------------------------------------------------------------------------------------------------------------------------
 
+-- A chip: a small switch button (the strip here and the canvas of the nameplate designer use it). frame.zuiGold says that it is on.
+-- onClick(chip) runs on a click; the caller sets chip.key, the text and the width.
 local function paintChip(chip)
     local on = chip.frame.zuiGold == true
     chip.text:SetTextColor(D.color(on and "accent" or "text"))
     Controls.StyleField(chip.frame, nil)
 end
+Config.PaintChip = paintChip
 
-local function newChip(p, i)
-    local frame = CreateFrame("Button", nil, p.frame)
-    frame:SetHeight(CHIP_H)
+function Config.NewChip(parent, onClick, height)
+    local frame = CreateFrame("Button", nil, parent)
+    frame:SetHeight(height or CHIP_H)
+    frame:RegisterForClicks("LeftButtonUp")
     Controls.Field(frame)
     local chip = { frame = frame, key = nil }
     chip.text = D.text(frame, "body", "tiny")
@@ -42,12 +46,19 @@ local function newChip(p, i)
         Controls.StyleField(frame, nil)
     end)
     frame:SetScript("OnClick", function()
-        Config.PreviewChip(chip.key)
+        onClick(chip)
     end)
     D.register(frame, function()
         if not Controls.suspended then
             paintChip(chip)
         end
+    end)
+    return chip
+end
+
+local function newChip(p, i)
+    local chip = Config.NewChip(p.frame, function(c)
+        Config.PreviewChip(c.key)
     end)
     p.chips[i] = chip
     return chip

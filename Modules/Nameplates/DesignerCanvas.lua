@@ -133,43 +133,18 @@ end
 
 -- Chips ----------------------------------------------------------------------------------------------------------------------
 
-local function paintChip(chip)
-    local on = chip.frame.zuiGold == true
-    chip.text:SetTextColor(D.color(on and "accent" or "text"))
-    Controls.StyleField(chip.frame, nil)
-end
-
 local function newChip(parent, key, label)
-    local frame = CreateFrame("Button", nil, parent)
-    frame:SetHeight(CHIP_H)
-    frame:RegisterForClicks("LeftButtonUp")
-    Controls.Field(frame)
-    local chip = { frame = frame, key = key }
-    chip.text = D.text(frame, "body", "tiny")
-    chip.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    local chip = Config.NewChip(parent, function()
+        Canvas.states[key] = Canvas.states[key] ~= true
+        Canvas.Repaint()
+    end, CHIP_H)
+    chip.key = key
     chip.text:SetText(label)
     local w = chip.text:GetStringWidth()
     if type(w) ~= "number" or w <= 0 then
         w = #label * 6
     end
-    frame:SetWidth(math.floor(w) + 20)
-    frame:SetScript("OnEnter", function()
-        if frame.zuiGold ~= true then
-            Controls.StyleField(frame, "hover")
-        end
-    end)
-    frame:SetScript("OnLeave", function()
-        Controls.StyleField(frame, nil)
-    end)
-    frame:SetScript("OnClick", function()
-        Canvas.states[key] = Canvas.states[key] ~= true
-        Canvas.Repaint()
-    end)
-    D.register(frame, function()
-        if not Controls.suspended then
-            paintChip(chip)
-        end
-    end)
+    chip.frame:SetWidth(math.floor(w) + 20)
     return chip
 end
 
@@ -182,7 +157,7 @@ local function placeChips()
             chip.frame:ClearAllPoints()
             chip.frame:SetPoint("TOPLEFT", Canvas.root, "TOPLEFT", x, 0)
             chip.frame.zuiGold = Canvas.states[chip.key] == true
-            paintChip(chip)
+            Config.PaintChip(chip)
             x = x + chip.frame:GetWidth() + CHIP_GAP
         end
     end
@@ -263,13 +238,11 @@ local function ensurePlate()
         return Canvas.plate
     end
     if C.inCombat() then
-        Canvas.waiting = true
         return nil
     end
     if not (NP.M and NP.M.db) then
         return nil
     end
-    Canvas.waiting = false
     Canvas.plate = NP.NewPreviewPlate(Canvas.inner)
     return Canvas.plate
 end

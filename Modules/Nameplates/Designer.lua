@@ -369,44 +369,6 @@ function Designer.OverlayIds()
     return out
 end
 
--- Texts of an import (moved from the page "Designs") ------------------------------------------------------------------------------
-
--- Words for the problems of a design import (ReadDesign, PutDesign): one short sentence. `detail` is the error list of the layout
--- engine for "broken"; only its first entry is told, in words, never what the text itself holds.
-local BROKEN = {
-    range = L("ein Wert liegt außerhalb des erlaubten Bereichs", "a value is outside its allowed range"),
-    count = L("es gibt zu viele oder doppelte Teile", "there are too many or repeated parts"),
-    id = L("ein Teil hat einen ungültigen oder doppelten Namen", "a part has an invalid or repeated name"),
-    options = L("eine Einstellung eines Teils ist ungültig", "a setting of a part is invalid"),
-    zone = L("ein Teil steht in einem unbekannten Bereich", "a part is in an unknown area"),
-    cycle = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    target = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    point = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    self = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-}
-
-function NP.ImportProblemText(key, detail, name)
-    if key == "text" then
-        return L("Das ist kein Design von ZENIAL UI.", "This is not a ZENIAL UI design.")
-    elseif key == "profile" then
-        return L("Das ist ein Profil. Importiere es auf der Seite „Profile“.", "This is a profile. Import it on the Profiles page.")
-    elseif key == "newer" then
-        return L("Dieses Design stammt aus einer neueren Version.", "This design was made by a newer version.")
-    elseif key == "kind" then
-        return L("Das Design nutzt einen Teil, den diese Version nicht kennt.", "The design uses a part this version does not know.")
-    elseif key == "large" then
-        return L("Das Design ist zu groß.", "The design is too large.")
-    elseif key == "invalid" or key == "broken" then
-        local first = type(detail) == "table" and type(detail[1]) == "table" and detail[1].code or nil
-        local why = type(first) == "string" and BROKEN[first] or nil
-        if why then
-            return string.format(L("Das Design ist beschädigt: %s.", "The design is damaged: %s."), why)
-        end
-        return L("Das Design ist beschädigt.", "The design is damaged.")
-    end
-    return NP.DesignProblemText(key, name)
-end
-
 -- The page ---------------------------------------------------------------------------------------------------------------------
 
 -- The designs a player can pick: the own designs first, then the templates (an edited one says so).
@@ -443,8 +405,6 @@ local function isOwn(book, id)
 end
 
 local function build(content)
-    local Q = {}   -- state of the exchange blocks: texts, the choice of the target
-    S.exchange = Q
     local p = Kit.Page("nameplates", content)
     S.page = p
     local child = p.scroll.child
@@ -461,14 +421,8 @@ local function build(content)
     local inspector = CreateFrame("Frame", nil, child)
     Designer.Inspector = inspector
     Designer.inspectorHeight = Designer.inspectorHeight or 0
-    local section
-    local exportArea = Kit.TextArea(child, { readOnly = true })
-    local importArea = Kit.TextArea(child)
-    local targetRow = Kit.Setting(child)
-    local nameEdit = Kit.Edit(child, 320, L("Name (leer: aus dem Text)", "Name (empty: from the text)"))
-    local importBar = Kit.Bar(child)
     local anchors = {}
-    local exportItem, importItem
+    local ex
 
     local function refresh()
         p:Refresh()
@@ -589,170 +543,11 @@ local function build(content)
         notify()
     end
 
-    -- The exchange blocks (moved from the page "Designs") ------------------------------------------------------------------------
-
-    -- a pending "Really replace?" does not survive a change of what would be replaced or with what
-    local function disarm()
-        local button = importBar.buttons[1]
-        if button then
-            Controls.Button.Cancel(button)
-        end
-    end
-
-    -- the name field follows the pasted text until the player types a name of their own. The length comes first: a text over the
-    -- limit is only said to be too large (nothing is read), and a text that did not change is not read again.
-    importArea.onChange = function(text)
-        if text == Q.pasted then
-            return
-        end
-        Q.pasted = text
-        disarm()
-        if #text > NP.MAX_DESIGN_TEXT then
-            if not Q.pasteLarge then
-                Q.pasteLarge = true
-                Q.importMessage = { NP.ImportProblemText("large"), "danger" }
-                refresh()
-            end
-            return
-        end
-        if Q.pasteLarge then
-            Q.pasteLarge, Q.importMessage = false, nil
-            refresh()
-        end
-        if not Q.nameTyped then
-            local design = NP.Trim(text) ~= "" and NP.ReadDesign(text) or nil
-            nameEdit:SetText(design and design.name or "")
-        end
-    end
-    nameEdit.onChange = function(text)
-        Q.nameTyped = NP.Trim(text) ~= ""
-        disarm()
-    end
-
-    local function doImport()
-        local text = NP.Trim(importArea:GetText())
-        if text == "" then
-            Q.importMessage = { L("Füge zuerst den Text eines Designs ein.", "Paste the text of a design first."), "danger" }
-            refresh()
-            return
-        end
-        local opts, name = {}, NP.Trim(nameEdit:GetText())
-        if (Q.target or "") ~= "" then
-            opts.replace = Q.target
-        elseif name ~= "" then
-            opts.name = name
-        end
-        local result = {}
-        NP.Quiet(S, function()
-            result.id, result.key, result.detail = NP.ImportDesign(text, opts)
-        end)
-        if result.id then
-            local label = NP.DesignName(result.id)
-            if opts.replace then
-                Q.importMessage = { string.format(L("„%s“ wurde ersetzt.", "\"%s\" was replaced."), label), "success" }
-            else
-                Q.importMessage = { string.format(L("„%s“ steht jetzt unter Eigene Designs.", "\"%s\" is now under Own designs."),
-                    label), "success" }
-            end
-            importArea:SetText("")
-            nameEdit:SetText("")
-            Q.nameTyped, Q.target, Q.pasted, Q.pasteLarge = false, "", nil, false
-        else
-            Q.importMessage = { NP.ImportProblemText(result.key, result.detail, opts.name), "danger" }
-        end
-        refresh()
-    end
-
-    local function exportText(id, book)
-        if Q.exportFor ~= id or Q.exportBook ~= book then
-            Q.exportFor, Q.exportBook = id, book
-            local text, key = NP.ExportDesign(id)
-            if text then
-                Q.exportText = text
-            elseif key == "large" then
-                Q.exportText = L("Dieses Design lässt sich nicht als Text ausgeben.", "This design cannot be exported as text.")
-            else
-                Q.exportText = NP.DesignProblemText(key)
-            end
-        end
-        return Q.exportText
-    end
-
-    local function hideExchange()
-        exportArea.frame:Hide()
-        importArea.frame:Hide()
-        targetRow.frame:Hide()
-        nameEdit.frame:Hide()
-        importBar.frame:Hide()
-    end
-
-    local function layoutExchange(book, own, flow)
-        local function sub(text, key)
-            local n = notes:Next()
-            local height = n:Set(text, "text", flow.inner)
-            flow:Row(n.frame, height + 4)
-            anchors[key] = n.frame
-        end
-        sub(L("Design exportieren", "Export design"), "export")
-        local text = exportText(S.current, book)
-        if exportArea.value ~= text then
-            exportArea:SetText(text)
-        end
-        exportArea.frame:Show()
-        exportArea:Fit(flow.inner)
-        flow:Row(exportArea.frame, 96)
-        flow:Gap(4)
-        note(L("Klicke in das Feld und kopiere den Text mit Strg+C.", "Click in the field and copy the text with Ctrl+C."), "muted")
-        flow:Gap(10)
-
-        sub(L("Design importieren", "Import design"), "import")
-        note(L("Füge den Text eines exportierten Designs ein.", "Paste the text of an exported design."), "muted")
-        importArea.frame:Show()
-        importArea:Fit(flow.inner)
-        flow:Row(importArea.frame, 96)
-        flow:Gap(8)
-        local target = Q.target or ""
-        local targets = { { "", L("Neues Design", "New design") } }
-        local found = target == ""
-        for i = 1, #own do
-            targets[#targets + 1] = { own[i].id, string.format(L("Ersatz für „%s“", "Replacement for \"%s\""), own[i].name) }
-            found = found or own[i].id == target
-        end
-        if not found then
-            target, Q.target = "", "" -- the design is gone (delete, profile switch): back to a new design
-        end
-        targetRow.frame:Show()
-        targetRow:Set({ title = L("Importieren als", "Import as"),
-            select = { values = targets, current = target, onPick = function(value)
-                Q.target = value
-                disarm()
-                refresh()
-            end } })
-        flow:Row(targetRow.frame, Kit.ROW_H)
-        flow:Gap(8)
-        if target == "" then
-            nameEdit.frame:Show()
-            nameEdit.frame:ClearAllPoints()
-            nameEdit.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
-            flow.y = flow.y + 26 + 8
-        else
-            nameEdit.frame:Hide() -- a replaced design keeps its name
-        end
-        importBar.frame:Show()
-        importBar:Set({ { label = L("Importieren", "Import"), primary = true,
-            confirm = target ~= "" and L("Wirklich ersetzen?", "Really replace?") or nil, run = doImport } })
-        flow:Row(importBar.frame, Kit.BUTTON_H)
-        flow:Gap(4)
-        if Q.importMessage then
-            note(Q.importMessage[1], Q.importMessage[2])
-        end
-    end
-
     -- The page ---------------------------------------------------------------------------------------------------------------
 
-    section = Kit.Section(child, L("Austausch", "Exchange"), function()
-        refresh()
-    end)
+    ex = NP.DesignerExchange.Build(p, child, { state = S, refresh = refresh, note = note, notes = notes, anchors = anchors })
+    S.exchange = ex.state
+    local section = ex.section
 
     p.build = function(self)
         local flow = self.flow
@@ -872,15 +667,7 @@ local function build(content)
         flow:Row(inspector, Designer.inspectorHeight or 0)
 
         -- exchange
-        flow:Row(section.frame, 36)
-        anchors.exchange = section.frame
-        hideExchange()
-        if section.open and not newer then
-            layoutExchange(book, NP.OwnDesigns(book), flow)
-        end
-        if newer then
-            Q.exportFor = nil
-        end
+        ex.Layout(flow, book, newer)
     end
 
     -- The window hides and shows the page when the search is used or a lane is switched: the player keeps design, part, draft and
@@ -911,26 +698,22 @@ local function build(content)
     end
     p.onHide = function()
         S.message = nil
-        Q.importMessage, Q.pasteLarge = nil, false
+        ex.Forget()
     end
 
-    exportItem = NP.SearchItem(L("Design exportieren", "Export design"), nil,
-        function() return anchors.export or section.frame end, function() return nil end)
-    importItem = NP.SearchItem(L("Design importieren", "Import design"), nil,
-        function() return anchors.import or section.frame end, function() return targetRow.control end)
     p.items = {
         NP.SearchItem(L("Design", "Design"), nil, function() return designRow.frame end, function() return designRow.control end),
         NP.SearchItem(L("Als Standard verwenden", "Use as standard"), nil, function() return actions.frame end),
         NP.SearchItem(L("Bausteine", "Parts"), nil, function() return anchors.parts or body end),
-        exportItem,
-        importItem,
+        ex.items[1],
+        ex.items[2],
     }
-    p.advanced = { exportItem, importItem }
+    p.advanced = { ex.items[1], ex.items[2] }
     p.section = section
     p.ui = { designRow = designRow, actions = actions, form = form, notes = notes, headers = headers, body = body, parts = parts,
         partRows = parts.rows, partHeads = parts.heads, undoBar = parts.bar, removeBar = parts.removeBar, canvas = canvas,
-        bodyNotes = bodyNotes, inspector = inspector, section = section, exportArea = exportArea, importArea = importArea,
-        targetRow = targetRow, nameEdit = nameEdit, importBar = importBar, state = S, exchange = Q }
+        bodyNotes = bodyNotes, inspector = inspector, section = section, exportArea = ex.exportArea, importArea = ex.importArea,
+        targetRow = ex.targetRow, nameEdit = ex.nameEdit, importBar = ex.importBar, state = S, exchange = ex.state }
     return p
 end
 

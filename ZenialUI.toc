@@ -185,6 +185,7 @@ Modules\Nameplates\DesignDraft.lua
 Modules\Nameplates\DesignWords.lua
 Modules\Nameplates\DesignShared.lua
 Modules\Nameplates\Designer.lua
+Modules\Nameplates\DesignerExchange.lua
 Modules\Nameplates\DesignerCanvas.lua
 Modules\Nameplates\DesignerParts.lua
 Modules\Nameplates\RuleEditor.lua
