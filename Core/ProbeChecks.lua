@@ -542,7 +542,7 @@ local function staticQuestHint(r)
     r:put("QT.watched", watched)
     r:put("QT.shown", shown)
     r:put("QT.collapsed", collapsed)
-    -- the order "area first" (TrackerSort.lua): "proximity" (the client's CVar), "reorder" (the watch list), "off"
+    -- the order "area first" (TrackerSort.lua): "reorder" or "off"; the old CVar trackQuestSorting for information (value or "missing")
     local order = ns.Skins.Sort
     if type(order) == "table" then
         local way, cvar, insert = order.State()

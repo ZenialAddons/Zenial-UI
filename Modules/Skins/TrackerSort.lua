@@ -1,49 +1,49 @@
 local ADDON, ns = ...
 
-local C, E, DB = ns.C, ns.E, ns.DB
+local C, E = ns.C, ns.E
 local SK = ns.Skins
 
 local type, ipairs, tostring = type, ipairs, tostring
 
 -- The order "area first" of the quest tracker (area "tracker", setting trackerZoneFirst, on by default): tracked quests of the
 -- player's area come first, the other tracked quests after them. The tracker lists the watch list in its order, so only that order
--- is changed, never which quests are tracked, and Blizzard's frames and blocks are not touched. The way is chosen at run time:
+-- is changed, never which quests are tracked, and Blizzard's frames and blocks are not touched.
 --
--- A. The client has the CVar trackQuestSorting (Blizzard's "sort quests by proximity"; its values were "top" and "proximity"): it is
---    set to "proximity" and the client sorts by itself. The value it had before is kept per character (DB.Char().questSortOriginal)
---    and put back when the setting or the area goes off, or at the next login while they are off (the module switched off takes a
---    reload, so that is where it comes back). A value of "proximity" the player already had is neither kept nor changed.
--- B. Without the CVar: on a change of the player's map (and when the setting goes on) the watch list is put in order: the tracked
---    quests of the area (SK.Hint.AreaQuests, the same test as the hint line) first, each part in the order it had. A quest is moved
---    by RemoveQuestWatch and AddQuestWatch with the watch type it had, all within one call; a quest of the list that is not tracked
---    after it is tracked again at once. Where the client puts an added quest (top or end) is found by the first move and kept.
---    The pass waits for the next frame (the quest log is not in the middle of an update), for the end of combat, of an encounter
---    and for the world map to close (the client's watch events run its tracker and map pins inside the call). It changes nothing
---    when the order is right, the player's own changes of the watch list are left as they are until the next change of the map,
---    and its own edits start no pass (it listens to no watch event, and a pass inside a pass returns at once). When the client
---    does not take the order the same quests stay tracked and there is no new try on the same map.
+-- The client sorts the watch list by distance itself (C_QuestLog.SortQuestWatches on ZONE_CHANGED_NEW_AREA, and on ZONE_CHANGED with
+-- a new map); the old CVar trackQuestSorting is not read by the current interface (the probe shows it for information only). So the
+-- watch list is put in order one frame after a change of the map, after ZONE_CHANGED_NEW_AREA on the same map too (the client sorted
+-- again there) and when the setting goes on: the tracked quests of the area (SK.Hint.AreaQuests, the same test as the hint line)
+-- first, each part in the order it had. A quest is moved by RemoveQuestWatch and AddQuestWatch (with the watch type it had), all
+-- within one call. After each move the quest must be tracked again; when it is not, it is added once more, the pass stops and no
+-- further pass runs this session (failure log "skins.tracker.sort.readd"). Afterwards (outside the protected moves) every quest of
+-- the list that is not tracked is tracked again, and the super-tracked quest (the client clears it when its watch is removed:
+-- QuestSuperTracking OnQuestWatchChanged) is set again. Where the client puts an added quest (top or end) is learned by the first
+-- move; an order the client does not take also stops further passes this session.
+-- No pass: in combat (after it), during an encounter (after ENCOUNTER_END), with the world map open (after it closes), while the
+-- player is restricted by the new player experience, when a quest that would move is disabled for the session, while the area or
+-- the module is off or its breaker is open. A right order is not touched; the player's own changes of the watch list stay until the
+-- next map change; the pass's own edits start no pass (no watch event is listened to, a pass inside a pass returns at once).
 local AREA = "tracker"
-local CVAR, PROXIMITY = "trackQuestSorting", "proximity"
+local CVAR = "trackQuestSorting"
 local KEY = "zui_skins_tracker_sort"
+local GUARD = "skins." .. AREA .. ".sort"
 
 local Sort = {}
 SK.Sort = Sort
 
-local mode = "off"       -- "proximity" (A), "reorder" (B), "off"
-local lastMap = nil      -- the map of the last finished pass of B
-local owed = false       -- a pass of B is owed (a zone event, the setting on, a wait that ended)
-local force = false      -- the next pass runs on the same map too (the setting went on)
+local mode = "off"       -- "reorder", "off"
+local lastMap = nil      -- the map of the last finished pass
+local owed = false       -- a pass is owed (a zone event, the setting on, a wait that ended)
+local force = false      -- the next pass runs on the same map too
 local pending = false
 local busy = false
-local insertAt = nil     -- where AddQuestWatch puts a quest: "top", "end"; "unknown" when neither
+local insertAt = nil     -- where AddQuestWatch puts a quest: "top", "end"; "unknown" stops the passes
 local mapHooked = false
-local runPass
+local runPass, requestAgain
 
 local function plain(v)
     return (type(v) == "number" or type(v) == "string") and not C.secret(v)
 end
-
--- The CVar ------------------------------------------------------------------------------------------------------------------
 
 local function getCVar()
     local api = _G.C_CVar
@@ -58,51 +58,7 @@ local function getCVar()
     return tostring(value)
 end
 
-local function setCVar(value)
-    local api = _G.C_CVar
-    local fn = type(api) == "table" and api.SetCVar or _G.SetCVar
-    if type(fn) ~= "function" then
-        return false
-    end
-    local ok, result = pcall(fn, CVAR, value)
-    if not ok then
-        C.LogFailure(SK.Key(AREA) .. ".sort.cvar", result)
-        return false
-    end
-    return result ~= false
-end
-
-local function proximityNow()
-    local current = getCVar()
-    if current == nil or current == PROXIMITY then
-        return
-    end
-    local char = DB.Char()
-    if type(char.questSortOriginal) ~= "string" then
-        char.questSortOriginal = current
-    end
-    setCVar(PROXIMITY)
-end
-
-local function restoreNow()
-    local char = DB.Char()
-    local saved = char.questSortOriginal
-    if type(saved) ~= "string" then
-        return
-    end
-    local current = getCVar()
-    if current == nil or current == saved or setCVar(saved) then
-        char.questSortOriginal = nil
-    end
-end
-
-local function restoreCVar()
-    E.AfterCombat(KEY .. "_cvar", function()
-        C.guard(SK.Key(AREA) .. ".sort", restoreNow)
-    end)
-end
-
--- The watch list (B) -------------------------------------------------------------------------------------------------------------
+-- The watch list -----------------------------------------------------------------------------------------------------------------
 
 local function questLog()
     local QL = _G.C_QuestLog
@@ -149,14 +105,38 @@ local function positionOf(ids, id)
     end
 end
 
--- Removes and adds one quest with the watch type it had.
+local function add(QL, id, kind)
+    if kind ~= nil then
+        return C.call(QL.AddQuestWatch, id, kind)
+    end
+    return C.call(QL.AddQuestWatch, id)
+end
+
+-- Removes and adds one quest with the watch type it had. False (and the pass stops, no further pass this session) when the quest
+-- is not tracked afterwards; it is then added once more, without a watch type.
 local function move(QL, id, kinds)
     C.call(QL.RemoveQuestWatch, id)
-    if kinds[id] ~= nil then
-        C.call(QL.AddQuestWatch, id, kinds[id])
-    else
-        C.call(QL.AddQuestWatch, id)
+    add(QL, id, kinds[id])
+    local now = readWatches(QL)
+    if now and positionOf(now, id) then
+        return true
     end
+    add(QL, id)
+    insertAt = "unknown"
+    C.LogFailure(GUARD .. ".readd", "the client did not track quest " .. tostring(id) .. " again")
+    return false
+end
+
+-- The first and the last position where `now` and `want` differ.
+local function bounds(now, want)
+    local first, last
+    for i = 1, #want do
+        if now[i] ~= want[i] then
+            first = first or i
+            last = i
+        end
+    end
+    return first, last
 end
 
 -- Moves quests until the list is `want` (an order of the same quests), for a client that adds at `where`.
@@ -165,29 +145,72 @@ local function arrange(QL, want, kinds, where)
     if not now or #now ~= #want then
         return
     end
+    local first, last = bounds(now, want)
+    if not first then
+        return
+    end
     if where == "top" then
-        local last
-        for i = #want, 1, -1 do
-            if now[i] ~= want[i] then
-                last = i
-                break
+        for i = last, 1, -1 do
+            if not move(QL, want[i], kinds) then
+                return
             end
-        end
-        for i = last or 0, 1, -1 do
-            move(QL, want[i], kinds)
         end
     else
-        local first
-        for i = 1, #want do
-            if now[i] ~= want[i] then
-                first = i
-                break
+        for i = first, #want do
+            if not move(QL, want[i], kinds) then
+                return
             end
         end
-        if first then
-            for i = first, #want do
-                move(QL, want[i], kinds)
-            end
+    end
+end
+
+-- The quests a pass may remove and add: from the top to the last one out of place (client adds at the top), from the first one out
+-- of place to the end (at the end), or all of them while that is not known yet.
+local function movable(ids, want)
+    local first, last = bounds(ids, want)
+    if insertAt == "top" then
+        return want, 1, last
+    elseif insertAt == "end" then
+        return want, first, #want
+    end
+    return want, 1, #want
+end
+
+local function disabledForSession(QL, ids, want)
+    if type(QL.IsQuestDisabledForSession) ~= "function" then
+        return false
+    end
+    local list, from, to = movable(ids, want)
+    for i = from, to do
+        if C.call(QL.IsQuestDisabledForSession, list[i]) == true then
+            return true
+        end
+    end
+    return false
+end
+
+local function reorder(QL, ids, want, kinds)
+    if insertAt == nil then
+        -- the first move tells where the client adds: the last quest out of place goes to the top or to the end
+        local _, last = bounds(ids, want)
+        if not move(QL, want[last], kinds) then
+            return
+        end
+        local now = readWatches(QL)
+        local at = now and positionOf(now, want[last])
+        if at == 1 and #now > 1 then
+            insertAt = "top"
+        elseif at ~= nil and at == #now then
+            insertAt = "end"
+        else
+            insertAt = "unknown"
+        end
+    end
+    if insertAt == "top" or insertAt == "end" then
+        arrange(QL, want, kinds, insertAt)
+        local now = readWatches(QL)
+        if insertAt ~= "unknown" and not (now and same(now, want)) then
+            insertAt = "unknown" -- the client does not take this order: no further pass this session
         end
     end
 end
@@ -201,49 +224,36 @@ local function keepSet(QL, ids, kinds)
     end
     for _, id in ipairs(ids) do
         if not tracked[id] then
-            if kinds[id] ~= nil then
-                C.call(QL.AddQuestWatch, id, kinds[id])
-            else
-                C.call(QL.AddQuestWatch, id)
+            add(QL, id, kinds[id])
+            local after = readWatches(QL)
+            if not (after and positionOf(after, id)) then
+                add(QL, id)
             end
         end
     end
 end
 
-local function reorder(QL, ids, want)
-    local kinds = {}
-    if type(QL.GetQuestWatchType) == "function" then
-        for _, id in ipairs(ids) do
-            local kind = C.call(QL.GetQuestWatchType, id)
-            if type(kind) == "number" and not C.secret(kind) then
-                kinds[id] = kind
-            end
-        end
+local function superTracked()
+    local api = _G.C_SuperTrack
+    if type(api) ~= "table" or type(api.GetSuperTrackedQuestID) ~= "function" then
+        return nil
     end
-    if insertAt == nil then
-        -- the first move tells where the client adds: the last quest out of place of the order "top" goes to the top or the end
-        local last
-        for i = #want, 1, -1 do
-            if ids[i] ~= want[i] then
-                last = i
-                break
-            end
-        end
-        move(QL, want[last], kinds)
-        local now = readWatches(QL)
-        local at = now and positionOf(now, want[last])
-        if at == 1 and #now > 1 then
-            insertAt = "top"
-        elseif at ~= nil and at == #now then
-            insertAt = "end"
-        else
-            insertAt = "unknown"
-        end
+    local id = C.call(api.GetSuperTrackedQuestID)
+    if type(id) == "number" and not C.secret(id) and id > 0 then
+        return id
     end
-    if insertAt == "top" or insertAt == "end" then
-        arrange(QL, want, kinds, insertAt)
+end
+
+-- The super-tracked quest of before the pass, while it is still tracked and the client cleared it.
+local function keepSuperTrack(QL, id)
+    local api = _G.C_SuperTrack
+    if id == nil or type(api.SetSuperTrackedQuestID) ~= "function" or superTracked() == id then
+        return
     end
-    keepSet(QL, ids, kinds)
+    local now = readWatches(QL)
+    if now and positionOf(now, id) then
+        C.call(api.SetSuperTrackedQuestID, id)
+    end
 end
 
 local function mapOpen()
@@ -256,6 +266,11 @@ local function encounter()
     return type(api) == "table" and type(api.IsEncounterInProgress) == "function" and C.call(api.IsEncounterInProgress) == true
 end
 
+local function restricted()
+    local api = _G.C_PlayerInfo
+    return type(api) == "table" and type(api.IsPlayerNPERestricted) == "function" and C.call(api.IsPlayerNPERestricted) == true
+end
+
 local function hookMap()
     if mapHooked then
         return
@@ -265,7 +280,7 @@ local function hookMap()
         return
     end
     mapHooked = true
-    C.guard(SK.Key(AREA) .. ".sort.map", function()
+    C.guard(GUARD .. ".map", function()
         map:HookScript("OnHide", function()
             if owed then
                 Sort.Request()
@@ -275,13 +290,25 @@ local function hookMap()
     end)
 end
 
+-- The settings of the area while it is on and the order is wanted. Sync runs from the area's own apply, which also runs while the
+-- module starts (before SK.Active is true); a pass asks whether the module runs.
+local function wanted(running)
+    local cfg
+    if running then
+        cfg = SK.Active(AREA)
+    else
+        cfg = SK.Switch(AREA)
+    end
+    return cfg ~= nil and cfg.trackerZoneFirst ~= false
+end
+
 local function pass()
     pending = false
-    if mode ~= "reorder" or busy or not owed then
+    if mode ~= "reorder" or busy or not owed or insertAt == "unknown" or not wanted(true) then
         return
     end
     if C.inCombat() then
-        E.AfterCombat(KEY, function() Sort.Request() end)
+        E.AfterCombat(KEY, requestAgain)
         return
     end
     if encounter() then
@@ -292,7 +319,7 @@ local function pass()
     end
     local QL = questLog()
     local Hint = SK.Hint
-    if not QL or type(Hint) ~= "table" then
+    if not QL or type(Hint) ~= "table" or restricted() then
         owed = false
         return
     end
@@ -321,19 +348,38 @@ local function pass()
             want[#want + 1] = id
         end
     end
-    if same(ids, want) then
+    if same(ids, want) or disabledForSession(QL, ids, want) then
         return
     end
+    local kinds = {}
+    if type(QL.GetQuestWatchType) == "function" then
+        for _, id in ipairs(ids) do
+            local kind = C.call(QL.GetQuestWatchType, id)
+            if type(kind) == "number" and not C.secret(kind) then
+                kinds[id] = kind
+            end
+        end
+    end
+    local super = superTracked()
     busy = true
-    local ok, err = pcall(reorder, QL, ids, want)
+    local ok, err = pcall(reorder, QL, ids, want, kinds)
+    local kept, keptErr = pcall(keepSet, QL, ids, kinds)
+    local tracked, trackErr = pcall(keepSuperTrack, QL, super)
     busy = false
     if not ok then
+        insertAt = "unknown"
         error(err, 0)
+    end
+    if not kept then
+        error(keptErr, 0)
+    end
+    if not tracked then
+        error(trackErr, 0)
     end
 end
 
 function runPass()
-    C.guard("skins." .. AREA .. ".sort", pass)
+    C.guard(GUARD, pass)
 end
 
 -- One pass in the next frame, however many events came. `again` makes it run on the same map too.
@@ -352,31 +398,16 @@ function Sort.Request(again)
     E.NextFrame(KEY, runPass)
 end
 
--- Switching -----------------------------------------------------------------------------------------------------------------------
-
--- The settings of the area while it is on and the order is wanted. Sync runs from the area's own apply, which also runs while the
--- module starts (before SK.Active is true); the check at a loading screen asks whether the module runs.
-local function wanted(running)
-    local cfg
-    if running then
-        cfg = SK.Active(AREA)
-    else
-        cfg = SK.Switch(AREA)
-    end
-    return cfg ~= nil and cfg.trackerZoneFirst ~= false
+function requestAgain()
+    Sort.Request()
 end
 
--- The area applied its settings (start, a setting, the profile): the way follows them.
+-- Switching -----------------------------------------------------------------------------------------------------------------------
+
+-- The area applied its settings (start, a setting, the profile): the order follows them.
 function Sort.Sync()
     if not wanted(false) then
         return Sort.Restore()
-    end
-    if getCVar() ~= nil then
-        mode = "proximity"
-        E.AfterCombat(KEY .. "_cvar", function()
-            C.guard(SK.Key(AREA) .. ".sort", proximityNow)
-        end)
-        return
     end
     if mode ~= "reorder" then
         mode = "reorder"
@@ -384,13 +415,12 @@ function Sort.Sync()
     end
 end
 
--- The setting or the area went off: no more passes, the CVar's old value back.
+-- The setting or the area went off: no more passes.
 function Sort.Restore()
     mode, owed, force, lastMap = "off", false, false, nil
-    restoreCVar()
 end
 
-local ZONE_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "ENCOUNTER_END" }
+local ZONE_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_ENTERING_WORLD", "ENCOUNTER_END" }
 local installed = false
 function Sort.Install()
     if installed then
@@ -398,8 +428,10 @@ function Sort.Install()
     end
     installed = true
     for _, event in ipairs(ZONE_EVENTS) do
-        E.On(event, function() Sort.Request() end, "skins")
+        E.On(event, requestAgain, "skins")
     end
+    -- the client sorts the list again on a new area, also on the same map
+    E.On("ZONE_CHANGED_NEW_AREA", function() Sort.Request(true) end, "skins")
     -- a pass that found the quest log empty (a loading screen) is still owed
     E.On("QUEST_LOG_UPDATE", function()
         if owed and not pending then
@@ -408,25 +440,8 @@ function Sort.Install()
     end, "skins")
 end
 
--- At every loading screen while the order is off (also with the module off): a value kept from before goes back.
--- (Fixed functions and keys: nothing is made per event.)
-local GUARD, LOGIN = "skins." .. AREA .. ".sort", KEY .. "_login"
-local function loginCheck()
-    if not wanted(true) then
-        C.guard(GUARD, restoreNow)
-    end
-end
-E.On("PLAYER_ENTERING_WORLD", function()
-    E.NextFrame(LOGIN, loginCheck)
-end, "skins_sort")
-
--- For the probe: the way that runs, the CVar ("<kept>/<current>", "missing" without it), where the client adds a watch.
+-- For the probe: the order that runs ("reorder", "off"), the old CVar (its value or "missing"; information only), where the client
+-- adds a watch.
 function Sort.State()
-    local current = getCVar()
-    local cvar = "missing"
-    if current ~= nil then
-        local saved = DB.Char().questSortOriginal
-        cvar = type(saved) == "string" and (saved .. "/" .. current) or current
-    end
-    return mode, cvar, insertAt
+    return mode, getCVar() or "missing", insertAt
 end
