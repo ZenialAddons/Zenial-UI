@@ -27,6 +27,9 @@ local AREA = "tracker"
 -- what is wanted. The item is resizable in height only (width pinned to the tracker's); its default is 360 (it ends above the damage meter's default place at 1080 high; taller trackers are set in the editor). The tracker
 -- is not protected in this build; the system checks IsProtected() at run time and only waits for the end of combat
 -- when it is.
+-- In the smart column the height of the layout item is only the lowest the holder gets: once the tracker has reported what it
+-- occupies, the column makes the holder as high as the room under the other members (Layout/Stack.lua, growTracker), so
+-- the client lays out all it has; what the tracker occupies (spec.extent) is the content, and the damage meter follows it.
 -- spec.extent: from the top of the visible box to the bottom of the nine-slice, which the container anchors to the last module
 -- plus bottomModulePadding (Update), so the bottom margin is in it; an empty tracker hides itself. The nine-slice's
 -- OnSizeChanged and the frame's OnShow and OnHide report it again.

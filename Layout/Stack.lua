@@ -457,6 +457,22 @@ local function holderHeight(env, h)
     return snapped > h and snapped - env.pixel or snapped
 end
 
+-- The tracker grows with its content (the damage meter and the rest of the column stand under what it occupies): the room
+-- the client lays its modules out in is what is left of the screen under the other members, never less than the height of
+-- the layout (which is the lowest it gets). The occupied height stays the measured one (fill). Only once the tracker has
+-- reported what it occupies: before that the layout height counts.
+local function growTracker(env, state, n, t, gap)
+    local _, extentH = Layout.Extent("tracker")
+    if not extentH then
+        return
+    end
+    local _, height = columnSize(n, t, nil, gap)
+    local wanted = holderHeight(env, (occ[t] + env.H - height) / state.scale)
+    if wanted > state.h then
+        state.h = wanted
+    end
+end
+
 -- Puts the first n members under each other at the shift `dx`, the tracker (index t) `cap` high at most. Returns the
 -- drop of the top of the tracker from the top of the screen.
 local function commit(ids, env, n, t, cap, dx, gap)
@@ -672,6 +688,9 @@ local function arrange(ids, env, ov, gap)
             local _, lowest = Layout.ClampSize(Layout.Item("tracker"), state.w, 0)
             minOcc[i] = math.max(MIN_TRACKER, lowest or 0) * state.scale
         end
+    end
+    if t then
+        growTracker(env, sts[t], n, t, gap)
     end
     collectObstacles(env, ov)
     local meter = n > 1 and ids[n] == "damagemeter"
