@@ -351,6 +351,7 @@ end
 
 function NP.UpdateTarget(P)
     local hl, dim = P.hlOn and P.hl, P.dim
+    local glow = hl and P.hlGlowOn and P.hlGlow -- the glow of the target (Widgets/Effects.lua) follows the same decision
     local dimOn = dim < 0.999
     local growOn = P.tscale > 1.0001
     if not hl and not dimOn and not growOn then
@@ -359,6 +360,9 @@ function NP.UpdateTarget(P)
     if not UnitExists("target") then
         if hl then
             hl:SetAlpha(ALPHA_OFF)
+        end
+        if glow then
+            glow:SetAlpha(ALPHA_OFF)
         end
         P:SetAlpha(1)
         P.alphaSecret = false
@@ -376,6 +380,9 @@ function NP.UpdateTarget(P)
             if hl and C.guard("plates.alphaBoolean", fromBoolean, hl, flag, ALPHA_ON, ALPHA_OFF) ~= true then
                 hl:SetAlpha(ALPHA_OFF)
             end
+            if glow and C.guard("plates.alphaBoolean", fromBoolean, glow, flag, ALPHA_ON, ALPHA_OFF) ~= true then
+                glow:SetAlpha(ALPHA_OFF)
+            end
             if dimOn then
                 if C.guard("plates.alphaBoolean", fromBoolean, P, flag, 1, dim) == true then
                     P.alphaSecret = true
@@ -388,6 +395,9 @@ function NP.UpdateTarget(P)
             if hl then
                 hl:SetAlpha(ALPHA_OFF)
             end
+            if glow then
+                glow:SetAlpha(ALPHA_OFF)
+            end
             P:SetAlpha(1)
             P.alphaSecret = false
         end
@@ -396,6 +406,9 @@ function NP.UpdateTarget(P)
     local on = flag == true
     if hl then
         hl:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
+    end
+    if glow then
+        glow:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
     end
     P:SetAlpha((on or not dimOn) and 1 or dim)
     P.alphaSecret = false

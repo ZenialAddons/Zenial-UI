@@ -656,7 +656,7 @@ local function build(content)
         if newer then
             note(L("Dieses Profil stammt aus einer neueren Version.", "This profile comes from a newer version."), "warning")
         end
-        if book.notice == "discarded" then
+        if S.notice or book.notice == "discarded" then
             note(L("Eigene Designs aus älteren Versionen wurden entfernt.", "Own designs from older versions were removed."), "muted")
         end
         if S.message then
@@ -741,6 +741,13 @@ local function build(content)
         else
             checkStale()
         end
+        -- the sentence about discarded own designs shows once: for this opening of the page; the book is written once without it
+        if NP.Book().notice == "discarded" then
+            local nb = NP.EditableBook()
+            if nb and call(NP.CommitBook, nb) then
+                S.notice = true
+            end
+        end
         self:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
             if (S.quiet or 0) > 0 then
                 return
@@ -762,6 +769,7 @@ local function build(content)
     p.onHide = function()
         Designer.Canvas.SyncKeys()
         S.message = nil
+        S.notice = nil
         Designer.CloseAddMenu()
         ex.Forget()
     end

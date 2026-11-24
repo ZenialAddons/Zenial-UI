@@ -18,8 +18,9 @@ local px = ns.Pixel.px
 -- section runs behind its own breaker (BarParts), so a call that raises switches this section off and no other. No OnUpdate and no
 -- ticker of its own: the mouse pointer is followed by the hover pass of the module (NP.HoverEffects), the target by the target
 -- update of the plates (NP.UpdateTarget, Update.lua), which also dims the other plates and grows the target.
--- The target and the mouse pointer draw into the frames every plate has (P.hl with P.lines and the arrows, P.hover with
--- P.hoverLines); the others make their frame on first use, a child of the plate's shared effect overlay.
+-- The target and the mouse pointer draw their lines into the frames every plate has (P.hl with P.lines and the arrows, P.hover with
+-- P.hoverLines) and their glow into a frame of its own below the texts (P.hlGlow, P.hoverGlow, made on first use of the glow); the
+-- others make their frame on first use, a child of the plate's shared effect overlay.
 
 -- Above the bar and the hairline border (level 5), below every text: the cast bar's text frame (level 8) and the name frame of the
 -- plate (level 10). The effect frames sit one above the overlay (7).
@@ -93,11 +94,16 @@ local function colorOf(color, token)
     return r, g, b, 1
 end
 
+-- Will the section draw its glow (and not its lines)?
+local function glows(style, lit)
+    return lit ~= false and style == "glow" and ns.Perf.k.glow == true
+end
+
 -- The drawing of a section into `el` with the line set `set`: the glow (the glow texture as a nine-slice that follows the frame's
 -- alpha) or, when the style is the outline or the performance profile has no glow, the lines `thickness` pixels wide; `lit` false
 -- hides both (the old look's arrows without the outline).
 local function draw(el, set, style, thickness, r, g, b, a, lit)
-    local glow = lit ~= false and style == "glow" and ns.Perf.k.glow == true
+    local glow = glows(style, lit)
     el.zGlow = glow
     if glow then
         local slice = el.zSlice
@@ -122,6 +128,39 @@ local function draw(el, set, style, thickness, r, g, b, a, lit)
         line:SetColorTexture(r, g, b, a)
         line:SetShown(lit ~= false)
     end
+end
+
+-- The glow of the target and of the mouse pointer lies in a frame of its own at the level of the other sections' frames, below every
+-- text; their lines and the arrows stay in P.hl / P.hover. Made on first use of the glow (P[key]), reused, hidden with the outline.
+local function glowFrame(P, key)
+    local el = P[key]
+    if not el then
+        el = CreateFrame("Frame", nil, overlayOf(P))
+        el:SetFrameLevel(P.zOverlay:GetFrameLevel() + 1)
+        el:EnableMouse(false)
+        el:SetAlpha(ALPHA_OFF)
+        el:Hide()
+        P[key] = el
+    end
+    return el
+end
+
+-- Draws a section of a plate frame (P.hl, P.hover) with the line set `set`: the glow into its own frame P[key] (the lines hidden),
+-- else the lines into `frame` and the glow frame hidden. P[key .. "On"] says whether the glow frame shows.
+local function drawSplit(P, frame, set, key, style, thickness, r, g, b, a, lit)
+    if glows(style, lit) then
+        local el = glowFrame(P, key)
+        placeOnBar(P, el)
+        draw(el, set, style, thickness, r, g, b, a, lit)
+        el:Show()
+        P[key .. "On"] = true
+        return
+    end
+    if P[key] then
+        P[key]:Hide()
+    end
+    P[key .. "On"] = false
+    draw(frame, set, style, thickness, r, g, b, a, lit)
 end
 
 -- Animations ----------------------------------------------------------------------------------------------------------------------
@@ -263,7 +302,7 @@ Register("target", {
         P.hlOn = true
         placeOnBar(P, hl)
         local r, g, b, a = colorOf(o.targetColor, "accent")
-        draw(hl, P.lines, o.targetStyle, o.targetThickness, r, g, b, a, o.targetOutline)
+        drawSplit(P, hl, P.lines, "hlGlow", o.targetStyle, o.targetThickness, r, g, b, a, o.targetOutline)
         local _, h = NP.BaseSize(P)
         local size = NP.Layout.ArrowSize(h) -- (the layout keeps the room of the arrows free beside the bar)
         local shown = ARROWS[o.targetArrows] or ARROWS.none
@@ -283,9 +322,17 @@ Register("target", {
     clear = function(P, hl)
         P.hlOn = false
         hl:Hide()
+        if P.hlGlow then
+            P.hlGlowOn = false
+            P.hlGlow:Hide()
+        end
     end,
-    preview = function(_, hl, _, sample)
-        hl:SetAlpha((sample ~= nil and sample.target == true) and ALPHA_ON or ALPHA_OFF)
+    preview = function(P, hl, _, sample)
+        local alpha = (sample ~= nil and sample.target == true) and ALPHA_ON or ALPHA_OFF
+        hl:SetAlpha(alpha)
+        if P.hlGlow then
+            P.hlGlow:SetAlpha(alpha)
+        end
     end,
 })
 
@@ -304,11 +351,17 @@ local function mouseUpdate(P, el)
     local same = UnitIsUnit
     if type(same) ~= "function" then
         el:SetAlpha(ALPHA_OFF)
+        if P.hoverGlow then
+            P.hoverGlow:SetAlpha(ALPHA_OFF)
+        end
         el.zMaybe = false
         return
     end
     local flag = same(P.unit, "mouseover")
     follow(el, flag)
+    if P.hoverGlowOn then
+        follow(P.hoverGlow, flag)
+    end
     if secret(flag) then
         el.zMaybe = UnitExists ~= nil and yes(UnitExists("mouseover"))
     else
@@ -320,6 +373,9 @@ local function leave(P, hv)
     hovering[hv] = nil
     hv.zMaybe = false
     hv:SetAlpha(ALPHA_OFF)
+    if P.hoverGlow then
+        P.hoverGlow:SetAlpha(ALPHA_OFF)
+    end
 end
 
 -- The frame P.hover with P.hoverLines.
@@ -338,8 +394,11 @@ Register("mouse", {
         hv.zMaybe = false
         placeOnBar(P, hv)
         local r, g, b, a = colorOf(o.mouseColor, "text")
-        draw(hv, P.hoverLines, o.mouseStyle, o.mouseThickness, r, g, b, a)
+        drawSplit(P, hv, P.hoverLines, "hoverGlow", o.mouseStyle, o.mouseThickness, r, g, b, a)
         hv:SetAlpha(ALPHA_OFF)
+        if P.hoverGlow then
+            P.hoverGlow:SetAlpha(ALPHA_OFF)
+        end
         hv:Show()
     end,
     update = function(P, hv, _, event)
@@ -355,9 +414,17 @@ Register("mouse", {
         leave(P, hv)
         P.hoverOn = false
         hv:Hide()
+        if P.hoverGlow then
+            P.hoverGlowOn = false
+            P.hoverGlow:Hide()
+        end
     end,
-    preview = function(_, hv, _, sample)
-        hv:SetAlpha((sample ~= nil and sample.mouseover == true) and ALPHA_ON or ALPHA_OFF)
+    preview = function(P, hv, _, sample)
+        local alpha = (sample ~= nil and sample.mouseover == true) and ALPHA_ON or ALPHA_OFF
+        hv:SetAlpha(alpha)
+        if P.hoverGlow then
+            P.hoverGlow:SetAlpha(alpha)
+        end
     end,
 })
 
