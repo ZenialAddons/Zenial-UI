@@ -15,7 +15,7 @@ Auras.MINIMAP_CLEAR = 280
 
 local function display(over)
     local out = {
-        enabled = true, size = 28, spacing = 4, perRow = 10, max = 16, growth = "RIGHT_DOWN",
+        enabled = true, size = 28, spacing = 4, max = 16, growth = "RIGHT_DOWN",
         showTime = true, showStacks = true, dispelBorder = false, tooltips = true,
     }
     for k, v in pairs(over) do
@@ -36,11 +36,11 @@ Auras.defaults = {
     debuffs = display({ size = 36, spacing = 6, perRow = 8, max = 16, growth = "LEFT_DOWN", dispelBorder = true,
         timeBelow = true, visibility = "always" }),
     -- target and focus: everything above the frame in single rows (own debuffs first, then the other debuffs in the same
-    -- row; the buffs one row above); perRow does not apply to them, max is clamped to what one row holds
-    target = display({ size = 22, spacing = 3, perRow = 8, max = 16, growth = "RIGHT_UP", dispelBorder = true,
+    -- row; the buffs one row above); they have no perRow, max is clamped to what one row holds
+    target = display({ size = 22, spacing = 3, max = 16, growth = "RIGHT_UP", dispelBorder = true,
         ownFirst = true, ownSize = 28 }),
-    targetBuffs = display({ size = 18, spacing = 3, perRow = 8, max = 8, growth = "RIGHT_UP", showTime = false }),
-    focus = display({ size = 22, spacing = 3, perRow = 6, max = 8, growth = "RIGHT_UP", dispelBorder = true }),
+    targetBuffs = display({ size = 18, spacing = 3, max = 8, growth = "RIGHT_UP", showTime = false }),
+    focus = display({ size = 22, spacing = 3, max = 8, growth = "RIGHT_UP", dispelBorder = true }),
     boss = display({ size = 18, spacing = 2, perRow = 6, max = 6, growth = "LEFT_DOWN", showTime = false }),
 }
 

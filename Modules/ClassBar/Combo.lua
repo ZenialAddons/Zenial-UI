@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, D, Pixel, CBar = ns.C, ns.D, ns.Pixel, ns.CBar
 
-local guard, secret = C.guard, C.secret
+local guard = C.guard
 local GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType = GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType
 local floor = math.floor
 

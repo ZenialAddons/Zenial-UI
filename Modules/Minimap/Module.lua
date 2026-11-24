@@ -211,7 +211,6 @@ local function defineShape()
             local cfg = MM.Cfg()
             return cfg and cfg.shape == "round" and "ROUND" or "SQUARE"
         end
-        MM.ownsShape = true
     end
 end
 

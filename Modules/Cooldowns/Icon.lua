@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, D, Perf, Anim, CD = ns.C, ns.E, ns.D, ns.Perf, ns.Anim, ns.CD
+local C, D, Perf, Anim, CD = ns.C, ns.D, ns.Perf, ns.Anim, ns.CD
 
 local type, pcall = type, pcall
 local secret, guard = C.secret, C.guard
@@ -191,7 +191,6 @@ local function ready(icon, cfg)
     Anim.flash(icon.zuiFlash, FLASH_SECONDS)
     showGlow(icon)
 end
-CD.ReadyFeedback = ready
 
 -- The first icon of the spell that a group shows right now, or nil.
 function CD.ShownIcon(id)

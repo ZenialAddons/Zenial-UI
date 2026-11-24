@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, DB, Auras, L = ns.C, ns.E, ns.DB, ns.Auras, ns.L
+local C, E, Auras, L = ns.C, ns.E, ns.Auras, ns.L
 
 -- The auras module: the player's buffs and debuffs (own layout items) and the auras on the target, focus and
 -- boss frames (attached to the ZenialUI unit frames). All of it is built on ns.Auras (Display.lua).

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, DB, L, CD = ns.C, ns.E, ns.DB, ns.L, ns.CD
+local C, E, L, CD = ns.C, ns.E, ns.L, ns.CD
 
 -- The cooldown module: up to four cooldown groups and the alert row (procs and short-lived hints). No secure frames, so the module
 -- switches off without a reload: OnDisable hides everything and the module registry removes every event.

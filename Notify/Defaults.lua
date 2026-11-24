@@ -7,7 +7,6 @@ local Notify = {}
 ns.Notify = Notify
 
 Notify.KINDS = { "reset", "ready", "proc", "expire", "missing" }
-Notify.CATEGORIES = { "cooldowns", "procs", "auras" }
 Notify.CATEGORY = {
     reset = "cooldowns", ready = "cooldowns",
     proc = "procs",

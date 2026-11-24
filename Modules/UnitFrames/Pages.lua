@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local L, Schema, DB, UF = ns.L, ns.Schema, ns.DB, ns.UF
+local L, Schema, UF = ns.L, ns.Schema, ns.UF
 
 -- Settings pages of the unit frames module: one parent page and one child page per unit. The controls of all
 -- units come from one description table; a unit gets a control only for the keys that exist in its defaults.

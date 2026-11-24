@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, DB, L = ns.C, ns.E, ns.DB, ns.L
+local E, DB, L = ns.E, ns.DB, ns.L
 local DT = ns.DT
 
 -- The damage text module: font and look of the combat numbers. Off by default; switching it off puts everything back at once

@@ -120,7 +120,6 @@ Text.maskZero = maskZero
 -- percent (`cost.percent`) or what is missing then (`cost.missing`); the curves come from Elements/Power.lua. The cost is
 -- plain spell data, its text (`cost.text`, `cost.percentText`) is made once per cast. The cost follows in the muted colour.
 local A = {}
-Text.powerAfter = A
 
 local suffixColor, suffixHex
 local FMT = {}

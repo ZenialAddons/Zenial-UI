@@ -16,7 +16,7 @@ local DISPEL_ICON = { Magic = "Spell_Shadow_ShadowWordPain", Curse = "Spell_Shad
 -- health per member in the state "damage"
 local DAMAGE = { 0.62, 0.35, 0.8, 0.5, 0.92, 0.28, 0.7, 0.45, 0.85, 0.58 }
 
-local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
+local ceil, min, max = math.ceil, math.min, math.max
 
 local function copy(source)
     local out = {}

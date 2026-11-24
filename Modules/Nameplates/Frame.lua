@@ -98,21 +98,11 @@ function NP.BaseSize(P)
     return clamp(db.width, 120, 40, 400), clamp(db.height, 12, 4, 40)
 end
 
--- The value when it is one of the allowed words, else the default (a setting from an older or a hand-edited profile).
-local function pick(set, value, default)
-    if set[value] then
-        return value
-    end
-    return default
-end
-NP.pick = pick
-
 -- The sub-table of a setting; a missing one reads as empty.
 local function sub(db, key)
     local t = db[key]
     return type(t) == "table" and t or EMPTY
 end
-NP.sub = sub
 
 -- Creation -----------------------------------------------------------------------------------------------------------
 

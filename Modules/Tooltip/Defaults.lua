@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local DB, D, L = ns.DB, ns.D, ns.L
+local DB, L = ns.DB, ns.L
 
 -- Shared base of the tooltip module (modules.tooltip): defaults, the list of restyled tooltip frames and the helpers
 -- the other files share. Everything the module does to tooltips is a post-hook or a post call: no tooltip function is

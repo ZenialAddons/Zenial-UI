@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, L, CD = ns.C, ns.D, ns.L, ns.CD
+local C, CD = ns.C, ns.CD
 
 local floor, ceil = math.floor, math.ceil
 

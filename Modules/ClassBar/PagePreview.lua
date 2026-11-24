@@ -14,7 +14,6 @@ local COMBO_MAX, COMBO_VALUE = 5, 3
 local MANA_FRACTION = 0.65
 local SHARD_ICON = "Interface\\Icons\\INV_Misc_Gem_Amethyst_02"
 local SHARD_COUNT = 7
-local HAPPY_SIZE = 14
 local TOTEM_ICONS = { "Interface\\Icons\\Spell_Nature_StrengthOfEarthTotem02", "Interface\\Icons\\Spell_Fire_SearingTotem" }
 
 local floor, max = math.floor, math.max

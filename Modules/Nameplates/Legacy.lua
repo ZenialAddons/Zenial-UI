@@ -338,9 +338,9 @@ function NP.PlanFor(P)
             local first = errors and errors[1]
             local text = "the " .. fixed.id .. " design does not compile: " .. (first and (tostring(first.code) .. " "
                 .. tostring(first.widget) .. " " .. tostring(first.field)) or "?")
-            if not NP.legacyLogged then
-                NP.legacyLogged = true
-                C.LogFailure("plates.legacy", text)
+            if not NP.noDesignLogged then
+                NP.noDesignLogged = true
+                C.LogFailure("plates.nodesign", text)
             end
             return nil, text
         end

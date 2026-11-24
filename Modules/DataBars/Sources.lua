@@ -24,7 +24,6 @@ local function atMaxLevel()
     local level, cap = UnitLevel("player"), GetMaxPlayerLevel()
     return plainNumber(level) and plainNumber(cap) and cap > 0 and level >= cap
 end
-Sources.AtMaxLevel = atMaxLevel
 
 local function xpDisabled()
     return type(IsXPUserDisabled) == "function" and IsXPUserDisabled() == true

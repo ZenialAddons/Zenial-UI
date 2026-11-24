@@ -22,7 +22,6 @@ local READY_HOLD = 11 -- seconds the result of a ready check stays up (the same 
 local KEY_RES, KEY_SUMMON, KEY_READY = "group.resurrect", "group.summon", "group.readycheck"
 
 local WORD = { offline = Text.WORD_OFFLINE, dead = Text.WORD_DEAD, ghost = Text.WORD_GHOST }
-local ICON = { offline = "offline", dead = "dead", ghost = "dead" }
 local READY_ICON = { ready = "ready", notready = "notready", waiting = "waiting" }
 local READY_COLOR = { ready = "success", notready = "danger", waiting = "warning" }
 local STATE_COLOR = { offline = "muted", dead = "danger", ghost = "danger" }

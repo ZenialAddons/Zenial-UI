@@ -62,7 +62,6 @@ local function cleanList(list)
     end
     return out
 end
-CD.CleanList = cleanList
 
 -- A map class -> list. Unknown classes and non-table values go away; an empty list is kept (the player made it).
 local function validateSpells(map)
@@ -162,8 +161,6 @@ end
 
 -- One shared place for the failure keys, so the diagnostics page lists them under stable names.
 CD.KEY_KNOWN = "cooldowns.known"
-CD.KEY_TEXTURE = "cooldowns.texture"
-CD.KEY_NAME = "cooldowns.name"
 CD.KEY_INFO = "cooldowns.info"
 CD.KEY_DURATION = "cooldowns.duration"
 CD.KEY_CHARGES = "cooldowns.charges"

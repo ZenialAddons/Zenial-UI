@@ -12,7 +12,8 @@ local huge = math.huge
 --   NP.PutDesign(design, opts)      ONE write: a new own design, or the content of an own design (opts.replace)  -> id | nil, problem
 --   NP.ExportDesign(id)             the text of a template or an own design                                     -> text | nil, problem
 --   NP.ImportDesign(text, opts)     ReadDesign, then PutDesign
--- Problems: text (not a ZENIAL UI design), profile (a profile export), newer (made by a newer version), invalid (not a usable
+-- Problems: text (not a ZENIAL UI design), profile (a profile export), newer (made by a newer version), older (made by a
+-- version before the designs had this format), invalid (not a usable
 -- design), large (the validator had to cut it; for ExportDesign: the stored design does not fit the text container), broken (does
 -- not compile; detail = the error list of the layout engine), kind (uses a part this version does not know; detail = the same
 -- list), full (40 own designs), name, design (unknown id, template as target), book (the book is of a newer version), write

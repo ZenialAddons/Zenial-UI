@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local L, Schema, AB, Config = ns.L, ns.Schema, ns.AB, ns.Config
+local Schema, AB, Config = ns.Schema, ns.AB, ns.Config
 
 -- The preview strip of the action bar pages: a drawn miniature, because the real buttons are protected. Squares in the number,
 -- buttons per row, size and spacing of the settings (smaller when the strip is too low), with the edge of the buttons; a bar

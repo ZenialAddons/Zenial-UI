@@ -203,7 +203,6 @@ function reflow()
     state.bg:SetShown(any and cfg ~= nil and cfg.background == true)
     CBar.Fade()
 end
-M.Reflow = reflow
 
 function CBar.Changed()
     E.NextFrame("zui_classbar_reflow", reflow)

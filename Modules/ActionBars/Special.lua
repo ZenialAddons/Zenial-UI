@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, Pixel, Anim, AB, L = ns.C, ns.E, ns.Pixel, ns.Anim, ns.AB, ns.L
+local C, E, AB, L = ns.C, ns.E, ns.AB, ns.L
 
 local floor, max, min = math.floor, math.max, math.min
 
@@ -57,7 +57,6 @@ local DRIVERS = {
         hidden = "hide",
     },
 }
-AB.SPECIAL_DRIVERS = DRIVERS
 
 function AB.SpecialDriver(key, mode)
     local set = DRIVERS[key]

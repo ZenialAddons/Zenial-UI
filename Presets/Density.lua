@@ -4,8 +4,8 @@ local DB, L, Presets = ns.DB, ns.L, ns.Presets
 
 local type = type
 
--- Density: how much of the interface is on screen. Three ready-made sets of settings, applied like the designs of the
--- nameplates: every density writes the same list of paths, so it gives the same state whatever was set before.
+-- Density: how much of the interface is on screen. Three ready-made sets of settings: every density writes the same list
+-- of paths, so it gives the same state whatever was set before.
 --   Presets.DENSITIES          the list { key, title, desc } in the order of the picker
 --   Presets.DensityValues(key) the list { path, value } of a density
 --   Presets.ApplyDensity(key)  writes the set (DB.Set per path; the modules apply protected changes after combat) and moves

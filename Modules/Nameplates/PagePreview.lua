@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, L, Schema, NP = ns.C, ns.D, ns.L, ns.Schema, ns.NP
+local C, D, L, NP = ns.C, ns.D, ns.L, ns.NP
 
 
 

@@ -7,7 +7,6 @@ local L, Schema, D, Cast, CB = ns.L, ns.Schema, ns.D, ns.Cast, ns.CB
 
 local ROOT = "modules.castbars."
 local ICONS = "Interface\Icons\\"
-local PREVIEW_KEY = { player = "player", target = "target", focus = "focus", pet = "pet", boss = "boss1" }
 local BOSS_WIDTH = 200 -- the boss bar takes the width of its frame, it has no setting
 local MARGIN = 8
 

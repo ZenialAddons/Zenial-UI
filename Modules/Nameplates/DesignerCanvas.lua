@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, L, Config, Controls, NP = ns.C, ns.D, ns.L, ns.Config, ns.Controls, ns.NP
+local C, D, L, Config, NP = ns.C, ns.D, ns.L, ns.Config, ns.NP
 local Designer = NP.Designer
 
 local E = ns.E

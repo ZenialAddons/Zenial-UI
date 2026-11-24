@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local NP = ns.NP
 
-local type, pairs, ipairs, pcall, tostring, setmetatable = type, pairs, ipairs, pcall, tostring, setmetatable
+local type, pairs, pcall, tostring, setmetatable = type, pairs, pcall, tostring, setmetatable
 local concat, sort = table.concat, table.sort
 
 -- Rules: which design of the book a play context gets. Pure: no frame, no event, no client call. A context is a plain table

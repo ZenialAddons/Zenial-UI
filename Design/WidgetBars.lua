@@ -268,7 +268,6 @@ end
 
 local function restyleBar(bar)
     local style = applyStyle(bar)
-    bar.zuiStyle = style
     local path = barTexture(ns.Theme.barTexture) -- the trail keeps the theme's plain texture
     local trail = bar.zuiTrailFrame
     if trailAllowed(bar) then

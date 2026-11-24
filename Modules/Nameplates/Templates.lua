@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local L, NP = ns.L, ns.NP
 
-local type, pairs, ipairs = type, pairs, ipairs
+local type, pairs = type, pairs
 local floor = math.floor
 
 -- The ready-made designs of the nameplates: thirteen complete, read-only designs a rule, the fallback or the manual override can

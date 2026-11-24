@@ -20,7 +20,6 @@ local GROWTH = {
     LEFT_UP = { "BOTTOMRIGHT", -1, 1 },
 }
 Auras.GROWTH = GROWTH
-Auras.GROWTH_VALUES = { "RIGHT_DOWN", "LEFT_DOWN", "RIGHT_UP", "LEFT_UP" }
 
 function Auras.Growth(name)
     return GROWTH[name] and name or "RIGHT_DOWN"

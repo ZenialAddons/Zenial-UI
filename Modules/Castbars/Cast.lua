@@ -511,10 +511,6 @@ function Cast.SetUnit(bar, unit)
     Cast.Refresh(bar, true)
 end
 
-function Cast.IsActive(bar)
-    return bar.zuiState == "cast" or bar.zuiState == "channel"
-end
-
 -- Preview (plain fake data) -----------------------------------------------------------------------------------------------
 
 -- fake = { name, icon, duration, progress, interruptible } or nil to take the preview away. A running real cast wins.

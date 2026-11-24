@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local L, Schema, DB, Auras = ns.L, ns.Schema, ns.DB, ns.Auras
+local Schema, DB, Auras = ns.Schema, ns.DB, ns.Auras
 
 -- The preview strip of the aura pages: a row (or grid) of real aura icons (Auras.NewIcon, Auras.FillPreview) filled with example
 -- auras, in the size, number, spacing and direction of the settings, as many as fit in the strip. It reads no game data.

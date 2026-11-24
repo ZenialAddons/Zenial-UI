@@ -121,7 +121,6 @@ local function cleanList(list)
     end
     return out
 end
-GF.CleanClicks = cleanList
 
 -- The open map class -> list. Unknown classes go away; an empty list is no list (the default applies).
 function GF.ValidateClicks(map)

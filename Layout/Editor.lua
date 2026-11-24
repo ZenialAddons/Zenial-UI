@@ -29,10 +29,6 @@ function Editor.Selected()
     return selected
 end
 
-function Editor.DraggedId()
-    return drag and drag.id
-end
-
 -- Whether the item is moved by the drag in progress: it is dragged itself or follows an item that is.
 function Editor.IsDragged(id)
     return drag ~= nil and drag.moving[id] == true

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, Perf, NP = ns.C, ns.D, ns.Perf, ns.NP
+local C, D, NP = ns.C, ns.D, ns.NP
 
 local UnitHealth, UnitHealthMax, UnitClass = UnitHealth, UnitHealthMax, UnitClass
 local UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled = UnitIsPlayer, UnitIsTapDenied, UnitPlayerControlled
@@ -329,7 +329,6 @@ end
 local function isTarget(P)
     return decideTarget(P, true)
 end
-NP.IsTarget = isTarget
 -- The rules of the book (Context.lua) ask the same question without raising the counters of the probe (P-38).
 function NP.IsTargetQuiet(P)
     return decideTarget(P, false)

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, L, Config, Controls, Schema, NP = ns.C, ns.L, ns.Config, ns.Controls, ns.Schema, ns.NP
+local C, L, Config, Schema, NP = ns.C, ns.L, ns.Config, ns.Schema, ns.NP
 local Kit = Config.Kit
 
 local unpack = unpack or table.unpack

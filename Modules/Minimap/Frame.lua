@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, E, Pixel = ns.C, ns.D, ns.E, ns.Pixel
+local C, D, E = ns.C, ns.D, ns.E
 local MM = ns.MM
 
 local max, type = math.max, type

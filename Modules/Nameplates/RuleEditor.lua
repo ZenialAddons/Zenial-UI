@@ -369,20 +369,11 @@ function W.Explanation(book, sampleKey, placeKey)
     if trace.source == "rule" then
         add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and wins."), ruleName(byId[trace.rule])))
     elseif trace.source == "fallback" and trace.design == "legacy" then
-        if NP.DEFAULT_DESIGN == "legacy" then
-            add(L("Keine Regel passt. Es gelten deine Einstellungen.", "No rule matches. Your settings apply."))
-        else
-            add(L("Keine Regel passt.", "No rule matches."))
-        end
+        add(L("Keine Regel passt.", "No rule matches."))
     elseif trace.source == "fallback" then
         add(L("Keine Regel passt. Es gilt das Standard-Design.", "No rule matches. The standard design applies."))
     else
-        if NP.DEFAULT_DESIGN == "legacy" then
-            add(L("Das Standard-Design ist nicht nutzbar, es gelten deine Einstellungen.",
-                "The standard design is not usable; your settings apply."))
-        else
-            add(L("Das Standard-Design ist nicht nutzbar.", "The standard design is not usable."))
-        end
+        add(L("Das Standard-Design ist nicht nutzbar.", "The standard design is not usable."))
     end
     for i = 1, #trace.rules do
         local entry = trace.rules[i]
@@ -859,7 +850,7 @@ local function build(content)
 
     -- the design a rule shows (a stored "legacy" is the default design) when the designer has it, else nil
     local function designOfRule(design)
-        if design == "legacy" and NP.DEFAULT_DESIGN ~= "legacy" then
+        if design == "legacy" then
             design = NP.DEFAULT_DESIGN
         end
         if type(design) == "string" and design ~= "legacy" and NP.DesignExists(NP.Book(), design) then
@@ -1079,7 +1070,7 @@ local function build(content)
         designRow.frame:Show()
         -- a stored "legacy" is the default design for the player; it stays stored until another design is picked
         local shownDesign = draft.design
-        if shownDesign == "legacy" and NP.DEFAULT_DESIGN ~= "legacy" then
+        if shownDesign == "legacy" then
             shownDesign = NP.DEFAULT_DESIGN
         end
         designRow:Set({ title = L("Dann dieses Design", "Then this design"), select = {

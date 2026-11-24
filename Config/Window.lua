@@ -40,7 +40,6 @@ local function validRect(r, rw, rh)
     end
     return r.y <= 0 and -r.y <= rh - 80
 end
-Config.ValidRect = validRect
 
 local function applyGeometry()
     local frame = W.frame

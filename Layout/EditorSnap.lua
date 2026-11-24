@@ -108,23 +108,6 @@ function Geo.nearestPoint(anchor, l, b, ew, eh, env)
     return row .. column
 end
 
--- Keeps a rectangle inside the root when it fits.
-function Geo.clampRect(l, b, ew, eh, env)
-    if l > env.W - ew then
-        l = env.W - ew
-    end
-    if l < 0 then
-        l = 0
-    end
-    if b > env.H - eh then
-        b = env.H - eh
-    end
-    if b < 0 then
-        b = 0
-    end
-    return l, b
-end
-
 -- Snapping --------------------------------------------------------------------------------------------------------
 
 local function add(list, value)

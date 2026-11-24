@@ -194,7 +194,7 @@ local function place(frame, wanted)
         return
     end
     frame.zuiStatusMask = mask
-    local geo, hb, mirror = frame.zuiGeo, frame.zuiHealth, frame.zuiGeo.mirror
+    local hb, mirror = frame.zuiHealth, frame.zuiGeo.mirror
     local x = 3
     for i = 1, #ORDER do
         local tex = frame.zuiStatus[ORDER[i]]

@@ -484,7 +484,6 @@ function Control:UpdateNote()
     self.note.zuiColor = color or "warning"
     Controls.Paint(self.note)
     self.note:SetText(text or "")
-    self.noteText = text
 end
 
 -- Label, note and link of a row. The note stands left of the control zone, the link left of the note (the gap is LINK_GAP,

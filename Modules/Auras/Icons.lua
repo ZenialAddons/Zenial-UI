@@ -294,7 +294,6 @@ function Auras.NewIcon(parent, size)
     icon.time:Hide()
     initBinding(icon)
     local aux = { icon = icon }
-    icon.zuiAux = aux
     D.register(aux, restyleAux)
     restyleAux(aux)
     icon:SetScript("OnEnter", onEnter)
@@ -312,7 +311,6 @@ function Auras.StyleIcon(icon, spec, size)
     D.font(icon.time, "number", font, "theme")
     D.font(icon.count, "number", font, "theme")
     Auras.PlaceTexts(icon)
-    icon.zuiExpiry = spec.expiry
     if spec.expiry == "clock" then
         Auras.StyleCooldown(icon.cd)
         icon.cd:Show()

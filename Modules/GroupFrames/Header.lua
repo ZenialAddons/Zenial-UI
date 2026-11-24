@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, L = ns.C, ns.E, ns.L
+local C, L = ns.C, ns.L
 local GF = ns.GroupFrames
 
 local pcall, type = pcall, type

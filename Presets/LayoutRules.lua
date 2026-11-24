@@ -90,8 +90,6 @@ local ROLE = {
 }
 
 -- Situation deltas, applied after the role.
-local KEEPS_PARTY = {} -- styles that keep the party frames in a raid arrangement (none at the moment)
-
 local SITUATION = {
     solo = function(o)
         o.partyHide, o.raidHide = true, true
@@ -102,7 +100,7 @@ local SITUATION = {
     raid = function(o)
         o.raidHide = false
         o.raidMode = o.role == "HEALER" and "centre" or "left"
-        o.partyHide = not KEEPS_PARTY[o.style]
+        o.partyHide = true
         o.classic = false -- the top left belongs to the raid frames
         o.petShow = false
         if o.role == "HEALER" then
@@ -174,4 +172,3 @@ function Presets.Options(style, situation, role, density)
     return o
 end
 
-Presets.KEEPS_PARTY = KEEPS_PARTY
