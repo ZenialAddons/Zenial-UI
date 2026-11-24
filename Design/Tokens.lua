@@ -241,6 +241,7 @@ D.tex = {
     Icons = TEXTURES .. "Icons.tga",
     MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
     BagIcons = TEXTURES .. "BagIcons.tga", -- the pictograms of the bag bar buttons (skins area "bags")
+    Stripes = TEXTURES .. "Stripes.tga", -- 16 x 16 diagonal stripes, tiles both ways (the hatched cast bar of "not interruptible")
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 

@@ -84,6 +84,8 @@ local OPTIONS = {
         icon = p("Symbol", "Icon"),
         showName = p("Zaubername", "Spell name"),
         showTime = p("Restzeit", "Time left"),
+        shield = p("Schild", "Shield"),
+        shieldBar = p("Leiste", "Bar"),
     },
     threatState = { style = p("Darstellung", "Style"), fontSize = FONT_SIZE },
     threatValue = { format = p("Anzeige", "Display"), fontSize = FONT_SIZE, justify = ALIGNMENT },
@@ -251,6 +253,8 @@ local VALUES = {
     },
     ["threatValue.format"] = { percent = p("Prozent", "Percent"), value = p("Wert", "Value") },
     ["castbar.icon"] = { left = p("Links", "Left"), right = p("Rechts", "Right"), off = p("Aus", "Off") },
+    ["castbar.shield"] = { icon = p("Zaubersymbol", "Spell icon"), left = p("Links", "Left"), right = p("Rechts", "Right") },
+    ["castbar.shieldBar"] = { gray = p("Ausgrauen", "Grey out"), hatch = p("Schraffieren", "Hatch"), none = p("Nichts", "Nothing") },
     ["auras.growth"] = {
         RIGHT_DOWN = p("Nach rechts und unten", "Right and down"),
         LEFT_DOWN = p("Nach links und unten", "Left and down"),

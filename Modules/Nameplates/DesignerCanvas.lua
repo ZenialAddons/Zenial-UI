@@ -72,6 +72,7 @@ end
 local CHIPS = {
     { "target", L("Ziel", "Target") },
     { "cast", L("Zaubert", "Casting") },
+    { "uninterruptible", L("Nicht unterbrechbar", "Not interruptible") },
     { "elite", L("Elite", "Elite") },
     { "control", L("Kontrolle", "Control") },
     { "dots", L("Mit DoT", "With DoT") },

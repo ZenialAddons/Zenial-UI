@@ -40,8 +40,9 @@ local function widgetSample(into)
     return into
 end
 
--- state: nil | "target" | "cast" | "elite" | "control" | "dots" | "quest" | "all" ("all": the target, an uninterruptible cast, a boss and
--- low health, so that every effect shows), or a set of the first six as a table { target = true, cast = true }: several at once.
+-- state: nil | "target" | "cast" | "uninterruptible" | "elite" | "control" | "dots" | "quest" | "all" ("all": the target, an
+-- uninterruptible cast, a boss and low health, so that every effect shows), or a set of the states before "all" as a table
+-- { target = true, cast = true }: several at once. "uninterruptible" brings a running cast that cannot be interrupted.
 -- unknown: the fields of the kinds beyond the core are left out (every one of them shows nothing).
 local function sampleFor(state, unknown)
     local all = state == "all"
@@ -53,10 +54,10 @@ local function sampleFor(state, unknown)
     end
     local sample = { name = "Gorvath", level = 60, health = all and 30 or 70, healthMax = 100, current = 840000, missing = 360000,
         quest = on("quest") or all, debuffs = DEBUFFS, buffs = BUFFS, target = on("target") or all,
-        cast = (on("cast") or all) and cast() or nil, castTarget = "Kaelwyn",
+        cast = (on("cast") or on("uninterruptible") or all) and cast() or nil, castTarget = "Kaelwyn",
         classification = (on("elite") and "elite") or (all and "worldboss") or nil,
         control = (on("control") or all) and CONTROL or nil, dots = (on("dots") or all) and DOTS or nil }
-    if all and sample.cast then
+    if (all or on("uninterruptible")) and sample.cast then
         sample.cast.interruptible = false
     end
     if not unknown then

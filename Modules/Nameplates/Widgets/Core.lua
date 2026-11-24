@@ -407,6 +407,10 @@ local function castHeight(inst, rectHeight)
     return math.max(rectHeight - (inst.options.target and px(12) or 0), 4)
 end
 
+local function castShield(height)
+    return math.max(height + 2, 10)
+end
+
 local function ownCastCfg(P, inst, shared)
     local own = P.castCfgOwn
     if not own then
@@ -432,6 +436,10 @@ local function ownCastCfg(P, inst, shared)
     own.showName = o.showName
     own.showTime = o.showTime and P.detail >= 3 -- (the time of the cast only at the performance level "Visual", as ever)
     own.height = castHeight(inst, inst.height or own.height)
+    -- not interruptible: the place of the shield, what the bar does, a shield a little taller than the bar
+    own.shieldSide = o.shield
+    own.shieldBar = o.shieldBar
+    own.shieldSize = castShield(own.height)
     return own
 end
 
@@ -448,6 +456,8 @@ Widgets.Register("castbar", {
         icon = { type = "string", default = "left", values = { "left", "right", "off" } },
         showName = { type = "boolean", default = true },
         showTime = { type = "boolean", default = true },
+        shield = { type = "string", default = "right", values = { "icon", "left", "right" } },
+        shieldBar = { type = "string", default = "hatch", values = { "gray", "hatch", "none" } },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP",
@@ -476,7 +486,12 @@ Widgets.Register("castbar", {
     end,
     Apply = function(P, cast, inst, rect, env)
         if not inst.options.legacy then
-            ns.Cast.SetSize(cast, rect.w, castHeight(inst, rect.h))
+            local height = castHeight(inst, rect.h)
+            local own = P.castCfgOwn
+            if own and cast.zuiCfg == own then
+                own.shieldSize = castShield(height)
+            end
+            ns.Cast.SetSize(cast, rect.w, height)
         end
         put(P, cast, inst, rect, env)
         local fs = P.castTarget
