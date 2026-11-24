@@ -139,6 +139,32 @@ local function occupied(frame, holder)
     return nil, height, true
 end
 
+-- The frame is as high as the room the column gives it, the content only as high as it is: the part under the content must not
+-- take clicks (the damage meter may stand there). Only the hit rectangle of the frame is set (a bottom inset), never its place,
+-- size or parent; out of combat only; put back when the area is restored. Frames that take no mouse are not affected.
+local hitBottom = 0
+local function trimHit(off)
+    local frame = _G.ObjectiveTrackerFrame
+    if type(frame) ~= "table" or type(frame.SetHitRectInsets) ~= "function" or C.inCombat() then
+        return
+    end
+    local inset = 0
+    if off ~= true and SK.Active(AREA) and type(frame.GetHeight) == "function" and type(frame.GetTop) == "function"
+        and type(frame.NineSlice) == "table" and type(frame.NineSlice.GetBottom) == "function" then
+        local height, top, bottom = frame:GetHeight(), frame:GetTop(), frame.NineSlice:GetBottom()
+        if plain(height) and plain(top) and plain(bottom) and not collapsed(frame) then
+            inset = math.max(0, height - (top - bottom))
+        end
+    end
+    if math.abs(inset - hitBottom) > 0.5 then
+        hitBottom = inset
+        C.guard(SK.Key(AREA) .. ".hit", function()
+            frame:SetHitRectInsets(0, 0, 0, inset)
+            return true
+        end)
+    end
+end
+
 SK.trackerSystem = ns.Systems.New({
     id = "tracker", title = SK.TITLES.tracker, group = "interface",
     place = { point = "TOPRIGHT", anchor = "screen", x = 0, y = -260 }, -- below the minimap, at the right edge
@@ -159,6 +185,7 @@ SK.trackerSystem = ns.Systems.New({
             if type(now) ~= "number" or C.secret(now) or math.abs(now - wanted) > 0.01 then
                 frame:SetHeight(wanted)
             end
+            trimHit()
         end
     end,
     box = function(frame)
@@ -608,6 +635,15 @@ local function install()
             end)
         end
     end
+    -- the content changed its height: the hit rectangle follows (after the pass of the layout item, out of combat)
+    if type(container.NineSlice) == "table" and SK.Once(hooked, container.NineSlice) then
+        C.guard(SK.Key(AREA) .. ".script.OnSizeChanged", function()
+            container.NineSlice:HookScript("OnSizeChanged", function()
+                E.AfterCombat("zui_skins_tracker_hit", function() trimHit() end)
+            end)
+            return true
+        end)
+    end
     if SK.Once(hooked, _G.ObjectiveTrackerManager) then
         SK.Hook(AREA, _G.ObjectiveTrackerManager, "SetTextSize", refreshFonts)
     end
@@ -623,6 +659,7 @@ function apply()
     end
     applyHeader(container)
     background(container)
+    trimHit()
 end
 
 local function restore()
@@ -630,6 +667,7 @@ local function restore()
     if type(container) == "table" then
         applyHeader(container)
         background(container)
+        trimHit(true)
         for header in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
                 Kit.RestoreArt(header[key])

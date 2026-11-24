@@ -468,6 +468,21 @@ local function growTracker(env, state, n, t, gap)
     end
     local _, height = columnSize(n, t, nil, gap)
     local wanted = holderHeight(env, (occ[t] + env.H - height) / state.scale)
+    if wanted <= state.h then
+        return
+    end
+    -- Content that fills the room must fit beside the obstacles too: where it would not, the tracker is made lower (what
+    -- shrinkTracker picks), and the room stops there. Otherwise the client lays out more than fits, the plan cuts the
+    -- holder, the content is cut, the next plan grows it again: a pass every frame.
+    local own = occ[t]
+    occ[t] = wanted * state.scale
+    if tryColumn(env, n, t, nil, gap) == nil then
+        local dx, cap = shrinkTracker(env, n, t, gap)
+        if dx and cap then
+            wanted = math.min(wanted, holderHeight(env, cap / state.scale))
+        end
+    end
+    occ[t] = own
     if wanted > state.h then
         state.h = wanted
     end
@@ -689,10 +704,10 @@ local function arrange(ids, env, ov, gap)
             minOcc[i] = math.max(MIN_TRACKER, lowest or 0) * state.scale
         end
     end
+    collectObstacles(env, ov)
     if t then
         growTracker(env, sts[t], n, t, gap)
     end
-    collectObstacles(env, ov)
     local meter = n > 1 and ids[n] == "damagemeter"
     if meter and Stack.Cfg().meterBottom == true and placeBottom(ids, env, n, t, gap) then
         placeCompanions(env, ov, gap)
