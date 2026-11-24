@@ -79,6 +79,11 @@ Widgets.Register("health", {
         bossStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
         bossColor = { type = "color" },
         bossThickness = { type = "number", default = 1, min = 1, max = 4 },
+        -- the absorb (Widgets/Combat.lua): a bar on the health bar or the amount as text; the range veil with its strength
+        absorb = { type = "boolean", default = false },
+        absorbStyle = { type = "string", default = "bar", values = { "bar", "text" } },
+        range = { type = "boolean", default = false },
+        rangeStrength = { type = "number", default = 0.45, min = 0.1, max = 0.8 },
     },
     capabilities = { "secretSafe" },
     -- (for the dispatch EventsOf replaces this list: the bar listens to what its sections that are on listen to)

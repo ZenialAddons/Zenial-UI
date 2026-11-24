@@ -536,64 +536,6 @@ define("focusMarker", {
     end,
 })
 
--- Range fade -------------------------------------------------------------------------------------------------------------------
-
--- The veil has the alpha `strength` while the unit is out of range and none inside. Like the group frames: a plain "not checked"
--- keeps the veil away, a secret answer goes to SetAlphaFromBoolean. The plate itself is never faded.
-local function strengthOf(inst)
-    return ALPHA_OFF + (ALPHA_ON - ALPHA_OFF) * inst.options.strength
-end
-
-define("rangeFade", {
-    title = L("Reichweiten-Schleier", "Range veil"),
-    minDetail = 1,
-    defaults = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} },
-    schema = { strength = { type = "number", default = 0.45, min = 0.1, max = 0.8 } },
-    events = { "UNIT_IN_RANGE_UPDATE" },
-    ticks = true,
-    make = function(P)
-        local el = newFrame(P, LEVEL_VEIL)
-        local veil = el:CreateTexture(nil, "OVERLAY")
-        veil:SetAllPoints(el)
-        veil:SetColorTexture(D.color("black"))
-        el.veil = veil
-        el:SetAlpha(ALPHA_OFF)
-        return el
-    end,
-    style = function(P, el)
-        el.veil:SetColorTexture(D.color("black"))
-        el:SetAlpha(ALPHA_OFF)
-    end,
-    update = function(P, el, inst)
-        local fn = UnitInRange
-        if type(fn) ~= "function" then
-            el:SetAlpha(ALPHA_OFF)
-            return
-        end
-        local inRange, checked = fn(P.unit)
-        local out = strengthOf(inst)
-        if not secret(checked) and checked == false then
-            el:SetAlpha(ALPHA_OFF)
-        elseif secret(inRange) then
-            if C.has.alphaFromBoolean then
-                el:SetAlphaFromBoolean(inRange, ALPHA_OFF, out)
-            else
-                el:SetAlpha(ALPHA_OFF)
-            end
-        elseif inRange == false then
-            el:SetAlpha(out)
-        else
-            el:SetAlpha(ALPHA_OFF)
-        end
-    end,
-    clear = function(el)
-        el:SetAlpha(ALPHA_OFF)
-    end,
-    preview = function(P, el, inst, sample)
-        el:SetAlpha((sample and sample.inRange == false) and strengthOf(inst) or ALPHA_OFF)
-    end,
-})
-
 -- Power bar --------------------------------------------------------------------------------------------------------------------
 
 local function powerText(el, o)
@@ -681,15 +623,64 @@ define("powerBar", {
     end,
 })
 
--- Absorb -----------------------------------------------------------------------------------------------------------------------
+-- Absorb and range veil ----------------------------------------------------------------------------------------------------------
 
+-- Both are sections of the health bar (Widgets/BarParts.lua), switched by `absorb` and `range` of the `health` part; the kinds absorb
+-- and rangeFade are gone. Each owns one frame that lies on the bar (the plate). The veil follows the shared ticker while the section
+-- is on and the plate is bound (bind starts it, unbind and clear stop it).
 local ABSORB_ALPHA = 0.45
+local ABSORB_EVENTS = { "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_MAXHEALTH" }
+local RANGE_EVENTS = { "UNIT_IN_RANGE_UPDATE" }
+local RANGE_KEY = "plates.part.range"
 
-define("absorb", {
-    title = L("Absorption", "Absorb"),
-    defaults = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} },
-    schema = { style = { type = "string", default = "bar", values = { "bar", "text" } } },
-    events = { "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_MAXHEALTH" },
+local function onBar(P, el)
+    el:ClearAllPoints()
+    el:SetAllPoints(P)
+end
+
+-- Both numbers go straight into the sinks; a missing function or no answer shows nothing.
+local function absorbUpdate(P, el)
+    local fn = UnitGetTotalAbsorbs
+    local unit = P.unit
+    local amount
+    if type(fn) == "function" and type(UnitHealthMax) == "function" then
+        amount = fn(unit)
+    end
+    if not secret(amount) and amount == nil then
+        el.bar:Hide()
+        el.text:Hide()
+        return
+    end
+    if el.zStyle == "text" then
+        el.bar:Hide()
+        local Text = ns.UF and ns.UF.Text
+        if Text and writeNumber(el.text, amount) then
+            el.text:Show()
+            Text.maskZero(el.text, amount)
+        else
+            el.text:Hide()
+        end
+        return
+    end
+    el.text:Hide()
+    el.bar:SetMinMaxValues(0, UnitHealthMax(unit))
+    el.bar:SetValue(amount)
+    el.bar:Show()
+end
+
+local function wipeAbsorb(el)
+    el.bar:SetValue(0)
+    el.bar:Hide()
+    el.text:SetText("")
+    el.text:Hide()
+end
+
+NP.BarParts.Register("absorb", {
+    switch = "absorb",
+    minDetail = 2, -- the old kind was drawn from detail 2 on
+    events = function()
+        return ABSORB_EVENTS
+    end,
     make = function(P)
         local el = newFrame(P, LEVEL_FILL)
         local bar = CreateFrame("StatusBar", nil, el)
@@ -705,51 +696,32 @@ define("absorb", {
     style = function(P, el, inst)
         local bar = el.bar
         local r, g, b = D.color("info")
+        onBar(P, el)
         bar:SetStatusBarTexture(D.tex[ns.Theme.barTexture] or D.tex.BarSoft)
         bar:SetStatusBarColor(r, g, b, ABSORB_ALPHA)
         bar:SetValue(0)
         bar:Hide()
         el.text:SetText("")
         el.text:Hide()
-        el.zStyle = inst.options.style
+        el.zStyle = inst.options.absorbStyle
         D.font(el.text, "number", "tiny", "theme")
+        el:Show()
     end,
-    -- both numbers go straight into the sinks; a missing function or no answer shows nothing
-    update = function(P, el)
-        local fn = UnitGetTotalAbsorbs
-        local unit = P.unit
-        local amount
-        if type(fn) == "function" and type(UnitHealthMax) == "function" then
-            amount = fn(unit)
+    -- the bar hears the events of all its sections: this one takes its own
+    update = function(P, el, _, event)
+        if event == nil or event == "UNIT_ABSORB_AMOUNT_CHANGED" or event == "UNIT_MAXHEALTH" then
+            absorbUpdate(P, el)
         end
-        if not secret(amount) and amount == nil then
-            el.bar:Hide()
-            el.text:Hide()
-            return
-        end
-        if el.zStyle == "text" then
-            el.bar:Hide()
-            local Text = ns.UF and ns.UF.Text
-            if Text and writeNumber(el.text, amount) then
-                el.text:Show()
-                Text.maskZero(el.text, amount)
-            else
-                el.text:Hide()
-            end
-            return
-        end
-        el.text:Hide()
-        el.bar:SetMinMaxValues(0, UnitHealthMax(unit))
-        el.bar:SetValue(amount)
-        el.bar:Show()
     end,
-    clear = function(el)
-        el.bar:SetValue(0)
-        el.bar:Hide()
-        el.text:SetText("")
-        el.text:Hide()
+    -- nothing of the old unit stays
+    unbind = function(_, el)
+        wipeAbsorb(el)
     end,
-    preview = function(P, el, inst, sample)
+    clear = function(_, el)
+        wipeAbsorb(el)
+        el:Hide()
+    end,
+    preview = function(_, el, _, sample)
         local amount = sample and sample.absorb
         if not number(amount) then
             el.bar:Hide()
@@ -767,6 +739,82 @@ define("absorb", {
         el.bar:SetMinMaxValues(0, number(sample.healthMax) and sample.healthMax or 100)
         el.bar:SetValue(amount)
         el.bar:Show()
+    end,
+})
+
+-- The veil has the alpha `rangeStrength` while the unit is out of range and none inside. Like the group frames: a plain "not
+-- checked" keeps the veil away, a secret answer goes to SetAlphaFromBoolean. The plate itself is never faded.
+local function strengthOf(inst)
+    return ALPHA_OFF + (ALPHA_ON - ALPHA_OFF) * inst.options.rangeStrength
+end
+
+local function rangeUpdate(P, el, inst)
+    local fn = UnitInRange
+    if type(fn) ~= "function" then
+        el:SetAlpha(ALPHA_OFF)
+        return
+    end
+    local inRange, checked = fn(P.unit)
+    local out = strengthOf(inst)
+    if not secret(checked) and checked == false then
+        el:SetAlpha(ALPHA_OFF)
+    elseif secret(inRange) then
+        if C.has.alphaFromBoolean then
+            el:SetAlphaFromBoolean(inRange, ALPHA_OFF, out)
+        else
+            el:SetAlpha(ALPHA_OFF)
+        end
+    elseif inRange == false then
+        el:SetAlpha(out)
+    else
+        el:SetAlpha(ALPHA_OFF)
+    end
+end
+
+NP.BarParts.Register("range", {
+    switch = "range",
+    minDetail = 1, -- the old kind was drawn at every detail
+    events = function()
+        return RANGE_EVENTS
+    end,
+    make = function(P)
+        local el = newFrame(P, LEVEL_VEIL)
+        local veil = el:CreateTexture(nil, "OVERLAY")
+        veil:SetAllPoints(el)
+        veil:SetColorTexture(D.color("black"))
+        el.veil = veil
+        el:SetAlpha(ALPHA_OFF)
+        -- what the shared ticker calls (it knows no event: the pass is a full update)
+        el.zKey, el.zUpdate = RANGE_KEY, rangeUpdate
+        return el
+    end,
+    style = function(P, el, inst)
+        onBar(P, el)
+        el.zInst = inst
+        el.veil:SetColorTexture(D.color("black"))
+        el:SetAlpha(ALPHA_OFF)
+        el:Show()
+    end,
+    update = function(P, el, inst, event)
+        if event == nil or event == "UNIT_IN_RANGE_UPDATE" then
+            rangeUpdate(P, el, inst)
+        end
+    end,
+    bind = function(P, el, inst)
+        el.zInst = inst
+        startTick(el, P)
+    end,
+    unbind = function(_, el)
+        stopTick(el)
+        el:SetAlpha(ALPHA_OFF)
+    end,
+    clear = function(_, el)
+        stopTick(el)
+        el:SetAlpha(ALPHA_OFF)
+        el:Hide()
+    end,
+    preview = function(_, el, inst, sample)
+        el:SetAlpha((sample and sample.inRange == false) and strengthOf(inst) or ALPHA_OFF)
     end,
 })
 

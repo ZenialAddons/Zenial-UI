@@ -12,7 +12,7 @@ local type, ipairs, pairs = type, ipairs, pairs
 --   NP.DesignWords.Option(kind, key)       the label of a setting, nil for a key the kind does not have
 --   NP.DesignWords.Value(kind, key, value) the label of one value of a setting with a fixed list of values, nil otherwise
 --   NP.DesignWords.Hidden(kind, key)       true for the settings the legacy design sets for itself (nothing a player would choose)
---   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras highlights), GroupName(key), Groups()
+--   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras), GroupName(key), Groups()
 --   NP.DesignWords.Problem(key)            the sentence for a problem key of NP.Draft
 --   NP.DesignWords.Field(name)             a field of every part (width, height, x, y, gap, offset, align, priority, enabled, visible,
 --                                          placement, zone, relativeTo, point, relativePoint, name, start, plate)
@@ -72,6 +72,10 @@ local OPTIONS = {
         targetArrows = p("Pfeile", "Arrows"),
         targetOutline = p("Umrandung", "Outline"),
         lowThreshold = p("Bei Leben unter", "When health below"),
+        absorb = p("Absorption", "Absorb"),
+        absorbStyle = p("Darstellung", "Style"),
+        range = p("Reichweite", "Range"),
+        rangeStrength = p("Stärke", "Strength"),
     },
     castbar = {
         target = p("Ziel des Zaubers", "Cast target"),
@@ -89,9 +93,7 @@ local OPTIONS = {
         justify = ALIGNMENT,
         emphasize = p("Hervorheben, wenn du Ziel bist", "Highlight when you are the target"),
     },
-    rangeFade = { strength = p("Stärke", "Strength") },
     powerBar = { text = p("Text", "Text") },
-    absorb = { style = p("Darstellung", "Style") },
     guildName = { fontSize = FONT_SIZE, justify = ALIGNMENT, brackets = p("In Klammern", "In brackets") },
     questProgress = { fontSize = FONT_SIZE, justify = ALIGNMENT },
     statusIcons = { combat = p("Kampfsymbol", "Combat icon"), pvp = p("PvP-Symbol", "PvP icon"), iconSize = ICON_SIZE },
@@ -256,7 +258,7 @@ local VALUES = {
         LEFT_UP = p("Nach links und oben", "Left and up"),
     },
     ["threatState.style"] = { label = p("Text", "Text"), icon = p("Symbol", "Icon") },
-    ["absorb.style"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
+    ["health.absorbStyle"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
     ["powerBar.text"] = { none = p("Kein Text", "No text"), current = p("Aktuell", "Current"), percent = p("Prozent", "Percent") },
     ["health.targetArrows"] = {
         none = p("Keine", "None"),
@@ -286,21 +288,19 @@ end
 
 -- Groups of the kinds (the menu "+ Part") ------------------------------------------------------------------------------------------
 
-local GROUP_KEYS = { "bars", "texts", "icons", "auras", "highlights" }
+local GROUP_KEYS = { "bars", "texts", "icons", "auras" }
 local GROUP_NAMES = {
     bars = p("Balken", "Bars"),
     texts = p("Texte", "Texts"),
     icons = p("Symbole", "Icons"),
     auras = p("Auren", "Auras"),
-    highlights = p("Hervorhebungen", "Highlights"),
 }
 local GROUP_OF = {}
 for key, kinds in pairs({
-    bars = { "health", "castbar", "powerBar", "absorb" },
+    bars = { "health", "castbar", "powerBar" },
     texts = { "name", "level", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
     icons = { "raidMarker", "questMark", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
     auras = { "auras", "crowdControl" },
-    highlights = { "rangeFade" },
 }) do
     for _, kind in ipairs(kinds) do
         GROUP_OF[kind] = key
