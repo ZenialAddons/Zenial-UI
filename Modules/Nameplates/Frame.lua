@@ -149,6 +149,7 @@ function NP.NewPlate()
     P.nameText:SetWordWrap(false)
     P.levelText:SetWordWrap(false)
     P.healthText:SetWordWrap(false)
+    P.healthText:Hide() -- shown by the section "text" of the bar (Widgets/BarParts.lua)
     P.raidIcon = over:CreateTexture(nil, "OVERLAY")
     P.raidIcon:SetTexture(RAID_TEXTURE)
     P.raidIcon:Hide()
@@ -167,6 +168,8 @@ function NP.NewPlate()
     end
     cf:Hide()
     P.classFrame = cf
+    -- the switches of the text and the marks (the sections of the bar and the name set them)
+    P.showHealthText, P.classBorderOn, P.classBadgeOn = false, false, false
 
     -- no mouse on any of them: the client's plate takes the clicks, `hit` only says where
     P.hit = CreateFrame("Frame", nil, P)
@@ -260,7 +263,7 @@ function NP.PlaceName(P, w)
     local y = (P.rowY or px(2)) * row[6]
     local x0, x1 = P.rowX0 or 0, P.rowX1 or w
     local extra = (P.rowWide and not P.levelRight) and NAME_OVER or 0
-    local badge = P.classKind and P.classBadge
+    local badge = NP.BadgeShown(P) and P.classBadge
     -- a name needs 20 units to be of any use; inside the bar it takes what the level and the health text leave, however little
     local least = pos == "inside" and 1 or 20
     if badge then
@@ -315,6 +318,27 @@ function NP.ClearClass(P, quiet)
     P.classFrame:Hide()
     if was and not quiet then
         NP.PlaceName(P)
+    end
+end
+
+-- The two rank marks have their own switches: the border is a section of the bar (P.classBorderOn, Widgets/BarParts.lua), the
+-- icon a setting of the name (P.classBadgeOn), and the icon shows only while the name is shown.
+function NP.BadgeShown(P)
+    return P.classKind ~= nil and P.classBadgeOn == true and P.showName == true
+end
+
+-- A switch of the marks changed: what is off goes at once, what is on is painted again by the next NP.UpdateClass; with both off
+-- the unit has no marks any more (quietly: the style that changed the switch places the name itself).
+function NP.ClassMarksChanged(P)
+    P.classShown = nil
+    if not P.classBorderOn then
+        P.classFrame:Hide()
+    end
+    if not (P.classBadgeOn and P.showName) then
+        P.classBadge:Hide()
+    end
+    if P.classKind and not (P.classBorderOn or P.classBadgeOn) then
+        NP.ClearClass(P, true)
     end
 end
 

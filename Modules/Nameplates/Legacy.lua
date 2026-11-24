@@ -209,12 +209,23 @@ function NP.LegacyDesign(view)
         widgets[#widgets + 1] = inst
     end
 
+    -- the bar with its sections: the health text at its old place (the band beside a number inside a narrow bar can be nothing:
+    -- the text gives way, it never gets a negative width) and the border of elite units
+    local hX, hW, hJustify = (bandR - w) / 2, max(1, bandR), "CENTER"
+    if healthPos == "left" then
+        hX, hW, hJustify = pad, healthW, "LEFT"
+    elseif healthPos == "right" then
+        hX, hW, hJustify = -(w - bandR + pad), healthW, "RIGHT"
+    end
     add({ id = "health", kind = "health", enabled = bar, width = w, height = h, bounds = NONE,
-        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0 })
+        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0,
+        options = { textFormat = showHealth and format or "none", textJustify = hJustify, textX = hX, textWidth = hW,
+            rank = classOn } })
 
-    -- name
+    -- name (the icon of elite units before it follows the same setting as the border)
     local nameOptions = { legacy = true, row = rowOn and namePos or "none", x0 = rowX0, x1 = rowX1, badge = rowBadge, wide = rowWide == true,
-        show = showName, font = bar and nameSize.font or "body", colorMode = bar and pick(COLORS_NAME, nm.color, "default") or "default" }
+        show = showName, font = bar and nameSize.font or "body", colorMode = bar and pick(COLORS_NAME, nm.color, "default") or "default",
+        rankIcon = classOn }
     if not bar then
         -- a name plate: the name is wider than the frame and stands in its middle
         add({ id = "name", kind = "name", enabled = true, width = w + 60, height = nameH, bounds = NONE,
@@ -232,23 +243,10 @@ function NP.LegacyDesign(view)
             reserve = { stack = { l = side0, r = side0 }, visual = { l = side0, r = side0 } }, options = nameOptions })
     end
 
-    -- level and health text
+    -- level
     add({ id = "level", kind = "level", enabled = showLevel, width = LEVEL_W, height = nameH, bounds = NONE,
         placement = { mode = "fixed" }, point = levelPoint, relativePoint = levelRel, x = levelX, y = levelY,
         options = { right = levelRight, justify = levelPoint:find("RIGHT") and "RIGHT" or "LEFT" } })
-    -- (the band beside a number inside a narrow bar can be nothing: the text gives way, it never gets a negative width)
-    local hPoint, hX, hW, hJustify = "CENTER", (bandR - w) / 2, max(1, bandR), "CENTER"
-    if healthPos == "left" then
-        hPoint, hX, hW, hJustify = "LEFT", pad, healthW, "LEFT"
-    elseif healthPos == "right" then
-        hPoint, hX, hW, hJustify = "RIGHT", -(w - bandR + pad), healthW, "RIGHT"
-    end
-    add({ id = "healthText", kind = "healthText", enabled = showHealth == true, width = hW, height = h, bounds = NONE,
-        placement = { mode = "fixed" }, point = hPoint, relativePoint = hPoint, x = hX, y = 0,
-        options = { format = format, justify = hJustify } })
-
-    add({ id = "classification", kind = "classification", enabled = classOn, width = w, height = h, bounds = NONE,
-        placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0 })
 
     -- the highlight around the bar and the arrows beside it; the frame is shown while either of them is on
     local o = px(1)
@@ -446,6 +444,10 @@ local function runOf(plan, view)
                 add(extra, wanted[i])
             end
         end
+    end
+    -- a kind with an Update whose instances listen to nothing (the bar without sections that listen) dispatches nothing
+    if dispatch and next(dispatch) == nil then
+        dispatch = nil
     end
     local base = NP.LegacyEvents(view.mode, detail, castTarget)
     local more

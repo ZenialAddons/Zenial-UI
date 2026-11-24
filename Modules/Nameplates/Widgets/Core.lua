@@ -59,20 +59,41 @@ end
 
 -- Health bar ---------------------------------------------------------------------------------------------------------------
 
+-- What is drawn on the bar itself are sections of the bar (Widgets/BarParts.lua), switched by the options below: the health text
+-- (always there, "none" shows nothing) and the rank border. The bar hands its lifecycle on to them; its events are the ones of
+-- the sections that are on (the bar itself is drawn by the core updates on the base events of the plate).
 Widgets.Register("health", {
     title = L("Lebensbalken", "Health bar"),
     defaults = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} },
-    schema = {},
+    schema = {
+        textFormat = { type = "string", default = "percent", values = { "none", "percent", "current", "both", "deficit" } },
+        textJustify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
+        -- the legacy design gives the exact place of the old health text (textWidth 0: placed by textJustify)
+        textX = { type = "number", default = 0, min = -1000, max = 1000 },
+        textWidth = { type = "number", default = 0, min = 0, max = 1000 },
+        rank = { type = "boolean", default = false },
+    },
     capabilities = { "secretSafe" },
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FACTION" },
-    Acquire = function(P)
+    EventsOf = function(inst)
+        return NP.BarParts.EventsOf(inst)
+    end,
+    Acquire = function(P, inst)
         P.bar:Show()
         P.border:Show()
+        NP.BarParts.Acquire(P, inst)
         return P.bar
+    end,
+    Update = function(P, _, inst, event)
+        NP.BarParts.Update(P, inst, event)
+    end,
+    Preview = function(P, _, inst, sample)
+        NP.BarParts.Preview(P, inst, sample)
     end,
     Release = function(P)
         P.bar:Hide()
         P.border:Hide()
+        NP.BarParts.Release(P)
     end,
 })
 
@@ -92,7 +113,7 @@ local function placeNameRect(P, inst, rect, env)
     local o = inst.options
     local name = P.nameText
     name:ClearAllPoints()
-    local badge = P.classKind and P.classBadge
+    local badge = NP.BadgeShown(P) and P.classBadge
     if badge then
         local size = math.max(math.min(o.badge, rect.h), 1)
         badge:ClearAllPoints()
@@ -139,12 +160,16 @@ Widgets.Register("name", {
         legacy = { type = "boolean", default = false },
         justify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
         shorten = { type = "boolean", default = true },
+        -- the rank icon before the name (only while the name is shown, from detail 2 on as ever)
+        rankIcon = { type = "boolean", default = true },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_NAME_UPDATE", "UNIT_FACTION" },
     Acquire = function(P, inst)
         local o = inst.options
         P.showName = o.show
+        P.classBadgeOn = o.rankIcon and P.detail >= 2
+        NP.ClassMarksChanged(P)
         if o.legacy then
             P.nameGeneric = nil
             rowFields(P, o)
@@ -177,6 +202,8 @@ Widgets.Register("name", {
     Release = function(P, inst)
         local o = inst and inst.options
         P.showName = false
+        P.classBadgeOn = false
+        NP.ClassMarksChanged(P)
         P.nameGeneric = nil
         P.rowPos, P.rowY = nil, nil
         if o then
@@ -189,7 +216,7 @@ Widgets.Register("name", {
     end,
 })
 
--- Level and health text ----------------------------------------------------------------------------------------------------
+-- Level --------------------------------------------------------------------------------------------------------------------
 
 Widgets.Register("level", {
     title = L("Stufe", "Level"),
@@ -226,87 +253,6 @@ Widgets.Register("level", {
             P.levelRight = NP.M.db.levelPosition == "right"
         end
         P.levelText:Hide()
-    end,
-})
-
-Widgets.Register("healthText", {
-    title = L("Lebenstext", "Health text"),
-    minDetail = 2, -- the old code showed it from detail 2 on
-    defaults = { width = 34, height = 12, placement = { mode = "fixed" }, bounds = {} },
-    schema = {
-        format = { type = "string", default = "percent", values = { "none", "percent", "current", "both", "deficit" } },
-        justify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
-    },
-    capabilities = { "secretSafe" },
-    events = { "UNIT_HEALTH", "UNIT_MAXHEALTH" },
-    Acquire = function(P, inst)
-        local Text = ns.UF and ns.UF.Text
-        local format = inst.options.format
-        P.showHealthText = true
-        P.healthRender = Text and Text.Health(format == "both" and "current-percent" or format) or nil
-        D.font(P.healthText, "number", "tiny", "theme")
-        return P.healthText
-    end,
-    Apply = function(P, health, inst, rect, env)
-        put(P, health, inst, rect, env)
-        health:SetWidth(rect.w)
-        health:SetJustifyH(inst.options.justify)
-        health:Show()
-    end,
-    Park = function(P, _, inst, rect, env)
-        P.healthText:SetWidth(rect.w)
-        put(P, P.healthText, inst, rect, env)
-    end,
-    Release = function(P)
-        P.showHealthText = false
-        P.healthText:Hide()
-    end,
-})
-
--- Class border and badge ---------------------------------------------------------------------------------------------------
-
--- The frame of the border covers the plate as it was created; a stored design may put it around another rect.
-local function restoreClassFrame(P)
-    if P.classMoved then
-        P.classMoved = false
-        P.classFrame:ClearAllPoints()
-        P.classFrame:SetAllPoints(P)
-    end
-end
-
-Widgets.Register("classification", {
-    title = L("Elite-Markierung", "Elite mark"),
-    minDetail = 2, -- the old code showed it from detail 2 on
-    defaults = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} },
-    schema = {},
-    capabilities = { "secretSafe" },
-    events = { "UNIT_CLASSIFICATION_CHANGED" },
-    Acquire = function(P)
-        P.classOn = true
-        return P.classFrame
-    end,
-    -- the four lines of the border, around the rect (a rect that is the plate leaves the frame as it was created); the badge itself
-    -- is placed with the name (NP.PlaceName)
-    Apply = function(P, _, _, rect, env)
-        if rect.x == 0 and rect.y == 0 and rect.w == env.w and rect.h == env.h then
-            restoreClassFrame(P)
-        else
-            placeOutline(P, P.classFrame, rect, env)
-            P.classMoved = true
-        end
-        NP.StyleClassBorder(P)
-        -- a badge before a name that is not in the layout (no row at all) still follows the row
-        local row = P.rects.name
-        if P.classKind and not (row and row.shown) then
-            NP.PlaceName(P, env.w)
-        end
-    end,
-    Release = function(P)
-        P.classOn = false
-        restoreClassFrame(P)
-        if P.classKind then
-            NP.ClearClass(P, true)
-        end
     end,
 })
 

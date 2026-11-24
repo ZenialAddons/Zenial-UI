@@ -41,7 +41,7 @@ local COALESCE_SECONDS = 1
 local HISTORY_LIMIT = 100
 local ZONES = { above = true, below = true, left = true, right = true }
 local ALIGNS = { start = true, center = true, ["end"] = true }
-local TEXT_KINDS = { name = true, level = true, healthText = true } -- the frame applies the width only
+local TEXT_KINDS = { name = true, level = true } -- the frame applies the width only
 local CONTENT_KINDS = { auras = true } -- the size comes from measuring the rows
 
 -- Share of the width / height at which each anchor point sits (y counts upwards): the engine's, y upward.

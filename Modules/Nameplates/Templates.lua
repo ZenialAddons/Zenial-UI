@@ -25,7 +25,6 @@ local MAX_DESIGNS = 40
 
 local LEVEL_W = 28 -- room for the level left of the name
 local NAMES = { tiny = 12, small = 14, label = 16 } -- height of one line of name text per font
-local HEALTH_W = { percent = 34, current = 38, both = 70, deficit = 42 }
 
 -- Builder ----------------------------------------------------------------------------------------------------------------------
 
@@ -67,32 +66,46 @@ end
 
 -- Parts. `s` = { w, h, list, zones }: the bar and what has been built so far.
 
+-- The bar starts without health text and without rank border; healthText and classMark switch them on.
 local function bar(s)
-    add(s, { id = "health", kind = "health", width = s.w, height = s.h, placement = { mode = "fixed" }, relativeTo = "plate",
-        point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0, bounds = { hit = "xy" } })
+    s.health = add(s, { id = "health", kind = "health", width = s.w, height = s.h, placement = { mode = "fixed" },
+        relativeTo = "plate", point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0, bounds = { hit = "xy" },
+        options = { textFormat = "none" } })
 end
 
--- The name above the bar, with the level before it when `level` is set.
+-- Sets options of the bar (what equals the default is left out again).
+local function barOptions(s, options)
+    local inst = s.health
+    local merged = {}
+    for key, value in pairs(inst.options or {}) do
+        merged[key] = value
+    end
+    for key, value in pairs(options) do
+        merged[key] = value
+    end
+    inst.options = sparse("health", merged)
+end
+
+-- The name above the bar, with the level before it when `level` is set; the rank icon before it where the bar has the rank border.
 local function nameRow(s, font, color, level)
     local nameH = NAMES[font]
     zoned(s, "name", "name", level and (s.w - LEVEL_W) or s.w, nameH, "above", 0, level and "end" or "start", 0,
-        { font = font, colorMode = color })
+        { font = font, colorMode = color, rankIcon = s.rank == true })
     if level then
         -- in the row of the name, at its left end
         onBar(s, "level", "level", LEVEL_W, nameH, "BOTTOMLEFT", 0, s.zones.above.start, { font = font }, nil, "TOPLEFT")
     end
 end
 
+-- The health text on the bar: centred, or at its right end.
 local function healthText(s, format, right)
-    if right then
-        onBar(s, "healthText", "healthText", HEALTH_W[format], s.h, "RIGHT", -3, 0, { format = format, justify = "RIGHT" })
-    else
-        onBar(s, "healthText", "healthText", s.w, s.h, "CENTER", 0, 0, { format = format })
-    end
+    barOptions(s, { textFormat = format, textJustify = right and "RIGHT" or "CENTER" })
 end
 
+-- The border of elite units around the bar (and, through nameRow, the icon before the name).
 local function classMark(s)
-    onBar(s, "classification", "classification", s.w, s.h, "BOTTOMLEFT", 0, 0)
+    s.rank = true
+    barOptions(s, { rank = true })
 end
 
 -- The old outline around the bar (one unit out on every side) and the one under the mouse pointer.

@@ -219,17 +219,23 @@ local function healthLabel(sample, format)
     return percent
 end
 
+-- The border with the section "rank" of the bar, the icon with the setting "rankIcon" of a shown name (as NP.UpdateClass).
 local function fillClass(P, kind)
     local Class = ns.UF and ns.UF.Class
-    if P.classOn and kind and Class then
-        local r, g, b = Class.Colors(kind)
-        local lines = P.classFrame.lines
-        for i = 1, #SIDES do
-            lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+    local border, badge = P.classBorderOn == true, P.classBadgeOn == true and P.showName == true
+    if (border or badge) and kind and Class then
+        if border then
+            local r, g, b = Class.Colors(kind)
+            local lines = P.classFrame.lines
+            for i = 1, #SIDES do
+                lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+            end
         end
-        Class.SetBadge(P.classBadge, kind)
-        P.classBadge:Show()
-        P.classFrame:Show()
+        if badge then
+            Class.SetBadge(P.classBadge, kind)
+        end
+        P.classBadge:SetShown(badge)
+        P.classFrame:SetShown(border)
         P.classKind, P.classShown = kind, true
         NP.PlaceName(P)
     else
@@ -355,8 +361,8 @@ function NP.FillPreview(P, sample)
     fillLevel(P, sample)
     if P.showHealthText then
         local plan = designPlan(P)
-        local inst = plan and partOf(P, plan, "healthText")
-        P.healthText:SetText(healthLabel(sample, inst and inst.options.format or db.healthText))
+        local inst = plan and partOf(P, plan, "health")
+        P.healthText:SetText(healthLabel(sample, inst and inst.options.textFormat or db.healthText))
         P.healthText:SetTextColor(D.color("text"))
     end
     if P.raidOn then

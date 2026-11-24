@@ -56,13 +56,20 @@ local OPTIONS = {
         x0 = p("Beginn der Zeile", "Start of the row"),
         x1 = p("Ende der Zeile", "End of the row"),
         wide = p("Breiter Name", "Wide name"),
+        rankIcon = p("Rang-Symbol", "Rank icon"),
     },
     level = {
         right = p("Stufe rechts vom Namen", "Level right of the name"),
         justify = ALIGNMENT,
         font = FONT,
     },
-    healthText = { format = p("Anzeige", "Display"), justify = ALIGNMENT },
+    health = {
+        textFormat = p("Anzeige", "Display"),
+        textJustify = ALIGNMENT,
+        rank = p("Rangrahmen", "Rank border"),
+        textX = p("Versatz des Lebenstexts", "Health text offset"),
+        textWidth = p("Breite des Lebenstexts", "Health text width"),
+    },
     targetHighlight = { outline = p("Umrandung", "Outline") },
     targetArrows = { side = p("Seite", "Side"), show = p("Pfeil anzeigen", "Show arrow") },
     castbar = {
@@ -133,6 +140,7 @@ end
 
 local HIDDEN = {
     name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
+    health = { textX = true, textWidth = true }, -- the place of the old health text, only set by the legacy design
     level = { right = true }, -- only read by the legacy name row
     castbar = { legacy = true },
     auras = { legacy = true },
@@ -215,7 +223,8 @@ local VALUES = {
         below = p("Unter dem Balken", "Below the bar"),
         inside = p("Im Balken", "Inside the bar"),
     },
-    ["healthText.format"] = {
+    ["health.textJustify"] = JUSTIFY,
+    ["health.textFormat"] = {
         none = p("Kein Text", "No text"),
         percent = p("Prozent", "Percent"),
         current = p("Aktuelles Leben", "Current health"),
@@ -265,8 +274,8 @@ local GROUP_NAMES = {
 local GROUP_OF = {}
 for key, kinds in pairs({
     bars = { "health", "castbar", "powerBar", "absorb" },
-    texts = { "name", "level", "healthText", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
-    icons = { "raidMarker", "questMark", "classification", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
+    texts = { "name", "level", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
+    icons = { "raidMarker", "questMark", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
     auras = { "auras", "crowdControl" },
     highlights = { "targetHighlight", "targetArrows", "hoverHighlight", "rangeFade" },
 }) do

@@ -469,10 +469,12 @@ local function classOf(unit)
     return ns.UF.Class.OfUnit(unit)
 end
 
--- Elite, rare and boss units: a border around the bar in the colour of the kind and a badge before the name. The value is
--- checked for a secret (UF.Class.Of): a secret classification shows nothing. Work only on a change.
+-- Elite, rare and boss units: a border around the bar in the colour of the kind (with the section "rank" of the bar) and a badge
+-- before the name (with the setting "rankIcon" of the name, while the name is shown). The value is checked for a secret
+-- (UF.Class.Of): a secret classification shows nothing. Work only on a change.
 function NP.UpdateClass(P)
-    if not P.classOn then
+    local border, badge = P.classBorderOn, P.classBadgeOn and P.showName
+    if not (border or badge) then
         return
     end
     local kind = C.guard("plates.class", classOf, P.unit)
@@ -483,14 +485,18 @@ function NP.UpdateClass(P)
     P.classKind, P.classShown = kind, kind ~= nil
     if kind then
         local Class = ns.UF.Class
-        local r, g, b = Class.Colors(kind)
-        local lines = P.classFrame.lines
-        for i = 1, #SIDES do
-            lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+        if border then
+            local r, g, b = Class.Colors(kind)
+            local lines = P.classFrame.lines
+            for i = 1, #SIDES do
+                lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
+            end
         end
-        Class.SetBadge(P.classBadge, kind)
-        P.classBadge:Show()
-        P.classFrame:Show()
+        if badge then
+            Class.SetBadge(P.classBadge, kind)
+        end
+        P.classBadge:SetShown(badge == true)
+        P.classFrame:SetShown(border == true)
     else
         P.classBadge:Hide()
         P.classFrame:Hide()
