@@ -282,7 +282,7 @@ local MICRO_ICON_NAMES = {
     "character", "professions", "spellbook", "talents",
     "legacy", "quest", "housing", "guild",
     "group", "collections", "guide", "help",
-    "shop", "menu", "dot",
+    "shop", "menu", "dot", "star",
 }
 
 D.microIcons = {}

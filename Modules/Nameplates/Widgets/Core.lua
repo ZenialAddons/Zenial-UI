@@ -303,10 +303,23 @@ Widgets.Register("raidMarker", {
     end,
 })
 
+-- The glyph of the quest mark sits in the middle of its cell with wide margins: a part narrower than tall shows the middle
+-- of the cell (cropped, not squashed); any other shape shows the whole cell.
+local function sizeQuest(P, rect)
+    local quest = P.quest
+    quest:SetSize(rect.w, rect.h)
+    D.setIcon(quest, "quest")
+    if rect.h > 0 and rect.w < rect.h then
+        local col, row = D.icons.quest % 8, math.floor(D.icons.quest / 8)
+        local r = rect.w / rect.h
+        quest:SetTexCoord(col / 8 + (1 / 8) * (1 - r) / 2, col / 8 + (1 / 8) * (1 + r) / 2, row / 8, (row + 1) / 8)
+    end
+end
+
 Widgets.Register("questMark", {
     title = L("Questmarkierung", "Quest mark"),
     minDetail = 2, -- the old code showed it from detail 2 on
-    defaults = { width = 14, height = 14, placement = { mode = "fixed" }, bounds = { stack = "y", visual = "xy" } },
+    defaults = { width = 8, height = 14, placement = { mode = "fixed" }, bounds = { stack = "y", visual = "xy" } },
     schema = {},
     capabilities = { "secretSafe" },
     events = { "QUEST_LOG_UPDATE" },
@@ -321,11 +334,11 @@ Widgets.Register("questMark", {
         return P.quest
     end,
     Apply = function(P, quest, inst, rect, env)
-        quest:SetSize(rect.w, rect.h)
+        sizeQuest(P, rect)
         put(P, quest, inst, rect, env)
     end,
     Park = function(P, _, inst, rect, env)
-        P.quest:SetSize(rect.w, rect.h)
+        sizeQuest(P, rect)
         put(P, P.quest, inst, rect, env)
     end,
     Release = function(P)

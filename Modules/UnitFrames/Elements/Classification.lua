@@ -57,12 +57,10 @@ end
 -- Puts the glyph of `kind` on a texture and colours it. Returns false when the atlas has no such glyph.
 function Class.SetBadge(texture, kind)
     local ok
-    if kind == "elite" then
-        ok = D.setMicroIcon(texture, "legacy")
-    elseif kind == "boss" then
+    if kind == "boss" then
         ok = D.setIcon(texture, "dead")
     else
-        ok = D.setMicroIcon(texture, "talents")
+        ok = D.setMicroIcon(texture, "star")
     end
     local _, _, _, r, g, b = Class.Colors(kind)
     texture:SetVertexColor(r, g, b)
