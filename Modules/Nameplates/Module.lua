@@ -655,10 +655,11 @@ local function hoverByPlan()
     return false
 end
 
--- The event is only listened to while the setting is on, a cached plan holds a kind that follows the pointer, or a bound plate
--- shows a plan with the outline.
+-- The event is only listened to while the setting is on (only the old look reads it: it counts while the default design is
+-- "legacy", in production the plan alone decides), a cached plan holds a kind that follows the pointer, or a bound plate shows a plan
+-- with the outline.
 function syncHover()
-    if M.db.hoverHighlight == true or hoverWanted or hoverByPlan() then
+    if (M.db.hoverHighlight == true and NP.DEFAULT_DESIGN == "legacy") or hoverWanted or hoverByPlan() then
         E.On(HOVER_EVENT, onMouseover, M.id)
     else
         E.Off(HOVER_EVENT, onMouseover)

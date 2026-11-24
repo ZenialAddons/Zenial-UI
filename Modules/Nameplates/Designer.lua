@@ -267,11 +267,13 @@ local function save()
     return false, problem or "write"
 end
 
--- The content of a design without what a write changes (the revision).
+-- The content of a design without what a write changes (the revision) and what the write keeps (the stored name: after a rename the
+-- draft still holds the old one).
 local function contentOf(design)
     local out = copy(design)
     if type(out) == "table" then
         out.revision = nil
+        out.name = nil
     end
     return out
 end

@@ -262,13 +262,9 @@ end
 local compiled = {}
 local logged = {}
 
-local function entryOf(design)
-    local entry = compiled[design.id]
-    if entry and entry.design == design and entry.revision == design.revision then
-        return entry
-    end
+local function compileEntry(design)
     local plan, errors = NP.Layout.Compile(design)
-    entry = { design = design, revision = design.revision, plan = plan, errors = errors }
+    local entry = { design = design, revision = design.revision, plan = plan, errors = errors }
     if plan then
         local kinds = {}
         for _, inst in ipairs(plan.widgets) do
@@ -276,8 +272,38 @@ local function entryOf(design)
         end
         entry.kinds = kinds
     end
+    return entry
+end
+
+local function entryOf(design)
+    local entry = compiled[design.id]
+    if entry and entry.design == design and entry.revision == design.revision then
+        return entry
+    end
+    entry = compileEntry(design)
     compiled[design.id] = entry
     return entry
+end
+
+-- The compiled template from code (never an edit of it), once per id; false when it does not exist or does not compile. Kept apart
+-- from `compiled`, which holds one entry per id: a broken edit and its template would otherwise replace each other on every call.
+local codeEntries = {}
+
+local function codeEntry(id)
+    local entry = codeEntries[id]
+    if entry == nil then
+        entry = false
+        local templates = NP.Templates
+        local design = type(templates) == "table" and type(templates.Get) == "function" and templates.Get(id) or nil
+        if type(design) == "table" and type(design.id) == "string" then
+            local made = compileEntry(design)
+            if made.plan then
+                entry = made
+            end
+        end
+        codeEntries[id] = entry
+    end
+    return entry or nil
 end
 
 local function note(id, revision, errors)
@@ -429,7 +455,8 @@ function NP.ResolvePicked(id)
 end
 
 -- The compiled entry of the default design for a bar plate that chose nothing. A book of a newer version has no readable edits, so the
--- template from code applies there; nil when the default is legacy or does not exist / compile.
+-- template from code applies there; so it does when the stored edit of the default does not compile (the problem is reported like
+-- that of any other design). nil when the default is legacy or neither compiles.
 function NP.ResolveDefault()
     local id = NP.DEFAULT_DESIGN
     if id == "legacy" then
@@ -440,6 +467,12 @@ function NP.ResolveDefault()
         local entry = entryOf(design)
         if entry.plan then
             return entry
+        end
+        note(design.id, design.revision, entry.errors)
+        local code = codeEntry(id)
+        if code then
+            NP.designProblem = NP.designProblem or { id = design.id, errors = entry.errors }
+            return code
         end
     end
     return nil
@@ -907,7 +940,9 @@ function NP.DesignUse(id, book)
         local problems = NP.Rules.Problems(book)
         for i = 1, #list do
             local rule = list[i]
-            if type(rule) == "table" and rule.enabled ~= false and problems[i] == nil and rule.design == id then
+            -- a rule that stores "legacy" shows the default design in production
+            local target = type(rule) == "table" and (rule.design == "legacy" and NP.DEFAULT_DESIGN or rule.design) or nil
+            if type(rule) == "table" and rule.enabled ~= false and problems[i] == nil and target == id then
                 out.rules[#out.rules + 1] = type(rule.name) == "string" and rule.name or tostring(rule.id)
             end
         end

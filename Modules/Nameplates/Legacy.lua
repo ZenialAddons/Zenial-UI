@@ -520,7 +520,8 @@ function NP.PlanFor(P)
     end
     local stored = NP.ResolveStored(view)
     -- the design the rules picked for this plate (Context.lua) comes before the profile-wide one; a manual override never gets here (the
-    -- pick is nil then). "legacy" picked by a rule is the legacy design, whatever the fallback is.
+    -- pick is nil then). "legacy" picked by a rule is not looked up as a design: below the plate takes the default design (the legacy
+    -- design itself only while the default is "legacy", which is the case in tests).
     local picked = (not view.preview) and view.mode == "bar" and P.designId or nil
     local forceLegacy = false
     if picked == "legacy" then
