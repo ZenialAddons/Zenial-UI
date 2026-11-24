@@ -107,9 +107,12 @@ local function nameOf(itemID, info, link)
     return name
 end
 
--- One record of a slot; an empty slot has no itemID. family: the bag family of the container (0 = any item).
-local function record(bag, slot, family)
-    local rec = { bag = bag, slot = slot, loaded = true, family = family }
+-- Reads a slot into its record (bag, slot and family stay); an empty slot has no itemID.
+local function fill(rec)
+    rec.itemID, rec.link, rec.count, rec.quality, rec.icon, rec.locked = nil, nil, nil, nil, nil, nil
+    rec.classID, rec.subClassID, rec.isQuest, rec.isNew, rec.name = nil, nil, nil, nil, nil
+    rec.loaded = true
+    local bag, slot = rec.bag, rec.slot
     local info = C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot) or nil
     if type(info) ~= "table" then
         return rec
@@ -147,6 +150,33 @@ local function record(bag, slot, family)
         request(itemID)
     end
     return rec
+end
+
+-- One record of a slot. family: the bag family of the container (0 = any item).
+local function record(bag, slot, family)
+    return fill({ bag = bag, slot = slot, family = family })
+end
+
+-- Reads the slot of a record again into the same table (nothing new is made): for a slot whose item changed.
+function Data.Refill(rec)
+    return fill(rec)
+end
+
+-- Whether a record no longer fits its slot: another item (or none) is there, or the game's "new" flag changed. Reads no
+-- table from the client.
+function Data.Stale(rec)
+    local getID = C_Container and C_Container.GetContainerItemID
+    if not getID then
+        return false
+    end
+    local id = plain(getID(rec.bag, rec.slot))
+    if id ~= rec.itemID then
+        return true
+    end
+    if id == nil or not (C_NewItems and C_NewItems.IsNewItem) then
+        return false
+    end
+    return (C_NewItems.IsNewItem(rec.bag, rec.slot) == true) ~= (rec.isNew == true)
 end
 
 -- The bag family of a container: the second return of GetContainerNumFreeSlots (0 = a bag for any item; a reagent bag
@@ -306,15 +336,21 @@ end
 --   filter   a group key: only slots of this group remain (empty slots go; in "bags" a container without a match is left out)
 --   sortKey  nil/"quality": groups sorted by quality descending, then name; "slot": scan order
 -- A section is { key, title, slots }; "bags" sections also carry bag. With "groups" or a filter a section "free" follows:
--- slots holds the first free slot (or nothing), free the number of free slots.
+-- slots holds the first free slot of a bag for any item (family 0) or nothing, free the number of free slots in such bags,
+-- special the free slots of special bags (reagent bag and the like). An item dropped on that slot goes where the client
+-- puts an item dropped on that very slot.
 function Data.View(slots, view, filter, sortKey)
     local sections = {}
-    local firstFree, freeCount = nil, 0
+    local firstFree, freeCount, special = nil, 0, 0
     for i = 1, #slots do
         local s = slots[i]
         if s.itemID == nil then
-            freeCount = freeCount + 1
-            firstFree = firstFree or s
+            if (s.family or 0) == 0 then
+                freeCount = freeCount + 1
+                firstFree = firstFree or s
+            else
+                special = special + 1
+            end
         end
     end
     local function wanted(s)
@@ -370,7 +406,8 @@ function Data.View(slots, view, filter, sortKey)
         sections[1] = { key = "all", title = TITLES.all, slots = list }
     end
     if view == "groups" or filter ~= nil then
-        sections[#sections + 1] = { key = "free", title = TITLES.free, slots = firstFree and { firstFree } or {}, free = freeCount }
+        sections[#sections + 1] = { key = "free", title = TITLES.free, slots = firstFree and { firstFree } or {}, free = freeCount,
+            special = special }
     end
     return sections
 end

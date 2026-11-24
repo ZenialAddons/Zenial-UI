@@ -3,7 +3,9 @@ local ADDON, ns = ...
 -- Probe group BG for the bags module (Modules/Bags), part of the static checks of /zui probe (ProbeChecks.lua). It tells
 -- which container, item and bag-window functions the client has, the containers the module reads ("bag:slots:family"),
 -- the field names of GetContainerItemInfo (BG.field.<name> = true, the names only, never a value), the methods of the item
--- button template, and whether the module runs with how many buttons. Privacy rule as in ProbeChecks.lua.
+-- button template, and whether the module runs with how many buttons. With the window made: its view, filter and the
+-- sections on screen ("key:count", the count of slots, for "free" the free slots; keys only, never an item name). Privacy
+-- rule as in ProbeChecks.lua.
 
 local Checks = ns.ProbeChecks
 local kit = Checks.kit
@@ -76,5 +78,16 @@ function Checks.Bags(r)
     end
     local m = ns.Modules.Get("bags")
     r:put("BG.active", m ~= nil and m.active == true)
-    r:put("BG.pool", ns.Bags and ns.Bags.win and #ns.Bags.win.buttons or 0)
+    local win = ns.Bags and ns.Bags.win
+    r:put("BG.pool", win and #win.buttons or 0)
+    if win then
+        r:put("BG.view", tostring(win.shownView or win.view))
+        r:put("BG.filter", tostring(win.shownFilter or "none"))
+        local list, sections = {}, win.sections or {}
+        for i = 1, #sections do
+            local s = sections[i]
+            list[#list + 1] = tostring(s.key) .. ":" .. tostring(s.key == "free" and s.free or #s.slots)
+        end
+        r:put("BG.sections", concat(list, " "))
+    end
 end

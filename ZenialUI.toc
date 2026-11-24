@@ -286,6 +286,7 @@ Modules\DamageText\PagePreview.lua
 Modules\Bags\Data.lua
 Modules\Bags\Buttons.lua
 Modules\Bags\Window.lua
+Modules\Bags\Bar.lua
 Modules\Bags\Module.lua
 
 # Notify: preview and settings page (after the modules)

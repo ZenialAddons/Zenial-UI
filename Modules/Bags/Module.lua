@@ -234,6 +234,19 @@ local function cooldowns()
     end
 end
 
+local function money()
+    if win:IsShown() then
+        Bags.Bar.Money(win)
+    end
+end
+
+-- The sort button is off in combat.
+local function combat()
+    if win:IsShown() then
+        Bags.Bar.Paint(win)
+    end
+end
+
 -- The data of an item arrived: a new sort only when it was asked for (Data caps the requests per item).
 local function itemLoaded(_, itemID)
     if Data.Loaded(C.plain(itemID)) then
@@ -274,4 +287,7 @@ function M:OnEnable()
     self:On("BAG_UPDATE_COOLDOWN", cooldowns)
     self:On("ITEM_DATA_LOAD_RESULT", itemLoaded)
     self:On("GET_ITEM_INFO_RECEIVED", itemLoaded)
+    self:On("PLAYER_MONEY", money)
+    self:On("PLAYER_REGEN_DISABLED", combat)
+    self:On("PLAYER_REGEN_ENABLED", combat)
 end

@@ -7,11 +7,16 @@ local C, E, D, L = ns.C, ns.E, ns.D, ns.L
 -- out and fills; in combat it only fills the buttons where they stand (texture, count, border, cooldown, alpha) and queues
 -- the layout for after the fight. Several requests in one frame cause one pass (ns.E.NextFrame). Where the arrangement
 -- keeps every slot in place (views "all" and "bags" without a filter), a pass after BAG_UPDATE only fills the slots of the
--- bags that changed: no scan, no anchor. A button is only re-anchored when its place changed.
+-- bags that changed: no scan, no anchor; a slot whose item changed reads its record again, and only when that changes the
+-- groups that hold items is the bar arranged anew (after the fight in combat). A button is only re-anchored when its place
+-- changed. Views "groups" and "bags" and the section "free" get a header (title and count, plain frames). The buttons stand
+-- in the child of a scroll area (design system); the window grows with its content up to MAX_HEIGHT of the screen and
+-- scrolls beyond. The head and the bar are Bar.lua. The chosen view is saved per window (modules.bags.view.<kind>).
 -- The window itself is a plain frame (no secure template), so opening and closing it works in combat.
 ns.Bags = ns.Bags or {}
 local Bags = ns.Bags
 local Data, Buttons = Bags.Data, Bags.Buttons
+local DB, Config = ns.DB, ns.Config
 
 local Window = {}
 Bags.Window = Window
@@ -20,13 +25,21 @@ local Proto = {}
 Proto.__index = Proto
 
 local C_Container = _G.C_Container
-local lower, max, pairs = string.lower, math.max, pairs
+local lower, max, min, floor, pairs, format = string.lower, math.max, math.min, math.floor, pairs, string.format
 
 Window.COLUMNS = 12   -- until the settings page gives the number of columns
 Window.GAP = 4
 Window.PAD = 10
-Window.HEADER = 36
+Window.HEADER = 70    -- the head above the bar (Bar.lua sets it from its rows)
+Window.BAR_GAP = 8    -- between the bar and the buttons
+Window.HEAD = 20      -- a section header
+Window.SECTION_GAP = 6
+Window.MAX_HEIGHT = 0.7 -- of the screen; a higher window scrolls
+Window.SCROLL_W = 10  -- room for the scroll bar
 Window.VIEWS = { all = true, groups = true, bags = true }
+Window.DEFAULT_VIEW = "groups"
+
+DB.RegisterDefaults("modules.bags.view", { bags = Window.DEFAULT_VIEW, bank = Window.DEFAULT_VIEW })
 
 local NAMES = { bags = "ZenialUIBags", bank = "ZenialUIBank" }
 local TITLES = { bags = L("Taschen", "Bags"), bank = L("Bank", "Bank") }
@@ -35,10 +48,13 @@ local TITLES = { bags = L("Taschen", "Bags"), bank = L("Bank", "Bank") }
 function Window.New(kind)
     assert(NAMES[kind], "unknown bag window: " .. tostring(kind))
     assert(not C.inCombat(), "bag window built in combat")
+    local saved = DB.Get("modules.bags.view." .. kind)
     local win = setmetatable({
         kind = kind,
-        view = "all",
+        view = Window.VIEWS[saved] and saved or Window.DEFAULT_VIEW,
         filter = nil,
+        shownView = nil,  -- view and filter of the arrangement on screen (they differ from view/filter while one waits)
+        shownFilter = nil,
         search = "",
         pool = {},        -- [bag][slot] -> button
         buttons = {},     -- every button of the pool, in the order made
@@ -52,6 +68,11 @@ function Window.New(kind)
         needFull = false, -- the next pass is a full refresh
         dirty = true,     -- contents changed while the window was hidden
         waiting = false,  -- a layout waits for the end of the fight
+        offsets = {},     -- bag -> index in slots before its first slot (records of the last full refresh)
+        counts = {},      -- group key -> slots holding an item of that group
+        heads = {},       -- section headers { frame, title, count, extra, section, y }
+        headCount = 0,
+        top = 0,          -- y of the scroll area (head and bar)
     }, Proto)
     win.refresh = function()
         win:Refresh()
@@ -82,10 +103,9 @@ function Window.New(kind)
     close:SetScript("OnClick", function()
         win:Close()
     end)
-    local content = CreateFrame("Frame", nil, frame)
-    content:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PAD, -Window.HEADER)
-    content:SetSize(1, 1)
-    win.frame, win.title, win.close, win.content = frame, title, close, content
+    local scroll = Config.NewScroll(frame)
+    win.frame, win.title, win.close, win.scroll, win.content = frame, title, close, scroll, scroll.child
+    Bags.Bar.Build(win)
     return win
 end
 
@@ -101,31 +121,128 @@ function Proto:IsShown()
     return self.frame:IsShown() == true
 end
 
--- Places the buttons of the current sections in rows of Window.COLUMNS; every section starts a new row. Buttons that are
--- not placed are hidden. Out of combat only.
+-- A section header: a plain frame with the title, the count and a muted extra (out of combat, from Layout).
+local function header(self, i)
+    local head = self.heads[i]
+    if head then
+        return head
+    end
+    local frame = CreateFrame("Frame", nil, self.content)
+    frame:SetHeight(Window.HEAD - 4)
+    local title = D.text(frame, "strong", "small")
+    title:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    local count = D.text(frame, "body", "small")
+    count:SetPoint("LEFT", title, "RIGHT", 6, 0)
+    count:SetTextColor(D.color("muted"))
+    local extra = D.text(frame, "body", "small")
+    extra:SetPoint("LEFT", count, "RIGHT", 6, 0)
+    extra:SetTextColor(D.color("muted"))
+    D.register(frame, function()
+        title:SetTextColor(D.color("text"))
+        count:SetTextColor(D.color("muted"))
+        extra:SetTextColor(D.color("muted"))
+    end)
+    head = { frame = frame, title = title, count = count, extra = extra }
+    self.heads[i] = head
+    return head
+end
+
+local function items(slots)
+    local n = 0
+    for i = 1, #slots do
+        if slots[i].itemID ~= nil then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- The texts of a header: "free" shows the free slots of bags for any item and those of special bags as extra; a container
+-- without a filter shows items/slots; every other section the number of its slots. Combat-safe.
+local function writeHead(self, head)
+    local section = head.section
+    head.title:SetText(section.title or "")
+    local extra = ""
+    if section.key == "free" then
+        head.count:SetText(tostring(section.free or 0))
+        if (section.special or 0) > 0 then
+            extra = format(L("+%d in Spezialtaschen", "+%d in special bags"), section.special)
+        end
+    elseif section.bag ~= nil and self.shownFilter == nil then
+        head.count:SetText(items(section.slots) .. "/" .. #section.slots)
+    else
+        head.count:SetText(tostring(#section.slots))
+    end
+    head.extra:SetText(extra)
+end
+
+-- The counts of the headers again (after a pass that read changed records).
+function Proto:UpdateHeads()
+    for i = 1, self.headCount do
+        writeHead(self, self.heads[i])
+    end
+end
+
+-- How many slots of each group hold an item (the filter chips follow from it).
+function Proto:Recount()
+    local counts = self.counts
+    for key in pairs(counts) do
+        counts[key] = 0
+    end
+    local slots = self.slots or {}
+    for i = 1, #slots do
+        local key = Data.Category(slots[i])
+        if key ~= nil then
+            counts[key] = (counts[key] or 0) + 1
+        end
+    end
+end
+
+-- Arranges the bar, then the buttons of the current sections in rows of Window.COLUMNS: every section starts a new row,
+-- every section but "all" under its header. Buttons that are not placed are hidden. The window takes the height of its
+-- content up to MAX_HEIGHT of the screen; the scroll area shows the rest. Out of combat only.
 function Proto:Layout()
     local gen = self.gen + 1
     self.gen = gen
+    self.shownView, self.shownFilter = self.view, self.filter
     local step = Buttons.SIZE + Window.GAP
     local columns = Window.COLUMNS
+    local width = columns * step - Window.GAP
     local content, placed = self.content, self.placed
-    local col, row = 0, 0
+    local barHeight = Bags.Bar.Arrange(self, width)
+    local y, used = 0, 0
     local sections = self.sections or {}
     for i = 1, #sections do
-        local slots = sections[i].slots
-        if #slots > 0 and col > 0 then
-            col, row = 0, row + 1
+        local section = sections[i]
+        if i > 1 then
+            y = y + Window.SECTION_GAP
         end
+        if section.key ~= "all" then
+            used = used + 1
+            local head = header(self, used)
+            head.section = section
+            writeHead(self, head)
+            if head.y ~= y then
+                head.y = y
+                head.frame:ClearAllPoints()
+                head.frame:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            end
+            head.frame:SetWidth(width)
+            head.frame:Show()
+            y = y + Window.HEAD
+        end
+        local slots = section.slots
+        local col, row = 0, 0
         for j = 1, #slots do
             local s = slots[j]
             local button = Buttons.Acquire(self, s.bag, s.slot)
             if button and placed[button] ~= gen then
                 placed[button] = gen
-                local x, y = col * step, -row * step
-                if self.atX[button] ~= x or self.atY[button] ~= y then
-                    self.atX[button], self.atY[button] = x, y
+                local x, by = col * step, -(y + row * step)
+                if self.atX[button] ~= x or self.atY[button] ~= by then
+                    self.atX[button], self.atY[button] = x, by
                     button:ClearAllPoints()
-                    button:SetPoint("TOPLEFT", content, "TOPLEFT", x, y)
+                    button:SetPoint("TOPLEFT", content, "TOPLEFT", x, by)
                 end
                 if not button:IsShown() then
                     button:Show()
@@ -136,7 +253,16 @@ function Proto:Layout()
                 end
             end
         end
+        local rows = row + (col > 0 and 1 or 0)
+        if rows > 0 then
+            y = y + rows * step - Window.GAP
+        end
     end
+    for i = used + 1, self.headCount do
+        self.heads[i].frame:Hide()
+        self.heads[i].section = nil
+    end
+    self.headCount = used
     local buttons = self.buttons
     for i = 1, #buttons do
         local button = buttons[i]
@@ -144,10 +270,24 @@ function Proto:Layout()
             button:Hide()
         end
     end
-    local rows = max(row + (col > 0 and 1 or 0), 1)
-    local width, height = columns * step - Window.GAP, rows * step - Window.GAP
-    content:SetSize(width, height)
-    self.frame:SetSize(width + 2 * Window.PAD, height + Window.HEADER + Window.PAD)
+    local height = max(y, Buttons.SIZE)
+    local top = Window.HEADER + barHeight + Window.BAR_GAP
+    local screen = ns.Root:GetHeight()
+    if type(screen) ~= "number" or screen <= 0 then
+        screen = 768
+    end
+    local view = min(height, max(3 * step, floor(screen * Window.MAX_HEIGHT) - top - Window.PAD))
+    local scrollWidth = width + (height > view and Window.SCROLL_W or 0)
+    local scroll = self.scroll
+    if self.top ~= top then
+        self.top = top
+        scroll.frame:ClearAllPoints()
+        scroll.frame:SetPoint("TOPLEFT", self.frame, "TOPLEFT", Window.PAD, -top)
+    end
+    scroll.frame:SetSize(scrollWidth, view)
+    content:SetWidth(scrollWidth)
+    scroll:SetContentHeight(height)
+    self.frame:SetSize(scrollWidth + 2 * Window.PAD, top + view + Window.PAD)
 end
 
 -- Fills every shown button from the client (combat-safe), then the search dimming.
@@ -160,6 +300,7 @@ function Proto:UpdateItems()
         end
     end
     self:ApplySearch()
+    Bags.Bar.Free(self)
 end
 
 function Proto:UpdateCooldowns()
@@ -187,6 +328,7 @@ function Proto:Refresh()
         self:UpdateItems()
         self.waiting = true
         E.AfterCombat(self.keyLayout, self.refresh)
+        Bags.Bar.Paint(self)
         return
     end
     self.dirty, self.waiting = false, false
@@ -195,8 +337,16 @@ function Proto:Refresh()
     for bag in pairs(sizes) do
         sizes[bag] = nil
     end
+    local offsets = self.offsets
+    for bag in pairs(offsets) do
+        offsets[bag] = nil
+    end
+    local total = 0
     for i = 1, #ids do
-        sizes[ids[i]] = C_Container.GetContainerNumSlots(ids[i]) or 0
+        local n = C_Container.GetContainerNumSlots(ids[i]) or 0
+        sizes[ids[i]] = n
+        offsets[ids[i]] = total
+        total = total + n
     end
     local slots = Data.Scan(ids)
     -- the pool holds a button for every slot, also for those the view does not show now
@@ -204,6 +354,7 @@ function Proto:Refresh()
         Buttons.Acquire(self, slots[i].bag, slots[i].slot)
     end
     self.slots = slots
+    self:Recount()
     self.sections = Data.View(slots, self.view, self.filter)
     self:Layout()
     self:UpdateItems()
@@ -255,20 +406,46 @@ function Proto:Pass()
         end
     end
     local needle = self.needle
+    local slots, offsets = self.slots, self.offsets
+    local regroup = false
     for bag, on in pairs(dirtyBags) do
         if on then
             dirtyBags[bag] = false
             local byBag = self.pool[bag]
+            local base = offsets[bag]
             for slot = 1, byBag and sizes[bag] or 0 do
                 local button = byBag[slot]
                 if button and button:IsShown() then
                     C.guard("bags.button", Buttons.Update, button)
                     Buttons.Dim(button, needle ~= nil and not Buttons.Matches(button, needle))
                 end
+                -- a slot whose item changed: its record again (same table), and whether its group changed
+                local rec = base and slots and slots[base + slot]
+                if rec and Data.Stale(rec) then
+                    local before = Data.Category(rec)
+                    Data.Refill(rec)
+                    if Data.Category(rec) ~= before then
+                        regroup = true
+                    end
+                end
             end
         end
     end
     self.anyBag = false
+    if regroup then
+        self:Recount()
+        if Bags.Bar.Changed(self) then
+            -- other groups hold items now: the bar needs other chips (out of combat; nothing else moves)
+            if C.inCombat() then
+                self.waiting = true
+                E.AfterCombat(self.keyLayout, self.refresh)
+            else
+                self:Layout()
+            end
+        end
+    end
+    self:UpdateHeads()
+    Bags.Bar.Free(self)
 end
 
 -- ITEM_LOCK_CHANGED for one slot: that button only.
@@ -294,23 +471,43 @@ function Proto:ApplySearch()
 end
 
 -- view: "all" | "groups" | "bags". Returns false for an unknown view. In combat the new order follows after the fight.
+-- The view is saved for this window.
 function Proto:SetView(view)
     if not Window.VIEWS[view] then
         return false
     end
     if view ~= self.view then
         self.view = view
+        DB.Set("modules.bags.view." .. self.kind, view)
         self:Refresh()
     end
     return true
 end
 
--- key: a group key of Data.ORDER or nil (no filter). In combat the new order follows after the fight.
+-- key: a group key of Data.ORDER or nil (no filter). In combat the new order follows after the fight. Not saved.
 function Proto:SetFilter(key)
     if key ~= self.filter then
         self.filter = key
         self:Refresh()
     end
+end
+
+-- A filter chip: its group on, or off when it is on already.
+function Proto:ToggleFilter(key)
+    self:SetFilter(self.filter ~= key and key or nil)
+end
+
+-- The client's own sorting of the bags (or the bank); out of combat only. Returns whether it was asked for.
+function Proto:Sort()
+    if C.inCombat() then
+        return false
+    end
+    local fn = C_Container[self.kind == "bank" and "SortBankBags" or "SortBags"]
+    if type(fn) ~= "function" then
+        return false
+    end
+    fn()
+    return true
 end
 
 -- Dims the items whose name does not contain text (case-insensitive); also in combat, nothing moves.
@@ -331,6 +528,8 @@ function Proto:Open()
     else
         self:UpdateItems()
     end
+    Bags.Bar.Money(self)
+    Bags.Bar.Paint(self)
 end
 
 function Proto:Close()
