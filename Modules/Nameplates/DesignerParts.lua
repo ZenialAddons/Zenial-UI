@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, L, Config, Controls, NP = ns.D, ns.L, ns.Config, ns.Controls, ns.NP
+local C, E, D, L, Config, Controls, NP = ns.C, ns.E, ns.D, ns.L, ns.Config, ns.Controls, ns.NP
 local Kit = Config.Kit
 local Designer = NP.Designer
 
@@ -168,14 +168,33 @@ local function buildMenu()
     frame:SetScript("OnHide", function()
         catcher:Hide()
     end)
+    -- the keyboard of the menu follows the rules of the canvas keys: resting state "let keys through", no propagate call in a
+    -- fight (protected), and the menu closes when a fight begins
+    local function letThrough()
+        if not C.inCombat() and frame.SetPropagateKeyboardInput then
+            C.call(frame.SetPropagateKeyboardInput, frame, true)
+        end
+    end
+    letThrough()
+    frame:SetScript("OnShow", letThrough)
     frame:SetScript("OnKeyDown", function(self, key)
+        if C.inCombat() then
+            if key == "ESCAPE" then
+                closeMenu()
+            end
+            return
+        end
         if key == "ESCAPE" then
             closeMenu()
         end
         if self.SetPropagateKeyboardInput then
-            self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+            C.call(self.SetPropagateKeyboardInput, self, key ~= "ESCAPE")
         end
     end)
+    E.On("PLAYER_REGEN_DISABLED", function()
+        closeMenu()
+        letThrough()
+    end, "plates.designer.menu")
     menu.frame, menu.catcher, menu.heads, menu.items = frame, catcher, {}, {}
 
     -- the groups in columns, in the order of the groups; a column takes the next group while it stays near a third of the lines

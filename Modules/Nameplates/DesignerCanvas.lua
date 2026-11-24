@@ -531,12 +531,20 @@ end
 
 -- Arrow keys ------------------------------------------------------------------------------------------------------------------
 
--- The keys frame takes keyboard input only while the page is shown and the player is out of combat.
+-- The keys frame takes keyboard input only while the page is shown and the player is out of combat. "Out of combat" must hold
+-- already inside the PLAYER_REGEN_DISABLED handler, where InCombatLockdown() is still false: C.fighting() is true there. Before the
+-- frame leaves the keyboard it is told to let every key through (allowed there, refused once the lockdown is on): a frame keeps the
+-- last propagate state, and a frame that swallows keys in a fight swallows movement, key bindings and Escape.
 function Canvas.SyncKeys()
     local keys, page = Canvas.keys, Designer.State.page
-    if keys then
-        keys:EnableKeyboard(page ~= nil and page.shown == true and not C.inCombat())
+    if not keys then
+        return
     end
+    local on = page ~= nil and page.shown == true and not C.inCombat() and not C.fighting()
+    if not C.inCombat() and keys.SetPropagateKeyboardInput then
+        C.call(keys.SetPropagateKeyboardInput, keys, true)
+    end
+    keys:EnableKeyboard(on)
 end
 
 local ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
@@ -544,10 +552,14 @@ local ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1,
 -- The arrow keys nudge the selected part; every other key, and an arrow key without a movable selection or while an edit box has
 -- the focus, goes on (the window still closes on Escape).
 local function onKey(self, key)
+    -- in a fight (protected state): no propagate call, nothing consumed
+    if C.inCombat() then
+        return
+    end
     local dir = ARROWS[key]
     local id = Designer.Selected()
     local page = Designer.State.page
-    local used = dir ~= nil and not C.inCombat() and Canvas.drag == nil and id ~= nil and page ~= nil and page.shown == true and Canvas.Draggable(id)
+    local used = dir ~= nil and not C.fighting() and Canvas.drag == nil and id ~= nil and page ~= nil and page.shown == true and Canvas.Draggable(id)
         and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
     if self.SetPropagateKeyboardInput then
         C.call(self.SetPropagateKeyboardInput, self, not used)
@@ -703,6 +715,10 @@ function Canvas.Build(parent)
     -- the keys: a frame of the page (shown with it) that takes the arrow keys of a selected part and lets every other key go on
     local keys = CreateFrame("Frame", nil, root)
     keys:SetScript("OnKeyDown", onKey)
+    -- resting state: let keys through
+    if not C.inCombat() and keys.SetPropagateKeyboardInput then
+        C.call(keys.SetPropagateKeyboardInput, keys, true)
+    end
     Canvas.keys = keys
     Canvas.SyncKeys()
     -- in a fight the player moves with the arrow keys: the frame takes no keys then
