@@ -754,6 +754,12 @@ local function build(content)
         NP.SearchItem(L("Design", "Design"), nil, function() return designRow.frame end, function() return designRow.control end),
         NP.SearchItem(L("Als Standard verwenden", "Use as standard"), nil, function() return actions.frame end),
         NP.SearchItem(L("Bausteine", "Parts"), nil, function() return anchors.parts or body end),
+        -- the parts by the names players search for; each leads to the list of parts
+        NP.SearchItem(L("Zauberleiste", "Cast bar"), L("Castbar", "Castbar"), function() return anchors.parts or body end),
+        NP.SearchItem(L("Name", "Name"), nil, function() return anchors.parts or body end),
+        NP.SearchItem(L("Auren", "Auras"), nil, function() return anchors.parts or body end),
+        NP.SearchItem(L("Lebenstext", "Health text"), nil, function() return anchors.parts or body end),
+        NP.SearchItem(L("Markierungen", "Markers"), nil, function() return anchors.parts or body end),
         ex.items[1],
         ex.items[2],
     }

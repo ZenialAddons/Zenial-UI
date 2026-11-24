@@ -6,12 +6,12 @@ local R = NP.Rules
 
 local format, concat = string.format, table.concat
 
--- The settings page "Situationen und Regeln" below the nameplates page: why a plate gets the design it gets (an example unit
+-- The settings page "Situationen" below the nameplates page: why a plate gets the design it gets (an example unit
 -- in an example place, answered by NP.Rules.Explain), the list of rules and the editor of one rule. A rule is only stored by one
 -- write of the whole list (NP.SetRules in DesignBook.lua); what the editor holds before is a private draft.
 
 Schema.Page({ id = "nameplates.rules", parent = "nameplates", order = 20, icon = "nameplate", module = "nameplates",
-    title = L("Situationen und Regeln", "Situations and rules"),
+    title = L("Situationen", "Situations"),
     desc = L("Wechselt das Design je nach Ort, Gruppe, Rolle und Gegner.",
         "Switches the design by place, group, role and enemy.") })
 
@@ -367,7 +367,7 @@ function W.Explanation(book, sampleKey, placeKey)
     local trace = R.Explain(book, W.Context(sampleKey, placeKey), nil)
     add(format(L("Es gilt: %s", "Applies: %s"), NP.DesignName(trace.design, book)), "text")
     if trace.source == "override" then
-        add(L("„Immer dieses Design“ ist gesetzt.", "\"Always this design\" is set."))
+        add(L("Ein festes Design für alle Plaketten ist gesetzt.", "One fixed design is set for all plates."))
     elseif trace.source == "rule" then
         add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and wins."), ruleName(byId[trace.rule])))
     elseif trace.source == "fallback" and trace.design == "legacy" then
@@ -377,15 +377,13 @@ function W.Explanation(book, sampleKey, placeKey)
             add(L("Keine Regel passt.", "No rule matches."))
         end
     elseif trace.source == "fallback" then
-        add(L("Keine Regel passt. Es gilt das Design für „Ohne passende Regel“.",
-            "No rule matches. The design for \"When no rule matches\" applies."))
+        add(L("Keine Regel passt. Es gilt das Standard-Design.", "No rule matches. The standard design applies."))
     else
         if NP.DEFAULT_DESIGN == "legacy" then
-            add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar, es gelten deine Einstellungen.",
-                "The design for \"When no rule matches\" is not usable; your settings apply."))
+            add(L("Das Standard-Design ist nicht nutzbar, es gelten deine Einstellungen.",
+                "The standard design is not usable; your settings apply."))
         else
-            add(L("Das Design für „Ohne passende Regel“ ist nicht nutzbar.",
-                "The design for \"When no rule matches\" is not usable."))
+            add(L("Das Standard-Design ist nicht nutzbar.", "The standard design is not usable."))
         end
     end
     for i = 1, #trace.rules do
@@ -540,7 +538,8 @@ local function build(content)
     local priorityRow = NP.FieldRow(child)
     local newBar = Kit.Bar(child)
     local saveBar = Kit.Bar(child)
-    local singles = { exampleRow, designRow, enabledRow, nameRow, priorityRow, newBar, saveBar }
+    local designBar = Kit.Bar(child)
+    local singles = { exampleRow, designRow, designBar, enabledRow, nameRow, priorityRow, newBar, saveBar }
     local anchors = {}
 
     local function refresh()
@@ -862,10 +861,21 @@ local function build(content)
         return concat(list, ", "), bad
     end
 
+    -- the design a rule shows (a stored "legacy" is the default design) when the designer has it, else nil
+    local function designOfRule(design)
+        if design == "legacy" and NP.DEFAULT_DESIGN ~= "legacy" then
+            design = NP.DEFAULT_DESIGN
+        end
+        if type(design) == "string" and design ~= "legacy" and NP.DesignExists(NP.Book(), design) then
+            return design
+        end
+    end
+
     local function rowButtons(rules, index)
         local rule = rules[index]
         local on = type(rule) == "table" and rule.enabled ~= false
-        return {
+        local design = type(rule) == "table" and designOfRule(rule.design)
+        local list = {
             { label = on and L("Ausschalten", "Switch off") or L("Einschalten", "Switch on"), enabled = type(rule) == "table",
                 run = function()
                     local list = listOf(rules)
@@ -891,6 +901,12 @@ local function build(content)
                 refresh()
             end },
         }
+        if design then
+            list[#list + 1] = { label = L("Design bearbeiten", "Edit design"), run = function()
+                NP.Designer.Open(design)
+            end }
+        end
+        return list
     end
 
     local function missingExamples(rules)
@@ -909,7 +925,8 @@ local function build(content)
         local problems = R.Problems(book)
         header(L("Regeln", "Rules"), "rules")
         if NP.OverrideActive() then
-            note(NP.RulesRestText(), "muted")
+            note(L("Regeln wirken nicht, solange ein festes Design für alle Plaketten gesetzt ist.",
+                "Rules have no effect while one fixed design is set for all plates."), "muted")
         end
         if S.message and S.message[3] == "list" then
             note(S.message[1], S.message[2])
@@ -1079,6 +1096,15 @@ local function build(content)
                 refresh()
             end } })
         flow:Row(designRow.frame, Kit.ROW_H)
+        local editable = designOfRule(draft.design)
+        if editable then
+            designBar:Set({ { label = L("Bearbeiten", "Edit"), run = function()
+                NP.Designer.Open(editable)
+            end } })
+            designBar.frame:Show()
+            flow:Row(designBar.frame, Kit.BUTTON_H)
+            flow:Gap(4)
+        end
         priorityRow.frame:Show()
         priorityRow:Set("slider", { label = L("Priorität", "Priority"), min = -R.LIMITS.priority, max = R.LIMITS.priority,
             step = 1, format = "%d", desc = L("Die höhere Zahl gewinnt, bei gleicher Zahl die obere Regel.",
@@ -1177,7 +1203,7 @@ local function build(content)
     }
     page.ui = { listRows = listRows, groupRows = groupRows, condRows = condRows, addBars = addBars, notes = notes,
         sampleRow = sampleRow, placeRow = placeRow, exampleRow = exampleRow, designRow = designRow, enabledRow = enabledRow,
-        nameRow = nameRow, priorityRow = priorityRow, newBar = newBar, saveBar = saveBar, state = S }
+        nameRow = nameRow, priorityRow = priorityRow, newBar = newBar, saveBar = saveBar, designBar = designBar, state = S }
     return page
 end
 
