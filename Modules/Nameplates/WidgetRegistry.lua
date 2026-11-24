@@ -153,7 +153,7 @@ function Widgets.Register(kind, spec)
             end
         end
     end
-    for _, field in ipairs({ "Bind", "Unbind", "Update" }) do
+    for _, field in ipairs({ "Bind", "Unbind", "Update", "EventsOf" }) do
         if spec[field] ~= nil and type(spec[field]) ~= "function" then
             error("widget " .. kind .. ": " .. field .. " must be a function", 2)
         end

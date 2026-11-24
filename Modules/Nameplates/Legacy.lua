@@ -429,9 +429,14 @@ local function runOf(plan, view)
             end
             if spec.Update then
                 dispatch = dispatch or {}
-                extra = listen(dispatch, inst, spec.events, extra)
-                globals = listen(dispatch, inst, spec.globalEvents, globals)
-                messages = listen(dispatch, inst, spec.messages, messages)
+                local ev, gl, ms = spec.events, spec.globalEvents, spec.messages
+                if spec.EventsOf then
+                    -- the kind names its events per instance (an option that is off listens to nothing); a failure: no events
+                    ev, gl, ms = C.guard(spec.guardKey, spec.EventsOf, inst)
+                end
+                extra = listen(dispatch, inst, ev, extra)
+                globals = listen(dispatch, inst, gl, globals)
+                messages = listen(dispatch, inst, ms, messages)
             end
         end
     end
