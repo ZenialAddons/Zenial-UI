@@ -30,39 +30,44 @@ end
 
 -- Options of the generic display --------------------------------------------------------------------------------------------
 
--- The groups a design can switch on, with what each one defaults to. size 0 = the size of the display. `hostile` says on which plates the group exists: own (debuffs of the player, two
--- native groups) and all (every debuff) replace each other, purge / steal / important are the buffs worth acting on, dispel is
--- what the group can dispel on a friendly unit.
-local GROUPS = {
-    { key = "own", on = true, max = 4, size = 0, hostile = true },
-    { key = "all", on = false, max = 4, size = 0, hostile = true },
-    { key = "purge", on = true, max = 2, size = 14, hostile = true },
-    { key = "steal", on = true, max = 1, size = 14, hostile = true },
-    { key = "important", on = true, max = 2, size = 14, hostile = true },
-    { key = "dispel", on = true, max = 4, size = 0, hostile = false },
-}
-
+-- What a design chooses: which groups show (`debuffs` off / own / all, and the switches purge, steal, important; dispel is what
+-- the group can dispel on a friendly unit) and one look for every shown group: size, how many icons, the time, the sort order.
+-- `all` includes the debuffs of the player, so one choice replaces two switches.
 local schema = {
+    debuffs = { type = "string", default = "own", values = { "off", "own", "all" } },
+    important = { type = "boolean", default = true },
+    purge = { type = "boolean", default = true },
+    steal = { type = "boolean", default = true },
+    dispel = { type = "boolean", default = true },
     size = { type = "number", default = 18, min = 10, max = 40 },
+    max = { type = "number", default = 4, min = 1, max = 6 },
+    showTime = { type = "boolean", default = true },
+    showStacks = { type = "boolean", default = false },
+    sort = { type = "string", default = "default", values = { "default", "timeShort", "timeLong", "name" } },
     spacing = { type = "number", default = 2, min = 0, max = 32 },
     perRow = { type = "number", default = 8, min = 1, max = 40 },
     rowWidth = { type = "number", default = 120, min = 0, max = 400 }, -- 0 = no single row (perRow decides)
     growth = { type = "string", default = "RIGHT_UP", values = { "RIGHT_DOWN", "LEFT_DOWN", "RIGHT_UP", "LEFT_UP" } },
-    showStacks = { type = "boolean", default = false },
     allow = { type = "list" },
     block = { type = "list" },
     highlight = { type = "list" },
 }
-local SORTS = { "Default", "Expiration", "ExpirationOnly", "Name", "NameOnly", "BigDefensive", "Unsorted" }
-for i = 1, #GROUPS do
-    local g = GROUPS[i]
-    local key = g.key
-    schema[key] = { type = "boolean", default = g.on }
-    schema[key .. "Max"] = { type = "number", default = g.max, min = 1, max = 6 }
-    schema[key .. "Size"] = { type = "number", default = g.size, min = 0, max = 40 }
-    schema[key .. "Sort"] = { type = "string", default = "Default", values = SORTS }
-    schema[key .. "SortDirection"] = { type = "string", default = "Normal", values = { "Normal", "Reverse" } }
-    schema[key .. "ShowTime"] = { type = "boolean", default = true }
+
+-- The sort choices as the module's sort and direction.
+local SORTS = {
+    default = { "Default", "Normal" },
+    timeShort = { "Expiration", "Normal" },
+    timeLong = { "Expiration", "Reverse" },
+    name = { "Name", "Normal" },
+}
+
+-- The keys earlier versions stored (a group each of own, all, purge, steal, important, dispel, and the two switches own and all):
+-- a stored design keeps them, they are ignored.
+local RETIRED = { "own", "all" }
+for _, group in ipairs({ "own", "all", "purge", "steal", "important", "dispel" }) do
+    for _, suffix in ipairs({ "Max", "Size", "Sort", "SortDirection", "ShowTime" }) do
+        RETIRED[#RETIRED + 1] = group .. suffix
+    end
 end
 
 -- The option names in a fixed order (the signature is built from them once per option table).
@@ -73,11 +78,6 @@ end
 table.sort(KEYS)
 
 -- Generic spec ----------------------------------------------------------------------------------------------------------------
-
-local function groupSize(o, key)
-    local size = o[key .. "Size"]
-    return size > 0 and size or o.size
-end
 
 -- The plate's crowd control instance of the design (the icon is a slot of this display), nil when the design has none.
 local function crowdInstance(plan)
@@ -90,9 +90,9 @@ local function crowdInstance(plan)
     return nil
 end
 
--- `def.showTime`: nil = the display's setting, false = this group shows no time (container path).
-local function timeOf(o, key)
-    if o[key .. "ShowTime"] then
+-- `def.showTime`: nil = the display's setting, false = no time (container path).
+local function timeOf(o)
+    if o.showTime then
         return nil
     end
     return false
@@ -110,67 +110,57 @@ function NP.GenericAuraSpec(P, o)
     local cap = detail >= 3 and 6 or 4
     local size = o.size
     local groups = {}
-    local anyTime = false
+    local sort, direction = SORTS[o.sort][1], SORTS[o.sort][2]
+    local time = timeOf(o)
+    local count = min(o.max, cap)
     if P.hostile then
         local crowd = P.ccInst ~= nil
         local tail = crowd and "|!CROWD_CONTROL" or ""
-        local all = o.all
-        local key = all and "all" or "own"
-        local count = min(o[key .. "Max"], cap)
-        local gsize = groupSize(o, key)
-        if o.all or o.own then
-            anyTime = anyTime or o[key .. "ShowTime"]
-            add(groups, { key = "own", filter = (all and "HARMFUL" or "HARMFUL|PLAYER") .. tail, max = count, size = gsize,
-                own = not all, order = 1, forceNew = false, sort = o[key .. "Sort"],
-                sortDirection = o[key .. "SortDirection"], showTime = timeOf(o, key) })
+        local all = o.debuffs == "all"
+        if o.debuffs ~= "off" then
+            add(groups, { key = "own", filter = (all and "HARMFUL" or "HARMFUL|PLAYER") .. tail, max = count, size = size,
+                own = not all, order = 1, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
         end
-        if o.own and not all then
+        if o.debuffs == "own" then
             -- room in the row: the first group's icons and these share one line when they fit
-            local width = o.rowWidth > 0 and o.rowWidth or o.perRow * (gsize + o.spacing)
-            local perLine = floor((width + 2) / (gsize + 2))
+            local width = o.rowWidth > 0 and o.rowWidth or o.perRow * (size + o.spacing)
+            local perLine = floor((width + 2) / (size + 2))
             add(groups, { key = "ownx", filter = "HARMFUL|INCLUDE_NAME_PLATE_ONLY|!PLAYER" .. tail,
                 candidate = { nameplateShowPersonal = true }, max = max(1, min(NP.AURA_LIMITS.fallback, perLine - count)),
-                size = gsize, order = 1.5, forceNew = false, sort = o.ownSort, sortDirection = o.ownSortDirection,
-                showTime = timeOf(o, "own") })
+                size = size, order = 1.5, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
         end
         local newRow = true -- the first buff group starts the upper row
         if o.purge then
-            anyTime = anyTime or o.purgeShowTime
-            add(groups, { key = "purge", filter = "HELPFUL|RAID_PLAYER_DISPELLABLE", max = min(o.purgeMax, cap),
-                size = groupSize(o, "purge"), border = "helpful", order = 2, forceNew = newRow, sort = o.purgeSort,
-                sortDirection = o.purgeSortDirection, showTime = timeOf(o, "purge") })
+            add(groups, { key = "purge", filter = "HELPFUL|RAID_PLAYER_DISPELLABLE", max = count, size = size,
+                border = "helpful", order = 2, forceNew = newRow, sort = sort, sortDirection = direction, showTime = time })
             newRow = false
         end
         if o.steal then
-            anyTime = anyTime or o.stealShowTime
             add(groups, { key = "steal", filter = "HELPFUL|!RAID_PLAYER_DISPELLABLE" .. (o.important and "|!IMPORTANT" or ""),
-                candidate = { isStealable = true }, max = min(o.stealMax, cap), size = groupSize(o, "steal"),
-                border = "steal", order = 3, forceNew = newRow, sort = o.stealSort,
-                sortDirection = o.stealSortDirection, showTime = timeOf(o, "steal") })
+                candidate = { isStealable = true }, max = count, size = size, border = "steal", order = 3,
+                forceNew = newRow, sort = sort, sortDirection = direction, showTime = time })
             newRow = false
         end
         if o.important then
-            anyTime = anyTime or o.importantShowTime
             add(groups, { key = "important", filter = "HELPFUL|IMPORTANT" .. (o.purge and "|!RAID_PLAYER_DISPELLABLE" or ""),
-                max = min(o.importantMax, cap), size = groupSize(o, "important"), order = 4, forceNew = newRow,
-                sort = o.importantSort, sortDirection = o.importantSortDirection, showTime = timeOf(o, "important") })
+                max = count, size = size, order = 4, forceNew = newRow, sort = sort, sortDirection = direction, showTime = time })
         end
         if crowd then
             add(groups, { key = "cc", slot = true, filter = "HARMFUL|CROWD_CONTROL", size = P.ccSize, showTime = true,
                 place = NP.CrowdPlace(P) })
         end
     elseif o.dispel then
-        anyTime = o.dispelShowTime
-        add(groups, { key = "dispel", filter = "HARMFUL|RAID_PLAYER_DISPELLABLE", max = min(o.dispelMax, cap),
-            size = groupSize(o, "dispel"), border = "harmful", order = 1, forceNew = false, sort = o.dispelSort,
-            sortDirection = o.dispelSortDirection, showTime = timeOf(o, "dispel") })
+        add(groups, { key = "dispel", filter = "HARMFUL|RAID_PLAYER_DISPELLABLE", max = count, size = size,
+            border = "harmful", order = 1, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
     end
+    -- the time is drawn when a group shows (the crowd control icon alone does not count)
+    local anyTime = o.showTime and #groups > (P.hostile and P.ccInst and 1 or 0)
     local lists
     if #o.allow > 0 or #o.block > 0 or #o.highlight > 0 then
         lists = { allow = o.allow, block = o.block, highlight = o.highlight }
     end
     return { groups = groups, size = size, spacing = o.spacing, perRow = o.perRow, rowWidth = o.rowWidth > 0 and o.rowWidth or nil,
-        growth = o.growth, kind = "group", showTime = detail >= 3 and anyTime == true, showStacks = o.showStacks,
+        growth = o.growth, kind = "group", showTime = detail >= 3 and anyTime, showStacks = o.showStacks,
         dispelBorder = false, tooltips = false, cancelable = false, lists = lists }
 end
 
@@ -215,7 +205,7 @@ end
 -- needs the display.
 function NP.AurasCanShow(P, o, plan)
     if P.hostile then
-        return o.own or o.all or o.purge or o.steal or o.important or crowdInstance(plan) ~= nil
+        return o.debuffs ~= "off" or o.purge or o.steal or o.important or crowdInstance(plan) ~= nil
     end
     return o.dispel == true
 end
@@ -227,6 +217,7 @@ Widgets.Register("auras", {
     defaults = { width = 120, height = 0, priority = 20, placement = { mode = "zone", zone = "above", gap = 0 },
         bounds = { stack = "y", visual = "y" } },
     schema = schema,
+    retired = RETIRED,
     capabilities = { "secretSafe" },
     events = { "UNIT_AURA" },
     -- the display follows the options of the instance; nil when it cannot be created

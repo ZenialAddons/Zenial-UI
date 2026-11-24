@@ -120,43 +120,31 @@ for key, title in pairs(HIGHLIGHTS) do
     end
 end
 
--- The aura rows: the settings of the generic display, and six groups with the same five settings each.
-local AURA_GROUPS = {
-    own = p("Eigene Schwächungen", "Your debuffs"),
-    all = p("Alle Schwächungen", "All debuffs"),
+-- The aura rows: one look for every group that shows.
+OPTIONS.auras = {
+    debuffs = p("Schwächungen", "Debuffs"),
+    important = p("Wichtige Stärkungen", "Important buffs"),
     purge = p("Auflösbare Stärkungen", "Purgeable buffs"),
     steal = p("Stehlbare Stärkungen", "Stealable buffs"),
-    important = p("Wichtige Stärkungen", "Important buffs"),
-    dispel = p("Entfernbare Schwächungen", "Removable debuffs"),
-}
-local AURA_PARTS = {
-    Max = p("Höchstzahl", "Maximum"),
-    Size = p("Symbolgröße", "Icon size"),
-    Sort = p("Sortierung", "Sort order"),
-    SortDirection = p("Sortierrichtung", "Sort direction"),
-    ShowTime = p("Restzeit", "Time left"),
-}
-OPTIONS.auras = {
+    dispel = p("Bei Verbündeten: Entfernbare Schwächungen", "On friendly units: Removable debuffs"),
     size = ICON_SIZE,
+    max = p("Höchstzahl (je Gruppe)", "Maximum (per group)"),
+    showTime = p("Restzeit", "Time left"),
+    showStacks = p("Stapelzahl", "Stack count"),
+    sort = p("Sortierung", "Sort order"),
     spacing = p("Abstand der Symbole", "Icon spacing"),
     perRow = p("Symbole pro Reihe", "Icons per row"),
     rowWidth = p("Breite der Reihe", "Row width"),
     growth = p("Richtung", "Direction"),
-    showStacks = p("Stapelzahl anzeigen", "Show stack counts"),
     allow = p("Immer anzeigen", "Always show"),
     block = p("Nie anzeigen", "Never show"),
     highlight = p("Hervorheben", "Highlight"),
 }
-for key, group in pairs(AURA_GROUPS) do
-    OPTIONS.auras[key] = group
-    for suffix, part in pairs(AURA_PARTS) do
-        OPTIONS.auras[key .. suffix] = p(group[1] .. ": " .. part[1], group[2] .. ": " .. part[2])
-    end
-end
 
 local HIDDEN = {
     name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
     level = { right = true }, -- only read by the old name row
+    auras = { rowWidth = true }, -- the templates fit the rows to the bar
 }
 
 local function optionsOf(kind)
@@ -184,35 +172,17 @@ function Words.Hidden(kind, key)
     return HIDDEN[kind] ~= nil and HIDDEN[kind][key] == true
 end
 
--- The order of the settings of a kind where the alphabet of the labels would scatter them: the general settings first, then each
--- group of aura rows with its switch, its number, its size, its time, its sort order.
-local AURA_ORDER = { "size", "spacing", "perRow", "rowWidth", "growth", "showStacks" }
-for _, group in ipairs({ "own", "all", "purge", "steal", "important", "dispel" }) do
-    for _, suffix in ipairs({ "", "Max", "Size", "ShowTime", "Sort", "SortDirection" }) do
-        AURA_ORDER[#AURA_ORDER + 1] = group .. suffix
-    end
-end
-
--- The settings of a kind in the order the settings area shows them, nil for the alphabetical order of the labels.
-function Words.Order(kind)
-    if kind == "auras" then
-        local out = {}
-        for i = 1, #AURA_ORDER do
-            out[i] = AURA_ORDER[i]
-        end
-        return out
-    end
-    return nil
-end
-
 -- The sections of the settings area of the bars: a title, the switch that shows the rest (nil: always shown) and the keys under it.
---   NP.DesignWords.Sections(kind) -> { { key, title, switch, keys }, ... } for health and castbar, nil for any other kind
+--   NP.DesignWords.Sections(kind) -> { { key, title, switch, keys }, ... } for health, castbar and auras, nil for any other kind
 local SECTION_TITLES = {
     text = p("Lebenstext", "Health text"),
     rank = p("Rangrahmen", "Rank border"),
     absorb = p("Absorption", "Absorb"),
     range = p("Reichweite", "Range"),
     uninterruptible = p("Nicht unterbrechbar", "Not interruptible"),
+    show = p("Anzeigen", "Show"),
+    look = p("Aussehen", "Look"),
+    arrange = p("Anordnung", "Arrangement"),
 }
 local function highlightKeys(key)
     return { key .. "Style", key .. "Color", key .. "Thickness" }
@@ -233,6 +203,11 @@ local SECTIONS = {
     },
     castbar = {
         { key = "uninterruptible", keys = { "shield", "shieldBar" } },
+    },
+    auras = {
+        { key = "show", keys = { "debuffs", "important", "purge", "steal", "dispel" } },
+        { key = "look", keys = { "size", "max", "showTime", "showStacks", "sort" } },
+        { key = "arrange", keys = { "perRow", "growth", "spacing" } },
     },
 }
 
@@ -255,16 +230,6 @@ end
 
 -- Values ------------------------------------------------------------------------------------------------------------------------
 
-local SORTS = {
-    Default = p("Standard", "Default"),
-    Expiration = p("Nach Restzeit", "By time left"),
-    ExpirationOnly = p("Nur nach Restzeit", "Only by time left"),
-    Name = p("Nach Name", "By name"),
-    NameOnly = p("Nur nach Name", "Only by name"),
-    BigDefensive = p("Große Schutzzauber zuerst", "Big defensives first"),
-    Unsorted = p("Unsortiert", "Unsorted"),
-}
-local SORT_DIRECTION = { Normal = p("Normal", "Normal"), Reverse = p("Umgekehrt", "Reversed") }
 local JUSTIFY = { LEFT = p("Links", "Left"), CENTER = p("Mitte", "Centre"), RIGHT = p("Rechts", "Right") }
 
 -- by "kind.key", else by the key alone
@@ -295,6 +260,13 @@ local VALUES = {
     ["castbar.icon"] = { left = p("Links", "Left"), right = p("Rechts", "Right"), off = p("Aus", "Off") },
     ["castbar.shield"] = { icon = p("Zaubersymbol", "Spell icon"), left = p("Links", "Left"), right = p("Rechts", "Right") },
     ["castbar.shieldBar"] = { gray = p("Ausgrauen", "Grey out"), hatch = p("Schraffieren", "Hatch"), none = p("Nichts", "Nothing") },
+    ["auras.debuffs"] = { off = p("Aus", "Off"), own = p("Nur eigene", "Only yours"), all = p("Alle", "All") },
+    ["auras.sort"] = {
+        default = p("Standard", "Default"),
+        timeShort = p("Nach Restzeit, kürzeste zuerst", "By time left, shortest first"),
+        timeLong = p("Nach Restzeit, längste zuerst", "By time left, longest first"),
+        name = p("Nach Name", "By name"),
+    },
     ["auras.growth"] = {
         RIGHT_DOWN = p("Nach rechts und unten", "Right and down"),
         LEFT_DOWN = p("Nach links und unten", "Left and down"),
@@ -320,13 +292,6 @@ function Words.Value(kind, key, value)
         return nil
     end
     local set = VALUES[kind .. "." .. key] or VALUES[key]
-    if not set and kind == "auras" then
-        if key:find("SortDirection$") then
-            set = SORT_DIRECTION
-        elseif key:find("Sort$") then
-            set = SORTS
-        end
-    end
     return say(set and set[value] or nil)
 end
 

@@ -142,7 +142,7 @@ local function castBar(s, height, options)
     zoned(s, "castbar", "castbar", s.w, height + (o.target and 12 or 0), "below", 3, "start", 0, o)
 end
 
--- The aura rows above the bar. `groups` = the switches of the groups and their numbers; the rows fit the width of the bar.
+-- The aura rows above the bar. `groups` = the switches of the groups and the number; the rows fit the width of the bar.
 local function auraRows(s, size, groups)
     local o = { size = size, perRow = floor(s.w / (size + 2)), rowWidth = s.w }
     for key, value in pairs(groups) do
@@ -199,7 +199,7 @@ BUILD.compact = function(s)
     nameRow(s, "tiny", "default")
     outline(s, "targetHighlight")
     castBar(s, 8, { target = true })
-    auraRows(s, 14, { ownMax = 3 })
+    auraRows(s, 14, { max = 3 })
     crowd(s)
     raidMark(s, 14)
 end
@@ -279,7 +279,7 @@ BUILD.raid = function(s)
     healthText(s, "both")
     effect(s, "effectTarget")
     castBar(s, 12)
-    auraRows(s, 20, { purge = false, steal = false, important = false, ownMax = 5 })
+    auraRows(s, 20, { purge = false, steal = false, important = false, max = 5 })
     raidMark(s, 24)
 end
 
@@ -287,7 +287,7 @@ BUILD.questing = function(s)
     bar(s)
     nameRow(s, "tiny", "default")
     questMark(s)
-    auraRows(s, 14, { purge = false, steal = false, important = false, ownMax = 3 })
+    auraRows(s, 14, { purge = false, steal = false, important = false, max = 3 })
 end
 
 BUILD.highcontrast = function(s)

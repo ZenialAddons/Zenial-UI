@@ -91,7 +91,7 @@ end
 
 -- Settings ---------------------------------------------------------------------------------------------------------------------
 
--- The order of the settings of a kind: the label (alphabetical) unless the words give an order.
+-- The order of the settings of a kind: the label (alphabetical); sections give their own order.
 local function orderedKeys(kind)
     local spec = NP.Widgets.Get(kind)
     local keys = {}
@@ -100,28 +100,13 @@ local function orderedKeys(kind)
             keys[#keys + 1] = key
         end
     end
-    local order = Words.Order and Words.Order(kind)
-    if order then
-        local rank = {}
-        for i, key in ipairs(order) do
-            rank[key] = i
+    table.sort(keys, function(a, b)
+        local la, lb = Words.Option(kind, a), Words.Option(kind, b)
+        if la ~= lb then
+            return la < lb
         end
-        table.sort(keys, function(a, b)
-            local ra, rb = rank[a] or 1000, rank[b] or 1000
-            if ra ~= rb then
-                return ra < rb
-            end
-            return a < b
-        end)
-    else
-        table.sort(keys, function(a, b)
-            local la, lb = Words.Option(kind, a), Words.Option(kind, b)
-            if la ~= lb then
-                return la < lb
-            end
-            return a < b
-        end)
-    end
+        return a < b
+    end)
     return keys
 end
 

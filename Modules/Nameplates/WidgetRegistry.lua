@@ -13,6 +13,7 @@ local sort = table.sort
 --   NP.Widgets.Kinds()                        sorted array of the kind names
 --   NP.Widgets.Normalize(kind, options)       a copy with only schema keys and valid values (the rest gets the default)
 --   NP.Widgets.CheckOptions(kind, options)    ok, errors: unknown keys and bad values, nothing is changed
+-- `spec.retired` = array of option names an older version stored: CheckOptions and Normalize skip them (no error, no copy).
 -- Lifecycle of a kind (all optional): Acquire, Measure, Apply, Park, Release while a plate is styled; Bind(P, handle, inst) when
 -- the plate got its unit, Unbind(P, handle, inst) when it lets go of it, Update(P, handle, inst, event) for the events the kind
 -- lists (`events`: unit events, `globalEvents`: client events without a unit, `messages`: ZUI_ messages; event == nil is a full
@@ -158,6 +159,9 @@ function Widgets.Register(kind, spec)
             error("widget " .. kind .. ": " .. field .. " must be a function", 2)
         end
     end
+    if spec.retired ~= nil and type(spec.retired) ~= "table" then
+        error("widget " .. kind .. ": retired must be a table", 2)
+    end
     for key, def in pairs(spec.schema or {}) do
         if type(def) ~= "table" or not OPTION_TYPES[def.type] then
             error("widget " .. kind .. ": option " .. tostring(key) .. " has no valid type", 2)
@@ -202,7 +206,7 @@ function Widgets.Normalize(kind, options)
     end
     local given = type(options) == "table" and options or {}
     for key, def in pairs(spec.schema or {}) do
-        local value = given[key]
+        local value = given[key] -- (a retired key is no schema key: it is not copied)
         if value ~= nil and valid(def, value) then
             out[key] = copy(value, def)
         elseif def.type == "list" then
@@ -229,9 +233,15 @@ function Widgets.CheckOptions(kind, options)
         return false, errors
     end
     local schema = spec.schema or {}
+    local retired = {}
+    for _, key in ipairs(spec.retired or {}) do
+        retired[key] = true
+    end
     for _, key in ipairs(sortedKeys(options)) do
         local def = schema[key]
-        if def == nil then
+        if def == nil and retired[key] then
+            -- a key an older version stored: ignored, never an error
+        elseif def == nil then
             errors[#errors + 1] = { code = "unknown", field = key }
         elseif not valid(def, options[key]) then
             errors[#errors + 1] = { code = "value", field = key }
