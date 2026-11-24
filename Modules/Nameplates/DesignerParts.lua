@@ -164,7 +164,7 @@ local function buildMenu()
     frame:EnableMouse(true)
     frame:EnableKeyboard(true)
     frame:Hide()
-    D.panel(frame, { surface = "raised" })
+    D.panel(frame, { surface = "raised" }):SetBackgroundAlpha(1) -- opaque: the list under the menu must not show through
     frame:SetScript("OnHide", function()
         catcher:Hide()
     end)

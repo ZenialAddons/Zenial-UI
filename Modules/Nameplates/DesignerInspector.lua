@@ -9,17 +9,18 @@ local Words = NP.DesignWords
 local type, ipairs, pairs = type, ipairs, pairs
 local floor = math.floor
 
--- The settings of the selected part, below the canvas: the kind's name as a heading, then the rows in this order: Place, Width and
--- Height where the kind has a size of its own, then the settings of the kind from its schema (a switch for a yes / no, a slider
--- for a number, a list for a choice of words, a colour). Every change is ONE draft operation through Designer.Apply, so it is one
--- write and one step to undo. The rows are the rows of the other settings pages (NP.FieldRow) and take their place in the page's
--- flow; they are built when the selected part (or what decides its rows) changes, a change of a value only paints the values again.
---   Designer.FillInspector(flow, parent)    called by the page every time it lays itself out
+-- The settings of the selected part, in the right column of the card under the canvas: the kind's name as a heading, then the rows in
+-- this order: Place, Width and Height where the kind has a size of its own, then the settings of the kind from its schema (a switch
+-- for a yes / no, a slider for a number, a list for a choice of words, a colour). Every change is ONE draft operation through
+-- Designer.Apply, so it is one write and one step to undo. The rows are the rows of the other settings pages (NP.FieldRow); they are
+-- built when the selected part (or what decides its rows) changes, a change of a value only paints the values again.
+--   Designer.FillInspector(container, body, x, y, w) -> height   called by the page every time it lays itself out: the container
+--                                            is anchored at (x, -y) of the card's body, w wide, and the rows stand in it
+--   Designer.InspectorFailed(container)      the call failed: the area shows nothing for this part
 --   Designer.InspectorUI                    the handles of the area (tests): { rows = { { key, kind, row, control } ... },
 --                                            Get(key), header, note, problem, drag }
--- A slider drag only shows the value on the canvas while the mouse is down; the write (one, with the last value) comes when the
--- slider lets go. A colour is written with every change of the picker, as the colours of the other pages are; the one coalescing key
--- of a control makes all of them one step to undo.
+-- A slider drag and a colour picker only show the value on the canvas while they run; the write (one, with the last value) comes when
+-- the slider lets go or the picker is confirmed. A cancelled picker writes nothing.
 
 local SIZE_MAX = 400
 local COLOR_TOKEN = { -- the palette token an effect uses while no colour is stored (Widgets/Effects.lua)
@@ -50,8 +51,10 @@ local function stateOf(parent)
     st.notes = Kit.Pool(function()
         return Kit.Note(parent)
     end)
-    st.header = Kit.Header(parent)
-    st.header.frame:Hide()
+    local heading = Kit.Text(parent, "strong", "label", "text")
+    heading:SetWordWrap(false)
+    heading:Hide()
+    st.header = { frame = heading }
     st.list = {}
     st.ui = { rows = st.list, header = st.header }
     function st.ui.Get(key)
@@ -128,7 +131,7 @@ local function layoutOf(draft, id, inst)
     local kind = inst.kind
     local group = groupOf(draft, id)
     local lay = { keys = orderedKeys(kind) }
-    lay.place = kind ~= "health" and kind ~= "dotForecast" and group ~= "bar"
+    lay.place = kind ~= "health" and kind ~= "dotForecast" and group ~= "bar" and draft:Plan() ~= nil
     if kind == "health" then
         lay.size = "base"
     elseif Draft.CONTENT_KINDS[kind] or kind == "dotForecast" or group == "bar" then
@@ -137,6 +140,9 @@ local function layoutOf(draft, id, inst)
         lay.size = "width"
     else
         lay.size = "both"
+    end
+    if draft:Plan() == nil then
+        lay.size = nil -- a design that does not compile has no sizes to show
     end
     return lay
 end
@@ -214,10 +220,23 @@ local function watch(st)
     end)
 end
 
--- A control reports a value: while a slider is dragged it only shows on the canvas, else it is written.
+-- A colour picker was cancelled: the draft goes back to where the picker began, nothing is written.
+local function abort(st, control)
+    local drag = st.drag
+    if not drag or drag.control ~= control then
+        return
+    end
+    st.drag, st.ui.drag = nil, nil
+    if Designer.Draft() == drag.draft then
+        drag.draft:Restore(drag.token)
+    end
+    Designer.Refresh()
+end
+
+-- A control reports a value: while a slider is dragged or a colour picker is open it only shows on the canvas, else it is written.
 local function change(st, entry, op, value, key)
     local control = entry.row.control
-    if control and control.dragging == true then
+    if control and (control.dragging == true or control.picking == true) then
         local draft = Designer.Draft()
         if not draft then
             return
@@ -237,7 +256,9 @@ local function change(st, entry, op, value, key)
         Designer.Apply(function(d)
             return op(d, value, key)
         end, { preview = true })
-        watch(st)
+        if control.dragging == true then
+            watch(st)
+        end
         return
     end
     if st.drag then
@@ -266,6 +287,14 @@ local function addRow(st, key, kind, def)
     local row = st.rows:Next()
     def.disabled = locked
     row:Set(kind, def)
+    -- the column beside the list is narrow: a long label wraps to a second line instead of running into the control
+    local label = row.control.label
+    if label then
+        label:SetWordWrap(true)
+        if label.SetMaxLines then
+            label:SetMaxLines(2)
+        end
+    end
     local entry = { key = key, kind = kind, row = row, control = row.control }
     st.list[#st.list + 1] = entry
     return entry
@@ -292,8 +321,14 @@ local function buildPlace(st, id)
                 if zone == "free" then
                     return draft:ToFixed(id, key)
                 end
-                local now = groupOf(draft, id)
-                return draft:ToZone(id, zone, IN_ZONE[now] and nil or "center", key)
+                -- a part that already stands in a row keeps its alignment there; a free part is centred in its new row
+                local align
+                if IN_ZONE[groupOf(draft, id)] then
+                    align = nil
+                else
+                    align = "center"
+                end
+                return draft:ToZone(id, zone, align, key)
             end, value) -- a choice is a step of its own: no coalescing key
         end,
     })
@@ -370,7 +405,14 @@ local function buildOption(st, id, kind, key)
         local inst = draft and instOf(draft, id)
         local stored = inst and inst.options and inst.options[key]
         local alpha = (type(stored) == "table" and stored[4] ~= nil) or (type(def.default) == "table" and def.default[4] ~= nil)
-        entry = addRow(st, key, "color", { label = label, alpha = alpha == true, get = get, set = write(true) })
+        entry = addRow(st, key, "color", { label = label, alpha = alpha == true, get = get, set = write(true),
+            pickerDone = function(confirmed)
+                if confirmed then
+                    finish(st)
+                else
+                    abort(st, entry.row.control)
+                end
+            end })
     end
     if entry then
         entry.option = true
@@ -379,11 +421,15 @@ end
 
 -- Notes ----------------------------------------------------------------------------------------------------------------------------
 
-local function note(st, flow, text, color)
+-- A line of text at the container's y; returns its height.
+local function note(st, text, color, y, w)
     local n = st.notes:Next()
-    local height = n:Set(text, color, flow.inner)
-    flow:Row(n.frame, height + 4)
-    return n
+    local height = n:Set(text, color, w)
+    n.frame:ClearAllPoints()
+    n.frame:SetPoint("TOPLEFT", st.parent, "TOPLEFT", 0, -y)
+    n.frame:SetPoint("TOPRIGHT", st.parent, "TOPRIGHT", 0, -y)
+    n.frame.zuiY = y
+    return n, height + 4
 end
 
 local function clear(st)
@@ -397,19 +443,44 @@ end
 
 -- The page's call ------------------------------------------------------------------------------------------------------------------
 
-function Designer.FillInspector(flow, parent)
-    local st = stateOf(parent)
+-- The area could not be built for the selected part: it shows nothing until another part is selected.
+function Designer.InspectorFailed(container)
+    local st = stateOf(container)
+    local id, draft = Designer.Selected(), Designer.Draft()
+    local inst = draft and id and instOf(draft, id)
+    st.failedFor = inst and (id .. "|" .. tostring(inst.kind)) or false
+    st.notes:Reset()
+    st.ui.note, st.ui.problem = nil, nil
+    clear(st)
+    container:SetHeight(0)
+end
+
+function Designer.FillInspector(container, body, x, y, w)
+    local st = stateOf(container)
+    container:ClearAllPoints()
+    container:SetPoint("TOPLEFT", body, "TOPLEFT", x, -y)
+    container:SetWidth(w)
     st.notes:Reset()
     st.ui.note, st.ui.problem = nil, nil
     local draft, id = Designer.Draft(), Designer.Selected()
     local inst = draft and id and instOf(draft, id)
+    local height = 0
     if not inst then
         clear(st)
+        st.failedFor = nil
         if draft then
-            st.ui.note = note(st, flow, L("Klicke einen Baustein an, um ihn einzustellen.", "Click a part to adjust it."), "muted")
+            local n, h = note(st, L("Klicke einen Baustein an, um ihn einzustellen.", "Click a part to adjust it."), "muted", 0, w)
+            st.ui.note, height = n, h
         end
-        return
+        container:SetHeight(height)
+        return height
     end
+    if st.failedFor == id .. "|" .. tostring(inst.kind) then
+        clear(st)
+        container:SetHeight(0)
+        return 0
+    end
+    st.failedFor = nil
     local lay = layoutOf(draft, id, inst)
     local sig = signature(id, inst, lay, locked())
     if sig ~= st.sig then
@@ -438,19 +509,31 @@ function Designer.FillInspector(flow, parent)
             entry.control:Refresh()
         end
     end
-    st.header.frame:Show()
-    st.header:Set(Words.Kind(inst.kind) or "")
-    flow:Row(st.header.frame, 38)
+    local heading = st.header.frame
+    heading:Show()
+    heading:SetText(Words.Kind(inst.kind) or "")
+    heading:ClearAllPoints()
+    heading:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
+    heading:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
+    heading:SetHeight(24)
+    height = 28
     for _, entry in ipairs(st.list) do
-        flow:Row(entry.row.frame, entry.row.frame.zuiFlat)
+        local frame = entry.row.frame
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -height)
+        frame:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, -height)
+        frame:SetHeight(frame.zuiFlat)
+        frame.zuiY = height
+        height = height + frame.zuiFlat
     end
     local problem = st.problem
     if problem and problem.part == id and problem.draft == draft and problem.design == draft.design then
-        st.ui.problem = note(st, flow, sayProblem(problem.key) or "", "danger")
+        local n, h = note(st, sayProblem(problem.key) or "", "danger", height + 4, w)
+        st.ui.problem = n
+        height = height + 4 + h
     else
         st.problem = nil
     end
-    -- the card of the settings ends here: what follows on the page (the exchange section) is not a setting of the part
-    flow:CloseCard()
-    flow:Gap(10)
+    container:SetHeight(height)
+    return height
 end

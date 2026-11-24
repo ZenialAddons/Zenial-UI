@@ -330,6 +330,32 @@ local function onPicker(c, token)
     end)
 end
 
+-- A definition with `pickerDone(confirmed)` is told how the picker ended: true when it was closed with its changes kept (found by
+-- looking at the picker every frame; the changes were written before that), false when it was cancelled (the previous value is NOT
+-- written again then: the owner of the definition puts it back itself). While the picker is open the control has `picking` set.
+local function watchPicker(c, token)
+    E.NextFrame(tostring(c.key) .. ":picker", function()
+        if c.pickerToken ~= token or not c.picking or not c.def then
+            return
+        end
+        local picker = _G.ColorPickerFrame
+        if not (picker and picker.IsShown) then
+            c.picking = false -- a picker that cannot tell is not watched
+            return
+        end
+        if picker:IsShown() then
+            watchPicker(c, token)
+            return
+        end
+        flushColor(c)
+        c.picking = false
+        local def = c.def
+        if def and def.pickerDone then
+            def.pickerDone(true)
+        end
+    end)
+end
+
 local function openPicker(c)
     local def = c.def
     if not def or c.disabled then
@@ -353,6 +379,11 @@ local function openPicker(c)
                 return
             end
             c.pendingColor = nil
+            if c.def and c.def.pickerDone then
+                c.picking = false
+                c.def.pickerDone(false)
+                return
+            end
             if previous and c.def then
                 c:Commit(previous)
             end
@@ -366,6 +397,10 @@ local function openPicker(c)
         done = true
     end)
     c.pickerOpening = false
+    if done and def.pickerDone then
+        c.picking = true
+        watchPicker(c, token)
+    end
     if not done then
         c.pickerToken = nil
         ns.Print(L("Der Farbwähler ist nicht verfügbar.", "The colour picker is not available."))
@@ -426,5 +461,12 @@ Controls.Class("color", {
     end,
     cancel = function(c)
         c.pickerToken, c.pendingColor = nil, nil
+        if c.picking then
+            c.picking = false
+            local def = c.def
+            if def and def.pickerDone then
+                def.pickerDone(false)
+            end
+        end
     end,
 })

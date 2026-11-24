@@ -176,6 +176,7 @@ function Designer.Selected()
 end
 
 function Designer.Select(id)
+    Designer.CloseAddMenu()
     selectQuiet(id)
     Designer.Refresh()
     notify()
@@ -426,7 +427,7 @@ local function build(content)
     local canvas = Designer.Canvas.Build(body)
     local inspector = CreateFrame("Frame", nil, child)
     Designer.Inspector = inspector
-    Designer.inspectorHeight = Designer.inspectorHeight or 0
+    Designer.INSPECTOR_MIN_W = 430
     local anchors = {}
     local ex
 
@@ -666,12 +667,19 @@ local function build(content)
             n.frame:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -y)
             y = y + height + 4
         end
-        flow:Row(body, math.max(listH, y))
+        -- the settings of the selected part (DesignerInspector.lua): the right column under the canvas and its notes; a column too
+        -- narrow for a row (label and control) puts them under the list and the canvas, over the width of the card
+        local ix, iy, iw = Designer.LIST_W + 12, y, colW
+        if colW < Designer.INSPECTOR_MIN_W then
+            ix, iy, iw = 0, math.max(listH, y) + 10, flow.inner
+        end
+        local used = C.guard("plates.designer.inspector", Designer.FillInspector, inspector, body, ix, iy, iw)
+        if used == nil then
+            Designer.InspectorFailed(inspector)
+            used = 0
+        end
+        flow:Row(body, math.max(listH, iy + used))
         flow:Gap(10)
-
-        -- the settings area of the selected part (DesignerInspector.lua): its rows take their place in the flow
-        flow:Row(inspector, Designer.inspectorHeight or 0)
-        Designer.FillInspector(flow, inspector)
 
         -- exchange
         ex.Layout(flow, book, newer)
@@ -696,6 +704,7 @@ local function build(content)
             end
         end)
         self:Listen({ "ZUI_PROFILE_CHANGED" }, function()
+            Designer.CloseAddMenu()
             selectQuiet(standard())
             self:Refresh()
         end)
