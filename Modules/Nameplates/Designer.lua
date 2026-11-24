@@ -669,8 +669,9 @@ local function build(content)
         flow:Row(body, math.max(listH, y))
         flow:Gap(10)
 
-        -- the settings area of the selected part (Task 8 fills it)
+        -- the settings area of the selected part (DesignerInspector.lua): its rows take their place in the flow
         flow:Row(inspector, Designer.inspectorHeight or 0)
+        Designer.FillInspector(flow, inspector)
 
         -- exchange
         ex.Layout(flow, book, newer)
@@ -704,6 +705,7 @@ local function build(content)
     end
     p.onHide = function()
         S.message = nil
+        Designer.CloseAddMenu()
         ex.Forget()
     end
 

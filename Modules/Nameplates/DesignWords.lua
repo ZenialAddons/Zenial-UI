@@ -12,6 +12,7 @@ local type, ipairs, pairs = type, ipairs, pairs
 --   NP.DesignWords.Option(kind, key)       the label of a setting, nil for a key the kind does not have
 --   NP.DesignWords.Value(kind, key, value) the label of one value of a setting with a fixed list of values, nil otherwise
 --   NP.DesignWords.Hidden(kind, key)       true for the settings the legacy design sets for itself (nothing a player would choose)
+--   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras highlights forecast), GroupName(key), Groups()
 --   NP.DesignWords.Problem(key)            the sentence for a problem key of NP.Draft
 --   NP.DesignWords.Field(name)             a field of every part (width, height, x, y, gap, offset, align, priority, enabled, visible,
 --                                          placement, zone, relativeTo, point, relativePoint, name, start, plate)
@@ -163,6 +164,27 @@ function Words.Hidden(kind, key)
     return HIDDEN[kind] ~= nil and HIDDEN[kind][key] == true
 end
 
+-- The order of the settings of a kind where the alphabet of the labels would scatter them: the general settings first, then each
+-- group of aura rows with its switch, its number, its size, its time, its sort order.
+local AURA_ORDER = { "size", "spacing", "perRow", "rowWidth", "growth", "showStacks" }
+for _, group in ipairs({ "own", "all", "purge", "steal", "important", "dispel" }) do
+    for _, suffix in ipairs({ "", "Max", "Size", "ShowTime", "Sort", "SortDirection" }) do
+        AURA_ORDER[#AURA_ORDER + 1] = group .. suffix
+    end
+end
+
+-- The settings of a kind in the order the settings area shows them, nil for the alphabetical order of the labels.
+function Words.Order(kind)
+    if kind == "auras" then
+        local out = {}
+        for i = 1, #AURA_ORDER do
+            out[i] = AURA_ORDER[i]
+        end
+        return out
+    end
+    return nil
+end
+
 -- Values ------------------------------------------------------------------------------------------------------------------------
 
 local SORTS = {
@@ -235,6 +257,53 @@ function Words.Value(kind, key, value)
         end
     end
     return say(set and set[value] or nil)
+end
+
+-- Groups of the kinds (the menu "+ Part") ------------------------------------------------------------------------------------------
+
+local GROUP_KEYS = { "bars", "texts", "icons", "auras", "highlights", "forecast" }
+local GROUP_NAMES = {
+    bars = p("Balken", "Bars"),
+    texts = p("Texte", "Texts"),
+    icons = p("Symbole", "Icons"),
+    auras = p("Auren", "Auras"),
+    highlights = p("Hervorhebungen", "Highlights"),
+    forecast = p("DoT-Vorschau", "DoT forecast"),
+}
+local GROUP_OF = {}
+for key, kinds in pairs({
+    bars = { "health", "castbar", "powerBar", "absorb" },
+    texts = { "name", "level", "healthText", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
+    icons = { "raidMarker", "questMark", "classification", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
+    auras = { "auras", "crowdControl" },
+    highlights = { "targetHighlight", "targetArrows", "hoverHighlight", "rangeFade" },
+    forecast = { "dotForecast" },
+}) do
+    for _, kind in ipairs(kinds) do
+        GROUP_OF[kind] = key
+    end
+end
+
+-- The group of a kind: the key of one of Groups(), nil for a kind that is none of them. Every kind whose name starts with "effect"
+-- is a highlight.
+function Words.Group(kind)
+    if type(kind) ~= "string" then
+        return nil
+    end
+    return GROUP_OF[kind] or (kind:find("^effect") and "highlights") or nil
+end
+
+function Words.GroupName(key)
+    return say(type(key) == "string" and GROUP_NAMES[key] or nil)
+end
+
+-- The group keys in the order of the menu.
+function Words.Groups()
+    local out = {}
+    for i = 1, #GROUP_KEYS do
+        out[i] = GROUP_KEYS[i]
+    end
+    return out
 end
 
 -- Fields, placement words ---------------------------------------------------------------------------------------------------------

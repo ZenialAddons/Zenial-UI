@@ -188,6 +188,7 @@ Modules\Nameplates\Designer.lua
 Modules\Nameplates\DesignerExchange.lua
 Modules\Nameplates\DesignerCanvas.lua
 Modules\Nameplates\DesignerParts.lua
+Modules\Nameplates\DesignerInspector.lua
 Modules\Nameplates\RuleEditor.lua
 Modules\Nameplates\PageBehavior.lua
 Modules\Nameplates\PagePreview.lua
