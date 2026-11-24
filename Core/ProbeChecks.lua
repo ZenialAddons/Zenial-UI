@@ -542,6 +542,14 @@ local function staticQuestHint(r)
     r:put("QT.watched", watched)
     r:put("QT.shown", shown)
     r:put("QT.collapsed", collapsed)
+    -- the order "area first" (TrackerSort.lua): "proximity" (the client's CVar), "reorder" (the watch list), "off"
+    local order = ns.Skins.Sort
+    if type(order) == "table" then
+        local way, cvar, insert = order.State()
+        r:put("QT.sort", way)
+        r:put("QT.cvar", cvar)
+        r:put("QT.insert", insert or "untested")
+    end
 end
 
 function Checks.Static(r)

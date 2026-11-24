@@ -387,6 +387,8 @@ function DB.Validate()
                 dots = type(char.dots) == "table" and char.dots or nil,
                 -- client settings the damage text module overwrote (Modules/DamageText/CVars.lua), put back when it is switched off
                 cvarOriginals = cleanCvarOriginals(char.cvarOriginals),
+                -- the value of trackQuestSorting before the quest tracker's order "area first" set it (Modules/Skins/TrackerSort.lua)
+                questSortOriginal = type(char.questSortOriginal) == "string" and char.questSortOriginal or nil,
             }
         end
     end

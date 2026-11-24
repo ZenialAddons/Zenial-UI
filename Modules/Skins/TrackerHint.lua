@@ -55,8 +55,9 @@ local function loggedQuest(info)
     return type(info) == "table" and info.isHeader ~= true and info.isHidden ~= true and info.isTask ~= true
 end
 
--- Quests of the player's area that are in the quest log and not tracked: count, the API that answered, the map id.
-function Hint.Zone()
+-- The quests of the player's area that are in the quest log (tracked or not): a set of quest ids (nil when it cannot be told), the
+-- API that answered, the map id. Shared with the order "area first" (TrackerSort.lua).
+function Hint.AreaQuests()
     local QL, Map = _G.C_QuestLog, _G.C_Map
     if type(QL) ~= "table" or type(Map) ~= "table" or type(Map.GetBestMapForUnit) ~= "function"
         or type(QL.GetInfo) ~= "function" then
@@ -66,24 +67,22 @@ function Hint.Zone()
     if not plain(mapID) then
         return nil, "none"
     end
-    local count = 0
+    local set = {}
     if type(QL.GetQuestsOnMap) == "function" and type(QL.GetLogIndexForQuestID) == "function" then
         local list = call(QL.GetQuestsOnMap, mapID)
         if type(list) ~= "table" then
             return nil, "GetQuestsOnMap", mapID
         end
-        local seen = {}
         for _, entry in pairs(list) do
             local id = type(entry) == "table" and entry.questID
-            if plain(id) and not seen[id] then
-                seen[id] = true
+            if plain(id) and not set[id] then
                 local index = call(QL.GetLogIndexForQuestID, id)
-                if plain(index) and index > 0 and loggedQuest(call(QL.GetInfo, index)) and not watched(QL, id) then
-                    count = count + 1
+                if plain(index) and index > 0 and loggedQuest(call(QL.GetInfo, index)) then
+                    set[id] = true
                 end
             end
         end
-        return count, "GetQuestsOnMap", mapID
+        return set, "GetQuestsOnMap", mapID
     end
     if type(QL.GetNumQuestLogEntries) == "function" then
         local entries = call(QL.GetNumQuestLogEntries)
@@ -92,13 +91,29 @@ function Hint.Zone()
         end
         for index = 1, entries do
             local info = call(QL.GetInfo, index)
-            if loggedQuest(info) and info.isOnMap == true and plain(info.questID) and not watched(QL, info.questID) then
-                count = count + 1
+            if loggedQuest(info) and info.isOnMap == true and plain(info.questID) then
+                set[info.questID] = true
             end
         end
-        return count, "isOnMap", mapID
+        return set, "isOnMap", mapID
     end
     return nil, "none", mapID
+end
+
+-- Quests of the player's area that are in the quest log and not tracked: count, the API that answered, the map id.
+function Hint.Zone()
+    local set, api, mapID = Hint.AreaQuests()
+    if set == nil then
+        return nil, api, mapID
+    end
+    local QL = _G.C_QuestLog
+    local count = 0
+    for id in pairs(set) do
+        if not watched(QL, id) then
+            count = count + 1
+        end
+    end
+    return count, api, mapID
 end
 
 local function hasBlock(id)

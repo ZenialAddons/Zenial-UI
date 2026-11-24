@@ -662,6 +662,9 @@ local function install()
     if SK.Hint then
         SK.Hint.Install()
     end
+    if SK.Sort then
+        SK.Sort.Install()
+    end
 end
 
 -- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
@@ -678,6 +681,9 @@ function apply()
     if SK.Hint then
         SK.Hint.Request(true)
     end
+    if SK.Sort then
+        SK.Sort.Sync()
+    end
 end
 
 local function restore()
@@ -688,6 +694,9 @@ local function restore()
         trimHit(true)
         if SK.Hint then
             SK.Hint.Restore()
+        end
+        if SK.Sort then
+            SK.Sort.Restore()
         end
         for header in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
