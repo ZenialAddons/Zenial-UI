@@ -108,12 +108,13 @@ local function classMark(s)
     barOptions(s, { rank = true })
 end
 
--- The old outlines around the bar, now highlights of the bar: the target outline (2 px) and the one under the mouse pointer.
-local OUTLINES = { targetHighlight = "target", hoverHighlight = "mouse" }
+-- The old outlines around the bar, now highlights of the bar, with their old widths: the target outline (2 px) and the one under
+-- the mouse pointer (1 px).
+local OUTLINES = { targetHighlight = { "target", 2 }, hoverHighlight = { "mouse", 1 } }
 
 local function outline(s, kind)
-    local key = OUTLINES[kind]
-    barOptions(s, { [key] = true, [key .. "Thickness"] = 2 })
+    local key, thickness = OUTLINES[kind][1], OUTLINES[kind][2]
+    barOptions(s, { [key] = true, [key .. "Thickness"] = thickness })
 end
 
 -- The former effect kinds are highlights of the bar: the switch and the options of the kind under the key of the section; any other

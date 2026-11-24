@@ -211,15 +211,15 @@ function NP.LegacyDesign(view)
 
     -- the bar with its sections: the health text at its old place (the band beside a number inside a narrow bar can be nothing:
     -- the text gives way, it never gets a negative width), the border of elite units, the target outline (2 px on the bar grown by
-    -- one pixel) with the arrows beside the bar (their room counts in the visible box), the outline under the mouse pointer (1 px)
+    -- one pixel) with the arrows beside the bar, the outline under the mouse pointer (1 px)
     local hX, hW, hJustify = (bandR - w) / 2, max(1, bandR), "CENTER"
     if healthPos == "left" then
         hX, hW, hJustify = pad, healthW, "LEFT"
     elseif healthPos == "right" then
         hX, hW, hJustify = -(w - bandR + pad), healthW, "RIGHT"
     end
+    -- (the room of the arrows beside the bar is kept by the layout: NP.Layout.Arrange starts the side zones behind them)
     add({ id = "health", kind = "health", enabled = bar, width = w, height = h, bounds = NONE,
-        reserve = arrowOn and { visual = { l = side0 + arrowsW, r = side0 + arrowsW } } or nil,
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0,
         options = { textFormat = showHealth and format or "none", textJustify = hJustify, textX = hX, textWidth = hW,
             rank = classOn, target = outline or arrowOn, targetThickness = 2, targetOutline = outline,
@@ -313,8 +313,7 @@ function NP.LegacyDesign(view)
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPRIGHT", x = questNear, y = px(2) })
 
     return { id = "legacy", name = "Legacy", revision = 1, schemaVersion = 1,
-        zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = side0 + arrowsW },
-            right = { start = side0 + arrowsW } },
+        zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = side0 }, right = { start = side0 } },
         widgets = widgets }
 end
 
@@ -392,7 +391,8 @@ end
 --   events    the unit events to register: the legacy list, or that list plus the events of the kinds that listen (kinds with an
 --             Update that are on in the plan and not above the detail of the view)
 --   dispatch  event -> array of instances that get Update for it (unit events, global events and messages alike); nil when no kind
---             listens, which is every plan of the legacy design
+--             listens (the legacy design listens only through the sections of its bar: UPDATE_MOUSEOVER_UNIT while its hover outline
+--             is on, which the hover pass owns)
 --   globals / messages   the names the module has to listen to for this plan (nil when none)
 -- Whether a kind is acquired on a plate is only known when the plate is styled: the dispatch asks the plate.
 local function runOf(plan, view)

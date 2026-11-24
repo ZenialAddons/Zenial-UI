@@ -441,6 +441,36 @@ end
 
 -- ------------------------------------------------------------------------------------------------------------------ arrange
 
+-- The target arrows of the bar (the section "target" of `health`, Widgets/Effects.lua): as large as the bar is high plus 4 (10 to 20),
+-- 3 pixels beside it. The pixel unit is the one of the addon (ns.Pixel), read when it is asked.
+local ARROW_GAP = 3
+
+function Layout.ArrowSize(h)
+    local size = h + 4
+    if size < 10 then
+        return 10
+    elseif size > 20 then
+        return 20
+    end
+    return size
+end
+
+local function arrowRoom(h)
+    local Pixel = ns.Pixel
+    return Layout.ArrowSize(h) + (Pixel and Pixel.px(ARROW_GAP) or ARROW_GAP)
+end
+
+-- The room the arrows of the bar take on the left and on the right (0 where none stands).
+local function arrowsOf(base, H)
+    local o = base and base.options
+    local side = o and o.target == true and o.targetArrows
+    if not side or side == "none" then
+        return 0, 0
+    end
+    local room = arrowRoom(H)
+    return (side == "left" or side == "both") and room or 0, (side == "right" or side == "both") and room or 0
+end
+
 function Layout.Arrange(plan, metrics)
     local W, H = metrics.w or 0, metrics.h or 0
     local sizes, off, snap = metrics.sizes or {}, metrics.off or {}, metrics.snap
@@ -459,6 +489,9 @@ function Layout.Arrange(plan, metrics)
             break
         end
     end
+    -- the zones beside the bar start behind its target arrows
+    local arrowL, arrowR = arrowsOf(base, H)
+    cursor.left, cursor.right = cursor.left + arrowL, cursor.right + arrowR
 
     for _, inst in ipairs(plan.widgets) do
         local size = sizes[inst.id]
@@ -536,6 +569,13 @@ function Layout.Arrange(plan, metrics)
     end
     if tail > 0 and boxes.visual then
         boxes.visual.r = max(boxes.visual.r, cursor.right + tail)
+    end
+    -- the arrows (and what the zone start keeps free before them) count in the visible box
+    if arrowL > 0 then
+        boxes.visual.l = max(boxes.visual.l, plan.starts.left + arrowL)
+    end
+    if arrowR > 0 then
+        boxes.visual.r = max(boxes.visual.r, plan.starts.right + arrowR)
     end
     for _, inst in ipairs(plan.widgets) do
         local rect = rects[inst.id]

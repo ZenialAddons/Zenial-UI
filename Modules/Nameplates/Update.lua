@@ -330,7 +330,7 @@ local function isTarget(P)
     return decideTarget(P, true)
 end
 NP.IsTarget = isTarget
--- The effect kinds (Widgets/Effects.lua) ask the same question without raising the counters of the probe (P-38).
+-- The rules of the book (Context.lua) ask the same question without raising the counters of the probe (P-38).
 function NP.IsTargetQuiet(P)
     return decideTarget(P, false)
 end

@@ -249,7 +249,8 @@ end
 
 -- The frame P.hl holds the outline lines and the arrows; its alpha follows "is the target" through NP.UpdateTarget (the plate the client
 -- names for the target, else UnitIsUnit; a secret answer goes to SetAlphaFromBoolean), on the target event the plates always hear.
--- So the section listens to nothing of its own. The arrows stand 3 pixels beside the bar, as large as the bar is high plus 4.
+-- So the section listens to nothing of its own. The arrows stand 3 pixels beside the bar, as large as the bar is high plus 4; the
+-- layout starts the zones on their side behind them and counts them in the visible box (NP.Layout.Arrange).
 local ARROWS = { none = { false, false }, left = { true, false }, right = { false, true }, both = { true, true } }
 
 Register("target", {
@@ -264,7 +265,7 @@ Register("target", {
         local r, g, b, a = colorOf(o.targetColor, "accent")
         draw(hl, P.lines, o.targetStyle, o.targetThickness, r, g, b, a, o.targetOutline)
         local _, h = NP.BaseSize(P)
-        local size = NP.clamp(h + 4, 12, 10, 20)
+        local size = NP.Layout.ArrowSize(h) -- (the layout keeps the room of the arrows free beside the bar)
         local shown = ARROWS[o.targetArrows] or ARROWS.none
         local left, right = P.arrowL, P.arrowR
         left:SetSize(size, size)
