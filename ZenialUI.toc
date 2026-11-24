@@ -23,6 +23,7 @@ Core\Adjust.lua
 Core\Visibility.lua
 Core\Serialize.lua
 Core\ProbeChecks.lua
+Core\ProbeBags.lua
 Core\ProbeContext.lua
 Core\ProbePlates.lua
 Core\ProbeStartup.lua
@@ -283,6 +284,9 @@ Modules\DamageText\Module.lua
 Modules\DamageText\Pages.lua
 Modules\DamageText\PagePreview.lua
 Modules\Bags\Data.lua
+Modules\Bags\Buttons.lua
+Modules\Bags\Window.lua
+Modules\Bags\Module.lua
 
 # Notify: preview and settings page (after the modules)
 Notify\Preview.lua

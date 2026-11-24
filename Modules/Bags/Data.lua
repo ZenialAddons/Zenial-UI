@@ -45,6 +45,10 @@ local POOR = Enum and Enum.ItemQuality and Enum.ItemQuality.Poor or 0
 local BAGINDEX = Enum and Enum.BagIndex or {}
 
 local pending = {}
+-- How often the data of an item was requested in this session: an item that never loads is asked for at most MAX_TRIES
+-- times, so a load result without data cannot start an endless refresh.
+local tries = {}
+Data.MAX_TRIES = 3
 
 local function plain(v)
     if ns.C and ns.C.plain then
@@ -68,15 +72,21 @@ function Data.Pending()
     return out
 end
 
--- The data of an item arrived (ITEM_DATA_LOAD_RESULT): it is no longer pending.
+-- The data of an item arrived (ITEM_DATA_LOAD_RESULT): it is no longer pending. True when it was pending (only then is a
+-- new sort worth it).
 function Data.Loaded(itemID)
+    if itemID == nil or not pending[itemID] then
+        return false
+    end
     pending[itemID] = nil
+    return true
 end
 
 local function request(itemID)
-    if pending[itemID] then
+    if pending[itemID] or (tries[itemID] or 0) >= Data.MAX_TRIES then
         return
     end
+    tries[itemID] = (tries[itemID] or 0) + 1
     pending[itemID] = true
     if C_Item and C_Item.RequestLoadItemDataByID then
         C_Item.RequestLoadItemDataByID(itemID)
@@ -97,9 +107,9 @@ local function nameOf(itemID, info, link)
     return name
 end
 
--- One record of a slot; an empty slot has no itemID.
-local function record(bag, slot)
-    local rec = { bag = bag, slot = slot, loaded = true }
+-- One record of a slot; an empty slot has no itemID. family: the bag family of the container (0 = any item).
+local function record(bag, slot, family)
+    local rec = { bag = bag, slot = slot, loaded = true, family = family }
     local info = C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot) or nil
     if type(info) ~= "table" then
         return rec
@@ -139,7 +149,19 @@ local function record(bag, slot)
     return rec
 end
 
--- The slots of the given containers as a list, bag by bag and slot by slot; empty slots have no itemID.
+-- The bag family of a container: the second return of GetContainerNumFreeSlots (0 = a bag for any item; a reagent bag
+-- or a special bag has its own bits). 0 when the client does not say.
+function Data.Family(bag)
+    if not (C_Container and C_Container.GetContainerNumFreeSlots) then
+        return 0
+    end
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    family = plain(family)
+    return type(family) == "number" and family or 0
+end
+
+-- The slots of the given containers as a list, bag by bag and slot by slot; empty slots have no itemID. Every record carries
+-- the family of its container (later tasks route a dropped item by it).
 function Data.Scan(bagIDs)
     local out = {}
     if not (C_Container and C_Container.GetContainerNumSlots) then
@@ -148,8 +170,9 @@ function Data.Scan(bagIDs)
     for i = 1, #bagIDs do
         local bag = bagIDs[i]
         local n = C_Container.GetContainerNumSlots(bag) or 0
+        local family = n > 0 and Data.Family(bag) or 0
         for slot = 1, n do
-            out[#out + 1] = record(bag, slot)
+            out[#out + 1] = record(bag, slot, family)
         end
     end
     return out

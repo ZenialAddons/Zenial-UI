@@ -563,9 +563,12 @@ function Checks.Static(r)
     r:group("P-16", staticSystem)
     r:group("P-09", staticBar)
     r:group("QT", staticQuestHint)
+    if Checks.Bags then
+        r:group("BG", Checks.Bags)
+    end
 end
 
 -- Shared with ProbeContext.lua.
 Checks.kit = { isSecret = isSecret, tableSecret = tableSecret, sec = sec, errValue = errValue, index = index,
     resolve = resolve, exists = exists, typeName = typeName, pickSec = pickSec, getScratch = getScratch,
-    getCurves = getCurves }
+    getCurves = getCurves, pickVal = pickVal, tryTemplate = tryTemplate }

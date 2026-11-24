@@ -1,0 +1,210 @@
+local ADDON, ns = ...
+
+local C, E, L = ns.C, ns.E, ns.L
+
+-- Modules/Bags: the module "bags". OnEnable (out of combat) builds the bag window with one button per slot of the current
+-- bags, then silences Blizzard's bag windows through ns.Blizz.Silence and hooks Blizzard's own open and close functions
+-- after the fact (hooksecurefunc): the key bindings, the bag bar buttons, vendors, mail and trade keep running through
+-- Blizzard's code, and the ZENIAL window follows from the hook. Blizzard's bag windows are hidden by re-parenting, a shown
+-- one only once Blizzard has closed it (opts.defer); Hide is never called on them.
+-- There is no OnDisable: switching the module off takes a reload (like every module that silences Blizzard frames).
+local Bags = ns.Bags
+local Data, Window = Bags.Data, Bags.Window
+
+local M = ns.Modules.New("bags", {
+    title = L("Taschen", "Bags"),
+    desc = L("Alle Taschen in einem Fenster im ZENIAL-Stil statt Blizzards Taschenfenster.",
+        "All bags in one window in the ZENIAL style instead of Blizzard's bag window."),
+    group = "interface",
+    default = false,
+    conflicts = { "BetterBags", "Baganator", "Bagnon", "AdiBags", "ArkInventory", "Sorted" },
+})
+Bags.Module = M
+
+local win
+local silenced, hooked = false, false
+
+-- Opening and closing -----------------------------------------------------------------------------------------------------
+
+-- Blizzard's functions call each other (ToggleAllBags opens or closes the backpack, OpenAllBags opens it); a post-hook of
+-- the inner call runs before the one of the outer call. Every hook only records what it asks for, the last one (the
+-- outermost call) wins, and one resolution per frame applies it.
+local intent
+local opener -- the frame that opened the window through OpenAllBags(frame); its CloseAllBags(frame) closes it again
+
+local function allowed()
+    local fn = _G.ContainerFrame_AllowedToOpenBags
+    if type(fn) ~= "function" then
+        return true
+    end
+    return C.call(fn) ~= false
+end
+
+local function resolve()
+    local want = intent
+    intent = nil
+    if not (M.active and win) then
+        return
+    end
+    if want == "toggle" then
+        want = win:IsShown() and "close" or "open"
+    end
+    if want == "open" then
+        if allowed() then
+            win:Open()
+        end
+    elseif want == "close" then
+        win:Close()
+    end
+    ns.Blizz.Retry()
+end
+
+local function wish(kind)
+    if not (M.active and win) then
+        return
+    end
+    intent = kind
+    E.NextFrame("zui_bags_openclose", resolve)
+end
+
+local function onToggle()
+    opener = nil
+    wish("toggle")
+end
+
+local function onOpenFor(frame)
+    if frame ~= nil and opener == nil and win and not win:IsShown() then
+        opener = frame
+    end
+    wish("open")
+end
+
+local function onOpen()
+    wish("open")
+end
+
+-- Blizzard closes only when the frame that opened the bags closes them (or without a frame).
+local function onCloseFor(frame)
+    if frame == nil or frame == opener then
+        wish("close")
+    end
+end
+
+-- Blizzard puts its bag windows under a full-screen frame and back (ContainerFrame_SetFullScreenFrame); the silenced ones go
+-- back under the hidden parent.
+local function reapply()
+    ns.Blizz.Reapply()
+    ns.Blizz.Retry()
+end
+
+local HOOKS = {
+    { "ToggleAllBags", onToggle },
+    { "ToggleBackpack", onToggle },
+    { "ToggleBag", onToggle },
+    { "OpenAllBags", onOpenFor },
+    { "OpenAllBagsMatchingContext", onOpenFor },
+    { "OpenBackpack", onOpen },
+    { "CloseAllBags", onCloseFor },
+    { "ContainerFrame_SetFullScreenFrame", reapply },
+    { "ContainerFrame_ClearFullScreenFrame", reapply },
+}
+
+local function hook()
+    if hooked then
+        return
+    end
+    hooked = true
+    for i = 1, #HOOKS do
+        local name, fn = HOOKS[i][1], HOOKS[i][2]
+        if type(_G[name]) == "function" then
+            C.guard("bags.hook." .. name, hooksecurefunc, name, fn)
+        end
+    end
+end
+
+-- Blizzard's combined backpack and the single bag windows (ContainerFrame1..N, the key ring is one of them).
+local function silence()
+    if silenced then
+        return
+    end
+    silenced = true
+    ns.Blizz.Silence(_G.ContainerFrameCombinedBags, "bags.blizzard", { name = "ContainerFrameCombinedBags", defer = true })
+    for i = 1, tonumber(_G.NUM_CONTAINER_FRAMES) or 13 do
+        local name = "ContainerFrame" .. i
+        if type(_G[name]) == "table" then
+            ns.Blizz.Silence(_G[name], "bags.blizzard", { name = name, defer = true })
+        end
+    end
+end
+
+-- Hooks and silencing need Blizzard's bag code (Blizzard_UIPanels_Game). True when it was there.
+local function takeOver()
+    if type(_G.ContainerFrameCombinedBags) ~= "table" or type(_G.ToggleAllBags) ~= "function" then
+        return false
+    end
+    if C.inCombat() then
+        E.AfterCombat("zui_bags_takeover", takeOver)
+        return true
+    end
+    hook()
+    silence()
+    return true
+end
+
+-- Events ------------------------------------------------------------------------------------------------------------------
+
+local function changed()
+    win:MarkDirty()
+end
+
+local function lockChanged()
+    if win:IsShown() then
+        E.NextFrame("zui_bags_items", win.updateItems)
+    end
+end
+
+local function cooldowns()
+    if win:IsShown() then
+        E.NextFrame("zui_bags_cooldowns", win.updateCooldowns)
+    end
+end
+
+-- The data of an item arrived: a new sort only when it was asked for (Data caps the requests per item).
+local function itemLoaded(_, itemID)
+    if Data.Loaded(C.plain(itemID)) then
+        win:MarkDirty()
+    end
+end
+
+local function onAddonLoaded(_, name)
+    if name == "Blizzard_UIPanels_Game" then
+        takeOver()
+    end
+end
+
+-- ESC closes the window like Blizzard's (the client hides every frame named in UISpecialFrames).
+local function closeOnEscape(frame)
+    local list = _G.UISpecialFrames
+    if type(list) == "table" then
+        list[#list + 1] = frame:GetName()
+    end
+end
+
+function M:OnEnable()
+    win = Window.New("bags")
+    Bags.win = win
+    win:Refresh()
+    win.frame:HookScript("OnHide", function()
+        opener = nil
+    end)
+    closeOnEscape(win.frame)
+    if not takeOver() then
+        self:On("ADDON_LOADED", onAddonLoaded)
+    end
+    self:On("BAG_UPDATE_DELAYED", changed)
+    self:On("BAG_CONTAINER_UPDATE", changed)
+    self:On("ITEM_LOCK_CHANGED", lockChanged)
+    self:On("BAG_UPDATE_COOLDOWN", cooldowns)
+    self:On("ITEM_DATA_LOAD_RESULT", itemLoaded)
+    self:On("GET_ITEM_INFO_RECEIVED", itemLoaded)
+end

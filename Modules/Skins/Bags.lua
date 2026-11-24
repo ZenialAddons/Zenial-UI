@@ -20,6 +20,8 @@ local type, pairs, ipairs = type, pairs, ipairs
 -- coordinates, so the crop is set again there); the window's OnShow covers a window that is shown for the first time.
 -- Left as the client draws it: IconBorder (its texture and colour belong to the client, the quality edge stays), the
 -- portrait with its bag menu, the close button, the sort button, the money digits.
+-- While the module "bags" runs, Blizzard's bag windows are silenced and replaced: the area then styles nothing (the two
+-- never style the same window); it stays the look of Blizzard's bags when the module is off.
 local AREA = "bags"
 
 local MAX_FRAMES = 13
@@ -35,6 +37,10 @@ local state = {
 }
 
 local apply
+
+local function replaced()
+    return ns.Modules.IsActive("bags")
+end
 
 local function defer()
     E.AfterCombat("zui_skins_bags", function()
@@ -204,11 +210,17 @@ local function styleFrame(frame)
 end
 
 local function onShow(frame)
+    if replaced() then
+        return
+    end
     styleFrame(frame)
     styleItems(frame)
 end
 
 local function onItems(frame)
+    if replaced() then
+        return
+    end
     styleItems(frame)
 end
 
@@ -252,6 +264,9 @@ local function install()
 end
 
 function apply()
+    if replaced() then
+        return
+    end
     for _, frame in ipairs(containers()) do
         hookFrame(frame)
         if type(frame.IsShown) == "function" and frame:IsShown() then
