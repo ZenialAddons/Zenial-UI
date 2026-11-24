@@ -543,6 +543,30 @@ function Designer.FillInspector(container, body, x, y, w)
     return height
 end
 
+-- The page opens the draft of another design or profile: a pending drag or colour picker belongs to the old draft and is abandoned.
+-- The colour controls are cancelled (a later confirm of the picker then does nothing), the draft goes back to where the preview began
+-- and nothing is written (Designer.OnLeave).
+Designer.OnLeave(function()
+    local container = Designer.Inspector
+    local st = container and container.zuiInspector
+    if not st then
+        return
+    end
+    for _, entry in ipairs(st.list) do
+        local control = entry.row and entry.row.control
+        if control and control.picking == true then
+            control:Cancel()
+        end
+    end
+    local drag = st.drag
+    if drag then
+        st.drag, st.ui.drag = nil, nil
+        if Designer.Draft() == drag.draft then
+            drag.draft:Restore(drag.token)
+        end
+    end
+end)
+
 -- Any other write of the page ends a pending drag or picker first: its last value is written as one action, then the other write
 -- runs on the draft as it is then (Designer.OnBeforeWrite).
 Designer.OnBeforeWrite(function()

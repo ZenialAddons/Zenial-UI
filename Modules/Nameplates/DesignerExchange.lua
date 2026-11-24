@@ -22,14 +22,14 @@ NP.DesignerExchange = Exchange
 -- engine for "broken"; only its first entry is told, in words, never what the text itself holds.
 local BROKEN = {
     range = L("ein Wert liegt außerhalb des erlaubten Bereichs", "a value is outside its allowed range"),
-    count = L("es gibt zu viele oder doppelte Teile", "there are too many or repeated parts"),
-    id = L("ein Teil hat einen ungültigen oder doppelten Namen", "a part has an invalid or repeated name"),
-    options = L("eine Einstellung eines Teils ist ungültig", "a setting of a part is invalid"),
-    zone = L("ein Teil steht in einem unbekannten Bereich", "a part is in an unknown area"),
-    cycle = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    target = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    point = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
-    self = L("die Anordnung der Teile passt nicht zusammen", "the placement of the parts does not fit together"),
+    count = L("es gibt zu viele oder doppelte Bausteine", "there are too many or repeated parts"),
+    id = L("ein Baustein hat einen ungültigen oder doppelten Namen", "a part has an invalid or repeated name"),
+    options = L("eine Einstellung eines Bausteins ist ungültig", "a setting of a part is invalid"),
+    zone = L("ein Baustein steht in einem unbekannten Bereich", "a part is in an unknown area"),
+    cycle = L("die Anordnung der Bausteine passt nicht zusammen", "the placement of the parts does not fit together"),
+    target = L("die Anordnung der Bausteine passt nicht zusammen", "the placement of the parts does not fit together"),
+    point = L("die Anordnung der Bausteine passt nicht zusammen", "the placement of the parts does not fit together"),
+    self = L("die Anordnung der Bausteine passt nicht zusammen", "the placement of the parts does not fit together"),
 }
 
 function NP.ImportProblemText(key, detail, name)
@@ -40,7 +40,7 @@ function NP.ImportProblemText(key, detail, name)
     elseif key == "newer" then
         return L("Dieses Design stammt aus einer neueren Version.", "This design was made by a newer version.")
     elseif key == "kind" then
-        return L("Das Design nutzt einen Teil, den diese Version nicht kennt.", "The design uses a part this version does not know.")
+        return L("Das Design nutzt einen Baustein, den diese Version nicht kennt.", "The design uses a part this version does not know.")
     elseif key == "large" then
         return L("Das Design ist zu groß.", "The design is too large.")
     elseif key == "invalid" or key == "broken" then

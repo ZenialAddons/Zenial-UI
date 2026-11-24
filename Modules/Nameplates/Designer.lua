@@ -124,9 +124,27 @@ local function standard()
     return id
 end
 
+-- Functions that run before the page opens the draft of ANOTHER design or profile than the current one (design list, profile switch,
+-- a design that is gone): the settings area abandons a pending slider drag or colour picker then, which belong to the old draft.
+local leaveHooks = {}
+
+function Designer.OnLeave(fn)
+    if type(fn) == "function" then
+        leaveHooks[#leaveHooks + 1] = fn
+    end
+end
+
 local function selectQuiet(id)
     if dataOf(id) == nil then
         id = standard()
+    end
+    if S.draft and (S.current ~= id or S.profile ~= profileKey()) then
+        for i = 1, #leaveHooks do
+            local ok, err = pcall(leaveHooks[i])
+            if not ok then
+                geterrorhandler()(err)
+            end
+        end
     end
     S.message, S.mode, S.formError, S.formText = nil, nil, nil, nil
     S.profile = profileKey()
