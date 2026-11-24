@@ -13,11 +13,14 @@ local type, error, tostring, pairs, pcall = type, error, tostring, pairs, pcall
 -- section switches only itself off, never the bar: the call that trips the breaker schedules a restyle (NP.KindTripped), and that
 -- restyle clears the section. `clear` itself runs past the breaker (like the Release of a kind), so nothing of a broken section stays.
 --   NP.BarParts.Register(key, def)            error() on a duplicate key or a malformed def (a programming error)
---   NP.BarParts.EventsOf(inst)                events, globalEvents, messages of the sections that are on for this instance (nil: none)
+--   NP.BarParts.EventsOf(inst, detail)        events, globalEvents, messages of the sections that are on for this instance at this
+--                                             detail (nil: none; detail nil = every detail)
 --   NP.BarParts.Acquire(P, inst)              styles the sections that are on, clears the ones that are off
 --   NP.BarParts.Update(P, inst, event)        Update of the sections that are on (event nil = full update)
 --   NP.BarParts.Preview(P, inst, sample)      preview fill of the sections that are on
 --   NP.BarParts.Release(P)                    clears every section that is on
+--   NP.BarParts.Bind(P, inst)                 the plate got its unit: bind of the sections that are on
+--   NP.BarParts.Unbind(P)                     the plate lets go of its unit: unbind of the sections that are on (past the breaker)
 -- def (all fields optional):
 --   switch    the key of a boolean option of `health` that switches the section; nil = always on
 --   minDetail the lowest performance detail the section is drawn at (default 1)
@@ -26,6 +29,9 @@ local type, error, tostring, pairs, pcall = type, error, tostring, pairs, pcall
 --   style(P, el, inst)   gives the element its look and its place from the options (each style of the plate)
 --   update(P, el, inst, event)   one of its events, or nil for a full update
 --   clear(P, el)         shows nothing of it any more (switched off, the bar goes, the plate is restyled without it)
+--   bind(P, el, inst)    the plate got its unit (start what follows the unit: a ticker, the hover pass)
+--   unbind(P, el)        the plate lets go of its unit: stop what bind or update started (animations, the hover pass); runs past
+--                        the breaker like clear, so nothing of the unit stays
 --   preview(P, el, inst, sample)   fills it for the example plate
 local BarParts = {}
 NP.BarParts = BarParts
@@ -48,7 +54,7 @@ function BarParts.Register(key, def)
     if def.minDetail ~= nil and type(def.minDetail) ~= "number" then
         error("bar section " .. key .. ": minDetail must be a number", 2)
     end
-    for _, field in pairs({ "events", "make", "style", "update", "clear", "preview" }) do
+    for _, field in pairs({ "events", "make", "style", "update", "clear", "preview", "bind", "unbind" }) do
         if def[field] ~= nil and type(def[field]) ~= "function" then
             error("bar section " .. key .. ": " .. field .. " must be a function", 2)
         end
@@ -91,11 +97,13 @@ local function union(into, names)
 end
 
 -- For `health.EventsOf` (worked out once per plan, never on the event path): the union of what the switched-on sections listen to.
-function BarParts.EventsOf(inst)
+-- A section below its minDetail is off at that detail and listens to nothing (detail nil: the detail is not asked).
+function BarParts.EventsOf(inst, detail)
     local events, globals, messages
     for i = 1, #order do
         local def = order[i]
-        if def.events and switchedOn(def, inst) and not C.broken[def.guardKey] then
+        if def.events and switchedOn(def, inst) and not C.broken[def.guardKey]
+            and not (detail and detail < (def.minDetail or 1)) then
             local ev, gl, ms = C.guard(def.guardKey, def.events, inst)
             events, globals, messages = union(events, ev), union(globals, gl), union(messages, ms)
         end
@@ -121,8 +129,16 @@ local function make(def, P)
     return P
 end
 
--- Clears one section of the plate (when it was on). Not behind the breaker: a section that broke must not stay visible; a failure is
+-- A call that runs past the breaker (clear, unbind): a section that broke must not leave anything visible or running; a failure is
 -- logged under its key.
+local function always(def, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        C.LogFailure(def.guardKey, err)
+    end
+end
+
+-- Clears one section of the plate (when it was on).
 local function clearOne(P, def)
     local on = P.barPartsOn
     if not (on and on[def.key]) then
@@ -131,10 +147,7 @@ local function clearOne(P, def)
     on[def.key] = nil
     local el = P.barParts[def.key]
     if def.clear and el then
-        local ok, err = pcall(def.clear, P, el)
-        if not ok then
-            C.LogFailure(def.guardKey, err)
-        end
+        always(def, def.clear, P, el)
     end
 end
 
@@ -197,6 +210,32 @@ function BarParts.Release(P)
     end
     for i = 1, #order do
         clearOne(P, order[i])
+    end
+end
+
+function BarParts.Bind(P, inst)
+    local on, cache = P.barPartsOn, P.barParts
+    if not on then
+        return
+    end
+    for i = 1, #order do
+        local def = order[i]
+        if def.bind and on[def.key] and not C.broken[def.guardKey] then
+            guarded(def, def.bind, P, cache[def.key], inst)
+        end
+    end
+end
+
+function BarParts.Unbind(P)
+    local on, cache = P.barPartsOn, P.barParts
+    if not on then
+        return
+    end
+    for i = 1, #order do
+        local def = order[i]
+        if def.unbind and on[def.key] then
+            always(def, def.unbind, P, cache[def.key])
+        end
     end
 end
 

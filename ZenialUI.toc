@@ -163,12 +163,12 @@ Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
 Modules\Nameplates\WidgetRegistry.lua
 Modules\Nameplates\WidgetLayout.lua
+Modules\Nameplates\Widgets\BarParts.lua
 Modules\Nameplates\Widgets\Core.lua
 Modules\Nameplates\Widgets\Auras.lua
 Modules\Nameplates\Widgets\Combat.lua
 Modules\Nameplates\Widgets\Status.lua
 Modules\Nameplates\Widgets\Effects.lua
-Modules\Nameplates\Widgets\BarParts.lua
 Modules\Nameplates\Legacy.lua
 Modules\Nameplates\DesignBook.lua
 Modules\Nameplates\Rules.lua

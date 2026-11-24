@@ -210,7 +210,8 @@ function NP.LegacyDesign(view)
     end
 
     -- the bar with its sections: the health text at its old place (the band beside a number inside a narrow bar can be nothing:
-    -- the text gives way, it never gets a negative width) and the border of elite units
+    -- the text gives way, it never gets a negative width), the border of elite units, the target outline (2 px on the bar grown by
+    -- one pixel) with the arrows beside the bar (their room counts in the visible box), the outline under the mouse pointer (1 px)
     local hX, hW, hJustify = (bandR - w) / 2, max(1, bandR), "CENTER"
     if healthPos == "left" then
         hX, hW, hJustify = pad, healthW, "LEFT"
@@ -218,9 +219,11 @@ function NP.LegacyDesign(view)
         hX, hW, hJustify = -(w - bandR + pad), healthW, "RIGHT"
     end
     add({ id = "health", kind = "health", enabled = bar, width = w, height = h, bounds = NONE,
+        reserve = arrowOn and { visual = { l = side0 + arrowsW, r = side0 + arrowsW } } or nil,
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = 0, y = 0,
         options = { textFormat = showHealth and format or "none", textJustify = hJustify, textX = hX, textWidth = hW,
-            rank = classOn } })
+            rank = classOn, target = outline or arrowOn, targetThickness = 2, targetOutline = outline,
+            targetArrows = arrowOn and "both" or "none", mouse = hoverOn, mouseThickness = 1 } })
 
     -- name (the icon of elite units before it follows the same setting as the border)
     local nameOptions = { legacy = true, row = rowOn and namePos or "none", x0 = rowX0, x1 = rowX1, badge = rowBadge, wide = rowWide == true,
@@ -247,23 +250,6 @@ function NP.LegacyDesign(view)
     add({ id = "level", kind = "level", enabled = showLevel, width = LEVEL_W, height = nameH, bounds = NONE,
         placement = { mode = "fixed" }, point = levelPoint, relativePoint = levelRel, x = levelX, y = levelY,
         options = { right = levelRight, justify = levelPoint:find("RIGHT") and "RIGHT" or "LEFT" } })
-
-    -- the highlight around the bar and the arrows beside it; the frame is shown while either of them is on
-    local o = px(1)
-    add({ id = "targetHighlight", kind = "targetHighlight", enabled = outline or arrowOn, width = w + 2 * o,
-        height = h + 2 * o, bounds = NONE, placement = { mode = "fixed" }, point = "BOTTOMLEFT",
-        relativePoint = "BOTTOMLEFT", x = -o, y = -o, options = { outline = outline } })
-    local arrowBounds = arrowOn and { visual = "x" } or NONE
-    add({ id = "arrowLeft", kind = "targetArrows", enabled = outline or arrowOn, width = arrowSize, height = arrowSize,
-        bounds = arrowBounds, reserve = arrowOn and { visual = { l = side0 + arrowsW } } or nil,
-        placement = { mode = "fixed" }, point = "RIGHT", relativePoint = "LEFT", x = -px(3), y = 0,
-        options = { side = "left", show = arrowOn } })
-    add({ id = "arrowRight", kind = "targetArrows", enabled = outline or arrowOn, width = arrowSize, height = arrowSize,
-        bounds = arrowBounds, reserve = arrowOn and { visual = { r = side0 + arrowsW } } or nil,
-        placement = { mode = "fixed" }, point = "LEFT", relativePoint = "RIGHT", x = px(3), y = 0,
-        options = { side = "right", show = arrowOn } })
-    add({ id = "hoverHighlight", kind = "hoverHighlight", enabled = hoverOn, width = w + 2 * o, height = h + 2 * o,
-        bounds = NONE, placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "BOTTOMLEFT", x = -o, y = -o })
 
     -- cast bar with its target line, aura rows
     add({ id = "castbar", kind = "castbar", enabled = castOn, width = w, height = castH + targetH,
@@ -425,8 +411,8 @@ local function runOf(plan, view)
                 dispatch = dispatch or {}
                 local ev, gl, ms = spec.events, spec.globalEvents, spec.messages
                 if spec.EventsOf then
-                    -- the kind names its events per instance (an option that is off listens to nothing); a failure: no events
-                    ev, gl, ms = C.guard(spec.guardKey, spec.EventsOf, inst)
+                    -- the kind names its events per instance and view (an option that is off listens to nothing); a failure: no events
+                    ev, gl, ms = C.guard(spec.guardKey, spec.EventsOf, inst, view)
                 end
                 extra = listen(dispatch, inst, ev, extra)
                 globals = listen(dispatch, inst, gl, globals)

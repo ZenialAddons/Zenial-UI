@@ -583,18 +583,14 @@ local function onTarget()
     end
 end
 
--- Hover highlight: the plate under the mouse pointer gets a light outline. The event comes when the pointer moves to another
--- unit; nothing tells when it leaves for the open world, so a check runs every 0.2 s, only while a plate is highlighted.
+-- Hover highlight: the plate under the mouse pointer gets a light outline (the section "mouse" of the bar). The event comes when
+-- the pointer moves to another unit; nothing tells when it leaves for the open world, so a check runs every 0.2 s, only while a
+-- plate is highlighted.
 local hoverRunning = false
 
 local function hoverPass()
     local any = false
-    for _, P in pairs(active) do
-        if NP.UpdateHover(P) then
-            any = true
-        end
-    end
-    -- the mouse-pointer effects of the plans (Widgets/Effects.lua) are followed by the same pass
+    -- the mouse-pointer sections of the plans (Widgets/Effects.lua)
     if NP.HoverEffects and NP.HoverEffects() then
         any = true
     end
@@ -616,8 +612,8 @@ local function onMouseover()
     hoverPass()
 end
 
--- Whether the plan a bound bar plate shows holds the outline of the hover pass or a mouse-pointer effect (the plans are immutable:
--- the answer is worked out once per plan).
+-- Whether the plan a bound bar plate shows has a bar with the mouse-pointer section switched on (the plans are immutable: the answer
+-- is worked out once per plan).
 local hoverKinds = setmetatable({}, { __mode = "k" })
 
 local function planHovers(plan)
@@ -625,7 +621,7 @@ local function planHovers(plan)
     if known == nil then
         known = false
         for _, inst in ipairs(plan.widgets) do
-            if inst.enabled and inst.visible and (inst.kind == "hoverHighlight" or inst.kind == "effectMouseover") then
+            if inst.enabled and inst.visible and inst.kind == "health" and inst.options.mouse == true then
                 known = true
                 break
             end
@@ -655,11 +651,10 @@ local function hoverByPlan()
     return false
 end
 
--- The event is only listened to while the setting is on (only the old look reads it: it counts while the default design is
--- "legacy", in production the plan alone decides), a cached plan holds a kind that follows the pointer, or a bound plate shows a plan
--- with the outline.
+-- The event is only listened to while a cached plan holds a section that follows the pointer (the old look too: its setting switches
+-- that section of the legacy design) or a bound plate shows a plan with it.
 function syncHover()
-    if (M.db.hoverHighlight == true and NP.DEFAULT_DESIGN == "legacy") or hoverWanted or hoverByPlan() then
+    if hoverWanted or hoverByPlan() then
         E.On(HOVER_EVENT, onMouseover, M.id)
     else
         E.Off(HOVER_EVENT, onMouseover)

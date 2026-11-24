@@ -404,33 +404,6 @@ function NP.UpdateTarget(P)
     end
 end
 
--- Hover highlight -------------------------------------------------------------------------------------------------------------
-
-local function isMouseover(unit)
-    return UnitIsUnit(unit, "mouseover")
-end
-
--- The outline of the plate under the mouse pointer. True when the plate is (or, with a secret answer, may be) under the
--- pointer: the module keeps its check running as long as that is so.
-function NP.UpdateHover(P)
-    local hv = P.hover
-    if not P.hoverOn then
-        return false
-    end
-    local flag = C.guard("plates.hover", isMouseover, P.unit)
-    if secret(flag) then
-        if C.has.alphaFromBoolean and C.broken["plates.alphaBoolean"] ~= true
-            and C.guard("plates.alphaBoolean", fromBoolean, hv, flag, ALPHA_ON, ALPHA_OFF) == true then
-            return UnitExists("mouseover")
-        end
-        hv:SetAlpha(ALPHA_OFF)
-        return false
-    end
-    local on = flag == true
-    hv:SetAlpha(on and ALPHA_ON or ALPHA_OFF)
-    return on
-end
-
 -- Cast target ------------------------------------------------------------------------------------------------------------------
 
 -- The target of the spell the unit casts, as a line under the cast bar. UnitShouldDisplaySpellTargetName is not secret
@@ -540,7 +513,6 @@ function NP.UpdateAll(P)
     NP.UpdateTarget(P)
     NP.UpdateQuest(P)
     NP.UpdateCastTarget(P)
-    NP.UpdateHover(P)
 end
 
 -- Unit event -> update, one plate at a time.

@@ -1185,7 +1185,7 @@ function Class:Remove(id, key)
     return commit(self, out, key)
 end
 
--- A copy of a part of a kind that may exist more than once (targetArrows), behind the original. Returns the new id or nil, problem.
+-- A copy of a part of a kind that may exist more than once, behind the original. Returns the new id or nil, problem.
 function Class:Duplicate(id, key)
     local inst, index = target(self, id)
     if not inst then

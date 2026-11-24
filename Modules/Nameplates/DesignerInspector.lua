@@ -23,9 +23,9 @@ local floor = math.floor
 -- the slider lets go or the picker is confirmed. A cancelled picker writes nothing.
 
 local SIZE_MAX = 400
-local COLOR_TOKEN = { -- the palette token an effect uses while no colour is stored (Widgets/Effects.lua)
-    effectTarget = "accent", effectFocus = "info", effectMouseover = "text", effectAggro = "threatAggro",
-    effectCastWarning = "warning", effectUninterruptible = "muted", effectLowHealth = "danger", effectBoss = "elite",
+local COLOR_TOKEN = { -- the palette token a highlight of the bar uses while no colour is stored (Widgets/Effects.lua)
+    targetColor = "accent", mouseColor = "text", focusColor = "info", aggroColor = "threatAggro", castColor = "warning",
+    lowColor = "danger", bossColor = "elite",
 }
 local SETTLE = "designer.inspector.settle"
 
@@ -165,7 +165,7 @@ local function valueOf(draft, id, kind, key)
         if type(def.default) == "table" then
             return { def.default[1], def.default[2], def.default[3], def.default[4] }
         end
-        local r, g, b = D.color(COLOR_TOKEN[kind] or "accent")
+        local r, g, b = D.color(COLOR_TOKEN[key] or "accent")
         return { r, g, b }
     end
     return NP.Widgets.Normalize(kind, inst.options)[key]

@@ -108,13 +108,31 @@ local function classMark(s)
     barOptions(s, { rank = true })
 end
 
--- The old outline around the bar (one unit out on every side) and the one under the mouse pointer.
-local function outline(s, id, kind, options)
-    onBar(s, id, kind, s.w + 2, s.h + 2, "BOTTOMLEFT", -1, -1, options)
+-- The old outlines around the bar, now highlights of the bar: the target outline (2 px) and the one under the mouse pointer.
+local OUTLINES = { targetHighlight = "target", hoverHighlight = "mouse" }
+
+local function outline(s, kind)
+    local key = OUTLINES[kind]
+    barOptions(s, { [key] = true, [key .. "Thickness"] = 2 })
 end
 
+-- The former effect kinds are highlights of the bar: the switch and the options of the kind under the key of the section; any other
+-- kind lies on the bar with its size.
+local HIGHLIGHTS = { effectTarget = "target", effectFocus = "focus", effectMouseover = "mouse", effectAggro = "aggro",
+    effectCastWarning = "cast", effectLowHealth = "low", effectBoss = "boss" }
+local SUFFIX = { style = "Style", color = "Color", thickness = "Thickness", threshold = "Threshold" }
+
 local function effect(s, kind, options)
-    onBar(s, kind, kind, s.w, s.h, "BOTTOMLEFT", 0, 0, options)
+    local key = HIGHLIGHTS[kind]
+    if not key then
+        onBar(s, kind, kind, s.w, s.h, "BOTTOMLEFT", 0, 0, options)
+        return
+    end
+    local o = { [key] = true }
+    for name, value in pairs(options or {}) do
+        o[key .. SUFFIX[name]] = value
+    end
+    barOptions(s, o)
 end
 
 -- The cast bar below the bar; with `target` it has the line of the target under it.
@@ -167,7 +185,7 @@ BUILD.plain = function(s)
     classMark(s)
     nameRow(s, "small", "default")
     healthText(s, "percent")
-    outline(s, "targetHighlight", "targetHighlight")
+    outline(s, "targetHighlight")
     castBar(s, 10, { target = true })
     auraRows(s, 18, {})
     crowd(s)
@@ -179,7 +197,7 @@ BUILD.compact = function(s)
     bar(s)
     classMark(s)
     nameRow(s, "tiny", "default")
-    outline(s, "targetHighlight", "targetHighlight")
+    outline(s, "targetHighlight")
     castBar(s, 8, { target = true })
     auraRows(s, 14, { ownMax = 3 })
     crowd(s)
@@ -191,8 +209,8 @@ BUILD.numbers = function(s)
     classMark(s)
     nameRow(s, "small", "default", true)
     healthText(s, "both", true)
-    outline(s, "targetHighlight", "targetHighlight")
-    outline(s, "hoverHighlight", "hoverHighlight")
+    outline(s, "targetHighlight")
+    outline(s, "hoverHighlight")
     castBar(s, 10, { target = true })
     auraRows(s, 20, {})
     crowd(s)
@@ -202,7 +220,7 @@ end
 
 BUILD.bare = function(s)
     bar(s)
-    outline(s, "targetHighlight", "targetHighlight")
+    outline(s, "targetHighlight")
     auraRows(s, 18, {})
     crowd(s)
 end
@@ -247,7 +265,6 @@ BUILD.tank = function(s)
     effect(s, "effectTarget")
     effect(s, "effectAggro")
     effect(s, "effectCastWarning")
-    effect(s, "effectUninterruptible")
     castBar(s, 10, { target = true })
     auraRows(s, 16, ONLY_OWN)
     raidMark(s, 20)
@@ -278,7 +295,7 @@ BUILD.highcontrast = function(s)
     nameRow(s, "label", "white")
     healthText(s, "both")
     effect(s, "effectTarget", { thickness = 3 })
-    outline(s, "hoverHighlight", "hoverHighlight")
+    outline(s, "hoverHighlight")
     castBar(s, 12)
 end
 
@@ -289,7 +306,6 @@ BUILD.boss = function(s)
     effect(s, "absorb")
     effect(s, "effectBoss")
     effect(s, "effectCastWarning")
-    effect(s, "effectUninterruptible")
     castBar(s, 14, { target = true, large = true })
     raidMark(s, 24)
 end

@@ -347,7 +347,6 @@ end
 -- Fills the parts of the example plate (after NP.Style) from `sample`. Reads no unit and no client data.
 function NP.FillPreview(P, sample)
     local db = NP.M.db
-    local C_ON, C_OFF = C.ALPHA_ON, C.ALPHA_OFF
     P.bar:SetShown(true)
     D.barColor(P.bar, D.tint(D.color("danger")))
     D.setBar(P.bar, sample.health, sample.healthMax)
@@ -371,9 +370,8 @@ function NP.FillPreview(P, sample)
     end
     P.quest:SetShown(P.questOn == true and sample.quest == true)
 
-    -- the target: highlight, the larger plate; the plates that are not the target are dimmed
+    -- the target: the larger plate (its highlight is a section of the bar: fillKinds); the plates that are not the target are dimmed
     local target = sample.target == true
-    P.hl:SetAlpha(target and C_ON or C_OFF)
     local grow = target and P.tscale > 1.0001
     if P.scaledUp ~= grow then
         P.scaledUp = grow

@@ -69,9 +69,10 @@ local OPTIONS = {
         rank = p("Rangrahmen", "Rank border"),
         textX = p("Versatz des Lebenstexts", "Health text offset"),
         textWidth = p("Breite des Lebenstexts", "Health text width"),
+        targetArrows = p("Pfeile", "Arrows"),
+        targetOutline = p("Umrandung", "Outline"),
+        lowThreshold = p("Bei Leben unter", "When health below"),
     },
-    targetHighlight = { outline = p("Umrandung", "Outline") },
-    targetArrows = { side = p("Seite", "Side"), show = p("Pfeil anzeigen", "Show arrow") },
     castbar = {
         target = p("Ziel des Zaubers", "Cast target"),
         large = p("Bei Gegnern hervorheben", "Emphasise on enemies"),
@@ -94,14 +95,29 @@ local OPTIONS = {
     guildName = { fontSize = FONT_SIZE, justify = ALIGNMENT, brackets = p("In Klammern", "In brackets") },
     questProgress = { fontSize = FONT_SIZE, justify = ALIGNMENT },
     statusIcons = { combat = p("Kampfsymbol", "Combat icon"), pvp = p("PvP-Symbol", "PvP icon"), iconSize = ICON_SIZE },
-    -- the eight effect kinds share their settings
-    effect = {
-        style = p("Darstellung", "Style"),
-        color = p("Farbe", "Colour"),
-        thickness = p("Randstärke", "Outline thickness"),
-        threshold = p("Bei Leben unter", "When health below"),
-    },
 }
+
+-- The highlights of the bar: a switch each with the title of the section, and the same three settings.
+local HIGHLIGHTS = {
+    target = p("Ziel", "Target"),
+    mouse = p("Mauszeiger", "Mouse pointer"),
+    focus = p("Fokus", "Focus"),
+    aggro = p("Aggro", "Aggro"),
+    cast = p("Zauber", "Cast"),
+    low = p("Niedrige Gesundheit", "Low health"),
+    boss = p("Boss", "Boss"),
+}
+local HIGHLIGHT_PARTS = {
+    Style = p("Darstellung", "Style"),
+    Color = p("Farbe", "Colour"),
+    Thickness = p("Randstärke", "Outline thickness"),
+}
+for key, title in pairs(HIGHLIGHTS) do
+    OPTIONS.health[key] = title
+    for suffix, part in pairs(HIGHLIGHT_PARTS) do
+        OPTIONS.health[key .. suffix] = part
+    end
+end
 
 -- The aura rows: the settings of the generic display, and six groups with the same five settings each.
 local AURA_GROUPS = {
@@ -140,7 +156,8 @@ end
 
 local HIDDEN = {
     name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
-    health = { textX = true, textWidth = true }, -- the place of the old health text, only set by the legacy design
+    -- the place of the old health text and the old target arrows without the outline, only set by the legacy design
+    health = { textX = true, textWidth = true, targetOutline = true },
     level = { right = true }, -- only read by the legacy name row
     castbar = { legacy = true },
     auras = { legacy = true },
@@ -150,7 +167,7 @@ local function optionsOf(kind)
     if type(kind) ~= "string" then
         return nil
     end
-    return OPTIONS[kind] or (kind:find("^effect") and OPTIONS.effect) or nil
+    return OPTIONS[kind]
 end
 
 -- does the kind's schema have the setting?
@@ -204,7 +221,6 @@ local SORTS = {
     Unsorted = p("Unsortiert", "Unsorted"),
 }
 local SORT_DIRECTION = { Normal = p("Normal", "Normal"), Reverse = p("Umgekehrt", "Reversed") }
-local LEFT_RIGHT = { left = p("Links", "Left"), right = p("Rechts", "Right") }
 local JUSTIFY = { LEFT = p("Links", "Left"), CENTER = p("Mitte", "Centre"), RIGHT = p("Rechts", "Right") }
 
 -- by "kind.key", else by the key alone
@@ -241,10 +257,17 @@ local VALUES = {
     },
     ["threatState.style"] = { label = p("Text", "Text"), icon = p("Symbol", "Icon") },
     ["absorb.style"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
-    style = { outline = p("Rahmen", "Outline"), glow = p("Leuchten", "Glow") }, -- the effect kinds
     ["powerBar.text"] = { none = p("Kein Text", "No text"), current = p("Aktuell", "Current"), percent = p("Prozent", "Percent") },
-    ["targetArrows.side"] = LEFT_RIGHT,
+    ["health.targetArrows"] = {
+        none = p("Keine", "None"),
+        left = p("Links", "Left"),
+        right = p("Rechts", "Right"),
+        both = p("Beide", "Both"),
+    },
 }
+for key in pairs(HIGHLIGHTS) do
+    VALUES["health." .. key .. "Style"] = { outline = p("Rahmen", "Outline"), glow = p("Leuchten", "Glow") }
+end
 
 function Words.Value(kind, key, value)
     if type(value) ~= "string" or not hasSetting(kind, key) then
@@ -277,20 +300,19 @@ for key, kinds in pairs({
     texts = { "name", "level", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
     icons = { "raidMarker", "questMark", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
     auras = { "auras", "crowdControl" },
-    highlights = { "targetHighlight", "targetArrows", "hoverHighlight", "rangeFade" },
+    highlights = { "rangeFade" },
 }) do
     for _, kind in ipairs(kinds) do
         GROUP_OF[kind] = key
     end
 end
 
--- The group of a kind: the key of one of Groups(), nil for a kind that is none of them. Every kind whose name starts with "effect"
--- is a highlight.
+-- The group of a kind: the key of one of Groups(), nil for a kind that is none of them.
 function Words.Group(kind)
     if type(kind) ~= "string" then
         return nil
     end
-    return GROUP_OF[kind] or (kind:find("^effect") and "highlights") or nil
+    return GROUP_OF[kind]
 end
 
 function Words.GroupName(key)

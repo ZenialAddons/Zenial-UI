@@ -2,22 +2,24 @@ local ADDON, ns = ...
 
 local C, D, NP = ns.C, ns.D, ns.NP
 
-local L = ns.L
 local secret = C.secret
 local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
-local Kit = NP.Kit
-local define, yes = Kit.define, Kit.yes
+local yes = NP.Kit.yes
 local px = ns.Pixel.px
 
--- The visual effect kinds: an outline or a glow around a rect (by default the one of the health bar) that shows while something is
--- the case with the unit: it is the target, the focus, under the mouse pointer, it casts, its cast cannot be interrupted, its health
--- is low, it is a boss, or it just gained or lost the aggro. Every kind owns ONE frame (a child of the plate's shared effect overlay),
--- and only that frame's alpha changes: a plain truth sets 1 or 0, a secret boolean goes to SetAlphaFromBoolean (without that sink
--- the effect stays hidden), a secret number to SetAlpha. The alpha is never read where it may have come from a secret. The
--- animations of ns.Anim (flash, pulse) take plain triggers only and run at animation level 2 and above; below it the static drawing
--- shows. No logic depends on the game language: ids, enums and plain flags only. Bind, Unbind and Update run inside the guard of the
--- kind (Update.lua), so a call that raises switches this kind off and no other. No OnUpdate and no ticker of its own: the mouse
--- pointer is followed by the hover pass of the module (NP.HoverEffects).
+-- The highlights of the health bar: sections of the bar (Widgets/BarParts.lua), each switched by an option of `health` and drawn as
+-- an outline or a glow around the bar while something is the case with the unit: it is the target, under the mouse pointer, the
+-- focus, it just gained or lost the aggro, it casts, its health is low, it is a boss. Every frame lies on the rect of the bar grown by
+-- one pixel on every side, its lines `<key>Thickness` pixels wide inwards (so the target at thickness 2 is the old target outline).
+-- Every section owns ONE frame, and only that frame's alpha changes: a plain truth sets 1 or 0, a secret boolean goes to
+-- SetAlphaFromBoolean (without that sink the highlight stays hidden), a secret number to SetAlpha. The alpha is never read where it
+-- may have come from a secret. The animations of ns.Anim (flash, pulse) take plain triggers only and run at animation level 2 and
+-- above; below it the static drawing shows. No logic depends on the game language: ids, enums and plain flags only. Every call of a
+-- section runs behind its own breaker (BarParts), so a call that raises switches this section off and no other. No OnUpdate and no
+-- ticker of its own: the mouse pointer is followed by the hover pass of the module (NP.HoverEffects), the target by the target
+-- update of the plates (NP.UpdateTarget, Update.lua), which also dims the other plates and grows the target.
+-- The target and the mouse pointer draw into the frames every plate has (P.hl with P.lines and the arrows, P.hover with
+-- P.hoverLines); the others make their frame on first use, a child of the plate's shared effect overlay.
 
 -- Above the bar and the hairline border (level 5), below every text: the cast bar's text frame (level 8) and the name frame of the
 -- plate (level 10). The effect frames sit one above the overlay (7).
@@ -31,7 +33,7 @@ local SIDES = { "top", "bottom", "left", "right" }
 
 -- Drawing -------------------------------------------------------------------------------------------------------------------------
 
--- The overlay of the plate, made by the first effect kind that is acquired on it. Mouse transparent; its own alpha is never touched.
+-- The overlay of the plate, made by the first highlight that makes its frame on it. Mouse transparent; its own alpha is never touched.
 local function overlayOf(P)
     local ov = P.zOverlay
     if not ov then
@@ -74,20 +76,29 @@ local function placeLines(el, set, t)
     right:SetWidth(t)
 end
 
--- The drawing of an instance from its options: the glow (the glow texture as a nine-slice that follows the frame's alpha) or, when
--- the performance profile has no glow, the outline; r, g, b, a from the option colour or the token of the kind.
-local function draw(el, o, token)
-    local color = o.color
-    local r, g, b, a
+-- The frame lies on the bar (the plate) grown by one pixel on every side.
+local function placeOnBar(P, el)
+    local o = px(1)
+    el:ClearAllPoints()
+    el:SetPoint("TOPLEFT", P, "TOPLEFT", -o, o)
+    el:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", o, -o)
+end
+
+-- The colour of a section: the stored colour, else the palette token of the section (so a theme change reaches it).
+local function colorOf(color, token)
     if type(color) == "table" then
-        r, g, b, a = color[1], color[2], color[3], color[4] or 1
-    else
-        r, g, b = D.color(token)
-        a = 1
+        return color[1], color[2], color[3], color[4] or 1
     end
-    local glow = o.style == "glow" and ns.Perf.k.glow == true
+    local r, g, b = D.color(token)
+    return r, g, b, 1
+end
+
+-- The drawing of a section into `el` with the line set `set`: the glow (the glow texture as a nine-slice that follows the frame's
+-- alpha) or, when the style is the outline or the performance profile has no glow, the lines `thickness` pixels wide; `lit` false
+-- hides both (the old look's arrows without the outline).
+local function draw(el, set, style, thickness, r, g, b, a, lit)
+    local glow = lit ~= false and style == "glow" and ns.Perf.k.glow == true
     el.zGlow = glow
-    local set = lines(el)
     if glow then
         local slice = el.zSlice
         if not slice then
@@ -100,25 +111,25 @@ local function draw(el, o, token)
         for i = 1, #SIDES do
             set[SIDES[i]]:Hide()
         end
-    else
-        if el.zSlice then
-            el.zSlice:SetShown(false)
-        end
-        placeLines(el, set, px(o.thickness))
-        for i = 1, #SIDES do
-            local line = set[SIDES[i]]
-            line:SetColorTexture(r, g, b, a)
-            line:Show()
-        end
+        return
+    end
+    if el.zSlice then
+        el.zSlice:SetShown(false)
+    end
+    placeLines(el, set, px(thickness))
+    for i = 1, #SIDES do
+        local line = set[SIDES[i]]
+        line:SetColorTexture(r, g, b, a)
+        line:SetShown(lit ~= false)
     end
 end
 
 -- Animations ----------------------------------------------------------------------------------------------------------------------
 
 -- Stops what ns.Anim started on the frame (a pulse through its own switch, a flash through the groups of the frame) and hides the
--- effect. Only frames that ever animated are asked, and only at Unbind, Release and the end of a cast: never on an event path of
--- an effect that does not animate.
--- Only the running groups, the alpha stays as it is (the static drawing of the aggro effect leaves a running flash this way).
+-- effect. Only frames that ever animated are asked, and only at Unbind, the clear and the end of a cast: never on an event path of
+-- a section that does not animate.
+-- Only the running groups, the alpha stays as it is (the static drawing of the aggro section leaves a running flash this way).
 local function stopGroups(el)
     if el.zAnimated then
         local get = el.GetAnimationGroups
@@ -161,113 +172,132 @@ local function animates(P)
     return P.alphaSecret ~= true and ns.Perf.k.animLevel >= 2
 end
 
+local function reset(el)
+    el.zState, el.zSeen, el.zAggro, el.zMaybe, el.zStatic = nil, false, false, false, false
+end
+
 -- Registration ---------------------------------------------------------------------------------------------------------------------
 
-local function schema(extra)
-    local out = {
-        style = { type = "string", default = "outline", values = { "outline", "glow" } },
-        color = { type = "color" }, -- no stored default: the colour of the kind's palette token, so a theme change reaches it
-        thickness = { type = "number", default = 1, min = 1, max = 4 },
-    }
-    for key, def in pairs(extra or {}) do
-        out[key] = def
+local Register = NP.BarParts.Register
+
+local function set(list)
+    local out = {}
+    for i = 1, #(list or {}) do
+        out[list[i]] = true
     end
     return out
 end
 
-local DEFAULTS = { width = 120, height = 12, placement = { mode = "fixed" }, bounds = {} }
-
--- def: kind, title, token, events / globalEvents, update(P, el, inst, event), preview(el, inst, sample), prepare(el, inst) (optional
--- extra style), extra (schema entries). The element is a child of the plate's overlay.
-local function effect(def)
-    define(def.kind, {
-        title = def.title,
-        defaults = DEFAULTS,
-        schema = schema(def.extra),
-        events = def.events,
-        globalEvents = def.globalEvents,
+-- A section with its own frame below the overlay. def: token, events / globalEvents, update(P, el, inst, event) (only for its own
+-- events and the full update, event nil), preview(el, inst, sample) -> bool, prepare(el, inst) (optional extra style). The options are
+-- <key>Style, <key>Color, <key>Thickness.
+local function effect(key, def)
+    local styleKey, colorKey, thicknessKey = key .. "Style", key .. "Color", key .. "Thickness"
+    local own = set(def.events)
+    for name in pairs(set(def.globalEvents)) do
+        own[name] = true
+    end
+    local update = def.update
+    Register(key, {
+        switch = key,
+        minDetail = 2, -- the effect kinds were drawn from detail 2 on
+        events = function()
+            return def.events, def.globalEvents
+        end,
         make = function(P)
             local el = CreateFrame("Frame", nil, overlayOf(P))
             el:SetFrameLevel(P.zOverlay:GetFrameLevel() + 1)
             el:EnableMouse(false)
-            el.zOn = true
             el:Hide()
             el:SetAlpha(ALPHA_OFF)
             return el
         end,
         style = function(P, el, inst)
+            local o = inst.options
             stopAnimation(el)
-            el.zState, el.zSeen, el.zAggro, el.zMaybe, el.zStatic = nil, false, false, false, false
-            draw(el, inst.options, def.token)
+            reset(el)
+            placeOnBar(P, el)
+            local r, g, b, a = colorOf(o[colorKey], def.token)
+            draw(el, lines(el), o[styleKey], o[thicknessKey], r, g, b, a)
             if def.prepare then
                 def.prepare(el, inst)
             end
+            el:Show()
         end,
-        update = def.update,
-        clear = function(el)
-            if def.release then
-                def.release(el)
+        -- the bar hears the events of all its sections: each one takes its own (no table, no closure on this path)
+        update = function(P, el, inst, event)
+            if event == nil or own[event] then
+                update(P, el, inst, event)
             end
-            el.zState, el.zSeen, el.zAggro, el.zMaybe, el.zStatic = nil, false, false, false, false
+        end,
+        unbind = function(_, el)
+            reset(el)
             stopAnimation(el)
         end,
-        preview = function(P, el, inst, sample)
-            if def.preview(el, inst, sample) then
-                el:SetAlpha(ALPHA_ON)
-            else
-                el:SetAlpha(ALPHA_OFF)
-            end
+        clear = function(_, el)
+            reset(el)
+            stopAnimation(el)
+            el:Hide()
+        end,
+        preview = function(_, el, inst, sample)
+            el:SetAlpha(def.preview(el, inst, sample) and ALPHA_ON or ALPHA_OFF)
         end,
     })
 end
 
--- Target, focus, mouse pointer ---------------------------------------------------------------------------------------------------
+-- Target --------------------------------------------------------------------------------------------------------------------------
 
--- The target decision of the plates (Update.lua): the plate the client names for the target, else UnitIsUnit. A plain or secret flag,
--- or nil when it cannot be told: then the effect is hidden.
-effect({
-    kind = "effectTarget",
-    title = L("Effekt: Ziel", "Effect: target"),
-    token = "accent",
-    globalEvents = { "PLAYER_TARGET_CHANGED" },
-    update = function(P, el)
-        local exists = UnitExists("target")
-        if (not secret(exists) and not exists) or type(UnitIsUnit) ~= "function" then
-            el:SetAlpha(ALPHA_OFF)
-            return
-        end
-        follow(el, NP.IsTargetQuiet(P))
+-- The frame P.hl holds the outline lines and the arrows; its alpha follows "is the target" through NP.UpdateTarget (the plate the client
+-- names for the target, else UnitIsUnit; a secret answer goes to SetAlphaFromBoolean), on the target event the plates always hear.
+-- So the section listens to nothing of its own. The arrows stand 3 pixels beside the bar, as large as the bar is high plus 4.
+local ARROWS = { none = { false, false }, left = { true, false }, right = { false, true }, both = { true, true } }
+
+Register("target", {
+    switch = "target",
+    make = function(P)
+        return P.hl
     end,
-    preview = function(el, inst, sample)
-        return sample ~= nil and sample.target == true
+    style = function(P, hl, inst)
+        local o = inst.options
+        P.hlOn = true
+        placeOnBar(P, hl)
+        local r, g, b, a = colorOf(o.targetColor, "accent")
+        draw(hl, P.lines, o.targetStyle, o.targetThickness, r, g, b, a, o.targetOutline)
+        local _, h = NP.BaseSize(P)
+        local size = NP.clamp(h + 4, 12, 10, 20)
+        local shown = ARROWS[o.targetArrows] or ARROWS.none
+        local left, right = P.arrowL, P.arrowR
+        left:SetSize(size, size)
+        left:ClearAllPoints()
+        left:SetPoint("RIGHT", P, "LEFT", -px(3), 0)
+        left:SetVertexColor(r, g, b)
+        left:SetShown(shown[1])
+        right:SetSize(size, size)
+        right:ClearAllPoints()
+        right:SetPoint("LEFT", P, "RIGHT", px(3), 0)
+        right:SetVertexColor(r, g, b)
+        right:SetShown(shown[2])
+        hl:Show()
+    end,
+    clear = function(P, hl)
+        P.hlOn = false
+        hl:Hide()
+    end,
+    preview = function(_, hl, _, sample)
+        hl:SetAlpha((sample ~= nil and sample.target == true) and ALPHA_ON or ALPHA_OFF)
     end,
 })
 
-effect({
-    kind = "effectFocus",
-    title = L("Effekt: Fokus", "Effect: focus"),
-    token = "info",
-    globalEvents = { "PLAYER_FOCUS_CHANGED" },
-    update = function(P, el)
-        local same = UnitIsUnit
-        if type(same) ~= "function" then
-            el:SetAlpha(ALPHA_OFF)
-            return
-        end
-        follow(el, same(P.unit, "focus"))
-    end,
-    preview = function(el, inst, sample)
-        return sample ~= nil and sample.focus == true
-    end,
-})
+-- Mouse pointer ---------------------------------------------------------------------------------------------------------------------
 
--- Elements that follow the mouse pointer: element -> plate, set by the update, dropped by clear.
+-- Frames that follow the mouse pointer: frame -> plate, set by bind and the update, dropped by unbind and clear.
 local hovering = {}
-local HOVER_KEY = "plates.kind.effectMouseover"
+local HOVER_KEY = "plates.part.mouse"
+local HOVER_GLOBALS = { HOVER_EVENT }
 
 -- The client sends no event when the pointer leaves, so the module's hover pass (Module.lua, an event and a 0.2 s ticker that runs
 -- while a plate is, or may be, under the pointer) calls this too. `zMaybe` says whether the pointer is (or, with a secret answer,
--- may be) on this plate: the pass keeps running as long as one effect says so.
+-- may be) on this plate: the pass keeps running as long as one frame says so.
 local function mouseUpdate(P, el)
     hovering[el] = P
     local same = UnitIsUnit
@@ -285,22 +315,53 @@ local function mouseUpdate(P, el)
     end
 end
 
-effect({
-    kind = "effectMouseover",
-    title = L("Effekt: Mauszeiger", "Effect: mouse pointer"),
-    token = "text",
-    globalEvents = { HOVER_EVENT },
-    update = mouseUpdate,
-    release = function(el)
-        hovering[el] = nil
+local function leave(P, hv)
+    hovering[hv] = nil
+    hv.zMaybe = false
+    hv:SetAlpha(ALPHA_OFF)
+end
+
+-- The frame P.hover with P.hoverLines.
+Register("mouse", {
+    switch = "mouse",
+    minDetail = 2, -- the old outline and the effect kind were drawn from detail 2 on
+    events = function()
+        return nil, HOVER_GLOBALS -- (the hover pass owns this event: Module.lua listens while a plan holds it)
     end,
-    preview = function(el, inst, sample)
-        return sample ~= nil and sample.mouseover == true
+    make = function(P)
+        return P.hover
+    end,
+    style = function(P, hv, inst)
+        local o = inst.options
+        P.hoverOn = true
+        hv.zMaybe = false
+        placeOnBar(P, hv)
+        local r, g, b, a = colorOf(o.mouseColor, "text")
+        draw(hv, P.hoverLines, o.mouseStyle, o.mouseThickness, r, g, b, a)
+        hv:SetAlpha(ALPHA_OFF)
+        hv:Show()
+    end,
+    update = function(P, hv, _, event)
+        if event == nil or event == HOVER_EVENT then
+            mouseUpdate(P, hv)
+        end
+    end,
+    bind = function(P, hv)
+        hovering[hv] = P
+    end,
+    unbind = leave,
+    clear = function(P, hv)
+        leave(P, hv)
+        P.hoverOn = false
+        hv:Hide()
+    end,
+    preview = function(_, hv, _, sample)
+        hv:SetAlpha((sample ~= nil and sample.mouseover == true) and ALPHA_ON or ALPHA_OFF)
     end,
 })
 
--- One pass over the bound mouse-pointer effects, called by the hover pass of the module outside the guard of the kind: it has its own.
--- True while the pointer is (or may be) on a plate with this effect. A kind that raises is switched off like anywhere else.
+-- One pass over the bound mouse-pointer frames, called by the hover pass of the module: behind the breaker of the section. True while
+-- the pointer is (or may be) on a plate with this section. A section that raises is switched off like anywhere else.
 function NP.HoverEffects()
     local any = false
     if next(hovering) == nil then
@@ -323,14 +384,30 @@ function NP.HoverEffects()
     return any
 end
 
+-- Focus ----------------------------------------------------------------------------------------------------------------------------
+
+effect("focus", {
+    token = "info",
+    globalEvents = { "PLAYER_FOCUS_CHANGED" },
+    update = function(P, el)
+        local same = UnitIsUnit
+        if type(same) ~= "function" then
+            el:SetAlpha(ALPHA_OFF)
+            return
+        end
+        follow(el, same(P.unit, "focus"))
+    end,
+    preview = function(el, inst, sample)
+        return sample ~= nil and sample.focus == true
+    end,
+})
+
 -- Aggro ----------------------------------------------------------------------------------------------------------------------------
 
 -- A flash when the plain threat status changes to or from 3 (the unit has the aggro of the player). The status of the first answer
 -- after Bind is only remembered. A secret status does nothing. Where no animation may run (animation level below 2, reduced motion, or
 -- a plate whose alpha came from a secret boolean) the drawing shows statically while the status is 3.
-effect({
-    kind = "effectAggro",
-    title = L("Effekt: Aggro", "Effect: aggro"),
+effect("aggro", {
     token = "threatAggro",
     events = { "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE" },
     update = function(P, el)
@@ -381,9 +458,7 @@ local function casts(unit)
     return false
 end
 
-effect({
-    kind = "effectCastWarning",
-    title = L("Effekt: Zauber", "Effect: cast"),
+effect("cast", {
     token = "warning",
     events = CAST_EVENTS,
     update = function(P, el)
@@ -404,39 +479,6 @@ effect({
     end,
     preview = function(el, inst, sample)
         return sample ~= nil and type(sample.cast) == "table"
-    end,
-})
-
--- The alpha follows the not-interruptible flag of the running cast or channel: the 8th return of UnitCastingInfo, the 7th of
--- UnitChannelInfo (as Castbars/Cast.lua reads them). Not casting: hidden.
-effect({
-    kind = "effectUninterruptible",
-    title = L("Effekt: Nicht unterbrechbar", "Effect: uninterruptible"),
-    token = "muted",
-    events = { CAST_EVENTS[1], CAST_EVENTS[2], CAST_EVENTS[3], CAST_EVENTS[4], CAST_EVENTS[5], "UNIT_SPELLCAST_INTERRUPTIBLE",
-        "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" },
-    update = function(P, el)
-        local unit = P.unit
-        local info = UnitCastingInfo
-        if type(info) == "function" then
-            local name, _, _, _, _, _, _, flag = info(unit)
-            if name then
-                follow(el, flag)
-                return
-            end
-        end
-        local channel = UnitChannelInfo
-        if type(channel) == "function" then
-            local name, _, _, _, _, _, flag = channel(unit)
-            if name then
-                follow(el, flag)
-                return
-            end
-        end
-        el:SetAlpha(ALPHA_OFF)
-    end,
-    preview = function(el, inst, sample)
-        return sample ~= nil and type(sample.cast) == "table" and sample.cast.interruptible == false
     end,
 })
 
@@ -465,14 +507,11 @@ end
 -- The alpha comes from the client straight into SetAlpha, as the unit frame's low-health overlay does it: no comparison of the
 -- health in Lua. A dead unit (plainly) shows nothing. Without curves or the percentage function: hidden. No animation (the alpha may
 -- be secret).
-effect({
-    kind = "effectLowHealth",
-    title = L("Effekt: Niedrige Gesundheit", "Effect: low health"),
+effect("low", {
     token = "danger",
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH" },
-    extra = { threshold = { type = "number", default = 0.35, min = 0.05, max = 0.9 } },
     prepare = function(el, inst)
-        el.zCurve = curveFor(inst.options.threshold)
+        el.zCurve = curveFor(inst.options.lowThreshold)
     end,
     update = function(P, el)
         local curve, percent = el.zCurve, UnitHealthPercent
@@ -495,16 +534,14 @@ effect({
     end,
     preview = function(el, inst, sample)
         local health, max = sample and sample.health, sample and sample.healthMax
-        return type(health) == "number" and type(max) == "number" and max > 0 and health / max < inst.options.threshold
+        return type(health) == "number" and type(max) == "number" and max > 0 and health / max < inst.options.lowThreshold
     end,
 })
 
 -- Boss -----------------------------------------------------------------------------------------------------------------------------
 
 -- UnitClassification is a string, so a secret answer cannot be told: then nothing is shown.
-effect({
-    kind = "effectBoss",
-    title = L("Effekt: Boss", "Effect: boss"),
+effect("boss", {
     token = "elite",
     events = { "UNIT_CLASSIFICATION_CHANGED" },
     update = function(P, el)

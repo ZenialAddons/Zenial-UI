@@ -179,7 +179,8 @@ function NP.NewPlate()
     local hl = CreateFrame("Frame", nil, P)
     hl:SetFrameLevel(P:GetFrameLevel() + 15)
     hl:SetAlpha(0)
-    P.hl, P.lines = hl, {}
+    hl:Hide() -- (until the section "target" of the bar shows it)
+    P.hl, P.lines, P.hlOn = hl, {}, false
     for i = 1, #SIDES do
         P.lines[SIDES[i]] = hl:CreateTexture(nil, "OVERLAY")
     end
@@ -188,12 +189,12 @@ function NP.NewPlate()
     D.setIcon(P.arrowL, "right")
     D.setIcon(P.arrowR, "left")
 
-    -- hover highlight: a light outline whose alpha follows "is under the mouse pointer" (Update.lua, UpdateHover)
+    -- hover highlight: a light outline whose alpha follows "is under the mouse pointer" (the section "mouse", Widgets/Effects.lua)
     local hv = CreateFrame("Frame", nil, P)
     hv:SetFrameLevel(P:GetFrameLevel() + 14)
     hv:SetAlpha(0)
     hv:Hide()
-    P.hover, P.hoverLines = hv, {}
+    P.hover, P.hoverLines, P.hoverOn = hv, {}, false
     for i = 1, #SIDES do
         P.hoverLines[SIDES[i]] = hv:CreateTexture(nil, "OVERLAY")
     end

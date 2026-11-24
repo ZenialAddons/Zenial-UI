@@ -30,37 +30,10 @@ local function plateWidth(P)
     return (NP.BaseSize(P))
 end
 
--- A frame with four lines for its border (the highlight, the hover outline): the lines hang on the frame's edges.
-local function placeLines(frame, lines, t)
-    local sides = NP.SIDES
-    for i = 1, #sides do
-        lines[sides[i]]:ClearAllPoints()
-    end
-    lines.top:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    lines.top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-    lines.top:SetHeight(t)
-    lines.bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
-    lines.bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-    lines.bottom:SetHeight(t)
-    lines.left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -t)
-    lines.left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, t)
-    lines.left:SetWidth(t)
-    lines.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -t)
-    lines.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, t)
-    lines.right:SetWidth(t)
-end
-
--- The frame of an outline sits one pixel outside the plate: its two corners are the corners of the rect.
-local function placeOutline(P, frame, rect, env)
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", P, "TOPLEFT", rect.x, rect.y + rect.h - env.h)
-    frame:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", rect.x + rect.w - env.w, rect.y)
-end
-
 -- Health bar ---------------------------------------------------------------------------------------------------------------
 
 -- What is drawn on the bar itself are sections of the bar (Widgets/BarParts.lua), switched by the options below: the health text
--- (always there, "none" shows nothing) and the rank border. The bar hands its lifecycle on to them; its events are the ones of
+-- (always there, "none" shows nothing), the rank border and the highlights. The bar hands its lifecycle on to them; its events are the ones of
 -- the sections that are on (the bar itself is drawn by the core updates on the base events of the plate).
 Widgets.Register("health", {
     title = L("Lebensbalken", "Health bar"),
@@ -72,18 +45,58 @@ Widgets.Register("health", {
         textX = { type = "number", default = 0, min = -1000, max = 1000 },
         textWidth = { type = "number", default = 0, min = 0, max = 1000 },
         rank = { type = "boolean", default = false },
+        -- the highlights (Widgets/Effects.lua): a switch each, the look, the colour (none stored: the token of the section), the
+        -- thickness of the lines
+        target = { type = "boolean", default = false },
+        targetStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        targetColor = { type = "color" },
+        targetThickness = { type = "number", default = 1, min = 1, max = 4 },
+        targetArrows = { type = "string", default = "none", values = { "none", "left", "right", "both" } },
+        -- the legacy design shows the arrows without the outline when the old setting says so
+        targetOutline = { type = "boolean", default = true },
+        mouse = { type = "boolean", default = false },
+        mouseStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        mouseColor = { type = "color" },
+        mouseThickness = { type = "number", default = 1, min = 1, max = 4 },
+        focus = { type = "boolean", default = false },
+        focusStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        focusColor = { type = "color" },
+        focusThickness = { type = "number", default = 1, min = 1, max = 4 },
+        aggro = { type = "boolean", default = false },
+        aggroStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        aggroColor = { type = "color" },
+        aggroThickness = { type = "number", default = 1, min = 1, max = 4 },
+        cast = { type = "boolean", default = false },
+        castStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        castColor = { type = "color" },
+        castThickness = { type = "number", default = 1, min = 1, max = 4 },
+        low = { type = "boolean", default = false },
+        lowStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        lowColor = { type = "color" },
+        lowThickness = { type = "number", default = 1, min = 1, max = 4 },
+        lowThreshold = { type = "number", default = 0.35, min = 0.05, max = 0.9 },
+        boss = { type = "boolean", default = false },
+        bossStyle = { type = "string", default = "outline", values = { "outline", "glow" } },
+        bossColor = { type = "color" },
+        bossThickness = { type = "number", default = 1, min = 1, max = 4 },
     },
     capabilities = { "secretSafe" },
     -- (for the dispatch EventsOf replaces this list: the bar listens to what its sections that are on listen to)
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FACTION" },
-    EventsOf = function(inst)
-        return NP.BarParts.EventsOf(inst)
+    EventsOf = function(inst, view)
+        return NP.BarParts.EventsOf(inst, view and view.detail)
     end,
     Acquire = function(P, inst)
         P.bar:Show()
         P.border:Show()
         NP.BarParts.Acquire(P, inst)
         return P.bar
+    end,
+    Bind = function(P, _, inst)
+        NP.BarParts.Bind(P, inst)
+    end,
+    Unbind = function(P)
+        NP.BarParts.Unbind(P)
     end,
     Update = function(P, _, inst, event)
         NP.BarParts.Update(P, inst, event)
@@ -313,124 +326,6 @@ Widgets.Register("questMark", {
     Release = function(P)
         P.questOn = false
         P.quest:Hide()
-    end,
-})
-
--- Target highlight, arrows and the outline under the mouse pointer -------------------------------------------------------------
-
--- The highlight frame (its alpha follows "is the target") holds the outline lines and the arrows: it is shown while the
--- highlight kind is acquired, and the arrows and the lines show or hide inside it.
-Widgets.Register("targetHighlight", {
-    title = L("Zielumrandung", "Target outline"),
-    defaults = { width = 122, height = 14, placement = { mode = "fixed" }, bounds = {} },
-    schema = { outline = { type = "boolean", default = true } },
-    capabilities = { "secretSafe" },
-    events = { "PLAYER_TARGET_CHANGED" },
-    Acquire = function(P, inst)
-        local sides, lines = NP.SIDES, P.lines
-        local r, g, b = D.color("accent")
-        P.hlOn = true
-        P.hl:Show()
-        for i = 1, #sides do
-            lines[sides[i]]:SetColorTexture(r, g, b, 1)
-            lines[sides[i]]:SetShown(inst.options.outline)
-        end
-        return P.hl
-    end,
-    Apply = function(P, hl, inst, rect, env)
-        placeOutline(P, hl, rect, env)
-        placeLines(hl, P.lines, px(2))
-    end,
-    Release = function(P)
-        P.hlOn = false
-        P.hl:Hide()
-    end,
-})
-
--- Hides the arrow of `side` when the plan holds no enabled, visible instance for it (a reused frame keeps the arrows of the
--- design it was styled for before).
-local function hideUnusedArrow(P, metrics, side)
-    local list = metrics and metrics.plan and metrics.plan.widgets
-    if not list then
-        return
-    end
-    for i = 1, #list do
-        local o = list[i]
-        if o.kind == "targetArrows" and o.enabled and o.visible and o.options.side == side then
-            return
-        end
-    end
-    (side == "left" and P.arrowL or P.arrowR):Hide()
-end
-
-Widgets.Register("targetArrows", {
-    title = L("Zielpfeile", "Target arrows"),
-    max = 2,
-    defaults = { width = 12, height = 12, placement = { mode = "fixed" }, bounds = { visual = "x" } },
-    schema = {
-        side = { type = "string", default = "left", values = { "left", "right" } },
-        show = { type = "boolean", default = true },
-    },
-    capabilities = { "secretSafe" },
-    events = { "PLAYER_TARGET_CHANGED" },
-    Acquire = function(P, inst, metrics)
-        local left = inst.options.side == "left"
-        local arrow = left and P.arrowL or P.arrowR
-        -- the side the plan holds no shown arrow for shows nothing of an earlier design on a reused frame
-        hideUnusedArrow(P, metrics, left and "right" or "left")
-        local r, g, b = D.color("accent")
-        arrow:SetVertexColor(r, g, b)
-        arrow:SetShown(inst.options.show)
-        return arrow
-    end,
-    Apply = function(P, arrow, inst, rect, env)
-        arrow:SetSize(rect.w, rect.h)
-        put(P, arrow, inst, rect, env)
-    end,
-    -- while the highlight frame is off, it hides the arrows with everything else
-    Release = function(P, inst)
-        if not P.hlOn then
-            return
-        end
-        if not inst or inst.options.side == "left" then
-            P.arrowL:Hide()
-        end
-        if not inst or inst.options.side == "right" then
-            P.arrowR:Hide()
-        end
-        -- a disabled instance never reaches Acquire: the other side is checked here as well
-        if inst then
-            hideUnusedArrow(P, P.metrics, inst.options.side == "left" and "right" or "left")
-        end
-    end,
-})
-
-Widgets.Register("hoverHighlight", {
-    title = L("Hover-Umrandung", "Hover outline"),
-    minDetail = 2, -- the old code showed it from detail 2 on
-    defaults = { width = 122, height = 14, placement = { mode = "fixed" }, bounds = {} },
-    schema = {},
-    capabilities = { "secretSafe" },
-    events = { "UPDATE_MOUSEOVER_UNIT" },
-    Acquire = function(P)
-        local sides, lines = NP.SIDES, P.hoverLines
-        local r, g, b = D.color("text")
-        P.hoverOn = true
-        P.hover:SetAlpha(0)
-        P.hover:Show()
-        for i = 1, #sides do
-            lines[sides[i]]:SetColorTexture(r, g, b, 1)
-        end
-        return P.hover
-    end,
-    Apply = function(P, hover, inst, rect, env)
-        placeOutline(P, hover, rect, env)
-        placeLines(hover, P.hoverLines, px(1))
-    end,
-    Release = function(P)
-        P.hoverOn = false
-        P.hover:SetAlpha(0)
-        P.hover:Hide()
     end,
 })
 
