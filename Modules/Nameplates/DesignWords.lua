@@ -211,6 +211,14 @@ local SECTIONS = {
     },
 }
 
+-- The small heading over the switches of a kind's sections, shown as one block of toggles (nil: the kind has no such block).
+--   NP.DesignWords.SwitchTitle(kind) -> string | nil
+local SWITCH_TITLES = { health = p("Hervorhebungen", "Highlights") }
+
+function Words.SwitchTitle(kind)
+    return type(kind) == "string" and say(SWITCH_TITLES[kind]) or nil
+end
+
 function Words.Sections(kind)
     local list = type(kind) == "string" and SECTIONS[kind] or nil
     if not list then

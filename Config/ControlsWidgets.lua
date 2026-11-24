@@ -86,6 +86,7 @@ Controls.Class("toggle", {
     frameType = "Button",
     inputWidth = 0,
     inputLeft = true,
+    cell = 36,
     create = function(c)
         local function click()
             if c.def and not c.disabled then
@@ -180,6 +181,8 @@ end
 
 Controls.Class("select", {
     inputWidth = 180,
+    cell = 58,
+    stack = true,
     create = function(c)
         Select.Build(c, c.frame, 180, function(self)
             local def = self.def

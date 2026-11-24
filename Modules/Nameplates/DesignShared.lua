@@ -143,6 +143,7 @@ function FieldRow:Set(kind, def)
     c.frame:Show()
     def.type = kind
     c:Bind(def)
+    c:SetCell(def.cell == true) -- a cell of a grid (Config/Controls.lua), else the row as it was
     self.frame.zuiFlat = c.height
 end
 

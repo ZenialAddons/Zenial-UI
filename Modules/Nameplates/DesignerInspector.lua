@@ -9,9 +9,12 @@ local Words = NP.DesignWords
 local type, ipairs, pairs = type, ipairs, pairs
 local floor = math.floor
 
--- The settings of the selected part, in the right column of the card under the canvas: the kind's name as a heading, then the rows in
--- this order: Place, Width and Height where the kind has a size of its own, then the settings of the kind from its schema (a switch
--- for a yes / no, a slider for a number, a list for a choice of words, a colour). Every change is ONE draft operation through
+-- The settings of the selected part, in the right column of the card under the canvas: the kind's name as a heading, then the
+-- settings in this order: Place, Width and Height where the kind has a size of its own, then the settings of the kind from its schema (a
+-- switch for a yes / no, a slider for a number, a list for a choice of words, a colour). They stand side by side in a grid: as many
+-- columns as the width holds, one column when it is narrow. The switches of the sections of a kind (the highlights of the health bar)
+-- are one block of toggles under a small heading, and a switched-on section shows its settings in a group of its own below the block;
+-- a section without a switch has its heading and its settings. Every change is ONE draft operation through
 -- Designer.Apply, so it is one write and one step to undo. The rows are the rows of the other settings pages (NP.FieldRow); they are
 -- built when the selected part (or what decides its rows) changes, a change of a value only paints the values again.
 --   Designer.FillInspector(container, body, x, y, w) -> height   called by the page every time it lays itself out: the container
@@ -23,6 +26,9 @@ local floor = math.floor
 -- the slider lets go or the picker is confirmed. A cancelled picker writes nothing.
 
 local SIZE_MAX = 400
+local GRID_MIN = 270 -- the least width of a cell with a slider, a list or a colour (the control is 214 wide, the label stands over it)
+local TOGGLE_MIN = 190 -- the least width of a cell of a toggle block
+local GRID_GAP = 4
 local COLOR_TOKEN = { -- the palette token a highlight of the bar uses while no colour is stored (Widgets/Effects.lua)
     targetColor = "accent", mouseColor = "text", focusColor = "info", aggroColor = "threatAggro", castColor = "warning",
     lowColor = "danger", bossColor = "elite",
@@ -56,6 +62,7 @@ local function stateOf(parent)
     heading:Hide()
     st.header = { frame = heading }
     st.list = {}
+    st.blocks = {}
     st.ui = { rows = st.list, header = st.header }
     function st.ui.Get(key)
         for _, entry in ipairs(st.list) do
@@ -139,6 +146,7 @@ local function layoutOf(draft, id, inst)
         for _, section in ipairs(lay.sections) do
             if section.switch then
                 lay.on[section.switch] = options[section.switch] == true
+                lay.hasSwitches = true
             end
         end
     end
@@ -156,6 +164,48 @@ local function layoutOf(draft, id, inst)
         lay.size = nil -- a design that does not compile has no sizes to show
     end
     return lay
+end
+
+-- The rows stand from y down: a heading over the full width, the cells of a run side by side in as many columns as the width holds
+-- (at least one), left to right in the order of the list. A line is as high as its highest cell. Returns the y below the last row.
+local function place(st, container, w, y)
+    local list = st.list
+    local i = 1
+    while i <= #list do
+        local entry = list[i]
+        local frame = entry.row.frame
+        frame:ClearAllPoints()
+        if entry.full then
+            frame:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+            frame:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, -y)
+            frame:SetHeight(frame.zuiFlat)
+            frame.zuiX, frame.zuiY, frame.zuiW = 0, y, w
+            y = y + frame.zuiFlat
+            i = i + 1
+        else
+            local block = entry.block
+            local columns = math.max(1, floor((w + GRID_GAP) / (st.blocks[block].min + GRID_GAP)))
+            local width = (w - GRID_GAP * (columns - 1)) / columns
+            local column, line = 0, 0
+            while i <= #list and list[i].block == block do
+                local cell = list[i].row.frame
+                cell:ClearAllPoints()
+                if column == columns then
+                    column, y, line = 0, y + line, 0
+                end
+                local x = column * (width + GRID_GAP)
+                cell:SetPoint("TOPLEFT", container, "TOPLEFT", x, -y)
+                cell:SetWidth(width)
+                cell:SetHeight(cell.zuiFlat)
+                cell.zuiX, cell.zuiY, cell.zuiW = x, y, width
+                line = math.max(line, cell.zuiFlat)
+                column = column + 1
+                i = i + 1
+            end
+            y = y + line
+        end
+    end
+    return y
 end
 
 local function signature(id, inst, lay, locked)
@@ -305,19 +355,39 @@ local function locked()
     return NP.BookNewer(NP.Book())
 end
 
+-- A new run of cells of one grid; the next rows stand in it until a heading or another run begins.
+local function openBlock(st, min)
+    st.blocks[#st.blocks + 1] = { min = min }
+    st.cur = #st.blocks
+end
+
+-- A row is a cell of the current grid; a heading stands over the full width and ends the run.
 local function addRow(st, key, kind, def)
     local row = st.rows:Next()
     def.disabled = locked
+    def.cell = true
     row:Set(kind, def)
-    -- the column beside the list is narrow: a long label wraps to a second line instead of running into the control
-    local label = row.control.label
+    local control = row.control
+    -- a toggle beside a narrow cell wraps a long label to a second line instead of running into the edge; the label of a control
+    -- that has it under the label stays on one line
+    local label = control.label
     if label then
-        label:SetWordWrap(true)
+        local stacked = control.class.stack == true
+        label:SetWordWrap(not stacked)
         if label.SetMaxLines then
-            label:SetMaxLines(2)
+            label:SetMaxLines(stacked and 1 or 2)
         end
     end
-    local entry = { key = key, kind = kind, row = row, control = row.control }
+    local entry = { key = key, kind = kind, row = row, control = control }
+    if kind == "header" then
+        entry.full = true
+        st.cur = nil
+    else
+        if not st.cur then
+            openBlock(st, GRID_MIN)
+        end
+        entry.block = st.cur
+    end
     st.list[#st.list + 1] = entry
     return entry
 end
@@ -441,19 +511,37 @@ local function buildOption(st, id, kind, key, label)
     end
 end
 
--- A section: its title, its switch and, while the switch is on (or there is none), its settings.
-local function buildSection(st, id, kind, section, on)
-    local header = addRow(st, "section:" .. section.key, "header", { label = section.title })
+-- A small heading over a run of cells.
+local function buildHeading(st, key, title)
+    local header = addRow(st, key, "header", { label = title })
     header.option = false
-    if section.switch then
-        buildOption(st, id, kind, section.switch, L("Anzeigen", "Show"))
-        if not on then
-            return
-        end
+end
+
+-- A section: its heading and its settings (a section with a switch has them below the block of switches, only while it is on; one
+-- without settings has no heading).
+local function buildSection(st, id, kind, section)
+    if #section.keys == 0 then
+        return
     end
+    buildHeading(st, "section:" .. section.key, section.title)
     for _, key in ipairs(section.keys) do
         buildOption(st, id, kind, key)
     end
+end
+
+-- The switches of all sections of a kind: one block of toggles, each labelled with the title of its section.
+local function buildSwitches(st, id, kind, sections)
+    local title = Words.SwitchTitle(kind)
+    if title then
+        buildHeading(st, "block:switches", title)
+    end
+    openBlock(st, TOGGLE_MIN)
+    for _, section in ipairs(sections) do
+        if section.switch then
+            buildOption(st, id, kind, section.switch, section.title)
+        end
+    end
+    st.cur = nil
 end
 
 -- Notes ----------------------------------------------------------------------------------------------------------------------------
@@ -486,6 +574,10 @@ local function clear(st)
     for i = #st.list, 1, -1 do
         st.list[i] = nil
     end
+    for i = #st.blocks, 1, -1 do
+        st.blocks[i] = nil
+    end
+    st.cur = nil
     st.sig = nil
     st.header.frame:Hide()
 end
@@ -557,8 +649,24 @@ function Designer.FillInspector(container, body, x, y, w)
         for _, key in ipairs(lay.keys) do
             buildOption(st, id, inst.kind, key)
         end
-        for _, section in ipairs(lay.sections or {}) do
-            buildSection(st, id, inst.kind, section, not section.switch or lay.on[section.switch])
+        -- the sections before the first switch, the block of the switches, then the sections that show their settings
+        local sections = lay.sections or {}
+        local rest = 1
+        for i, section in ipairs(sections) do
+            if section.switch then
+                break
+            end
+            buildSection(st, id, inst.kind, section)
+            rest = i + 1
+        end
+        if lay.hasSwitches then
+            buildSwitches(st, id, inst.kind, sections)
+        end
+        for i = rest, #sections do
+            local section = sections[i]
+            if not section.switch or lay.on[section.switch] then
+                buildSection(st, id, inst.kind, section)
+            end
         end
         st.sig = sig
     else
@@ -574,15 +682,7 @@ function Designer.FillInspector(container, body, x, y, w)
     heading:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
     heading:SetHeight(24)
     height = 28
-    for _, entry in ipairs(st.list) do
-        local frame = entry.row.frame
-        frame:ClearAllPoints()
-        frame:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -height)
-        frame:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, -height)
-        frame:SetHeight(frame.zuiFlat)
-        frame.zuiY = height
-        height = height + frame.zuiFlat
-    end
+    height = place(st, container, w, height)
     local problem = st.problem
     if problem and problem.part == id and problem.draft == draft and problem.design == draft.design then
         local n, h = note(st, sayProblem(problem.key) or "", "danger", height + 4, w)

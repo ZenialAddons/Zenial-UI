@@ -409,6 +409,8 @@ end
 
 Controls.Class("color", {
     inputWidth = SW_W,
+    cell = 58,
+    stack = true,
     create = function(c)
         local btn = CreateFrame("Button", nil, c.frame)
         btn:SetSize(SW_W, SW_H)

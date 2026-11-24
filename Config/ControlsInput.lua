@@ -203,6 +203,8 @@ end
 
 Controls.Class("slider", {
     inputWidth = TRACK_W + 8 + EDIT_W,
+    cell = 58,
+    stack = true,
     format = function(c, value)
         if type(value) == "number" then
             return display(c.def, value)

@@ -419,6 +419,7 @@ function Control:Release()
     self:Cancel()
     self.def, self.pending = nil, nil
     self:SetHint(false)
+    self:SetCell(false)
     self.frame:Hide()
     self.frame:ClearAllPoints()
     if self.hl then
@@ -495,6 +496,13 @@ function Controls.PlaceLabel(c)
     label:ClearAllPoints()
     note:ClearAllPoints()
     link.frame:ClearAllPoints()
+    if c.cell and c.class.stack then
+        -- a cell of a grid: the label stands over the control, the note at the right end of the label line
+        note:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PAD, -7)
+        label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -7)
+        label:SetPoint("TOPRIGHT", note, "TOPLEFT", -8, 0)
+        return
+    end
     -- a row with a link: the link stands at the right edge of the room of the control zone of the widest row of the page
     -- (Controls.linkZone, set by Config.Layout), plus the room of "Default: ..." while a lane is chosen, so the links of a page
     -- line up; the note stands left of it
@@ -607,12 +615,42 @@ function Control:SetCompact(compact)
         return
     end
     self.compact = compact
-    self.height = compact and COMPACT_H or ROW_H
+    self.height = self.cell and self.class.cell or compact and COMPACT_H or ROW_H
     self.frame:SetHeight(self.height)
     self.desc:SetShown(not compact)
     Controls.PlaceLabel(self)
     if self.class.place then
         self.class.place(self, compact)
+    end
+end
+
+-- A cell of a grid (class.cell is its height): a lower row for the places where several settings stand side by side. A class
+-- with `stack` puts the label over the control (label line, then the control at the right end of the cell) instead of beside it.
+-- Off again, the row is what it was.
+function Control:SetCell(on)
+    local cls = self.class
+    on = on == true and cls.cell ~= nil
+    if on == (self.cell == true) then
+        return
+    end
+    self.cell = on
+    if cls.stack and self.input then
+        self.input:ClearAllPoints()
+        if on then
+            self.input:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -PAD, 7)
+        else
+            self.input:SetPoint("RIGHT", self.frame, "RIGHT", -PAD, 0)
+        end
+    end
+    self.height = on and cls.cell or self.compact and COMPACT_H or cls.height or ROW_H
+    self.frame:SetHeight(self.height)
+    if self.label then
+        if on then
+            self.desc:Hide()
+        else
+            self.desc:SetShown(not self.compact)
+        end
+        Controls.PlaceLabel(self)
     end
 end
 
@@ -709,6 +747,7 @@ end
 -- the card (CARD_TOP), see Config.Layout and Flow:Row.
 Controls.Class("header", {
     height = HEADER_H,
+    cell = 28,
     bare = true,
     create = function(c)
         c.title = Controls.Text(c, c.frame, "strong", "tiny", "accent")
