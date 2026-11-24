@@ -179,7 +179,6 @@ Modules\Nameplates\Dots.lua
 Modules\Nameplates\Click.lua
 Modules\Nameplates\Context.lua
 Modules\Nameplates\Module.lua
-Modules\Nameplates\Designs.lua
 Modules\Nameplates\Templates.lua
 Modules\Nameplates\DesignExchange.lua
 Modules\Nameplates\DesignDraft.lua

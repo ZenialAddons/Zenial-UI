@@ -21,7 +21,7 @@ NP.Templates = T
 local BOOK = "modules.nameplates.designBook"
 local MAX_DESIGNS = 40
 
--- Sizes the legacy design uses (Legacy.lua) -----------------------------------------------------------------------------------
+-- Sizes of the old look --------------------------------------------------------------------------------------------------
 
 local LEVEL_W = 28 -- room for the level left of the name
 local NAMES = { tiny = 12, small = 14, label = 16 } -- height of one line of name text per font
@@ -165,7 +165,7 @@ local function questMark(s)
     zoned(s, "questMark", "questMark", 8, 14, "left", 2, "center", 0, nil, { stack = "y", visual = "xy" })
 end
 
--- The quest mark of the presets: right of the bar, above its upper edge (where the legacy design puts it); hostile plates only.
+-- The quest mark of the presets: right of the bar, above its upper edge (where the old look put it); hostile plates only.
 local function questMarkRight(s)
     onBar(s, "questMark", "questMark", 8, 14, "BOTTOMLEFT", 2, 2, nil, { stack = "y", visual = "xy" }, "TOPRIGHT")
 end
@@ -177,8 +177,7 @@ end
 
 -- The thirteen templates --------------------------------------------------------------------------------------------------------
 
--- id -> function(s). The four presets keep the parts and the places of the presets of Designs.lua; the ids of their parts are the
--- ones of the legacy design.
+-- id -> function(s). The first four keep the parts and the places of the former ready-made flat designs.
 local BUILD = {}
 
 BUILD.plain = function(s)
@@ -326,6 +325,11 @@ local ORDER = {
 }
 
 local TEXTS = {
+    plain = { L("Schlicht", "Plain"), L("Name über dem Balken, Prozent im Balken.", "Name above the bar, percent in the bar.") },
+    compact = { L("Kompakt", "Compact"), L("Schmaler Balken, kleiner Name, kein Lebenstext.", "Narrow bar, small name, no health text.") },
+    numbers = { L("Mit Zahlen", "With numbers"), L("Leben als Zahl und Prozent, Stufe, Restzeiten.",
+        "Health as number and percent, level, times left.") },
+    bare = { L("Leer", "Bare"), L("Nur der Lebensbalken, zum Selbstbauen.", "Only the health bar, to build on.") },
     modern = { L("Modern", "Modern"), L("Der Allrounder: Name, Prozent, Zauberleiste, eigene Debuffs.",
         "The all-rounder: name, percent, cast bar, your own debuffs.") },
     minimal = { L("Minimal", "Minimal"), L("Dünner Balken mit Name und Zauberleiste.", "Thin bar with name and cast bar.") },
@@ -342,12 +346,6 @@ local TEXTS = {
 }
 
 local function textsOf(key)
-    local list = NP.DESIGNS
-    for i = 1, list and #list or 0 do
-        if list[i].key == key then
-            return list[i].title, list[i].desc
-        end
-    end
     local t = TEXTS[key]
     return t and t[1] or key, t and t[2] or ""
 end

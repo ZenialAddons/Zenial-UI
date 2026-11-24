@@ -834,9 +834,6 @@ function M:OnEnable()
 end
 
 function M:OnSettings()
-    if NP.batching then
-        return -- NP.ApplyDesign writes many settings and restyles once at its end
-    end
     NP.version = NP.version + 1
     reconcile()
     syncHover()
