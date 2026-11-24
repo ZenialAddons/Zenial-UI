@@ -301,19 +301,41 @@ end
 
 -- Header values ------------------------------------------------------------------------------------------------------------
 
--- Free slots of every container of the window (read from the client, combat-safe, no table).
-function Bar.Free(win)
-    local free = 0
+-- Free slots of the containers of the window, read from the client (combat-safe, no table): general bags (any item) and
+-- special bags (reagent bag and the like) apart. The head and the section "Frei" both show these numbers.
+function Bar.FreeCounts(win)
+    local general, special = 0, 0
     local getFree = C_Container and C_Container.GetContainerNumFreeSlots
     if getFree then
         for bag in pairs(win.sizes) do
-            local n = plain((getFree(bag)))
+            local n, family = getFree(bag)
+            n, family = plain(n), plain(family)
             if type(n) == "number" then
-                free = free + n
+                if type(family) == "number" and family ~= 0 then
+                    special = special + n
+                else
+                    general = general + n
+                end
             end
         end
     end
-    win.freeText:SetText(format(L("%d frei", "%d free"), free))
+    return general, special
+end
+
+-- The free slots of special bags, shown next to the number of the general ones (head and section "Frei").
+function Bar.SpecialText(n)
+    return format(L("+%d Spezial", "+%d special"), n)
+end
+
+-- The head: free slots (and the section "Frei" with the same numbers).
+function Bar.Free(win)
+    local general, special = Bar.FreeCounts(win)
+    local text = format(L("%d frei", "%d free"), general)
+    if special > 0 then
+        text = text .. " " .. Bar.SpecialText(special)
+    end
+    win.freeText:SetText(text)
+    win:UpdateHeads()
 end
 
 local function coins(money)

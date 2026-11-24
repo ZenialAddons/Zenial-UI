@@ -30,7 +30,7 @@ local Controls = ns.Controls
 local Bank = {}
 Bags.Bank = Bank
 
-Bank.GAP = 10        -- between the bank window and the bag window
+Bank.GAP = Window.EDGE.gap -- between the bank window and the bag window (its default place)
 Bank.BUTTON_W = 110  -- "Blizzard-Bank"
 
 local win            -- the bank window (Bags.bank)
@@ -106,8 +106,16 @@ local function closeClicked()
     end
     local api = _G.C_Bank
     local close = api and api.CloseBankFrame or _G.CloseBankFrame
+    local ok, err = false, "no close function"
     if type(close) == "function" then
-        C.guard("bags.bank.close", close)
+        ok, err = pcall(close)
+    end
+    if not ok then
+        -- the visit goes on: Blizzard's bank must not stay invisible behind a closed ZENIAL window
+        C.LogFailure("bags.bank.close", err)
+        blizzardShown = true
+        cover(false)
+        paint()
     end
 end
 
@@ -126,15 +134,10 @@ local function blizzardButton(w)
     w.blizzard = host
 end
 
--- The window (out of combat): left of the bag window, its own close and the "Blizzard-Bank" button.
+-- The window (out of combat; its place is the layout item "bank", by default left of the bag window), its own close and the "Blizzard-Bank" button.
 local function build()
     win = Window.New("bank")
     Bags.bank = win
-    local bags = Bags.win
-    if bags then
-        win.frame:ClearAllPoints()
-        win.frame:SetPoint("BOTTOMRIGHT", bags.frame, "BOTTOMLEFT", -Bank.GAP, 0)
-    end
     win.close:SetScript("OnClick", closeClicked)
     blizzardButton(win)
 end
@@ -151,13 +154,20 @@ local function opened()
         paint()
         return
     end
+    if not adopt() then
+        -- Blizzard's window was shown before it could be taken (the module started during a visit, its addon loaded late, a visit
+        -- ended in combat): this visit is Blizzard's, the window is taken after it
+        blizzardShown = true
+        cover(false)
+        paint()
+        return
+    end
     if not win then
         build()
     end
-    adopt()
     win.dirty = true -- the bank is read again at every visit
     win:Open()
-    if adopted and win:IsShown() then
+    if win:IsShown() then
         cover(true)
     end
     paint()
@@ -234,6 +244,9 @@ end
 
 -- "none" (not made yet), "closed", "zenial" or "blizzard": which bank window the player sees (probe).
 function Bank.State()
+    if atBank and blizzardShown and not win then
+        return "blizzard"
+    end
     if not win then
         return "none"
     end

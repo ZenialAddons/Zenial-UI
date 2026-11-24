@@ -9,6 +9,7 @@ local C, E, L = ns.C, ns.E, ns.L
 -- of them is open while the module starts, the take-over (hooks and silencing) waits until Blizzard has closed them; until
 -- then Blizzard's bags work as before. Hide is called on a Blizzard bag window only through ns.Blizz.MarkHidden (silenced
 -- and invisible, so no script runs) when the ZENIAL window closes outside Blizzard's flow (X, ESC).
+-- The settings page is Pages.lua; the position of both windows is a layout item each (Window.lua).
 -- The bank window is Bank.lua (its events are registered from OnEnable; it is made at the first bank visit).
 -- There is no OnDisable: switching the module off takes a reload (like every module that silences Blizzard frames).
 local Bags = ns.Bags
@@ -270,7 +271,28 @@ local function closeOnEscape(frame)
     end
 end
 
+-- The settings page (Pages.lua) and a profile change (path nil): size, item level and "new" mark apply at once out of combat,
+-- after the fight in combat (the extras at once); the saved views of the new profile are read for both windows.
+local APPLY = { columns = true, slotSize = true, showItemLevel = true, markNew = true }
+
+function M:OnSettings(path)
+    if not win then
+        return
+    end
+    local key = path and string.match(path, "^modules%.bags%.([^%.]+)$")
+    if path ~= nil and not APPLY[key] then
+        return
+    end
+    for _, w in ipairs({ win, Bags.bank }) do
+        if path == nil then
+            w:LoadView()
+        end
+        w:ApplySettings()
+    end
+end
+
 function M:OnEnable()
+    Bags.Buttons.ReadSettings()
     win = Window.New("bags")
     Bags.win = win
     win:Refresh()

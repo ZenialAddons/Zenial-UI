@@ -283,12 +283,14 @@ Modules\DamageText\Look.lua
 Modules\DamageText\Module.lua
 Modules\DamageText\Pages.lua
 Modules\DamageText\PagePreview.lua
+Modules\Bags\Defaults.lua
 Modules\Bags\Data.lua
 Modules\Bags\Buttons.lua
 Modules\Bags\Window.lua
 Modules\Bags\Bar.lua
 Modules\Bags\Bank.lua
 Modules\Bags\Module.lua
+Modules\Bags\Pages.lua
 
 # Notify: preview and settings page (after the modules)
 Notify\Preview.lua

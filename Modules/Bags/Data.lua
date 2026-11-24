@@ -281,7 +281,7 @@ function Data.BankBags()
             n = n + 1
         end
     else
-        add(BAGINDEX.Bank or BAGINDEX.Characterbanktab)
+        add(BAGINDEX.Bank) -- not Characterbanktab: that is the container of the tab bag sockets on clients with bank tabs
         local n = 1
         while BAGINDEX["BankBag_" .. n] ~= nil do
             add(BAGINDEX["BankBag_" .. n])

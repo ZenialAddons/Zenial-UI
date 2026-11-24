@@ -12,7 +12,9 @@ local C, E, D, L = ns.C, ns.E, ns.D, ns.L
 -- changed. Views "groups" and "bags" and the section "free" get a header (title and count, plain frames). The buttons stand
 -- in the child of a scroll area (design system); the window grows with its content up to MAX_HEIGHT of the screen and
 -- scrolls beyond. The head and the bar are Bar.lua. The chosen view is saved per window (modules.bags.view.<kind>).
--- The window itself is a plain frame (no secure template), so opening and closing it works in combat.
+-- The window itself is a plain frame (no secure template), so opening and closing it works in combat. It hangs on the holder of
+-- its layout item ("bags", "bank"; position per layout in the layout editor, size by the columns and the slot size of the
+-- settings page; the holder takes the size of the window after every layout).
 ns.Bags = ns.Bags or {}
 local Bags = ns.Bags
 local Data, Buttons = Bags.Data, Bags.Buttons
@@ -25,9 +27,8 @@ local Proto = {}
 Proto.__index = Proto
 
 local C_Container = _G.C_Container
-local lower, max, min, floor, pairs, format = string.lower, math.max, math.min, math.floor, pairs, string.format
+local lower, max, min, floor, pairs = string.lower, math.max, math.min, math.floor, pairs
 
-Window.COLUMNS = 12   -- until the settings page gives the number of columns
 Window.GAP = 4
 Window.PAD = 10
 Window.HEADER = 70    -- the head above the bar (Bar.lua sets it from its rows)
@@ -38,20 +39,54 @@ Window.MAX_HEIGHT = 0.7 -- of the screen; a higher window scrolls
 Window.SCROLL_W = 10  -- room for the scroll bar
 Window.VIEWS = { all = true, groups = true, bags = true }
 Window.DEFAULT_VIEW = "groups"
+Window.EDGE = { x = 40, y = 110, gap = 10 } -- default place of the bags (bottom right) and the gap of the bank left of them
 
-DB.RegisterDefaults("modules.bags.view", { bags = Window.DEFAULT_VIEW, bank = Window.DEFAULT_VIEW })
+-- The number of columns of the settings (rows of this many slots).
+function Window.Columns()
+    local n = tonumber(DB.Get("modules.bags.columns")) or Bags.defaults.columns
+    return max(1, floor(n + 0.5))
+end
 
 local NAMES = { bags = "ZenialUIBags", bank = "ZenialUIBank" }
 local TITLES = { bags = L("Taschen", "Bags"), bank = L("Bank", "Bank") }
+
+-- The layout item of a window. The holder has the size of the window; the bank's default place is left of the bags window.
+local function holderSpec(kind, w, h)
+    local x = -Window.EDGE.x
+    if kind == "bank" then
+        local bags = Bags.win
+        local bw = bags and bags.frame:GetWidth()
+        x = x - (type(bw) == "number" and bw or w) - Window.EDGE.gap
+    end
+    return { title = TITLES[kind], group = "interface", size = { w, h }, resizable = false, scalable = false,
+        default = { point = "BOTTOMRIGHT", anchor = "screen", x = x, y = Window.EDGE.y } }
+end
+
+-- Tells the layout the size of the window (after a layout, out of combat); the bank's item follows the bags' width.
+local function hold(self, w, h)
+    if self.holdW ~= w or self.holdH ~= h then
+        self.holdW, self.holdH = w, h
+        ns.Layout.Register(self.kind, holderSpec(self.kind, w, h))
+        local bank = Bags.bank
+        if self.kind == "bags" and bank and bank.holdW then
+            ns.Layout.Register("bank", holderSpec("bank", bank.holdW, bank.holdH))
+        end
+    end
+end
+
+-- The view saved for a window (a profile holds one per window).
+function Window.SavedView(kind)
+    local saved = DB.Get("modules.bags.view." .. kind)
+    return Window.VIEWS[saved] and saved or Window.DEFAULT_VIEW
+end
 
 -- Builds the window (out of combat). The buttons follow with the first Refresh.
 function Window.New(kind)
     assert(NAMES[kind], "unknown bag window: " .. tostring(kind))
     assert(not C.inCombat(), "bag window built in combat")
-    local saved = DB.Get("modules.bags.view." .. kind)
     local win = setmetatable({
         kind = kind,
-        view = Window.VIEWS[saved] and saved or Window.DEFAULT_VIEW,
+        view = Window.SavedView(kind),
         filter = nil,
         shownView = nil,  -- view and filter of the arrangement on screen (they differ from view/filter while one waits)
         shownFilter = nil,
@@ -62,6 +97,7 @@ function Window.New(kind)
         atX = {},         -- button -> x of its anchor (unchanged place: no new anchor)
         atY = {},
         gen = 0,
+        sized = {},       -- button -> size it was given (a new slot size is applied when the layout places it)
         sizes = {},       -- bag -> number of slots at the last full refresh
         dirtyBags = {},   -- bag -> true when a BAG_UPDATE came for it (reset to false, the key stays)
         anyBag = false,
@@ -89,10 +125,12 @@ function Window.New(kind)
     win.keyRefresh = "zui_bags_refresh_" .. kind
     win.keyLayout = "zui_bags_layout_" .. kind
 
-    local frame = CreateFrame("Frame", NAMES[kind], ns.Root)
+    win.holdW, win.holdH = 400, 300
+    local holder = ns.Layout.Register(kind, holderSpec(kind, win.holdW, win.holdH))
+    local frame = CreateFrame("Frame", NAMES[kind], holder)
     frame:SetFrameStrata("MEDIUM")
     frame:EnableMouse(true)
-    frame:SetPoint("BOTTOMRIGHT", ns.Root, "BOTTOMRIGHT", -40, 110)
+    frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
     frame:Hide()
     D.panel(frame)
     local title = D.text(frame, "strong")
@@ -105,6 +143,10 @@ function Window.New(kind)
     end)
     local scroll = Config.NewScroll(frame)
     win.frame, win.title, win.close, win.scroll, win.content = frame, title, close, scroll, scroll.child
+    -- closing: everything counts as seen (as Blizzard's bag window); the next opening reads the slots again
+    frame:SetScript("OnHide", function()
+        win:Seen()
+    end)
     Bags.Bar.Build(win)
     return win
 end
@@ -164,9 +206,15 @@ local function writeHead(self, head)
     head.title:SetText(section.title or "")
     local extra = ""
     if section.key == "free" then
-        head.count:SetText(tostring(section.free or 0))
-        if (section.special or 0) > 0 then
-            extra = format(L("+%d in Spezialtaschen", "+%d in special bags"), section.special)
+        -- the same numbers as the head of the window (Bar.Free): general bags, special bags apart
+        local general, special = Bags.Bar.FreeCounts(self)
+        if general == 0 then
+            head.count:SetText(L("Voll", "Full"))
+        else
+            head.count:SetText(tostring(general))
+        end
+        if special > 0 then
+            extra = Bags.Bar.SpecialText(special)
         end
     elseif section.bag ~= nil and self.shownFilter == nil then
         head.count:SetText(items(section.slots) .. "/" .. #section.slots)
@@ -198,15 +246,16 @@ function Proto:Recount()
     end
 end
 
--- Arranges the bar, then the buttons of the current sections in rows of Window.COLUMNS: every section starts a new row,
+-- Arranges the bar, then the buttons of the current sections in rows of Window.Columns(): every section starts a new row,
 -- every section but "all" under its header. Buttons that are not placed are hidden. The window takes the height of its
 -- content up to MAX_HEIGHT of the screen; the scroll area shows the rest. Out of combat only.
 function Proto:Layout()
     local gen = self.gen + 1
     self.gen = gen
     self.shownView, self.shownFilter = self.view, self.filter
-    local step = Buttons.SIZE + Window.GAP
-    local columns = Window.COLUMNS
+    local size = Buttons.Size()
+    local step = size + Window.GAP
+    local columns = Window.Columns()
     local width = columns * step - Window.GAP
     local content, placed = self.content, self.placed
     local barHeight = Bags.Bar.Arrange(self, width)
@@ -238,6 +287,10 @@ function Proto:Layout()
             local button = Buttons.Acquire(self, s.bag, s.slot)
             if button and placed[button] ~= gen then
                 placed[button] = gen
+                if self.sized[button] ~= size then
+                    self.sized[button] = size
+                    button:SetSize(size, size)
+                end
                 local x, by = col * step, -(y + row * step)
                 if self.atX[button] ~= x or self.atY[button] ~= by then
                     self.atX[button], self.atY[button] = x, by
@@ -270,7 +323,7 @@ function Proto:Layout()
             button:Hide()
         end
     end
-    local height = max(y, Buttons.SIZE)
+    local height = max(y, size)
     local top = Window.HEADER + barHeight + Window.BAR_GAP
     local screen = ns.Root:GetHeight()
     if type(screen) ~= "number" or screen <= 0 then
@@ -287,7 +340,9 @@ function Proto:Layout()
     scroll.frame:SetSize(scrollWidth, view)
     content:SetWidth(scrollWidth)
     scroll:SetContentHeight(height)
-    self.frame:SetSize(scrollWidth + 2 * Window.PAD, top + view + Window.PAD)
+    local fw, fh = scrollWidth + 2 * Window.PAD, top + view + Window.PAD
+    self.frame:SetSize(fw, fh)
+    hold(self, fw, fh)
 end
 
 -- Fills every shown button from the client (combat-safe), then the search dimming.
@@ -396,7 +451,13 @@ end
 -- The coalesced pass: only the changed bags' slots when nothing can move (same container sizes, an arranged view), a full
 -- refresh otherwise. Combat-safe either way.
 function Proto:Pass()
-    if self.needFull or not self.anyBag or not self:Arranged() then
+    if self.needFull then
+        return self:Refresh()
+    end
+    if not self.anyBag then
+        return -- nothing of this window's bags changed (a bank-only change, a sort of the other window)
+    end
+    if not self:Arranged() then
         return self:Refresh()
     end
     local dirtyBags, sizes = self.dirtyBags, self.sizes
@@ -444,7 +505,6 @@ function Proto:Pass()
             end
         end
     end
-    self:UpdateHeads()
     Bags.Bar.Free(self)
 end
 
@@ -525,6 +585,49 @@ function Proto:SetSearch(text)
     self.search = text
     self.needle = text ~= "" and lower(text) or nil
     self:ApplySearch()
+end
+
+-- A setting of the page changed (columns, slot size, item level, "new" mark): the extras at once, in combat as well; the
+-- arrangement now or after the fight. A hidden window lays out when it opens.
+function Proto:ApplySettings()
+    Buttons.ReadSettings()
+    if self:IsShown() then
+        self:Refresh()
+    else
+        self.dirty = true
+    end
+end
+
+-- The profile changed: the saved view of this window.
+function Proto:LoadView()
+    local view = Window.SavedView(self.kind)
+    if view ~= self.view then
+        self.view = view
+        if self:IsShown() then
+            self:Refresh()
+        else
+            self.dirty = true
+        end
+    end
+end
+
+-- The window closed: every item counts as seen (as Blizzard's bag window does); the next opening reads the slots again.
+function Proto:Seen()
+    local slots = self.slots
+    local new = _G.C_NewItems
+    if not (slots and new and new.RemoveNewItem and new.IsNewItem) then
+        return
+    end
+    for i = 1, #slots do
+        local rec = slots[i]
+        if rec.isNew then
+            -- the record may be older than the mouse-over that took the flag
+            if new.IsNewItem(rec.bag, rec.slot) == true then
+                new.RemoveNewItem(rec.bag, rec.slot)
+            end
+            self.dirty = true
+        end
+    end
 end
 
 function Proto:Open()
