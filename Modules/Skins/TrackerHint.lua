@@ -151,16 +151,14 @@ local function collapsedModules()
     return n
 end
 
--- The client leaves some tracked quests out on purpose: quests disabled for the session and bounties that are not complete
+-- The client leaves some tracked quests out on purpose: quests disabled for the session and bounties
 -- (Blizzard_QuestObjectiveTracker). They have no block and are no quest the tracker failed to lay out.
 local function leftOut(QL, id)
     if type(QL.IsQuestDisabledForSession) == "function" and call(QL.IsQuestDisabledForSession, id) == true then
         return true
     end
-    if type(QL.IsQuestBounty) == "function" and call(QL.IsQuestBounty, id) == true then
-        return not (type(QL.IsComplete) == "function" and call(QL.IsComplete, id) == true)
-    end
-    return false
+    -- the client's test reads an undefined "isComplete", so it hides every bounty
+    return type(QL.IsQuestBounty) == "function" and call(QL.IsQuestBounty, id) == true
 end
 
 -- Tracked quests without a block in the tracker: count (nil when the client does not tell or a quest module is collapsed),
