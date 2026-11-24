@@ -29,6 +29,12 @@ local function copy(v)
     return NP.DeepCopy(v)
 end
 
+-- Which profile the draft belongs to (the page learns of a switch only while it is shown).
+local function profileKey()
+    local char = ns.DB.Char()
+    return type(char) == "table" and char.profile or nil
+end
+
 local function locked()
     return NP.BookNewer(NP.Book())
 end
@@ -123,6 +129,7 @@ local function selectQuiet(id)
         id = standard()
     end
     S.message, S.mode, S.formError, S.formText = nil, nil, nil, nil
+    S.profile = profileKey()
     openDraft(id)
 end
 
@@ -215,12 +222,35 @@ local function save()
     return false, problem or "write"
 end
 
--- Takes the last step of the draft back and forgets that it could be done again (it was refused).
-local function takeBack(draft)
-    draft:Undo()
-    if type(draft.redo) == "table" then
-        table.remove(draft.redo)
+-- The content of a design without what a write changes (the revision).
+local function contentOf(design)
+    local out = copy(design)
+    if type(out) == "table" then
+        out.revision = nil
     end
+    return out
+end
+
+-- May the draft be written now? Only while the page is shown and the stored design is still the one the draft was opened from;
+-- else the draft is opened again from the stored data (it may belong to another profile or an older state) and the call is refused.
+local function writable()
+    local p = page()
+    if not S.draft or not (p and p.shown) then
+        return false
+    end
+    if S.profile ~= profileKey() then
+        selectQuiet(standard())
+        Designer.Refresh()
+        notify()
+        return false
+    end
+    local data = dataOf(S.current)
+    if data == nil or not NP.DeepEqual(data, S.base) then
+        checkStale()
+        Designer.Refresh()
+        return false
+    end
+    return true
 end
 
 local function afterWrite()
@@ -242,6 +272,10 @@ function Designer.Apply(fn, opts)
     if locked() then
         return false, "book"
     end
+    if not writable() then
+        return false, "design"
+    end
+    local token = draft:Checkpoint()
     local ok, problem = fn(draft)
     if not ok then
         S.message = { problemText(problem), "danger" }
@@ -252,9 +286,14 @@ function Designer.Apply(fn, opts)
         Designer.Paint()
         return true
     end
+    if NP.DeepEqual(contentOf(draft.design), contentOf(S.base)) then
+        S.message = nil -- the operation changed nothing: nothing to write
+        afterWrite()
+        return ok, problem
+    end
     local saved, why = save()
     if not saved then
-        takeBack(draft)
+        draft:Restore(token)
         S.message = { problemText(why), "danger" }
         Designer.Refresh()
         return false, why
@@ -269,6 +308,10 @@ local function step(forward)
     if not draft or locked() then
         return false
     end
+    if not writable() then
+        return false, "design"
+    end
+    local token = draft:Checkpoint()
     if forward then
         if not draft:CanRedo() then
             return false
@@ -282,11 +325,7 @@ local function step(forward)
     end
     local saved, why = save()
     if not saved then
-        if forward then
-            draft:Undo()
-        else
-            draft:Redo()
-        end
+        draft:Restore(token)
         S.message = { problemText(why), "danger" }
         Designer.Refresh()
         return false, why
@@ -479,7 +518,16 @@ local function build(content)
         local mode = S.mode
         local ok, key, id
         if mode == "saveas" then
-            id, key = call(NP.PutDesign, S.draft:Design(), { name = name })
+            -- the book only checks the size: a design that does not compile is never written
+            local design = S.draft and S.draft:Design()
+            local plan, errors = NP.Layout.Compile(design or {})
+            if not plan then
+                local first = type(errors) == "table" and errors[1]
+                S.formText, S.formError = text, problemText(first and first.code or "broken")
+                refresh()
+                return
+            end
+            id, key = call(NP.PutDesign, design, { name = name })
             ok = id ~= nil
         else
             ok, key = call(NP.RenameDesign, S.current, name)
@@ -738,11 +786,12 @@ local function build(content)
             end } })
         flow:Row(designRow.frame, Kit.ROW_H)
         flow:Gap(4)
+        local problem = problemOf(draft)
         local list = {}
         if not use.standard then
             list[#list + 1] = { label = L("Als Standard verwenden", "Use as standard"), enabled = not newer, run = makeStandard }
         end
-        list[#list + 1] = { label = L("Speichern als", "Save as"), enabled = not newer and draft ~= nil, run = function()
+        list[#list + 1] = { label = L("Speichern als", "Save as"), enabled = not newer and draft ~= nil and problem == nil, run = function()
             openForm("saveas", NP.FitName(NP.DesignName(id), L(" Kopie", " copy")))
         end }
         if own then
@@ -785,7 +834,6 @@ local function build(content)
 
         -- canvas and parts
         header(L("Vorschau und Bausteine", "Preview and parts"), "parts")
-        local problem = problemOf(draft)
         local colW = math.max(160, flow.inner - Designer.LIST_W - 12)
         canvas.SetWidth(colW)
         canvas.root:ClearAllPoints()
@@ -835,10 +883,16 @@ local function build(content)
         end
     end
 
+    -- The window hides and shows the page when the search is used or a lane is switched: the player keeps design, part, draft and
+    -- history. The standard design is selected on the first show, after a profile switch and when the design is gone.
     p.onShow = function(self)
         local want = S.request
         S.request = nil
-        selectQuiet(want or standard())
+        if want or S.current == nil or S.profile ~= profileKey() or dataOf(S.current) == nil then
+            selectQuiet(want or standard())
+        else
+            checkStale()
+        end
         self:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
             if (S.quiet or 0) > 0 then
                 return

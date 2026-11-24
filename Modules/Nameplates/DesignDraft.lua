@@ -21,6 +21,10 @@ local insert, remove = table.insert, table.remove
 -- Operations return ok, problem (Add and Duplicate: id | nil, problem); the last argument of every one is an optional coalescing key:
 --   Move Resize ResizeBase Shift Nudge SetAnchor ToZone ToFixed SetZoneField SetEnabled SetVisible SetOption ResetPart Add Remove Duplicate Rename
 --   SetZoneStart; history: Undo Redo CanUndo CanRedo Count ClearHistory.
+--   draft:Checkpoint()  token    the current design AND the whole history state (undo list, redo list, the merge state of the last
+--                                step) as a token; the token shares no table with the draft, later operations cannot change it
+--   draft:Restore(token)  ok     puts design and history back exactly as the token holds them (a later Undo / Redo / merge behaves as
+--                                it did then); false and no change for a token that is none or comes from another draft
 --   draft:Groups()   the parts by place: { { key = bar | above | below | left | right | free, ids = { id ... } } ... }
 -- Coordinates are plate units, origin at the bottom-left of the base surface (the `health` part), y upwards: what Arrange returns.
 -- Problems: the keys of the layout engine's errors (shape range id kind count zone point self target cycle options) and part (no such
@@ -510,6 +514,29 @@ end
 
 function Class:ClearHistory()
     self.undo, self.redo = {}, {}
+end
+
+-- A merging step is changed in place by commit (after, time), so the steps are copied; the designs inside are never changed.
+local function copySteps(list)
+    local out = {}
+    for i = 1, #list do
+        local step = list[i]
+        out[i] = { before = step.before, after = step.after, key = step.key, time = step.time }
+    end
+    return out
+end
+
+function Class:Checkpoint()
+    return { owner = self, design = self.design, undo = copySteps(self.undo), redo = copySteps(self.redo) }
+end
+
+function Class:Restore(token)
+    if type(token) ~= "table" or token.owner ~= self or type(token.undo) ~= "table" or type(token.redo) ~= "table" then
+        return false
+    end
+    self.design = token.design
+    self.undo, self.redo = copySteps(token.undo), copySteps(token.redo)
+    return true
 end
 
 function Class:Undo()
