@@ -11,7 +11,6 @@ local huge = math.huge
 -- ("tpl.modern"; NP.PlanFor does that); name-only plates keep their fixed look (NP.NameOnlyDesign, Legacy.lua).
 --   NP.ValidateBook(v)   the validator of the open path: runs on load, on import and on every write
 --   NP.Book()            the book of the active profile
---   NP.ActiveDesign(v)   the design a plate view is styled with, where it comes from, and why a named design was not used
 -- A design that does not compile stays in the book on purpose: a later editor can show the problem and repair it. Only what is
 -- not a design at all (no valid id, no widget list) is dropped on the way in.
 
@@ -367,39 +366,6 @@ function NP.DesignUsable(book, id)
     return design ~= nil and entryOf(design).plan ~= nil
 end
 
--- Why a rule of the active book is not part of the active set: { [ruleID] = problemKey }. A rule without a usable id, or one
--- whose id an earlier rule already has, is listed as "#<position>". Built once per book (every write hands out a new book).
-local problemsOf = setmetatable({}, { __mode = "k" })
-
-function NP.RuleProblems()
-    local book = NP.Book()
-    local out = problemsOf[book]
-    if out then
-        return out
-    end
-    out = {}
-    local rules = NP.Rules
-    local list = type(book.rules) == "table" and book.rules or nil
-    if rules and list then
-        local byIndex = rules.Problems(book)
-        local claimed = {}
-        for i = 1, #list do
-            local rule = list[i]
-            local id = type(rule) == "table" and rule.id or nil
-            local key = "#" .. i
-            if validId(id) and not claimed[id] then
-                claimed[id] = true
-                key = id
-            end
-            if byIndex[i] then
-                out[key] = byIndex[i]
-            end
-        end
-    end
-    problemsOf[book] = out
-    return out
-end
-
 -- The stored design a view is styled with: entry (design, plan, kinds), source, problem. nil when the book names none (the plate then
 -- takes the default design). Name-only plates and the example plate of the settings page always get nil; so does a book of a newer
 -- version.
@@ -473,30 +439,11 @@ function NP.ResolveDefault()
     return nil
 end
 
--- A bar view without a usable stored design takes the default design (as NP.PlanFor does), and NP.BUILTIN_DESIGN when that does not
--- compile either; a name-only view takes its fixed design.
-function NP.ActiveDesign(view)
-    local entry, source, problem = NP.ResolveStored(view)
-    if entry then
-        return entry.design, source, problem
-    end
-    if view.mode ~= "bar" then
-        return NP.NameOnlyDesign(view), "names", problem
-    end
-    local default = NP.ResolveDefault()
-    if default then
-        return default.design, "default", problem
-    end
-    return NP.BUILTIN_DESIGN, "builtin", problem
-end
-
 -- Writes of the book ---------------------------------------------------------------------------------------------------------
 -- What the settings pages (and the later designer) change. Every function is ONE validated write of the whole book through
 -- DB.Set (a new table, one version bump, one restyle) and returns ok, problemKey. A write keeps everything it was not asked to
 -- change (the other designs, the rules and the fallback); nothing is written when a check fails.
---   NP.SetFallback(id)            id: legacy, a stored design or a template            "design"
 --   NP.RenameDesign(id, name)     an own design; the name is cleaned (NP.CleanName)                  "design", "name"
---   NP.CopyDesign(id, name)       an own design, as a new one with a fresh id; name nil = "<name> copy" -> newID  "design", "name", "full"
 --   NP.DeleteDesign(id)           an own design; a fallback on it goes back to legacy; rules stay as they are  "design"
 --   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, no id more often than before, at most 64)
 --                                 "full", "list", "id" and the keys of NP.Rules.Check; a third result names the position of the rule
@@ -659,18 +606,6 @@ end
 
 NP.EditableBook, NP.CommitBook = editable, commit -- for the design exchange (DesignExchange.lua)
 
-function NP.SetFallback(id)
-    local nb, problem = editable()
-    if not nb then
-        return false, problem
-    end
-    if type(id) ~= "string" or not NP.DesignExists(nb, id) then
-        return false, "design"
-    end
-    nb.fallback = id
-    return commit(nb)
-end
-
 -- A design name without what would garble a list or a message: control characters (a new line, a tab) and every "|" (which starts
 -- a colour or texture escape of the game) are dropped, then the white space around it.
 function NP.StripName(name)
@@ -713,42 +648,6 @@ function NP.RenameDesign(id, name)
     renamed.name = label
     nb.designs[id] = renamed
     return commit(nb)
-end
-
-function NP.CopyDesign(id, name)
-    local nb, problem = editable()
-    if not nb then
-        return nil, problem
-    end
-    local design = stored(nb, id)
-    if not design then
-        return nil, "design"
-    end
-    local label
-    if name == nil then
-        label = NP.FitName(type(design.name) == "string" and design.name or id, " " .. ns.L("Kopie", "copy"))
-    else
-        label = trimmed(name)
-        if not label then
-            return nil, "name"
-        end
-    end
-    local count = 0
-    for _ in pairs(nb.designs) do
-        count = count + 1
-    end
-    if count >= MAX_DESIGNS then
-        return nil, "full"
-    end
-    local newId = NP.FreshDesignId(nb)
-    local copy = deepCopy(design)
-    copy.id, copy.name, copy.revision = newId, label, 1
-    nb.designs[newId] = copy
-    local ok, key = commit(nb)
-    if not ok then
-        return nil, key
-    end
-    return newId
 end
 
 function NP.DeleteDesign(id)

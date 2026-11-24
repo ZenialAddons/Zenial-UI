@@ -11,7 +11,7 @@ local Config = ns.Config
 --     is kept and shown later like any other, nothing is built twice. A page that lists its settings in `items`
 --     ({ def = ... } entries, as the notification pages do) is searched through them; `advanced` names the items that sit
 --     in the collapsed `section`, which a result opens.
--- Not found: lists that are filled at display time (detected abilities, blocks other packages add with Notify.AddBlock)
+-- Not found: lists that are filled at display time (detected abilities)
 -- and settings a page draws without listing them in `items`.
 
 local normalize = Schema.Normalize

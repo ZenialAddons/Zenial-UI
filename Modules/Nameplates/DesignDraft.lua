@@ -19,8 +19,8 @@ local insert, remove = table.insert, table.remove
 --   draft:Arrange(metrics)   rects, boxes | nil, errors    pure Compile + Arrange; metrics = { w, h, sizes, off } (all optional)
 --   draft:SetMetrics(sizes, off)   what the plate measured (aura rows) and which parts are off on this plate; drops the cached rects
 -- Operations return ok, problem (Add and Duplicate: id | nil, problem); the last argument of every one is an optional coalescing key:
---   Move Resize ResizeBase Shift Nudge SetAnchor ToZone ToFixed SetZoneField SetEnabled SetVisible SetOption ResetPart Add Remove Duplicate Rename
---   SetZoneStart; history: Undo Redo CanUndo CanRedo Count ClearHistory.
+--   Move Resize ResizeBase Shift Nudge SetAnchor ToZone ToFixed SetEnabled SetVisible SetOption Add Remove Duplicate Rename;
+--   history: Undo Redo CanUndo CanRedo Count.
 --   draft:Checkpoint()  token    the current design AND the whole history state (undo list, redo list, the merge state of the last
 --                                step) as a token; the token shares no table with the draft, later operations cannot change it
 --   draft:Restore(token)  ok     puts design and history back exactly as the token holds them (a later Undo / Redo / merge behaves as
@@ -81,27 +81,9 @@ function Draft.OffsetOf(rect, target, point, relativePoint)
         rect.y + FY[point] * rect.h - (target.y + FY[relativePoint] * target.h)
 end
 
--- The rect a fixed placement gives (the engine's formula).
-function Draft.RectOf(target, point, relativePoint, x, y, w, h)
-    local ax = target.x + FX[relativePoint] * target.w + x
-    local ay = target.y + FY[relativePoint] * target.h + y
-    return { x = ax - FX[point] * w, y = ay - FY[point] * h, w = w, h = h }
-end
-
 -- Share of the width and height at which an anchor point sits (nil for a name that is no point).
 function Draft.Share(point)
     return FX[point], FY[point]
-end
-
--- Which of the nine points of `target` is nearest to the centre of `rect` (the same thirds the HUD editor uses; the nearest anchor
--- of a part that was dragged somewhere).
-function Draft.NearestPoint(rect, target)
-    local Geo = ns.Editor and ns.Editor.Geo
-    if not Geo then
-        return "BOTTOMLEFT"
-    end
-    local env = { W = target.w, H = target.h, CW = target.w }
-    return Geo.nearestPoint("screen", rect.x - target.x, rect.y - target.y, rect.w, rect.h, env)
 end
 
 -- Lines a moving part snaps to: the edges and the centre of the base surface (0, W/2, W and 0, H/2, H) and the edges and centres of
@@ -143,19 +125,6 @@ function Draft.Snap(rects, except, rect, opts)
         return 0, 0, nil, nil
     end
     return Geo.snapRect(rect.x, rect.y, rect.w, rect.h, tx, ty, opts.grid, opts.threshold)
-end
-
--- Snaps the top and right edge of a rect that is being resized (the bottom left corner stays). Returns w, h (snapped) and the guide
--- lists like Draft.Snap.
-function Draft.SnapSize(rects, except, rect, opts)
-    opts = opts or {}
-    local tx, ty, Geo = lines(rects, except, baseOfRects(rects, opts))
-    if not tx then
-        return rect.w, rect.h, nil, nil
-    end
-    local dx, gx = Geo.snapAxis({ rect.x + rect.w }, tx, opts.grid, opts.threshold)
-    local dy, gy = Geo.snapAxis({ rect.y + rect.h }, ty, opts.grid, opts.threshold)
-    return max(0, rect.w + dx), max(0, rect.h + dy), gx, gy
 end
 
 -- ------------------------------------------------------------------------------------------------------------------ sparse parts
@@ -510,10 +479,6 @@ end
 
 function Class:Count()
     return #self.undo, #self.redo
-end
-
-function Class:ClearHistory()
-    self.undo, self.redo = {}, {}
 end
 
 -- A merging step is changed in place by commit (after, time), so the steps are copied; the designs inside are never changed.
@@ -986,42 +951,6 @@ function Class:ToFixed(id, key)
     return replace(self, index, new, key)
 end
 
--- gap, offset (-2000 .. 2000), align (start | center | end) of a part in a zone, priority (its order inside the zone: lower stands
--- nearer to the bar, equal ones in list order).
-function Class:SetZoneField(id, field, value, key)
-    local inst, index, c = target(self, id, true)
-    if not inst then
-        return false, index
-    end
-    if field ~= "gap" and field ~= "offset" and field ~= "align" and field ~= "priority" then
-        return false, "value"
-    end
-    if c.placement.mode ~= "zone" then
-        return false, "placement"
-    end
-    local pl = c.placement
-    local gap, offset, align = pl.gap, pl.offset, pl.align
-    local new = copy(inst)
-    if field == "align" then
-        if not ALIGNS[value] then
-            return false, "value"
-        end
-        align = value
-    elseif not finite(value) then
-        return false, "value"
-    elseif field == "gap" then
-        gap = clamp(round3(value), -LIMIT, LIMIT)
-    elseif field == "offset" then
-        offset = clamp(round3(value), -LIMIT, LIMIT)
-    else
-        new.priority = round3(value)
-    end
-    if field ~= "priority" then
-        new.placement = zonePlacement(pl.zone, gap, offset, align)
-    end
-    return replace(self, index, new, key)
-end
-
 local function switch(self, id, field, on, key)
     local inst, index = target(self, id)
     if not inst then
@@ -1067,15 +996,6 @@ function Class:SetOption(id, name, value, key)
     new.options = new.options or {}
     new.options[name] = copy(value)
     return replace(self, index, new, key)
-end
-
--- Back to the kind's defaults; id and kind stay.
-function Class:ResetPart(id, key)
-    local inst, index = target(self, id)
-    if not inst then
-        return false, index
-    end
-    return commit(self, withPart(self.design, index, { id = inst.id, kind = inst.kind }), key)
 end
 
 -- A fresh id from the kind's name: the name itself, then name2, name3 ...
@@ -1216,41 +1136,5 @@ function Class:Rename(name, key)
         out[k] = v
     end
     out.name = label
-    return commit(self, out, key)
-end
-
--- Where the first part of a zone starts (distance from the plate, 0 .. 2000); 0 takes the entry out.
-function Class:SetZoneStart(zone, value, key)
-    if type(zone) ~= "string" or not ZONES[zone] then
-        return false, "zone"
-    end
-    if not finite(value) then
-        return false, "value"
-    end
-    local v = clamp(round3(value), 0, LIMIT)
-    local zones = {}
-    for name, z in pairs(type(self.design.zones) == "table" and self.design.zones or {}) do
-        zones[name] = z
-    end
-    if v == 0 then
-        local z = {}
-        for k, x in pairs(zones[zone] or {}) do
-            z[k] = x
-        end
-        z.start = nil
-        zones[zone] = next(z) ~= nil and z or nil
-    else
-        local z = {}
-        for k, x in pairs(zones[zone] or {}) do
-            z[k] = x
-        end
-        z.start = v
-        zones[zone] = z
-    end
-    local out = {}
-    for k, x in pairs(self.design) do
-        out[k] = x
-    end
-    out.zones = next(zones) ~= nil and zones or nil
     return commit(self, out, key)
 end

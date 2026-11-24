@@ -149,22 +149,6 @@ local PERF_TEXT = {
         "Adds glow effects and animations everywhere.") },
 }
 
-local KNOWN_ASPECTS = { { "4:3", 4 / 3 }, { "16:10", 1.6 }, { "16:9", 16 / 9 }, { "21:9", 2.37 }, { "32:9", 32 / 9 } }
-
-function Setup.AspectName(width, height)
-    local ratio, best, bestDiff = width / height, nil, 1e9
-    for _, known in ipairs(KNOWN_ASPECTS) do
-        local diff = math.abs(known[2] - ratio)
-        if diff < bestDiff then
-            best, bestDiff = known[1], diff
-        end
-    end
-    if bestDiff > 0.08 then
-        return string.format("%.2f:1", ratio)
-    end
-    return best
-end
-
 function Setup.IsWide(width, height)
     return width / height > 16 / 9 + 0.02
 end

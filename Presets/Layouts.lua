@@ -675,17 +675,6 @@ function Presets.Keys()
     return keys
 end
 
--- The 180 keys of version 2: style, situation, role, density.
-function Presets.KeysV2()
-    local keys = {}
-    for _, key in ipairs(Presets.Keys()) do
-        for _, density in ipairs(Presets.DENSITY_KEYS) do
-            keys[#keys + 1] = key .. ":" .. density
-        end
-    end
-    return keys
-end
-
 -- The screen in use: { physical width, physical height, size step (general.sizeStep), HUD aspect (general.hudAspect) },
 -- the arguments of Presets.Space; and a text that names it.
 local function screenInUse()

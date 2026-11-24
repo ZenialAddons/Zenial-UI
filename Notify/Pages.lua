@@ -27,15 +27,6 @@ Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras"
     desc = L("Bald ablaufende Auren färben ihre Zeit, fehlende Dauer-Stärkungen stehen in der Hinweisreihe.",
         "Auras about to expire colour their time, missing long-term buffs show in the alert row.") })
 
--- Blocks that other packages add to a page (the list of tracked buffs on the buffs page): fn(page) lays itself out with
--- page.flow and page.scroll.child, after the kind of notification and before "Advanced".
-local blocks = {}
-
-function Notify.AddBlock(pageId, fn)
-    blocks[pageId] = blocks[pageId] or {}
-    table.insert(blocks[pageId], fn)
-end
-
 -- Pieces ------------------------------------------------------------------------------------------------------------------------
 
 local function off()
@@ -468,10 +459,6 @@ local function buildChild(def, content)
                 p.list:Layout()
                 p.flow:Gap(8)
             end
-        end
-        local extra = blocks[def.id]
-        for i = 1, extra and #extra or 0 do
-            extra[i](p)
         end
         p.flow:Row(p.section.frame, 36)
         if p.section.open then

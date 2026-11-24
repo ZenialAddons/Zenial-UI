@@ -131,16 +131,6 @@ function Presets.Check(key, width, height, hudAspect, sizeStep, preset)
     return #problems == 0, problems
 end
 
--- The largest size step (1 to 4) up to `wanted` for which the key is valid at this screen and HUD aspect; nil when
--- not even step 1 works.
-function Presets.FitStep(key, width, height, hudAspect, wanted)
-    for step = wanted or 2, 1, -1 do
-        if Presets.Check(key, width, height, hudAspect, step) then
-            return step
-        end
-    end
-end
-
 -- Rectangles (left, bottom, right, top) of the visible items of a key in a unit square 0..1 of the root, for the
 -- schematic preview of the wizard: { { id, x, y, w, h } } with y from the top; then the aspect ratio of the root and
 -- the left and right edge of the HUD canvas (0..1).

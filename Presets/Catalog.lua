@@ -122,14 +122,6 @@ function Presets.HasModule(moduleId)
     return ns.Modules ~= nil and ns.Modules.Get(moduleId) ~= nil
 end
 
-function Presets.ModuleOf(id)
-    return ITEMS[id] and ITEMS[id][1]
-end
-
-function Presets.Resizable(id)
-    return ITEMS[id] ~= nil and ITEMS[id][4] == true
-end
-
 -- Geometry -----------------------------------------------------------------------------------------------------------
 
 -- The root and the HUD canvas for a physical resolution, a HUD aspect and a size step (Design/Pixel.lua).

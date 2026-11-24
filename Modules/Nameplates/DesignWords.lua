@@ -405,7 +405,6 @@ local ZONE = {
     left = p("Links vom Balken", "Left of the bar"),
     right = p("Rechts vom Balken", "Right of the bar"),
 }
-local ALIGN = { start = p("Anfang", "Start"), center = p("Mitte", "Centre"), ["end"] = p("Ende", "End") }
 local POINT = {
     TOPLEFT = p("Oben links", "Top left"),
     TOP = p("Oben Mitte", "Top centre"),
@@ -421,10 +420,6 @@ local MODE = { zone = p("Im Bereich", "In an area"), fixed = p("Frei", "Free") }
 
 function Words.Zone(zone)
     return say(type(zone) == "string" and ZONE[zone] or nil)
-end
-
-function Words.Align(align)
-    return say(type(align) == "string" and ALIGN[align] or nil)
 end
 
 function Words.Point(point)

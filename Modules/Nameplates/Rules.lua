@@ -10,7 +10,6 @@ local concat, sort = table.concat, table.sort
 -- unknown stays unknown (contract u3-design.md section 2).
 --   NP.Rules.DIMENSIONS      name -> { values = {...}, set = {...} } or { boolean = true }, the one source for checks and editor
 --   NP.Rules.Check(rule, known) -> true | false, problemKey
---   NP.Rules.Evaluate(group, context) -> true | false | nil
 --   NP.Rules.Resolve(book, context) -> designID, ruleID     (no allocation once the book is known)
 --   NP.Rules.Explain(book, context) -> trace                (editor only, allocates)
 --   NP.Rules.Conflicts(book) -> { { kind, rule, other }, ... }
@@ -218,13 +217,6 @@ local function evalGroup(group, context, level)
         return nil
     end
     return isAll
-end
-
-function R.Evaluate(group, context)
-    if type(group) ~= "table" then
-        return nil
-    end
-    return evalGroup(group, context or EMPTY, 1)
 end
 
 -- A book -------------------------------------------------------------------------------------------------------------------------
