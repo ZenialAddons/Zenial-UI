@@ -497,10 +497,19 @@ function Proto:ToggleFilter(key)
     self:SetFilter(self.filter ~= key and key or nil)
 end
 
--- The client's own sorting of the bags (or the bank); out of combat only. Returns whether it was asked for.
+-- The client's own sorting of the bags (or the bank); out of combat only. Returns whether it was asked for. The bank: the
+-- sort of Blizzard's bank button (C_Container.SortBank with the character bank, Forever's BankAutoSortButtonMixin), else the
+-- older SortBankBags.
 function Proto:Sort()
     if C.inCombat() then
         return false
+    end
+    if self.kind == "bank" then
+        local character = _G.Enum and _G.Enum.BankType and _G.Enum.BankType.Character
+        if type(C_Container.SortBank) == "function" and character ~= nil then
+            C_Container.SortBank(character)
+            return true
+        end
     end
     local fn = C_Container[self.kind == "bank" and "SortBankBags" or "SortBags"]
     if type(fn) ~= "function" then

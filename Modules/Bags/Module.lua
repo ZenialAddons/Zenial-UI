@@ -9,6 +9,7 @@ local C, E, L = ns.C, ns.E, ns.L
 -- of them is open while the module starts, the take-over (hooks and silencing) waits until Blizzard has closed them; until
 -- then Blizzard's bags work as before. Hide is called on a Blizzard bag window only through ns.Blizz.MarkHidden (silenced
 -- and invisible, so no script runs) when the ZENIAL window closes outside Blizzard's flow (X, ESC).
+-- The bank window is Bank.lua (its events are registered from OnEnable; it is made at the first bank visit).
 -- There is no OnDisable: switching the module off takes a reload (like every module that silences Blizzard frames).
 local Bags = ns.Bags
 local Data, Window = Bags.Data, Bags.Window
@@ -247,10 +248,11 @@ local function combat()
     end
 end
 
--- The data of an item arrived: a new sort only when it was asked for (Data caps the requests per item).
+-- The data of an item arrived: a new sort only when it was asked for (Data caps the requests per item), in the bank too.
 local function itemLoaded(_, itemID)
     if Data.Loaded(C.plain(itemID)) then
         win:MarkDirty(true)
+        Bags.Bank.ItemLoaded()
     end
 end
 
@@ -290,4 +292,5 @@ function M:OnEnable()
     self:On("PLAYER_MONEY", money)
     self:On("PLAYER_REGEN_DISABLED", combat)
     self:On("PLAYER_REGEN_ENABLED", combat)
+    Bags.Bank.Enable(self)
 end

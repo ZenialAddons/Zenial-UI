@@ -4,8 +4,10 @@ local ADDON, ns = ...
 -- which container, item and bag-window functions the client has, the containers the module reads ("bag:slots:family"),
 -- the field names of GetContainerItemInfo (BG.field.<name> = true, the names only, never a value), the methods of the item
 -- button template, and whether the module runs with how many buttons. With the window made: its view, filter and the
--- sections on screen ("key:count", the count of slots, for "free" the free slots; keys only, never an item name). Privacy
--- rule as in ProbeChecks.lua.
+-- sections on screen ("key:count", the count of slots, for "free" the free slots; keys only, never an item name). The bank:
+-- its container ids (BG.bank), the bank functions (BG.api.*), which bank window the player sees (BG.bankWindow: none, closed,
+-- zenial, blizzard), whether Blizzard's bank window sits in the holder (BG.bankHolder) and the bank pool. Privacy rule as in
+-- ProbeChecks.lua.
 
 local Checks = ns.ProbeChecks
 local kit = Checks.kit
@@ -21,7 +23,8 @@ local API = { "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemI
     "C_ActionBar.ShouldShowKeyring", "ToggleAllBags", "ToggleBackpack", "ToggleBag", "OpenAllBags",
     "OpenAllBagsMatchingContext", "OpenBackpack", "OpenBag", "CloseAllBags", "ContainerFrame_AllowedToOpenBags",
     "ContainerFrame_SetFullScreenFrame", "ClearItemButtonOverlay", "SetItemButtonQuality", "SetItemButtonCount",
-    "SetItemButtonDesaturated", "ContainerFrameCombinedBags", "UISpecialFrames" }
+    "SetItemButtonDesaturated", "ContainerFrameCombinedBags", "UISpecialFrames", "C_Container.SortBank",
+    "C_Bank.CloseBankFrame", "CloseBankFrame", "C_Bank.ShouldUsePlayerBagsInBank", "BankFrame", "BankFrame_Open" }
 local METHODS = { "SetBagID", "GetBagID", "SetID", "Initialize", "SetHasItem", "HasItem", "SetItemButtonTexture",
     "UpdateCooldown", "UpdateQuestItem", "UpdateNewItem" }
 
@@ -89,5 +92,11 @@ function Checks.Bags(r)
             list[#list + 1] = tostring(s.key) .. ":" .. tostring(s.key == "free" and s.free or #s.slots)
         end
         r:put("BG.sections", concat(list, " "))
+    end
+    local bank = ns.Bags and ns.Bags.Bank
+    if bank then
+        r:put("BG.bankWindow", bank.State())
+        r:put("BG.bankHolder", bank.Adopted())
+        r:put("BG.bankPool", ns.Bags.bank and #ns.Bags.bank.buttons or 0)
     end
 end
