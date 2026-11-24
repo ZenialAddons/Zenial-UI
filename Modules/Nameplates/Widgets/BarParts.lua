@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, D, NP = ns.C, ns.D, ns.NP
 
-local type, error, tostring, pairs = type, error, tostring, pairs
+local type, error, tostring, pairs, pcall = type, error, tostring, pairs, pcall
 
 -- The sections of the health bar: what is drawn on the bar itself (the health text, the rank border, and later the highlights, the
 -- absorb and the range veil) is no part with a place of its own but a setting of the `health` part. A section is a key, an option
@@ -10,7 +10,8 @@ local type, error, tostring, pairs = type, error, tostring, pairs
 -- lifecycle on: Acquire styles the sections that are on and clears those that went off, Update/Preview reach the ones that are on,
 -- Release clears them all. A section that is off registers no events and makes nothing; its element is made on first use, cached
 -- on the plate (P.barParts[key]) and reused. Every call of a section runs behind its own breaker ("plates.part.<key>"), so a failing
--- section switches only itself off, never the bar.
+-- section switches only itself off, never the bar: the call that trips the breaker schedules a restyle (NP.KindTripped), and that
+-- restyle clears the section. `clear` itself runs past the breaker (like the Release of a kind), so nothing of a broken section stays.
 --   NP.BarParts.Register(key, def)            error() on a duplicate key or a malformed def (a programming error)
 --   NP.BarParts.EventsOf(inst)                events, globalEvents, messages of the sections that are on for this instance (nil: none)
 --   NP.BarParts.Acquire(P, inst)              styles the sections that are on, clears the ones that are off
@@ -102,6 +103,17 @@ function BarParts.EventsOf(inst)
     return events, globals, messages
 end
 
+-- A call of a section behind its breaker; the call that opens the breaker restyles the plates (the section then counts as off).
+local function guarded(def, fn, ...)
+    local key = def.guardKey
+    local was = C.broken[key]
+    local result = C.guard(key, fn, ...)
+    if not was and C.broken[key] and NP.KindTripped then
+        NP.KindTripped()
+    end
+    return result
+end
+
 local function make(def, P)
     if def.make then
         return def.make(P)
@@ -109,7 +121,8 @@ local function make(def, P)
     return P
 end
 
--- Clears one section of the plate (when it was on).
+-- Clears one section of the plate (when it was on). Not behind the breaker: a section that broke must not stay visible; a failure is
+-- logged under its key.
 local function clearOne(P, def)
     local on = P.barPartsOn
     if not (on and on[def.key]) then
@@ -118,7 +131,10 @@ local function clearOne(P, def)
     on[def.key] = nil
     local el = P.barParts[def.key]
     if def.clear and el then
-        C.guard(def.guardKey, def.clear, P, el)
+        local ok, err = pcall(def.clear, P, el)
+        if not ok then
+            C.LogFailure(def.guardKey, err)
+        end
     end
 end
 
@@ -135,13 +151,13 @@ function BarParts.Acquire(P, inst)
         local wanted = switchedOn(def, inst) and detail >= (def.minDetail or 1) and not C.broken[def.guardKey]
         local el = wanted and cache[key]
         if wanted and not el then
-            el = C.guard(def.guardKey, make, def, P)
+            el = guarded(def, make, def, P)
             cache[key] = el
         end
         if el then
             on[key] = true
             if def.style then
-                C.guard(def.guardKey, def.style, P, el, inst)
+                guarded(def, def.style, P, el, inst)
             end
         else
             clearOne(P, def)
@@ -157,7 +173,7 @@ function BarParts.Update(P, inst, event)
     for i = 1, #order do
         local def = order[i]
         if def.update and on[def.key] and not C.broken[def.guardKey] then
-            C.guard(def.guardKey, def.update, P, cache[def.key], inst, event)
+            guarded(def, def.update, P, cache[def.key], inst, event)
         end
     end
 end
@@ -170,7 +186,7 @@ function BarParts.Preview(P, inst, sample)
     for i = 1, #order do
         local def = order[i]
         if def.preview and on[def.key] and not C.broken[def.guardKey] then
-            C.guard(def.guardKey, def.preview, P, cache[def.key], inst, sample)
+            guarded(def, def.preview, P, cache[def.key], inst, sample)
         end
     end
 end
@@ -238,7 +254,7 @@ BarParts.Register("rank", {
     end,
     style = function(P)
         P.classBorderOn = true
-        NP.StyleClassBorder(P)
+        NP.StyleClassBorder(P) -- (also resets P.classShown: NP.UpdateClass paints the border again, also when it was off before)
     end,
     clear = function(P, frame)
         P.classBorderOn = false

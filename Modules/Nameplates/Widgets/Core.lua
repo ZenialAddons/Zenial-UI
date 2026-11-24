@@ -74,6 +74,7 @@ Widgets.Register("health", {
         rank = { type = "boolean", default = false },
     },
     capabilities = { "secretSafe" },
+    -- (for the dispatch EventsOf replaces this list: the bar listens to what its sections that are on listen to)
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_THREAT_LIST_UPDATE", "UNIT_THREAT_SITUATION_UPDATE", "UNIT_FACTION" },
     EventsOf = function(inst)
         return NP.BarParts.EventsOf(inst)
