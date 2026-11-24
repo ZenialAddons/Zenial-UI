@@ -341,6 +341,9 @@ end
 -- Switches one settings key on or off; out of combat.
 local function applyEnabled(cfgName)
     E.AfterCombat("zui_auras_toggle_" .. cfgName, function()
+        if not M.active then
+            return -- the module went off while this waited for the combat to end
+        end
         if M.db[cfgName].enabled then
             if cfgName == "buffs" or cfgName == "debuffs" then
                 createHolderDisplay(cfgName)
@@ -495,7 +498,6 @@ local function onSettingElsewhere(_, path)
 end
 
 function M:OnEnable()
-    self.needsReload = false
     createAll()
     local any = false
     for _, d in pairs(self.displays) do
@@ -520,6 +522,7 @@ function M:OnEnable()
     self.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
     refreshAll()
+    self.needsReload = false
 end
 
 -- Switching off at runtime: the warning work stops and every display is released; switching on runs OnEnable again.
