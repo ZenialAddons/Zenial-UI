@@ -225,13 +225,3 @@ function Buttons.Dim(button, dim)
     paintAlpha(button, s)
 end
 
--- Every shown button of a window again from the client after a setting changed (the extras follow); also in combat.
-function Buttons.Refresh(win)
-    Buttons.ReadSettings()
-    local buttons = win.buttons
-    for i = 1, #buttons do
-        if buttons[i]:IsShown() then
-            C.guard("bags.button", Buttons.Update, buttons[i])
-        end
-    end
-end

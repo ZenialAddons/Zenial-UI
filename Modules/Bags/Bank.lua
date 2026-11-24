@@ -268,6 +268,7 @@ end
 -- is made at the first visit.
 function Bank.Enable(m)
     adopt()
+    Window.RegisterBank()
     m:On("BANKFRAME_OPENED", opened)
     m:On("BANKFRAME_CLOSED", closed)
     m:On("BAG_UPDATE", bagChanged)

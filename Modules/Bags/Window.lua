@@ -62,14 +62,24 @@ local function holderSpec(kind, w, h)
         default = { point = "BOTTOMRIGHT", anchor = "screen", x = x, y = Window.EDGE.y } }
 end
 
+-- The bank's layout item (also before the first visit, so it can be placed in the layout editor); the size of a built bank
+-- window, else a placeholder the window replaces when it is made.
+function Window.RegisterBank()
+    local bank = Bags.bank
+    if bank and bank.holdW then
+        ns.Layout.Register("bank", holderSpec("bank", bank.holdW, bank.holdH))
+    else
+        ns.Layout.Register("bank", holderSpec("bank", 400, 300))
+    end
+end
+
 -- Tells the layout the size of the window (after a layout, out of combat); the bank's item follows the bags' width.
 local function hold(self, w, h)
     if self.holdW ~= w or self.holdH ~= h then
         self.holdW, self.holdH = w, h
         ns.Layout.Register(self.kind, holderSpec(self.kind, w, h))
-        local bank = Bags.bank
-        if self.kind == "bags" and bank and bank.holdW then
-            ns.Layout.Register("bank", holderSpec("bank", bank.holdW, bank.holdH))
+        if self.kind == "bags" then
+            Window.RegisterBank()
         end
     end
 end
