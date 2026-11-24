@@ -96,8 +96,7 @@ local function orderedKeys(kind)
     local spec = NP.Widgets.Get(kind)
     local keys = {}
     for key, def in pairs(spec.schema or {}) do
-        if def.type ~= "list" and Words.Option(kind, key) and not Words.Hidden(kind, key)
-            and not (kind == "dotForecast" and key == "place") then
+        if def.type ~= "list" and Words.Option(kind, key) and not Words.Hidden(kind, key) then
             keys[#keys + 1] = key
         end
     end
@@ -131,10 +130,10 @@ local function layoutOf(draft, id, inst)
     local kind = inst.kind
     local group = groupOf(draft, id)
     local lay = { keys = orderedKeys(kind) }
-    lay.place = kind ~= "health" and kind ~= "dotForecast" and group ~= "bar" and draft:Plan() ~= nil
+    lay.place = kind ~= "health" and group ~= "bar" and draft:Plan() ~= nil
     if kind == "health" then
         lay.size = "base"
-    elseif Draft.CONTENT_KINDS[kind] or kind == "dotForecast" or group == "bar" then
+    elseif Draft.CONTENT_KINDS[kind] or group == "bar" then
         lay.size = nil
     elseif Draft.TEXT_KINDS[kind] then
         lay.size = "width"

@@ -12,7 +12,7 @@ local type, ipairs, pairs = type, ipairs, pairs
 --   NP.DesignWords.Option(kind, key)       the label of a setting, nil for a key the kind does not have
 --   NP.DesignWords.Value(kind, key, value) the label of one value of a setting with a fixed list of values, nil otherwise
 --   NP.DesignWords.Hidden(kind, key)       true for the settings the legacy design sets for itself (nothing a player would choose)
---   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras highlights forecast), GroupName(key), Groups()
+--   NP.DesignWords.Group(kind)             the menu group of a kind (bars texts icons auras highlights), GroupName(key), Groups()
 --   NP.DesignWords.Problem(key)            the sentence for a problem key of NP.Draft
 --   NP.DesignWords.Field(name)             a field of every part (width, height, x, y, gap, offset, align, priority, enabled, visible,
 --                                          placement, zone, relativeTo, point, relativePoint, name, start, plate)
@@ -73,7 +73,6 @@ local OPTIONS = {
         showName = p("Zaubername", "Spell name"),
         showTime = p("Restzeit", "Time left"),
     },
-    dotForecast = { place = p("Platz der Zahl", "Position of the number") },
     threatState = { style = p("Darstellung", "Style"), fontSize = FONT_SIZE },
     threatValue = { format = p("Anzeige", "Display"), fontSize = FONT_SIZE, justify = ALIGNMENT },
     tankMarker = { always = p("Auch ohne Tank-Rolle", "Also without the tank role") },
@@ -225,12 +224,6 @@ local VALUES = {
     },
     ["threatValue.format"] = { percent = p("Prozent", "Percent"), value = p("Wert", "Value") },
     ["castbar.icon"] = { left = p("Links", "Left"), right = p("Rechts", "Right"), off = p("Aus", "Off") },
-    ["dotForecast.place"] = {
-        none = p("Keine Zahl", "No number"),
-        right = p("Rechts", "Right"),
-        inside = p("Im Balken", "Inside the bar"),
-        above = p("Darüber", "Above"),
-    },
     ["auras.growth"] = {
         RIGHT_DOWN = p("Nach rechts und unten", "Right and down"),
         LEFT_DOWN = p("Nach links und unten", "Left and down"),
@@ -261,14 +254,13 @@ end
 
 -- Groups of the kinds (the menu "+ Part") ------------------------------------------------------------------------------------------
 
-local GROUP_KEYS = { "bars", "texts", "icons", "auras", "highlights", "forecast" }
+local GROUP_KEYS = { "bars", "texts", "icons", "auras", "highlights" }
 local GROUP_NAMES = {
     bars = p("Balken", "Bars"),
     texts = p("Texte", "Texts"),
     icons = p("Symbole", "Icons"),
     auras = p("Auren", "Auras"),
     highlights = p("Hervorhebungen", "Highlights"),
-    forecast = p("DoT-Vorschau", "DoT forecast"),
 }
 local GROUP_OF = {}
 for key, kinds in pairs({
@@ -277,7 +269,6 @@ for key, kinds in pairs({
     icons = { "raidMarker", "questMark", "classification", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
     auras = { "auras", "crowdControl" },
     highlights = { "targetHighlight", "targetArrows", "hoverHighlight", "rangeFade" },
-    forecast = { "dotForecast" },
 }) do
     for _, kind in ipairs(kinds) do
         GROUP_OF[kind] = key

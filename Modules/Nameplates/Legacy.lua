@@ -328,10 +328,6 @@ function NP.LegacyDesign(view)
         bounds = { stack = "y", visual = "xy" }, reserve = { stack = { t = reach }, visual = { t = reach } },
         placement = { mode = "fixed" }, point = "BOTTOMLEFT", relativePoint = "TOPRIGHT", x = questNear, y = px(2) })
 
-    -- the forecast of the DoTs stands behind everything on the right: it takes no room itself, its place is the end of the zone
-    add({ id = "dotForecast", kind = "dotForecast", enabled = true, width = NP.DotReserve(dotPlace), height = h,
-        priority = 100, placement = zone("right", 0), bounds = { visual = "x" }, options = { place = dotPlace or "none" } })
-
     return { id = "legacy", name = "Legacy", revision = 1, schemaVersion = 1,
         zones = { above = { start = px(2) }, below = { start = 0 }, left = { start = side0 + arrowsW },
             right = { start = side0 + arrowsW } },

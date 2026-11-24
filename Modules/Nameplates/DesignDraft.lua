@@ -750,7 +750,7 @@ function Class:ResizeBase(w, h, key)
                 end
                 local r = rects[inst.id]
                 local spans = tied and r and barRect and abs(r.y - barRect.y) < 0.001 and abs(r.h - barRect.h) < 0.001
-                if (spans or inst.kind == "dotForecast") and height == oldH then
+                if spans and height == oldH then
                     hNew = newH
                 end
             end

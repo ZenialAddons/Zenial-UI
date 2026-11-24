@@ -24,8 +24,6 @@ local MAX_DESIGNS = 40
 -- Sizes the legacy design uses (Legacy.lua) -----------------------------------------------------------------------------------
 
 local LEVEL_W = 28 -- room for the level left of the name
-local NUM_W = 36   -- room for the number of the DoT forecast
-local FORECAST_W = 2 + NUM_W + 24
 local NAMES = { tiny = 12, small = 14, label = 16 } -- height of one line of name text per font
 local HEALTH_W = { percent = 34, current = 38, both = 70, deficit = 42 }
 
@@ -140,11 +138,6 @@ local function questMarkRight(s)
     onBar(s, "questMark", "questMark", 14, 14, "BOTTOMLEFT", 2, 2, nil, { stack = "y", visual = "xy" }, "TOPRIGHT")
 end
 
--- The number of the DoT forecast stands behind everything on the right; nothing goes further right.
-local function forecast(s)
-    zoned(s, "dotForecast", "dotForecast", FORECAST_W, s.h, "right", 0, "start", 100, { place = "right" }, { visual = "x" })
-end
-
 -- A part on the right of the bar, vertically centred on it.
 local function right(s, id, kind, w, h, priority, options)
     zoned(s, id, kind, w, h, "right", 2, "center", priority, options, { stack = "y", visual = "xy" })
@@ -211,7 +204,6 @@ BUILD.modern = function(s)
     crowd(s, 10)
     raidMark(s, 20)
     questMark(s)
-    forecast(s)
 end
 
 BUILD.minimal = function(s)
@@ -259,7 +251,6 @@ BUILD.raid = function(s)
     castBar(s, 12)
     auraRows(s, 20, { purge = false, steal = false, important = false, ownMax = 5 })
     raidMark(s, 24)
-    forecast(s)
 end
 
 BUILD.questing = function(s)
@@ -267,7 +258,6 @@ BUILD.questing = function(s)
     nameRow(s, "tiny", "default")
     questMark(s)
     auraRows(s, 14, { purge = false, steal = false, important = false, ownMax = 3 })
-    forecast(s)
 end
 
 BUILD.highcontrast = function(s)
@@ -289,7 +279,6 @@ BUILD.boss = function(s)
     effect(s, "effectUninterruptible")
     castBar(s, 14, { target = true, large = true })
     raidMark(s, 24)
-    forecast(s)
 end
 
 BUILD.nameonly = function(s)

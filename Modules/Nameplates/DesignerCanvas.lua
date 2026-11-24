@@ -283,7 +283,7 @@ function Canvas.Draggable(id)
             inst = w
         end
     end
-    if not inst or inst.kind == "health" or inst.kind == "dotForecast" then
+    if not inst or inst.kind == "health" then
         return false
     end
     local bar = draft:Groups()[1]

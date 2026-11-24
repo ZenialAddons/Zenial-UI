@@ -303,9 +303,7 @@ local function fillDots(P, db, sample)
     local Dots = ns.Dots
     local W = Dots and Dots.Widget
     local w = P.dotW
-    local plan = designPlan(P)
-    local wanted = sample.dots and (plan == nil or partOf(P, plan, "dotForecast") ~= nil)
-    if wanted and W and Dots.Active() then
+    if sample.dots and W and Dots.Active() then
         if not w then
             w = W.New(P, P.bar, { place = "right", kind = "stage", iconLevel = P:GetFrameLevel() + 16,
                 numKey = "plateNumber", shiftX = P.dotShift })

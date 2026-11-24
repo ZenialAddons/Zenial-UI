@@ -525,9 +525,17 @@ function Layout.Arrange(plan, metrics)
         rects[inst.id] = { x = x, y = y, w = w, h = h, shown = shown and true or false }
     end
 
+    -- the room behind the last part of the right row (the number of the DoT forecast): metrics.tailRight wide, no gap; tailX is its
+    -- left edge counted from the left edge of the bar, and only the visible box grows by it
+    local tail = metrics.tailRight or 0
+    metrics.tailX = W + cursor.right
+
     local boxes = {}
     for _, box in ipairs(BOXES) do
         boxes[box] = { l = 0, r = 0, t = 0, b = 0 }
+    end
+    if tail > 0 and boxes.visual then
+        boxes.visual.r = max(boxes.visual.r, cursor.right + tail)
     end
     for _, inst in ipairs(plan.widgets) do
         local rect = rects[inst.id]

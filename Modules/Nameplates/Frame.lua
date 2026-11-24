@@ -609,6 +609,11 @@ local function noPlan(P, text)
     error("nameplates: " .. tostring(text), 0)
 end
 
+-- The place of the number of the DoT forecast on this plate: bar plates of hostile units only, from the DoT module's setting.
+local function dotPlaceOf(P)
+    return (P.mode == "bar" and P.hostile) and NP.DotNumberPlace() or nil
+end
+
 -- Applies settings, theme, scale and performance detail to one frame. Never a hot path, but it runs for every bound plate on a
 -- settings change. Distances are root units: the plan (Legacy.lua) says where every part stands, "up" counts from the upper edge
 -- of the bar, "down" from its lower edge, the sides from the side edges.
@@ -730,8 +735,12 @@ function NP.Style(P)
             size.w, size.h = spec.Measure(P, handles[inst.id], inst, metrics)
         end
     end
+    -- the layout keeps the room for the number of the DoT forecast free behind the right row and says where it starts
+    P.dotPlace = dotPlaceOf(P)
+    metrics.tailRight = NP.DotReserve(P.dotPlace)
     local rects, boxes = NP.Layout.Arrange(plan, metrics)
     P.rects, P.boxes = rects, boxes
+    P.dotShift = (metrics.tailX or metrics.w) - metrics.w
     for i = 1, #widgets do
         local inst = widgets[i]
         local rect = rects[inst.id]
