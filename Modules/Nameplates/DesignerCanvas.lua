@@ -3,6 +3,7 @@ local ADDON, ns = ...
 local C, D, L, Config, Controls, NP = ns.C, ns.D, ns.L, ns.Config, ns.Controls, ns.NP
 local Designer = NP.Designer
 
+local E = ns.E
 local min, max = math.min, math.max
 
 -- The canvas of the designer page: one example plate of the design being edited (NP.NewPreviewPlate, made once and never
@@ -13,14 +14,24 @@ local min, max = math.min, math.max
 --   Designer.Canvas.ToPlate(cx, cy) -> x, y    the cursor (root units) in plate units (origin bottom-left of the bar, y up)
 --   Designer.Canvas.Rects()     the rects of the plate by part ({ x, y, w, h, shown })
 --   Designer.PartAt(rects, x, y) -> id | nil   pure: the part under a point
+--   Designer.Canvas.Draggable(id) -> boolean   a press on the part may start a drag (not the bar, its parts, the forecast)
+--   Designer.Canvas.drag        the running drag (nil when none): { id, dragging, rect0, rect, ... }; Canvas.guides = { x, y }
+--   Designer.Canvas.CancelDrag()   ends a drag without a write
+-- A press on a part selects it and arms a drag; once the cursor is more than DRAG_START screen units away the part follows it
+-- (snapped against the bar and the other parts, with guide lines), only on the picture: the plate is not styled and nothing is
+-- written. One Designer.Apply with Move on release. The arrow keys nudge the selected part, one write per press.
 
 local HEIGHT = 220     -- the box
 local CHIP_H, CHIP_GAP = 24, 6
 local GAP = 10         -- between the chips and the box
 local MARGIN = 10      -- room around the plate
 local MAX_ZOOM = 3     -- the plate is shown up to three times as large
+local DRAG_START = 3   -- screen units the cursor has to move before a press becomes a drag
+local REACH = 400      -- a dragged part stays within this many plate units of the bar
+local WATCH = "designer.canvas.drag"
+local NUDGE, NUDGE_BIG = 1, 5
 
-local Canvas = { states = { cast = true }, height = CHIP_H + GAP + HEIGHT, boxHeight = HEIGHT, width = 400 }
+local Canvas = { states = { cast = true }, height = CHIP_H + GAP + HEIGHT, boxHeight = HEIGHT, width = 400, guides = { x = {}, y = {} } }
 Designer.Canvas = Canvas
 
 -- Which part is under a point ------------------------------------------------------------------------------------------------
@@ -148,19 +159,31 @@ local function newChip(parent, key, label)
     return chip
 end
 
+-- The chips stand in a row; a chip that does not fit the width of the canvas starts the next row. The box moves down by the rows.
 local function placeChips()
-    local x = 0
+    local x, row = 0, 0
     for _, chip in ipairs(Canvas.chips) do
         local available = chip.key ~= "dots" or NP.PreviewDotsAvailable()
         chip.frame:SetShown(available)
         if available then
+            local w = chip.frame:GetWidth()
+            if x > 0 and x + w > Canvas.width + 1e-6 then
+                x, row = 0, row + 1
+            end
             chip.frame:ClearAllPoints()
-            chip.frame:SetPoint("TOPLEFT", Canvas.root, "TOPLEFT", x, 0)
+            chip.frame:SetPoint("TOPLEFT", Canvas.root, "TOPLEFT", x, -row * (CHIP_H + CHIP_GAP))
             chip.frame.zuiGold = Canvas.states[chip.key] == true
             Config.PaintChip(chip)
-            x = x + chip.frame:GetWidth() + CHIP_GAP
+            x = x + w + CHIP_GAP
         end
     end
+    local chipsH = (row + 1) * CHIP_H + row * CHIP_GAP
+    Canvas.height = chipsH + GAP + HEIGHT
+    local root, box = Canvas.root, Canvas.box
+    root:SetHeight(Canvas.height)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", root, "TOPLEFT", 0, -(chipsH + GAP))
+    box:SetPoint("TOPRIGHT", root, "TOPRIGHT", 0, -(chipsH + GAP))
 end
 
 -- The outline of the selected part -------------------------------------------------------------------------------------------
@@ -200,16 +223,9 @@ local function paintOutline(o, thickness)
     right:SetWidth(t)
 end
 
--- The outline follows the rect of the part on the plate, also for a part that is off, invisible or disabled.
-function Canvas.SetOutline(id)
-    local o, P = Canvas.outline, Canvas.plate
-    local rect = id and P and P.rects and P.rects[id]
-    if not (o and rect) or not P:IsShown() then
-        if o then
-            o.frame:Hide()
-        end
-        return
-    end
+-- The outline at a rect of the plate.
+local function outlineAt(P, rect)
+    local o = Canvas.outline
     local scale = P:GetScale()
     if type(scale) ~= "number" or scale <= 0 then
         scale = 1
@@ -229,6 +245,304 @@ function Canvas.SetOutline(id)
     o.frame:SetSize(w, h)
     paintOutline(o, max(1, 1.5 / (zoom * scale)))
     o.frame:Show()
+end
+
+-- The outline follows the rect of the part on the plate, also for a part that is off, invisible or disabled.
+function Canvas.SetOutline(id)
+    local o, P = Canvas.outline, Canvas.plate
+    local rect = id and P and P.rects and P.rects[id]
+    if not (o and rect) or not P:IsShown() then
+        if o then
+            o.frame:Hide()
+        end
+        return
+    end
+    outlineAt(P, rect)
+end
+
+-- Moving a part ---------------------------------------------------------------------------------------------------------------
+-- Idle -> armed (a press on a part that may move) -> dragging (the cursor went more than DRAG_START away) -> idle. A frame watcher
+-- polls the mouse button (a release outside the canvas sends no mouse-up to it) and ends the drag without a write when the page,
+-- the draft or the profile it began with is no longer the current one. While it runs nothing is written and the plate is not
+-- styled: the outline, the guide lines and the part's own picture follow the cursor; the picture is put back at the end.
+
+local function profileKey()
+    local char = ns.DB.Char()
+    return type(char) == "table" and char.profile or nil
+end
+
+-- A part that a press may drag: not the bar, not what lies on the bar (highlights, rank frames, the health text), not the forecast.
+function Canvas.Draggable(id)
+    local draft = Designer.Draft()
+    if not draft or type(id) ~= "string" then
+        return false
+    end
+    local inst
+    for _, w in ipairs(draft.design.widgets) do
+        if type(w) == "table" and w.id == id then
+            inst = w
+        end
+    end
+    if not inst or inst.kind == "health" or inst.kind == "dotForecast" then
+        return false
+    end
+    local bar = draft:Groups()[1]
+    if bar and bar.key == "bar" then
+        for _, member in ipairs(bar.ids) do
+            if member == id then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+local function hideGuides()
+    Canvas.guides = { x = {}, y = {} }
+    local g = Canvas.guideFrame
+    if g then
+        g.frame:Hide()
+    end
+end
+
+-- Lines at plate positions (lists of x and of y); the lines are drawn long, the box clips them.
+local function showGuides(P, gx, gy)
+    local g = Canvas.guideFrame
+    Canvas.guides = { x = {}, y = {} }
+    if not g then
+        return
+    end
+    local scale = P:GetScale()
+    if type(scale) ~= "number" or scale <= 0 then
+        scale = 1
+    end
+    local t = max(1, 1.5 / ((Canvas.zoom or 1) * scale))
+    local r, gg, b = D.color("accent")
+    g.frame:SetScale(scale)
+    g.frame:ClearAllPoints()
+    g.frame:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", 0, 0)
+    g.frame:SetSize(1, 1)
+    local reach, used = REACH + 400, 0
+    local function line(vertical, v)
+        used = used + 1
+        local tex = g.lines[used]
+        if not tex then
+            tex = g.frame:CreateTexture(nil, "OVERLAY")
+            g.lines[used] = tex
+        end
+        tex:SetColorTexture(r, gg, b, 0.85)
+        tex:ClearAllPoints()
+        if vertical then
+            tex:SetPoint("BOTTOMLEFT", g.frame, "BOTTOMLEFT", v - t / 2, -reach)
+            tex:SetSize(t, 2 * reach)
+        else
+            tex:SetPoint("BOTTOMLEFT", g.frame, "BOTTOMLEFT", -reach, v - t / 2)
+            tex:SetSize(2 * reach, t)
+        end
+        tex:Show()
+    end
+    for _, v in ipairs(gx or {}) do
+        Canvas.guides.x[#Canvas.guides.x + 1] = v
+        line(true, v)
+    end
+    for _, v in ipairs(gy or {}) do
+        Canvas.guides.y[#Canvas.guides.y + 1] = v
+        line(false, v)
+    end
+    for i = used + 1, #g.lines do
+        g.lines[i]:Hide()
+    end
+    g.frame:SetShown(used > 0)
+end
+
+-- The part's own picture at a rect: the kind places its element as it does when the plate is styled, only for this rect.
+local function putPicture(d, rect)
+    local P = d.plate
+    local inst = P.plan and P.plan.byId and P.plan.byId[d.id]
+    local handle = P.handles and P.handles[d.id]
+    local spec = inst and NP.Widgets.Get(inst.kind)
+    if not (spec and spec.Apply and handle and P.metrics) then
+        return
+    end
+    local ok, err = pcall(spec.Apply, P, handle, inst, { x = rect.x, y = rect.y, w = rect.w, h = rect.h, shown = true }, P.metrics)
+    if not ok and not d.failed then
+        d.failed = true
+        C.LogFailure("plates.designer", err)
+    end
+end
+
+-- Ends a drag without a write: the picture and the outline go back.
+local function stop(d)
+    if Canvas.drag == d then
+        Canvas.drag = nil
+    end
+    hideGuides()
+    if d.dragging and d.plate == Canvas.plate then
+        putPicture(d, d.rect0)
+        Canvas.SetOutline(Canvas.selected)
+    end
+end
+
+function Canvas.CancelDrag()
+    if Canvas.drag then
+        stop(Canvas.drag)
+    end
+end
+
+-- Does the drag still belong to what is shown?
+local function valid(d)
+    local S = Designer.State
+    local page = S.page
+    return Designer.Draft() == d.draft and S.profile == d.profile and profileKey() == d.profile and page ~= nil and page.shown == true
+        and Canvas.plate == d.plate and d.plate:IsShown()
+end
+
+local function clamp(v, lo, hi)
+    return min(max(v, lo), max(lo, hi))
+end
+
+-- Where the part would stand for the cursor: the grab offset kept, snapped against the bar and the other shown parts, kept within
+-- REACH of the bar. -> rect, the lists of the x and y lines that coincide
+local function wouldBe(d)
+    local P = d.plate
+    local px, py = Canvas.ToPlate(cursor())
+    if not px then
+        return nil
+    end
+    local bar = P.rects.health
+    local W, Hh = bar and bar.w or P.baseW or 0, bar and bar.h or P.baseH or 0
+    local w, h = d.rect0.w, d.rect0.h
+    local x = clamp(px - d.grab.x, -REACH, W + REACH - w)
+    local y = clamp(py - d.grab.y, -REACH, Hh + REACH - h)
+    local dx, dy, gx, gy = NP.Draft.Snap(P.rects, d.id, { x = x, y = y, w = w, h = h })
+    dx, dy = dx or 0, dy or 0
+    local sx, sy = clamp(x + dx, -REACH, W + REACH - w), clamp(y + dy, -REACH, Hh + REACH - h)
+    if sx ~= x + dx then
+        gx = nil
+    end
+    if sy ~= y + dy then
+        gy = nil
+    end
+    return { x = sx, y = sy, w = w, h = h }, gx, gy
+end
+
+local function follow(d)
+    local rect, gx, gy = wouldBe(d)
+    if not rect then
+        return
+    end
+    d.rect = rect
+    outlineAt(d.plate, rect)
+    putPicture(d, rect)
+    showGuides(d.plate, gx, gy)
+end
+
+-- The button went up: the part is written where it was shown (or, when the release reached the canvas, where the cursor is now).
+local function finish(d, fresh)
+    if fresh and d.dragging then
+        d.rect = wouldBe(d) or d.rect
+    end
+    local rect, id, dragging = d.rect, d.id, d.dragging
+    stop(d)
+    if dragging and rect then
+        Designer.Apply(function(draft)
+            return draft:Move(id, rect.x, rect.y)
+        end)
+    end
+end
+
+local function step()
+    local d = Canvas.drag
+    if not d then
+        return
+    end
+    if not valid(d) then
+        stop(d)
+        return
+    end
+    if not (IsMouseButtonDown and IsMouseButtonDown("LeftButton")) then
+        finish(d, false)
+        return
+    end
+    if not d.dragging then
+        local cx, cy = cursor()
+        local dx, dy = cx - d.cx, cy - d.cy
+        if dx * dx + dy * dy > DRAG_START * DRAG_START then
+            d.dragging = true
+        end
+    end
+    if d.dragging then
+        follow(d)
+    end
+    E.NextFrame(WATCH, Canvas.watch)
+end
+
+function Canvas.watch()
+    local ok, err = pcall(step)
+    if not ok then
+        C.LogFailure("plates.designer", err)
+        Canvas.CancelDrag()
+    end
+end
+
+-- A press: the part under the cursor is selected (as a click does); a part that may move is armed for a drag.
+local function onPress()
+    local P = Canvas.plate
+    if not (P and P:IsShown()) then
+        return
+    end
+    Canvas.CancelDrag()
+    local cx, cy = cursor()
+    local px, py = Canvas.ToPlate(cx, cy)
+    local id = px and Designer.PartAt(P.rects, px, py, Designer.OverlayIds()) or nil
+    Designer.SelectPart(id)
+    P = Canvas.plate
+    local rect = id and P and P.rects and P.rects[id]
+    if not (rect and Canvas.Draggable(id)) then
+        return
+    end
+    Canvas.drag = { id = id, draft = Designer.Draft(), plate = P, profile = Designer.State.profile, dragging = false, cx = cx, cy = cy,
+        grab = { x = px - rect.x, y = py - rect.y }, rect0 = { x = rect.x, y = rect.y, w = rect.w, h = rect.h } }
+    E.NextFrame(WATCH, Canvas.watch)
+end
+
+local function onRelease()
+    local d = Canvas.drag
+    if not d then
+        return
+    end
+    if not valid(d) then
+        stop(d)
+        return
+    end
+    local ok, err = pcall(finish, d, true)
+    if not ok then
+        C.LogFailure("plates.designer", err)
+        Canvas.CancelDrag()
+    end
+end
+
+-- Arrow keys ------------------------------------------------------------------------------------------------------------------
+
+local ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
+
+-- The arrow keys nudge the selected part; every other key, and an arrow key without a movable selection or while an edit box has
+-- the focus, goes on (the window still closes on Escape).
+local function onKey(self, key)
+    local dir = ARROWS[key]
+    local id = Designer.Selected()
+    local page = Designer.State.page
+    local used = dir ~= nil and Canvas.drag == nil and id ~= nil and page ~= nil and page.shown == true and Canvas.Draggable(id)
+        and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
+    if self.SetPropagateKeyboardInput then
+        C.call(self.SetPropagateKeyboardInput, self, not used)
+    end
+    if used then
+        local amount = (IsShiftKeyDown and IsShiftKeyDown()) and NUDGE_BIG or NUDGE
+        Designer.Apply(function(draft)
+            return draft:Nudge(id, dir[1] * amount, dir[2] * amount, "nudge:" .. id)
+        end)
+    end
 end
 
 -- The plate -----------------------------------------------------------------------------------------------------------------
@@ -278,6 +592,7 @@ end
 -- Draws the design: `design` is the draft's design, `problem` true when it does not compile (nothing is drawn then),
 -- `selected` the part with the outline.
 function Canvas.Paint(design, problem, selected)
+    Canvas.CancelDrag() -- a repaint puts every picture where the design says; a drag that was running is over
     Canvas.design, Canvas.problem, Canvas.selected = design, problem, selected
     Canvas.failed = false
     placeChips()
@@ -354,15 +669,26 @@ function Canvas.Build(parent)
     local hit = CreateFrame("Button", nil, box)
     hit:SetAllPoints(box)
     hit:SetFrameLevel(box:GetFrameLevel() + 60)
-    hit:RegisterForClicks("LeftButtonUp")
-    hit:SetScript("OnClick", function()
-        local P = Canvas.plate
-        if not (P and P:IsShown()) then
-            return
+    hit:SetScript("OnMouseDown", function(_, button)
+        if button == "LeftButton" then
+            onPress()
         end
-        local x, y = Canvas.ToPlate(cursor())
-        Designer.SelectPart(x and Designer.PartAt(P.rects, x, y, Designer.OverlayIds()) or nil)
+    end)
+    hit:SetScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then
+            onRelease()
+        end
     end)
     Canvas.hit = hit
+    -- the guide lines of a drag: above the parts of the plate, below the frame that takes the mouse
+    local guides = CreateFrame("Frame", nil, inner)
+    guides:SetFrameLevel(inner:GetFrameLevel() + 39)
+    guides:Hide()
+    Canvas.guideFrame = { frame = guides, lines = {} }
+    -- the keys: a frame of the page (shown with it) that takes the arrow keys of a selected part and lets every other key go on
+    local keys = CreateFrame("Frame", nil, root)
+    keys:EnableKeyboard(true)
+    keys:SetScript("OnKeyDown", onKey)
+    Canvas.keys = keys
     return Canvas
 end
