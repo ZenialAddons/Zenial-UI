@@ -136,6 +136,11 @@ local function occupied(frame, holder)
     if height <= 0 then
         return nil, nil, true
     end
+    -- the hint line (TrackerHint.lua) hangs under the content and belongs to what the column has to leave room for
+    local hint = SK.Hint and SK.Hint.Height() or 0
+    if hint > 0 then
+        height = height + hint * base / own
+    end
     return nil, height, true
 end
 
@@ -428,6 +433,10 @@ local function modules()
     return list
 end
 
+-- Shared with TrackerHint.lua.
+SK.TrackerCollapsed = collapsed
+SK.TrackerModules = modules
+
 -- Post-hook of ObjectiveTrackerManager:SetTextSize: the shared font objects have a new size, so do the titles.
 local function refreshFonts()
     fonts()
@@ -441,6 +450,9 @@ local function onLayout(module)
     styleHeader(module.Header)
     eachBlock(module, styleBlock)
     eachBar(module, styleBar)
+    if SK.Hint then
+        SK.Hint.Request() -- the blocks of this layout are the ones that fit
+    end
 end
 
 -- Post-hook of GetBlock: before the client puts text into the block, so it is measured with the design font.
@@ -647,6 +659,9 @@ local function install()
     if SK.Once(hooked, _G.ObjectiveTrackerManager) then
         SK.Hook(AREA, _G.ObjectiveTrackerManager, "SetTextSize", refreshFonts)
     end
+    if SK.Hint then
+        SK.Hint.Install()
+    end
 end
 
 -- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
@@ -660,6 +675,9 @@ function apply()
     applyHeader(container)
     background(container)
     trimHit()
+    if SK.Hint then
+        SK.Hint.Request(true)
+    end
 end
 
 local function restore()
@@ -668,6 +686,9 @@ local function restore()
         applyHeader(container)
         background(container)
         trimHit(true)
+        if SK.Hint then
+            SK.Hint.Restore()
+        end
         for header in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
                 Kit.RestoreArt(header[key])
@@ -699,6 +720,9 @@ end
 function SK.TrackerPanel()
     E.NextFrame("zui_skins_tracker_panel", function()
         SK.TrackerBackground()
+        if SK.Hint and SK.Active(AREA) then
+            SK.Hint.Request()
+        end
         -- the sides of the box count only in the column: the item measures again when that changed
         local Stack = ns.Stack
         local chosen = Stack ~= nil and Stack.Chosen("tracker") == true

@@ -264,6 +264,7 @@ Modules\Chat\Pages.lua
 Modules\Chat\Module.lua
 Modules\Skins\Defaults.lua
 Modules\Skins\Tracker.lua
+Modules\Skins\TrackerHint.lua
 Modules\Skins\MicroMenu.lua
 Modules\Skins\Loot.lua
 Modules\Skins\Alerts.lua

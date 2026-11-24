@@ -525,6 +525,24 @@ local function staticBar(r)
     r:ret("P-09.static.anchoringSecret", s.bar, "IsAnchoringSecret")
 end
 
+-- The hint line under the quest tracker (Modules/Skins/TrackerHint.lua): which quest log API answered "quests in this area",
+-- how many, and how many tracked quests the tracker did not lay out.
+local function staticQuestHint(r)
+    local hint = ns.Skins and ns.Skins.Hint
+    if type(hint) ~= "table" then
+        return r:put("QT.api", "missing")
+    end
+    local count, api, map = hint.Zone()
+    r:put("QT.api", api)
+    r:put("QT.zone", count)
+    r:put("QT.map", map)
+    r:put("QT.getQuestsOnMap", type(resolve("C_QuestLog.GetQuestsOnMap")) == "function")
+    local missing, watched, shown = hint.Missing()
+    r:put("QT.notLaidOut", missing)
+    r:put("QT.watched", watched)
+    r:put("QT.shown", shown)
+end
+
 function Checks.Static(r)
     r:group("S.api", staticApi)
     r:group("S.widget", staticWidgets)
@@ -535,6 +553,7 @@ function Checks.Static(r)
     r:group("P-14", staticStances)
     r:group("P-16", staticSystem)
     r:group("P-09", staticBar)
+    r:group("QT", staticQuestHint)
 end
 
 -- Shared with ProbeContext.lua.
