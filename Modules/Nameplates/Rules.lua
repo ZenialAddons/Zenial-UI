@@ -11,8 +11,8 @@ local concat, sort = table.concat, table.sort
 --   NP.Rules.DIMENSIONS      name -> { values = {...}, set = {...} } or { boolean = true }, the one source for checks and editor
 --   NP.Rules.Check(rule, known) -> true | false, problemKey
 --   NP.Rules.Evaluate(group, context) -> true | false | nil
---   NP.Rules.Resolve(book, context, override) -> designID, ruleID     (no allocation once the book is known)
---   NP.Rules.Explain(book, context, override) -> trace                (editor only, allocates)
+--   NP.Rules.Resolve(book, context) -> designID, ruleID     (no allocation once the book is known)
+--   NP.Rules.Explain(book, context) -> trace                (editor only, allocates)
 --   NP.Rules.Conflicts(book) -> { { kind, rule, other }, ... }
 --   NP.Rules.Dimensions(book) -> set of the dimensions enabled, valid rules with a usable design mention
 --   NP.Rules.Problems(book) -> { [position] = problemKey } of the rules that are not part of the active set (form only)
@@ -277,24 +277,13 @@ end
 
 -- Resolution ---------------------------------------------------------------------------------------------------------------------
 
-local function override(book, given)
-    if given == nil then
-        given = book.manualOverride
-    end
-    return given or nil
-end
-
--- designID, ruleID. `overrideID` replaces the book's own manual override; false switches it off.
-function R.Resolve(book, context, overrideID)
+-- designID, ruleID.
+function R.Resolve(book, context)
     local info = infoOf(book)
     if info == nil or info.ignored then
         return "legacy", nil
     end
     local usable = NP.DesignUsable
-    local manual = override(book, overrideID)
-    if manual ~= nil and usable(book, manual) then
-        return manual, nil
-    end
     context = context or EMPTY
     local rules, problems = book.rules, info.problems
     local best, bestPriority
@@ -343,15 +332,14 @@ local function firstUnknown(group, context)
 end
 
 -- trace = {
---   source   = "override" | "rule" | "fallback" | "legacy",   design = id, rule = id | nil (the rule that decided),
---   override = { id, usable } | nil (an override was asked for),
+--   source   = "rule" | "fallback" | "legacy",   design = id, rule = id | nil (the rule that decided),
 --   rules    = { { index, id, design, state, problem?, unknown? }, ... } in stored order; state is "matched" | "not matched" |
 --              "unknown" (unknown = the first unknown dimension) | "disabled" | "invalid" (problem = key) | "design missing",
---   winner   = the id of the rule the rules alone choose (also when an override masks it) | nil,
+--   winner   = the id of the rule the rules alone choose | nil,
 --   others   = { { id, index, tie = "priority" | "order" }, ... } the other rules that matched, and why the winner went first,
 --   fallback = { id, usable, used },
 --   ignored  = true for a book of a newer version }
-function R.Explain(book, context, overrideID)
+function R.Explain(book, context)
     local trace = { rules = {}, others = {} }
     local info = infoOf(book)
     if info == nil or info.ignored then
@@ -402,19 +390,13 @@ function R.Explain(book, context, overrideID)
             end
         end
     end
-    local manual = override(book, overrideID)
-    if manual ~= nil then
-        trace.override = { id = type(manual) == "string" and manual or nil, usable = usable(book, manual) }
-    end
     local fallbackID = book.fallback
     if fallbackID == nil then
         fallbackID = "legacy"
     end
     local fallbackUsable = type(fallbackID) == "string" and usable(book, fallbackID)
     trace.fallback = { id = type(fallbackID) == "string" and fallbackID or nil, usable = fallbackUsable, used = false }
-    if trace.override and trace.override.usable then
-        trace.source, trace.design = "override", manual
-    elseif bestIndex then
+    if bestIndex then
         trace.source, trace.design, trace.rule = "rule", rules[bestIndex].design, trace.winner
     elseif fallbackUsable then
         trace.source, trace.design, trace.fallback.used = "fallback", fallbackID, true

@@ -345,132 +345,6 @@ local function cleanCharNotify(saved)
     return out
 end
 
--- Renamed settings ---------------------------------------------------------------------------------------------------
--- A stored profile (and an imported one) is brought to the current names before the check drops unknown keys:
--- { old path, new path, convert(value) }. A `*` stands for one path segment (the same ones in both paths). The
--- converted value goes to the new path unless the profile already has one there. The adjustments
--- (profile.adjust.<kind>.<name>[path]) store whole paths as keys and follow the same list.
-local function visibilityFrom(on)
-    return function(value)
-        return value == true and on or "always"
-    end
-end
-
-DB.RENAMED = {
-    { "modules.classbar.hideOutOfCombat", "modules.classbar.visibility", visibilityFrom("combat") },
-    { "modules.cooldowns.groups.*.hideOutOfCombat", "modules.cooldowns.groups.*.visibility", visibilityFrom("combat") },
-    { "modules.cooldowns.procs.hideOutOfCombat", "modules.cooldowns.procs.visibility", visibilityFrom("combat") },
-    { "modules.actionbars.micromenu.mouseover", "modules.actionbars.micromenu.visibility", visibilityFrom("mouseover") },
-    { "modules.actionbars.bagbar.mouseover", "modules.actionbars.bagbar.visibility", visibilityFrom("mouseover") },
-}
-
-local function substitute(keys, names)
-    local out, k = {}, 0
-    for i = 1, #keys do
-        if keys[i] == "*" then
-            k = k + 1
-            out[i] = names[k]
-        else
-            out[i] = keys[i]
-        end
-    end
-    return out
-end
-
--- Every table position the old path reaches, with the segments its `*` took.
-local function reach(node, keys, i, names, found)
-    while i <= #keys do
-        if type(node) ~= "table" then
-            return
-        end
-        if keys[i] == "*" then
-            for name, child in pairs(node) do
-                if type(name) == "string" then
-                    local own = {}
-                    for j = 1, #names do
-                        own[j] = names[j]
-                    end
-                    own[#own + 1] = name
-                    reach(child, keys, i + 1, own, found)
-                end
-            end
-            return
-        end
-        node = node[keys[i]]
-        i = i + 1
-    end
-    if node ~= nil then
-        found[#found + 1] = names
-    end
-end
-
-local function migrateTree(saved, rule)
-    local oldKeys, newKeys = split(rule[1]), split(rule[2])
-    local found = {}
-    reach(saved, oldKeys, 1, {}, found)
-    for _, names in ipairs(found) do
-        local old, new = substitute(oldKeys, names), substitute(newKeys, names)
-        local parent = saved
-        for i = 1, #old - 1 do
-            parent = parent[old[i]]
-        end
-        local value = parent[old[#old]]
-        parent[old[#old]] = nil
-        local target = saved
-        for i = 1, #new - 1 do
-            if type(target[new[i]]) ~= "table" then
-                target[new[i]] = {}
-            end
-            target = target[new[i]]
-        end
-        if target[new[#new]] == nil then
-            target[new[#new]] = rule[3] and rule[3](value) or value
-        end
-    end
-end
-
-local function migrateLanes(saved, rule)
-    local adjust = saved.adjust
-    if type(adjust) ~= "table" then
-        return
-    end
-    local pattern = "^" .. string.gsub(string.gsub(rule[1], "%.", "%%."), "%*", "([^%%.]+)") .. "$"
-    for _, group in pairs(adjust) do
-        for _, map in pairs(type(group) == "table" and group or {}) do
-            if type(map) == "table" then
-                local moves = {}
-                for path, value in pairs(map) do
-                    if type(path) == "string" and string.find(path, pattern) then
-                        moves[#moves + 1] = { path, value }
-                    end
-                end
-                for _, move in ipairs(moves) do
-                    local names, k = { string.match(move[1], pattern) }, 0
-                    local new = string.gsub(rule[2], "%*", function()
-                        k = k + 1
-                        return names[k]
-                    end)
-                    map[move[1]] = nil
-                    if map[new] == nil then
-                        map[new] = rule[3] and rule[3](move[2]) or move[2]
-                    end
-                end
-            end
-        end
-    end
-end
-
--- Changes `saved` in place; it is the stored table of a profile (or a decoded import), never the live profile.
-function DB.MigrateRenamed(saved)
-    if type(saved) == "table" then
-        for _, rule in ipairs(DB.RENAMED) do
-            migrateTree(saved, rule)
-            migrateLanes(saved, rule)
-        end
-    end
-    return saved
-end
-
 function DB.Validate()
     local db = ZenialUIDB
     if type(db) ~= "table" then
@@ -493,7 +367,7 @@ function DB.Validate()
     local profiles = {}
     for name, saved in pairs(db.profiles) do
         if type(name) == "string" and validName(name) == name then
-            profiles[name] = cleanSparse(DB.MigrateRenamed(saved), DB.defaults, "") or {}
+            profiles[name] = cleanSparse(saved, DB.defaults, "") or {}
         end
     end
     profiles[DEFAULT_PROFILE] = profiles[DEFAULT_PROFILE] or {}
@@ -1006,7 +880,7 @@ function DB.Import(text, name, overwrite)
     if ZenialUIDB.profiles[clean] and not overwrite then
         return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
     end
-    ZenialUIDB.profiles[clean] = cleanSparse(DB.MigrateRenamed(data.profile), DB.defaults, "") or {}
+    ZenialUIDB.profiles[clean] = cleanSparse(data.profile, DB.defaults, "") or {}
     if clean == DB.profileName then
         activate(clean)
         E.Fire("ZUI_PROFILE_CHANGED", clean)

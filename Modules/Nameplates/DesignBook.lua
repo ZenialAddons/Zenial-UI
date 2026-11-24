@@ -217,21 +217,16 @@ local function cleanBook(value)
         end
         rules = list
     end
-    -- fallback and manual override name a stored design, a template (its existence is checked when a plate resolves) or legacy
+    -- the fallback names a stored design, a template (its existence is checked when a plate resolves) or legacy
     local fallback = value.fallback
     if type(fallback) ~= "string" or (designs[fallback] == nil and not templateId(fallback)) then
         fallback = "legacy"
     end
-    local override = value.manualOverride
-    if type(override) ~= "string" or (designs[override] == nil and override ~= "legacy" and not templateId(override)) then
-        override = nil
-    end
     local notice = (discarded or value.notice == "discarded") and "discarded" or nil
-    if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and override == nil and fallback == "legacy"
-        and notice == nil then
+    if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and fallback == "legacy" and notice == nil then
         return {} -- nothing but the defaults: stored as nothing
     end
-    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, manualOverride = override, notice = notice }
+    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, notice = notice }
     if count > 0 then
         book.designs = designs
     end
@@ -419,27 +414,19 @@ function NP.ResolveStored(view)
     local version = book.schemaVersion
     local problem
     if not (type(version) == "number" and version > NP.BOOK_SCHEMA) then
-        for i = 1, 2 do
-            local id, source
-            if i == 1 then
-                id, source = book.manualOverride, "override"
-            else
-                id, source = book.fallback, "fallback"
-            end
-            if id == "legacy" then
-                break -- named explicitly: nothing after it counts
-            end
+        local id = book.fallback
+        if id ~= "legacy" then -- named explicitly: nothing after it counts
             local design = designOf(book, id)
             if design then
                 local entry = entryOf(design)
                 if entry.plan then
                     NP.designProblem = problem
-                    return entry, source, problem
+                    return entry, "fallback", problem
                 end
                 note(design.id, design.revision, entry.errors)
-                problem = problem or { id = design.id, errors = entry.errors }
+                problem = { id = design.id, errors = entry.errors }
             elseif templateId(id) then
-                problem = problem or { id = id, errors = { { code = "template" } } }
+                problem = { id = id, errors = { { code = "template" } } }
             end
         end
     end
@@ -500,12 +487,11 @@ end
 -- Writes of the book ---------------------------------------------------------------------------------------------------------
 -- What the settings pages (and the later designer) change. Every function is ONE validated write of the whole book through
 -- DB.Set (a new table, one version bump, one restyle) and returns ok, problemKey. A write keeps everything it was not asked to
--- change (the other designs, the rules, the fallback and the manual override); nothing is written when a check fails.
+-- change (the other designs, the rules and the fallback); nothing is written when a check fails.
 --   NP.SetFallback(id)            id: legacy, a stored design or a template            "design"
---   NP.SetOverride(id | nil)      the same ids; nil switches the manual override off  "design"
 --   NP.RenameDesign(id, name)     an own design; the name is cleaned (NP.CleanName)                  "design", "name"
 --   NP.CopyDesign(id, name)       an own design, as a new one with a fresh id; name nil = "<name> copy" -> newID  "design", "name", "full"
---   NP.DeleteDesign(id)           an own design; a fallback or override on it goes back to legacy / off; rules stay as they are  "design"
+--   NP.DeleteDesign(id)           an own design; a fallback on it goes back to legacy; rules stay as they are  "design"
 --   NP.SetRules(list)             the whole rule list (a rule that is new or changed must pass NP.Rules.Check, no id more often than before, at most 64)
 --                                 "full", "list", "id" and the keys of NP.Rules.Check; a third result names the position of the rule
 -- Every function can also answer "book" (the book is of a newer version) and "write" (DB.Set refused).
@@ -598,9 +584,6 @@ function NP.FreshDesignId(book)
     if type(book.fallback) == "string" then
         taken[book.fallback] = true
     end
-    if type(book.manualOverride) == "string" then
-        taken[book.manualOverride] = true
-    end
     local n = 1
     while taken["d" .. n] do
         n = n + 1
@@ -679,18 +662,6 @@ function NP.SetFallback(id)
         return false, "design"
     end
     nb.fallback = id
-    return commit(nb)
-end
-
-function NP.SetOverride(id)
-    local nb, problem = editable()
-    if not nb then
-        return false, problem
-    end
-    if id ~= nil and (type(id) ~= "string" or not NP.DesignExists(nb, id)) then
-        return false, "design"
-    end
-    nb.manualOverride = id
     return commit(nb)
 end
 
@@ -786,9 +757,6 @@ function NP.DeleteDesign(id)
     if nb.fallback == id then
         nb.fallback = "legacy"
     end
-    if nb.manualOverride == id then
-        nb.manualOverride = nil
-    end
     return commit(nb)
 end
 
@@ -851,9 +819,8 @@ end
 --                                   legacy, an unknown id and a book of a newer version
 --   NP.TemplateEdited(id [, book])  does the book hold an edit of this template
 --   NP.ResetTemplate(id)            removes the edit                                                    "design"
---   NP.StandardDesign([book])       the design plates without a pick use: a usable manual override, else a usable fallback, else legacy
---   NP.MakeStandard(id)             sets the fallback; a manual override goes and every enabled rule is switched off in the same
---                                   write; ok, problem, number of rules switched off                   "design"
+--   NP.StandardDesign([book])       the design plates without a pick use: a usable fallback, else legacy
+--   NP.MakeStandard(id)             sets the fallback                                                   "design"
 --   NP.DesignUse(id [, book])       { standard = boolean, rules = { name ... } } the enabled, valid rules that pick the design
 -- NP.SaveDesign (DesignExchange.lua) replaces the content of a design. Every function can also answer "book" and "write".
 
@@ -894,11 +861,8 @@ function NP.StandardDesign(book)
     if type(book) ~= "table" or NP.BookNewer(book) then
         return NP.DEFAULT_DESIGN
     end
-    local override, fallback = book.manualOverride, book.fallback
+    local fallback = book.fallback
     -- "legacy" means the default design for a player; it only leaves this function as "legacy" when the default itself is legacy
-    if type(override) == "string" and NP.DesignUsable(book, override) then
-        return override == "legacy" and NP.DEFAULT_DESIGN or override
-    end
     if type(fallback) == "string" and NP.DesignUsable(book, fallback) then
         return fallback == "legacy" and NP.DEFAULT_DESIGN or fallback
     end
@@ -908,35 +872,13 @@ end
 function NP.MakeStandard(id)
     local nb, problem = editable()
     if not nb then
-        return false, problem, 0
+        return false, problem
     end
     if type(id) ~= "string" or not NP.DesignExists(nb, id) then
-        return false, "design", 0
+        return false, "design"
     end
     nb.fallback = id
-    local off = 0
-    if nb.manualOverride ~= nil then
-        nb.manualOverride = nil
-        if type(nb.rules) == "table" then
-            for i = 1, #nb.rules do
-                local rule = nb.rules[i]
-                if type(rule) == "table" and rule.enabled ~= false then
-                    local switched = {}
-                    for key, value in pairs(rule) do
-                        switched[key] = value
-                    end
-                    switched.enabled = false
-                    nb.rules[i] = switched
-                    off = off + 1
-                end
-            end
-        end
-    end
-    local ok, key = commit(nb)
-    if not ok then
-        return false, key, 0
-    end
-    return true, nil, off
+    return commit(nb)
 end
 
 function NP.DesignUse(id, book)

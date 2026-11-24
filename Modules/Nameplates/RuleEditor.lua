@@ -366,9 +366,7 @@ function W.Explanation(book, sampleKey, placeKey)
     end
     local trace = R.Explain(book, W.Context(sampleKey, placeKey), nil)
     add(format(L("Es gilt: %s", "Applies: %s"), NP.DesignName(trace.design, book)), "text")
-    if trace.source == "override" then
-        add(L("Ein festes Design für alle Plaketten ist gesetzt.", "One fixed design is set for all plates."))
-    elseif trace.source == "rule" then
+    if trace.source == "rule" then
         add(format(L("Die Regel „%s“ passt und geht vor.", "The rule \"%s\" matches and wins."), ruleName(byId[trace.rule])))
     elseif trace.source == "fallback" and trace.design == "legacy" then
         if NP.DEFAULT_DESIGN == "legacy" then
@@ -397,13 +395,11 @@ function W.Explanation(book, sampleKey, placeKey)
                 named(entry)), "warning")
         end
     end
-    if trace.source ~= "override" then
-        for i = 1, #trace.others do
-            local other = trace.others[i]
-            add(format(L("Passt ebenfalls, wird aber nicht benutzt: „%s“ (%s).", "Also matches but is not used: \"%s\" (%s)."),
-                ruleName(rules[other.index]), other.tie == "priority" and L("niedrigere Priorität", "lower priority")
-                or L("steht weiter unten", "further down")))
-        end
+    for i = 1, #trace.others do
+        local other = trace.others[i]
+        add(format(L("Passt ebenfalls, wird aber nicht benutzt: „%s“ (%s).", "Also matches but is not used: \"%s\" (%s)."),
+            ruleName(rules[other.index]), other.tie == "priority" and L("niedrigere Priorität", "lower priority")
+            or L("steht weiter unten", "further down")))
     end
     local conflicts = R.Conflicts(book)
     for i = 1, #conflicts do
@@ -924,10 +920,6 @@ local function build(content)
         local rules = storedRules()
         local problems = R.Problems(book)
         header(L("Regeln", "Rules"), "rules")
-        if NP.OverrideActive() then
-            note(L("Regeln wirken nicht, solange ein festes Design für alle Plaketten gesetzt ist.",
-                "Rules have no effect while one fixed design is set for all plates."), "muted")
-        end
         if S.message and S.message[3] == "list" then
             note(S.message[1], S.message[2])
         end

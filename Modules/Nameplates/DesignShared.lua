@@ -132,17 +132,6 @@ function NP.DesignProblemText(key, name)
 end
 
 -- A sentence for the pages: rules rest while a manual choice is set (and usable).
-function NP.RulesRestText()
-    return L("Regeln wirken nicht, solange „Immer dieses Design“ gesetzt ist.",
-        "Rules have no effect while \"Always this design\" is set.")
-end
-
-function NP.OverrideActive()
-    local book = NP.Book()
-    local id = book.manualOverride
-    return type(id) == "string" and NP.DesignUsable(book, id)
-end
-
 -- A settings row for one control kind of the schema pages (select, toggle, input, slider), the way Kit.Setting holds a select
 -- or a switch: the same row, only that the kind and every field of the definition are given by the caller.
 local FieldRow = {}

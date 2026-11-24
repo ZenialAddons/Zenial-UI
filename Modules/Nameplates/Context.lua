@@ -303,12 +303,6 @@ local function applyHooks()
     end
 end
 
--- a usable manual override decides every plate: the rules can never pick, so nothing is needed
-local function overrideUsable(book)
-    local manual = book.manualOverride
-    return type(manual) == "string" and NP.DesignUsable(book, manual)
-end
-
 -- All unit dimensions of a plate, read afresh (the needed ones; the others are cleared).
 local function rereadUnit(P)
     local ctx = P.ctx
@@ -350,12 +344,10 @@ local function recompute()
     for dim in pairs(needs) do
         needs[dim] = nil
     end
-    if not overrideUsable(needsBook) then
-        local set = Rules.Dimensions(needsBook)
-        for dim in pairs(set) do
-            if CODE[dim] then
-                needs[dim] = true
-            end
+    local set = Rules.Dimensions(needsBook)
+    for dim in pairs(set) do
+        if CODE[dim] then
+            needs[dim] = true
         end
     end
     needsOn = next(needs) ~= nil

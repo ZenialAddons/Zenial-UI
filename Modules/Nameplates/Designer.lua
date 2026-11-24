@@ -504,12 +504,9 @@ local function build(content)
     -- The actions of the header -------------------------------------------------------------------------------------------------
 
     local function makeStandard()
-        local ok, key, off = call(NP.MakeStandard, S.current)
+        local ok, key = call(NP.MakeStandard, S.current)
         if not ok then
             S.message = { NP.DesignProblemText(key), "danger" }
-        elseif (off or 0) > 0 then
-            S.message = { L("Die Situationen wurden ausgeschaltet, damit sich nichts ändert.",
-                "The situations were switched off so nothing changes."), "muted" }
         else
             S.message = nil
         end
