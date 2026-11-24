@@ -741,8 +741,10 @@ local function build(content)
         self:Listen({ "PLAYER_REGEN_ENABLED" }, function()
             self:Refresh()
         end)
+        Designer.Canvas.SyncKeys()
     end
     p.onHide = function()
+        Designer.Canvas.SyncKeys()
         S.message = nil
         Designer.CloseAddMenu()
         ex.Forget()

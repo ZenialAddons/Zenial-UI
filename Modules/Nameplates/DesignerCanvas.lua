@@ -501,6 +501,13 @@ local function onPress()
     if not (rect and Canvas.Draggable(id)) then
         return
     end
+    -- the selection rebuilt the page: the canvas may stand elsewhere on the screen now (the scroll area clamps), so the cursor is
+    -- converted again for the grab offset
+    cx, cy = cursor()
+    px, py = Canvas.ToPlate(cx, cy)
+    if not px then
+        return
+    end
     Canvas.drag = { id = id, draft = Designer.Draft(), plate = P, profile = Designer.State.profile, dragging = false, cx = cx, cy = cy,
         grab = { x = px - rect.x, y = py - rect.y }, rect0 = { x = rect.x, y = rect.y, w = rect.w, h = rect.h } }
     E.NextFrame(WATCH, Canvas.watch)
@@ -524,6 +531,14 @@ end
 
 -- Arrow keys ------------------------------------------------------------------------------------------------------------------
 
+-- The keys frame takes keyboard input only while the page is shown and the player is out of combat.
+function Canvas.SyncKeys()
+    local keys, page = Canvas.keys, Designer.State.page
+    if keys then
+        keys:EnableKeyboard(page ~= nil and page.shown == true and not C.inCombat())
+    end
+end
+
 local ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
 
 -- The arrow keys nudge the selected part; every other key, and an arrow key without a movable selection or while an edit box has
@@ -532,7 +547,7 @@ local function onKey(self, key)
     local dir = ARROWS[key]
     local id = Designer.Selected()
     local page = Designer.State.page
-    local used = dir ~= nil and Canvas.drag == nil and id ~= nil and page ~= nil and page.shown == true and Canvas.Draggable(id)
+    local used = dir ~= nil and not C.inCombat() and Canvas.drag == nil and id ~= nil and page ~= nil and page.shown == true and Canvas.Draggable(id)
         and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
     if self.SetPropagateKeyboardInput then
         C.call(self.SetPropagateKeyboardInput, self, not used)
@@ -687,8 +702,11 @@ function Canvas.Build(parent)
     Canvas.guideFrame = { frame = guides, lines = {} }
     -- the keys: a frame of the page (shown with it) that takes the arrow keys of a selected part and lets every other key go on
     local keys = CreateFrame("Frame", nil, root)
-    keys:EnableKeyboard(true)
     keys:SetScript("OnKeyDown", onKey)
     Canvas.keys = keys
+    Canvas.SyncKeys()
+    -- in a fight the player moves with the arrow keys: the frame takes no keys then
+    E.On("PLAYER_REGEN_DISABLED", Canvas.SyncKeys, "plates.designer.keys")
+    E.On("PLAYER_REGEN_ENABLED", Canvas.SyncKeys, "plates.designer.keys")
     return Canvas
 end
