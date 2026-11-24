@@ -102,7 +102,11 @@ E.On("ZUI_SCALE_CHANGED", restyleAll, "design")
 -- width (94.5 of 145.75). Setting the same text again drew it; after /reload nothing was missing. Why the client skips
 -- these texts is not known, and nothing readable tells when it is ready. So after an initial login every styled font
 -- string gets its text set again, three times while the client settles.
-local REDRAW_AT = { 1, 4, 12 } -- seconds after the first PLAYER_ENTERING_WORLD
+
+-- Seconds of drawn time after the first PLAYER_ENTERING_WORLD. A frame counts 0.25 s at most, so the long first frame
+-- after the loading screen does not use up all three passes at once.
+local REDRAW_AT = { 1, 4, 12 }
+local REDRAW_FRAME_MAX = 0.25
 
 local function redraw(fs)
     -- edit boxes are styled here too: their text change runs scripts and moves the cursor
@@ -126,11 +130,23 @@ end
 
 local function onWorld(_, initial)
     E.Off("PLAYER_ENTERING_WORLD", onWorld)
-    if C.plain(initial) ~= true or not (C_Timer and C_Timer.After) then
+    if C.plain(initial) ~= true then
         return
     end
-    for i = 1, #REDRAW_AT do
-        C_Timer.After(REDRAW_AT[i], redrawAll)
-    end
+    -- an own frame, gone after the last pass: the shared ticker and the timers stay idle for everything else
+    local drawn, pass = 0, 1
+    local driver = CreateFrame("Frame")
+    driver:SetScript("OnUpdate", function(self, elapsed)
+        drawn = drawn + (elapsed < REDRAW_FRAME_MAX and elapsed or REDRAW_FRAME_MAX)
+        if drawn < REDRAW_AT[pass] then
+            return
+        end
+        pass = pass + 1
+        if not REDRAW_AT[pass] then
+            self:SetScript("OnUpdate", nil)
+            self:Hide()
+        end
+        redrawAll()
+    end)
 end
 E.On("PLAYER_ENTERING_WORLD", onWorld, "design")
