@@ -276,8 +276,14 @@ function Designer.Apply(fn, opts)
         return false, "design"
     end
     local token = draft:Checkpoint()
-    local ok, problem = fn(draft)
+    -- fn may do several operations and may fail half way (a refusal, an error): the draft goes back to the checkpoint then
+    local ran, ok, problem = pcall(fn, draft)
+    if not ran then
+        draft:Restore(token)
+        error(ok, 0)
+    end
     if not ok then
+        draft:Restore(token)
         S.message = { problemText(problem), "danger" }
         Designer.Refresh()
         return false, problem
