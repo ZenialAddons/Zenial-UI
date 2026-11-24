@@ -13,7 +13,7 @@ local type, ipairs, tostring = type, ipairs, tostring
 -- a new map); the old CVar trackQuestSorting is not read by the current interface (the probe shows it for information only). So the
 -- watch list is put in order one frame after a change of the map, after ZONE_CHANGED_NEW_AREA on the same map too (the client sorted
 -- again there) and when the setting goes on: the tracked quests of the area (SK.Hint.AreaQuests, the same test as the hint line)
--- first, each part in the order it had. A quest is moved by RemoveQuestWatch and AddQuestWatch (with the watch type it had), all
+-- first, each part in the order it had. A quest is moved by RemoveQuestWatch and AddQuestWatch (by quest id), all
 -- within one call. After each move the quest must be tracked again; when it is not, it is added once more, the pass stops and no
 -- further pass runs this session (failure log "skins.tracker.sort.readd"). Afterwards (outside the protected moves) every quest of
 -- the list that is not tracked is tracked again, and the super-tracked quest (the client clears it when its watch is removed:
@@ -39,6 +39,7 @@ local pending = false
 local busy = false
 local insertAt = nil     -- where AddQuestWatch puts a quest: "top", "end"; "unknown" stops the passes
 local mapHooked = false
+local seenMap = nil      -- the map of the last zone event
 local runPass, requestAgain
 
 local function plain(v)
@@ -105,18 +106,16 @@ local function positionOf(ids, id)
     end
 end
 
-local function add(QL, id, kind)
-    if kind ~= nil then
-        return C.call(QL.AddQuestWatch, id, kind)
-    end
+-- The live AddQuestWatch takes only the quest id; the client decides the watch type itself.
+local function add(QL, id)
     return C.call(QL.AddQuestWatch, id)
 end
 
 -- Removes and adds one quest with the watch type it had. False (and the pass stops, no further pass this session) when the quest
 -- is not tracked afterwards; it is then added once more, without a watch type.
-local function move(QL, id, kinds)
+local function move(QL, id)
     C.call(QL.RemoveQuestWatch, id)
-    add(QL, id, kinds[id])
+    add(QL, id)
     local now = readWatches(QL)
     if now and positionOf(now, id) then
         return true
@@ -140,7 +139,7 @@ local function bounds(now, want)
 end
 
 -- Moves quests until the list is `want` (an order of the same quests), for a client that adds at `where`.
-local function arrange(QL, want, kinds, where)
+local function arrange(QL, want, where)
     local now = readWatches(QL)
     if not now or #now ~= #want then
         return
@@ -151,13 +150,13 @@ local function arrange(QL, want, kinds, where)
     end
     if where == "top" then
         for i = last, 1, -1 do
-            if not move(QL, want[i], kinds) then
+            if not move(QL, want[i]) then
                 return
             end
         end
     else
         for i = first, #want do
-            if not move(QL, want[i], kinds) then
+            if not move(QL, want[i]) then
                 return
             end
         end
@@ -189,11 +188,11 @@ local function disabledForSession(QL, ids, want)
     return false
 end
 
-local function reorder(QL, ids, want, kinds)
+local function reorder(QL, ids, want)
     if insertAt == nil then
         -- the first move tells where the client adds: the last quest out of place goes to the top or to the end
         local _, last = bounds(ids, want)
-        if not move(QL, want[last], kinds) then
+        if not move(QL, want[last]) then
             return
         end
         local now = readWatches(QL)
@@ -207,7 +206,7 @@ local function reorder(QL, ids, want, kinds)
         end
     end
     if insertAt == "top" or insertAt == "end" then
-        arrange(QL, want, kinds, insertAt)
+        arrange(QL, want, insertAt)
         local now = readWatches(QL)
         if insertAt ~= "unknown" and not (now and same(now, want)) then
             insertAt = "unknown" -- the client does not take this order: no further pass this session
@@ -216,7 +215,7 @@ local function reorder(QL, ids, want, kinds)
 end
 
 -- Every quest of `ids` that is not tracked any more is tracked again.
-local function keepSet(QL, ids, kinds)
+local function keepSet(QL, ids)
     local now = readWatches(QL) or {}
     local tracked = {}
     for _, id in ipairs(now) do
@@ -224,7 +223,7 @@ local function keepSet(QL, ids, kinds)
     end
     for _, id in ipairs(ids) do
         if not tracked[id] then
-            add(QL, id, kinds[id])
+            add(QL, id)
             local after = readWatches(QL)
             if not (after and positionOf(after, id)) then
                 add(QL, id)
@@ -351,19 +350,10 @@ local function pass()
     if same(ids, want) or disabledForSession(QL, ids, want) then
         return
     end
-    local kinds = {}
-    if type(QL.GetQuestWatchType) == "function" then
-        for _, id in ipairs(ids) do
-            local kind = C.call(QL.GetQuestWatchType, id)
-            if type(kind) == "number" and not C.secret(kind) then
-                kinds[id] = kind
-            end
-        end
-    end
     local super = superTracked()
     busy = true
-    local ok, err = pcall(reorder, QL, ids, want, kinds)
-    local kept, keptErr = pcall(keepSet, QL, ids, kinds)
+    local ok, err = pcall(reorder, QL, ids, want)
+    local kept, keptErr = pcall(keepSet, QL, ids)
     local tracked, trackErr = pcall(keepSuperTrack, QL, super)
     busy = false
     if not ok then
@@ -402,6 +392,21 @@ function requestAgain()
     Sort.Request()
 end
 
+-- A zone event: a map other than the last one seen asks for a pass on the same map as the last finished one too (the client sorts on
+-- a new map; the way A, B, A in combat leaves the list in the client's order although the map is the one of the last pass).
+local function onZone()
+    local Map = _G.C_Map
+    local mapID = type(Map) == "table" and type(Map.GetBestMapForUnit) == "function" and C.call(Map.GetBestMapForUnit, "player")
+    if type(mapID) == "number" and not C.secret(mapID) then
+        local before = seenMap or lastMap
+        if before ~= nil and mapID ~= before then
+            force = true
+        end
+        seenMap = mapID
+    end
+    Sort.Request()
+end
+
 -- Switching -----------------------------------------------------------------------------------------------------------------------
 
 -- The area applied its settings (start, a setting, the profile): the order follows them.
@@ -428,7 +433,7 @@ function Sort.Install()
     end
     installed = true
     for _, event in ipairs(ZONE_EVENTS) do
-        E.On(event, requestAgain, "skins")
+        E.On(event, (event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS") and onZone or requestAgain, "skins")
     end
     -- the client sorts the list again on a new area, also on the same map
     E.On("ZONE_CHANGED_NEW_AREA", function() Sort.Request(true) end, "skins")

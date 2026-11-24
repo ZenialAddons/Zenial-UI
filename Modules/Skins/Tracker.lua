@@ -185,7 +185,8 @@ SK.trackerSystem = ns.Systems.New({
         local height, own, base = holder:GetHeight(), holder:GetEffectiveScale(), frame:GetEffectiveScale()
         if type(height) == "number" and type(own) == "number" and type(base) == "number" and own > 0 and base > 0
             and not C.secret(height) then
-            local wanted = height * own / base + topMargin(frame)
+            -- the hint line hangs under the content inside the holder: the client lays out only what is left above it
+            local wanted = height * own / base + topMargin(frame) - (SK.Hint and SK.Hint.Height() or 0)
             local now = frame:GetHeight()
             if type(now) ~= "number" or C.secret(now) or math.abs(now - wanted) > 0.01 then
                 frame:SetHeight(wanted)
@@ -619,6 +620,12 @@ end
 
 -- Area --------------------------------------------------------------------------------------------------------------------
 
+-- the content changed its height: the hit rectangle follows (one function for every size change)
+local function trimLater() trimHit() end
+local function onNineSize()
+    E.AfterCombat("zui_skins_tracker_hit", trimLater)
+end
+
 local function install()
     local container = _G.ObjectiveTrackerFrame
     if type(container) ~= "table" or type(_G.ObjectiveTrackerManager) ~= "table" then
@@ -650,9 +657,7 @@ local function install()
     -- the content changed its height: the hit rectangle follows (after the pass of the layout item, out of combat)
     if type(container.NineSlice) == "table" and SK.Once(hooked, container.NineSlice) then
         C.guard(SK.Key(AREA) .. ".script.OnSizeChanged", function()
-            container.NineSlice:HookScript("OnSizeChanged", function()
-                E.AfterCombat("zui_skins_tracker_hit", function() trimHit() end)
-            end)
+            container.NineSlice:HookScript("OnSizeChanged", onNineSize)
             return true
         end)
     end

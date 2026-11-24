@@ -116,8 +116,7 @@ function Hint.Zone()
     return count, api, mapID
 end
 
-local function hasBlock(id)
-    local list = SK.TrackerModules and SK.TrackerModules() or {}
+local function hasBlock(list, id)
     for _, module in ipairs(list) do
         if type(module.usedBlocks) == "table" then
             for _, blocks in pairs(module.usedBlocks) do
@@ -152,6 +151,18 @@ local function collapsedModules()
     return n
 end
 
+-- The client leaves some tracked quests out on purpose: quests disabled for the session and bounties that are not complete
+-- (Blizzard_QuestObjectiveTracker). They have no block and are no quest the tracker failed to lay out.
+local function leftOut(QL, id)
+    if type(QL.IsQuestDisabledForSession) == "function" and call(QL.IsQuestDisabledForSession, id) == true then
+        return true
+    end
+    if type(QL.IsQuestBounty) == "function" and call(QL.IsQuestBounty, id) == true then
+        return not (type(QL.IsComplete) == "function" and call(QL.IsComplete, id) == true)
+    end
+    return false
+end
+
 -- Tracked quests without a block in the tracker: count (nil when the client does not tell or a quest module is collapsed),
 -- tracked, shown, collapsed quest modules.
 function Hint.Missing()
@@ -165,11 +176,12 @@ function Hint.Missing()
         return nil
     end
     local collapsed = collapsedModules()
+    local list = SK.TrackerModules and SK.TrackerModules() or {}
     local missing, shown = 0, 0
     for i = 1, total do
         local id = call(QL.GetQuestIDForQuestWatchIndex, i)
-        if plain(id) then
-            if hasBlock(id) then
+        if plain(id) and not leftOut(QL, id) then
+            if hasBlock(list, id) then
                 shown = shown + 1
             else
                 missing = missing + 1
@@ -202,6 +214,7 @@ end
 
 local frame, height = nil, 0
 local pending = false
+local texts = {}
 
 local function openQuestLog()
     if C.inCombat() then
@@ -280,7 +293,9 @@ end
 local function update()
     pending = false
     local container = _G.ObjectiveTrackerFrame
-    local texts = {}
+    for i = #texts, 1, -1 do
+        texts[i] = nil
+    end
     if wanted(container) then
         local zone = Hint.Zone()
         if plain(zone) and zone > 0 then
