@@ -115,7 +115,30 @@ local function hasBlock(id)
     return false
 end
 
--- Tracked quests without a block in the tracker: count (nil when the client does not tell), tracked, shown.
+-- The modules that hold tracked quests. A collapsed module frees its blocks, so its quests have no block without having been left
+-- out for lack of room: while one is collapsed there is no count.
+local QUEST_MODULES = { "CampaignQuestObjectiveTracker", "QuestObjectiveTracker", "BonusObjectiveTracker",
+    "WorldQuestObjectiveTracker" }
+
+local function collapsedModules()
+    local n = 0
+    for _, name in ipairs(QUEST_MODULES) do
+        local module = _G[name]
+        if type(module) == "table" then
+            local state = module.isCollapsed
+            if type(module.IsCollapsed) == "function" then
+                state = call(module.IsCollapsed, module)
+            end
+            if state == true then
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
+-- Tracked quests without a block in the tracker: count (nil when the client does not tell or a quest module is collapsed),
+-- tracked, shown, collapsed quest modules.
 function Hint.Missing()
     local QL = _G.C_QuestLog
     if type(QL) ~= "table" or type(QL.GetNumQuestWatches) ~= "function"
@@ -126,6 +149,7 @@ function Hint.Missing()
     if not plain(total) then
         return nil
     end
+    local collapsed = collapsedModules()
     local missing, shown = 0, 0
     for i = 1, total do
         local id = call(QL.GetQuestIDForQuestWatchIndex, i)
@@ -137,7 +161,10 @@ function Hint.Missing()
             end
         end
     end
-    return missing, total, shown
+    if collapsed > 0 then
+        return nil, total, shown, collapsed
+    end
+    return missing, total, shown, collapsed
 end
 
 -- Texts ---------------------------------------------------------------------------------------------------------------------

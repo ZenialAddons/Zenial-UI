@@ -537,10 +537,11 @@ local function staticQuestHint(r)
     r:put("QT.zone", count)
     r:put("QT.map", map)
     r:put("QT.getQuestsOnMap", type(resolve("C_QuestLog.GetQuestsOnMap")) == "function")
-    local missing, watched, shown = hint.Missing()
+    local missing, watched, shown, collapsed = hint.Missing()
     r:put("QT.notLaidOut", missing)
     r:put("QT.watched", watched)
     r:put("QT.shown", shown)
+    r:put("QT.collapsed", collapsed)
 end
 
 function Checks.Static(r)
