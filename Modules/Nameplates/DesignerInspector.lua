@@ -167,7 +167,9 @@ local function layoutOf(draft, id, inst)
 end
 
 -- The rows stand from y down: a heading over the full width, the cells of a run side by side in as many columns as the width holds
--- (at least one), left to right in the order of the list. A line is as high as its highest cell. Returns the y below the last row.
+-- (at least one), left to right in the order of the list. A run of toggles only has narrower cells. A line is as high as its highest
+-- cell, a lower cell stands in the middle of it. In one column a control keeps its old row (label and control side by side); in
+-- two or more it is a cell with the label over the control. Returns the y below the last row.
 local function place(st, container, w, y)
     local list = st.list
     local i = 1
@@ -183,26 +185,45 @@ local function place(st, container, w, y)
             y = y + frame.zuiFlat
             i = i + 1
         else
-            local block = entry.block
-            local columns = math.max(1, floor((w + GRID_GAP) / (st.blocks[block].min + GRID_GAP)))
-            local width = (w - GRID_GAP * (columns - 1)) / columns
-            local column, line = 0, 0
-            while i <= #list and list[i].block == block do
-                local cell = list[i].row.frame
-                cell:ClearAllPoints()
-                if column == columns then
-                    column, y, line = 0, y + line, 0
-                end
-                local x = column * (width + GRID_GAP)
-                cell:SetPoint("TOPLEFT", container, "TOPLEFT", x, -y)
-                cell:SetWidth(width)
-                cell:SetHeight(cell.zuiFlat)
-                cell.zuiX, cell.zuiY, cell.zuiW = x, y, width
-                line = math.max(line, cell.zuiFlat)
-                column = column + 1
-                i = i + 1
+            local block, last, toggles = entry.block, i, true
+            while last <= #list and list[last].block == block do
+                toggles = toggles and list[last].kind == "toggle"
+                last = last + 1
             end
-            y = y + line
+            local min = toggles and TOGGLE_MIN or GRID_MIN
+            local columns = math.max(1, floor((w + GRID_GAP) / (min + GRID_GAP)))
+            local width = (w - GRID_GAP * (columns - 1)) / columns
+            for first = i, last - 1, columns do
+                local line = 0
+                for k = first, math.min(first + columns - 1, last - 1) do
+                    local cell = list[k]
+                    local control = cell.control
+                    if control.class.stack then
+                        control:SetCell(columns >= 2)
+                        local label = control.label
+                        if label then
+                            label:SetWordWrap(columns < 2)
+                            if label.SetMaxLines then
+                                label:SetMaxLines(columns < 2 and 2 or 1)
+                            end
+                        end
+                        cell.row.frame.zuiFlat = control.height
+                    end
+                    line = math.max(line, cell.row.frame.zuiFlat)
+                end
+                for k = first, math.min(first + columns - 1, last - 1) do
+                    local cell = list[k].row.frame
+                    cell:ClearAllPoints()
+                    local x = (k - first) * (width + GRID_GAP)
+                    local top = y + floor((line - cell.zuiFlat) / 2)
+                    cell:SetPoint("TOPLEFT", container, "TOPLEFT", x, -top)
+                    cell:SetWidth(width)
+                    cell:SetHeight(cell.zuiFlat)
+                    cell.zuiX, cell.zuiY, cell.zuiW = x, top, width
+                end
+                y = y + line
+            end
+            i = last
         end
     end
     return y
@@ -356,8 +377,8 @@ local function locked()
 end
 
 -- A new run of cells of one grid; the next rows stand in it until a heading or another run begins.
-local function openBlock(st, min)
-    st.blocks[#st.blocks + 1] = { min = min }
+local function openBlock(st)
+    st.blocks[#st.blocks + 1] = {}
     st.cur = #st.blocks
 end
 
@@ -384,7 +405,7 @@ local function addRow(st, key, kind, def)
         st.cur = nil
     else
         if not st.cur then
-            openBlock(st, GRID_MIN)
+            openBlock(st)
         end
         entry.block = st.cur
     end
@@ -535,7 +556,7 @@ local function buildSwitches(st, id, kind, sections)
     if title then
         buildHeading(st, "block:switches", title)
     end
-    openBlock(st, TOGGLE_MIN)
+    openBlock(st)
     for _, section in ipairs(sections) do
         if section.switch then
             buildOption(st, id, kind, section.switch, section.title)
