@@ -140,7 +140,19 @@ end
 -- Interruptible state ----------------------------------------------------------------------------------------------------
 
 -- What the bar does while the cast cannot be interrupted (cfg.shieldBar): "gray" (the default) greys the fill, "hatch" greys it and
--- shows the stripes layer over it, "none" keeps the fill of an interruptible cast. The shield follows the state in every case.
+-- shows the stripes layer over it, "none" keeps the fill of an interruptible cast. The shield follows the state in every case; on the
+-- spell icon (cfg.shieldSide "icon") a dark backing under it covers the icon and follows the same state.
+
+-- The stripes when they can show (made by layout and set up without a failure), anchored to the current fill: a look change may
+-- have given the bar a new fill texture after the layout.
+local function readyStripes(bar)
+    local stripes = bar.zuiStripes
+    if stripes and bar.zuiStripesReady then
+        stripes:ClearAllPoints()
+        stripes:SetAllPoints(bar.zuiBar:GetStatusBarTexture())
+        return stripes
+    end
+end
 
 -- Plain path: a known boolean, a plain colour.
 local function plainShield(bar, notInterruptible, kind)
@@ -152,10 +164,19 @@ local function plainShield(bar, notInterruptible, kind)
         rgb = c.ch
     end
     D.barColor(sb, rgb[1], rgb[2], rgb[3])
-    bar.zuiShield:SetAlpha(notInterruptible and bar.zuiCfg.showShield and ALPHA_ON or ALPHA_OFF)
+    local shown = notInterruptible and bar.zuiCfg.showShield and ALPHA_ON or ALPHA_OFF
+    bar.zuiShield:SetAlpha(shown)
+    local back = bar.zuiShieldBack
+    if back then
+        back:SetAlpha(bar.zuiBackOn and shown or ALPHA_OFF)
+    end
     local stripes = bar.zuiStripes
     if stripes then
-        stripes:SetAlpha(notInterruptible and mode == "hatch" and ALPHA_ON or ALPHA_OFF)
+        if notInterruptible and mode == "hatch" and readyStripes(bar) then
+            stripes:SetAlpha(ALPHA_ON)
+        else
+            stripes:SetAlpha(ALPHA_OFF)
+        end
     end
 end
 
@@ -167,12 +188,20 @@ local function secretShield(bar, flag, kind)
         rgb, object = c.ch, c.chObj
     end
     D.barColor(sb, rgb[1], rgb[2], rgb[3]) -- plain colour for the background; resets the secret-colour mark
+    local back = bar.zuiShieldBack
     if bar.zuiCfg.showShield then
         bar.zuiShield:SetAlphaFromBoolean(flag, ALPHA_ON, ALPHA_OFF)
+        if back and bar.zuiBackOn then
+            back:SetAlphaFromBoolean(flag, ALPHA_ON, ALPHA_OFF)
+        elseif back then
+            back:SetAlpha(ALPHA_OFF)
+        end
+    elseif back then
+        back:SetAlpha(ALPHA_OFF)
     end
     local stripes = bar.zuiStripes
     if stripes then
-        if mode == "hatch" then
+        if mode == "hatch" and readyStripes(bar) then
             stripes:SetAlphaFromBoolean(flag, ALPHA_ON, ALPHA_OFF)
         else
             stripes:SetAlpha(ALPHA_OFF)
@@ -185,9 +214,13 @@ local function secretShield(bar, flag, kind)
     return true
 end
 
--- Shield and stripes off (the end of a cast).
+-- Shield, its backing and the stripes off (the end of a cast).
 local function shieldOff(bar)
     bar.zuiShield:SetAlpha(ALPHA_OFF)
+    local back = bar.zuiShieldBack
+    if back then
+        back:SetAlpha(ALPHA_OFF)
+    end
     local stripes = bar.zuiStripes
     if stripes then
         stripes:SetAlpha(ALPHA_OFF)
@@ -539,16 +572,14 @@ end
 local TIME_WIDTH = 38
 
 -- The stripes layer of the hatched bar: dark diagonal stripes over the fill, below the name, the time and the shield. Its alpha is the
--- only thing the state changes. Guarded: the tiling has not been seen in game.
-local function makeStripes(bar)
-    local stripes = bar.zuiOver:CreateTexture(nil, "BORDER")
-    stripes:SetAlpha(ALPHA_OFF)
+-- only thing the state changes. The texture is made once and kept; the tiling is guarded (not seen in game) and, until it worked, the
+-- stripes never show.
+local function setupStripes(stripes)
     stripes:SetTexture(D.tex.Stripes, "REPEAT", "REPEAT")
     stripes:SetHorizTile(true)
     stripes:SetVertTile(true)
     stripes:SetVertexColor(0, 0, 0, 0.4)
-    bar.zuiStripes = stripes
-    return stripes
+    return true
 end
 
 local function layout(bar)
@@ -602,7 +633,7 @@ local function layout(bar)
     -- the shield at its place (cfg.shieldSide: "right" by default, "left", or "icon" over the spell icon, which is "left" without an
     -- icon); at the ends of the bar the time and the name always leave room for it. Then the time at the right; the name takes what
     -- remains.
-    local reserve, start = px(3), px(4)
+    local reserve, start, backOn = px(3), px(4), false
     local shield = bar.zuiShield
     shield:ClearAllPoints()
     if cfg.showShield then
@@ -614,6 +645,19 @@ local function layout(bar)
             shield:SetSize(h, h)
             shield:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
             shield:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+            -- the backing: an opaque square under the shield that covers the icon (made on first use)
+            local back = bar.zuiShieldBack
+            if not back then
+                back = over:CreateTexture(nil, "ARTWORK")
+                back:SetAlpha(ALPHA_OFF)
+                bar.zuiShieldBack = back
+            end
+            back:SetColorTexture(D.color("bg"))
+            back:ClearAllPoints()
+            back:SetSize(h, h)
+            back:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+            back:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+            backOn = true
         else
             local size = cfg.shieldSize or math.max(h - 6, 8)
             shield:SetSize(size, size)
@@ -629,17 +673,24 @@ local function layout(bar)
     else
         shield:Hide()
     end
+    bar.zuiBackOn = backOn
+    if not backOn and bar.zuiShieldBack then
+        bar.zuiShieldBack:SetAlpha(ALPHA_OFF)
+    end
     -- the stripes of a hatched bar: made on first use, over the fill, tiled at the texture's own size
     local stripes = bar.zuiStripes
-    if cfg.shieldBar == "hatch" and not stripes then
-        stripes = C.guard("cast.stripes", makeStripes, bar)
-    end
-    if stripes then
-        stripes:ClearAllPoints()
-        stripes:SetAllPoints(sb:GetStatusBarTexture())
-        if cfg.shieldBar ~= "hatch" then
+    if cfg.shieldBar == "hatch" then
+        if not stripes then
+            stripes = over:CreateTexture(nil, "BORDER")
             stripes:SetAlpha(ALPHA_OFF)
+            bar.zuiStripes = stripes
         end
+        if not bar.zuiStripesReady then
+            bar.zuiStripesReady = C.guard("cast.stripes", setupStripes, stripes) == true
+        end
+        readyStripes(bar)
+    elseif stripes then
+        stripes:SetAlpha(ALPHA_OFF)
     end
     local time = bar.zuiTime
     time:ClearAllPoints()
