@@ -198,8 +198,18 @@ function Buttons.Cooldown(button)
     button:UpdateCooldown(button:HasItem())
 end
 
--- Whether the item of the slot has a name that contains needle (lower case, not empty). Compares the client's item name
--- only; an empty slot or an item whose name is not known yet does not match.
+-- Lower case without umlauts (the settings search's helper Schema.Normalize, so "öl" finds "Ölfläschchen"); plain lower
+-- case when it is missing.
+function Buttons.Fold(text)
+    local schema = ns.Schema
+    if schema and schema.Normalize then
+        return schema.Normalize(text)
+    end
+    return lower(text)
+end
+
+-- Whether the item of the slot has a name that contains needle (folded by Buttons.Fold, not empty). Compares the client's
+-- item name only; an empty slot or an item whose name is not known yet does not match.
 function Buttons.Matches(button, needle)
     local getID = C_Container.GetContainerItemID
     local id = getID and plain(getID(button:GetBagID(), button:GetID()))
@@ -210,7 +220,7 @@ function Buttons.Matches(button, needle)
     if type(name) ~= "string" then
         return false
     end
-    return find(lower(name), needle, 1, true) ~= nil
+    return find(Buttons.Fold(name), needle, 1, true) ~= nil
 end
 
 -- Dims a button the search does not match (alpha only, combat-safe); an item of poor quality stays a little dimmed, the

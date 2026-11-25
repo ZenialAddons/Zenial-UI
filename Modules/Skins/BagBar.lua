@@ -16,7 +16,8 @@ local type, ipairs, pairs, max = type, ipairs, pairs, math.max
 -- draws it: the counts (the free slots of the backpack, the stack count), the fly-in of a new bag and the quick keybind
 -- highlight. The own bag bar (ActionBars/BagBar.lua) draws its free-slot numbers above the buttons and so above the face.
 -- The states come from the client and are only read: the open-bag highlight texture of the button (shown while a window
--- of that bag is open: accent border; EventRegistry "ContainerFrame.OpenBag" and "CloseBag" announce the change), the size of the
+-- of that bag is open: accent border; EventRegistry "ContainerFrame.OpenBag" and "CloseBag" announce the change; while the
+-- bags module's own window is open every button counts as open, SK.BagsWindowShown), the size of the
 -- bag's container (an empty bag slot: the pictogram is dimmer) and the mouse scripts (accent highlight under the mouse).
 --
 -- The area file of "bags" (Skins/Bags.lua) owns the area definition; this file runs in front of its steps and leaves them
@@ -70,8 +71,12 @@ local function unstrip(button)
     end
 end
 
--- Whether a window of the bag is open: the client shows the highlight texture of the button then.
+-- Whether a window of the bag is open: the client shows the highlight texture of the button then. The bags module's window
+-- shows every bag (Blizzard's windows are silenced while it runs).
 local function isOpen(button)
+    if state.window then
+        return true
+    end
     local texture = button.SlotHighlightTexture
     return type(texture) == "table" and type(texture.IsShown) == "function" and texture:IsShown() == true
 end
@@ -176,6 +181,13 @@ local function changed()
     if ownActive() then
         E.NextFrame("zui_skins_bagbar", refreshAll)
     end
+end
+
+-- The bags module (Modules/Bags/Window.lua) tells when its window opens and closes; Blizzard's silenced bag windows no longer
+-- show the client's highlight. Nothing changes while the bags module is off (it never calls this).
+function SK.BagsWindowShown(shown)
+    state.window = shown == true
+    changed()
 end
 
 local function onEnter(button)

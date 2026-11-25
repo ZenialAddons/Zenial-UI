@@ -8,11 +8,15 @@ local C, E, D, L = ns.C, ns.E, ns.D, ns.L
 -- the layout for after the fight. Several requests in one frame cause one pass (ns.E.NextFrame). Where the arrangement
 -- keeps every slot in place (views "all" and "bags" without a filter), a pass after BAG_UPDATE only fills the slots of the
 -- bags that changed: no scan, no anchor; a slot whose item changed reads its record again, and only when that changes the
--- groups that hold items is the bar arranged anew (after the fight in combat). A button is only re-anchored when its place
--- changed. Views "groups" and "bags" and the section "free" get a header (title and count, plain frames). The buttons stand
+-- groups that hold items is the bar arranged anew (after the fight in combat). Views that sort ("groups", a filter) do the
+-- same for counts, locks, cooldowns and removed items: the buttons are filled where they stand, a removed item leaves an empty
+-- slot (a hole) and the window counts as untidy; a new item in a slot (or another group for an item), a new view or filter,
+-- the sort, a new bag size and opening the window arrange it again (in combat after the fight). A button is only re-anchored
+-- when its place changed. Views "groups" and "bags" and the section "free" get a header (title and count, plain frames). The buttons stand
 -- in the child of a scroll area (design system); the window grows with its content up to MAX_HEIGHT of the screen and
 -- scrolls beyond. The head and the bar are Bar.lua. The chosen view is saved per window (modules.bags.view.<kind>).
--- The window itself is a plain frame (no secure template), so opening and closing it works in combat. It hangs on the holder of
+-- The window itself is a plain frame (no secure template), so opening and closing it works in combat. It stands in the strata
+-- HIGH and comes to the front on a click (above the action bars and the damage meter). It hangs on the holder of
 -- its layout item ("bags", "bank"; position per layout in the layout editor, size by the columns and the slot size of the
 -- settings page; the holder takes the size of the window after every layout).
 ns.Bags = ns.Bags or {}
@@ -27,7 +31,7 @@ local Proto = {}
 Proto.__index = Proto
 
 local C_Container = _G.C_Container
-local lower, max, min, floor, pairs = string.lower, math.max, math.min, math.floor, pairs
+local max, min, floor, pairs = math.max, math.min, math.floor, pairs
 
 Window.GAP = 4
 Window.PAD = 10
@@ -39,7 +43,8 @@ Window.MAX_HEIGHT = 0.7 -- of the screen; a higher window scrolls
 Window.SCROLL_W = 10  -- room for the scroll bar
 Window.VIEWS = { all = true, groups = true, bags = true }
 Window.DEFAULT_VIEW = "groups"
-Window.EDGE = { x = 40, y = 110, gap = 10 } -- default place of the bags (bottom right) and the gap of the bank left of them
+-- default place of the bags (bottom right, clear of the right action bars 4 and 5) and the gap of the bank left of them
+Window.EDGE = { x = 100, y = 110, gap = 10 }
 
 -- The number of columns of the settings (rows of this many slots).
 function Window.Columns()
@@ -113,6 +118,7 @@ function Window.New(kind)
         anyBag = false,
         needFull = false, -- the next pass is a full refresh
         dirty = true,     -- contents changed while the window was hidden
+        untidy = false,   -- holes of removed items stand in a view that sorts (arranged at the next opening)
         waiting = false,  -- a layout waits for the end of the fight
         offsets = {},     -- bag -> index in slots before its first slot (records of the last full refresh)
         counts = {},      -- group key -> slots holding an item of that group
@@ -138,7 +144,8 @@ function Window.New(kind)
     win.holdW, win.holdH = 400, 300
     local holder = ns.Layout.Register(kind, holderSpec(kind, win.holdW, win.holdH))
     local frame = CreateFrame("Frame", NAMES[kind], holder)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata("HIGH")
+    frame:SetToplevel(true)
     frame:EnableMouse(true)
     frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
     frame:Hide()
@@ -153,9 +160,13 @@ function Window.New(kind)
     end)
     local scroll = Config.NewScroll(frame)
     win.frame, win.title, win.close, win.scroll, win.content = frame, title, close, scroll, scroll.child
-    -- closing: everything counts as seen (as Blizzard's bag window); the next opening reads the slots again
+    -- closing: everything counts as seen (as Blizzard's bag window); the next opening reads the slots again. Hidden with its
+    -- holder (the layout) the window itself stays shown: no closing sound then.
     frame:SetScript("OnHide", function()
         win:Seen()
+        if not frame:IsShown() then
+            win:Announce(false)
+        end
     end)
     Bags.Bar.Build(win)
     return win
@@ -210,7 +221,7 @@ local function items(slots)
 end
 
 -- The texts of a header: "free" shows the free slots of bags for any item and those of special bags as extra; a container
--- without a filter shows items/slots; every other section the number of its slots. Combat-safe.
+-- without a filter shows items/slots; every other section the number of its items (a hole does not count). Combat-safe.
 local function writeHead(self, head)
     local section = head.section
     head.title:SetText(section.title or "")
@@ -229,7 +240,7 @@ local function writeHead(self, head)
     elseif section.bag ~= nil and self.shownFilter == nil then
         head.count:SetText(items(section.slots) .. "/" .. #section.slots)
     else
-        head.count:SetText(tostring(#section.slots))
+        head.count:SetText(tostring(items(section.slots)))
     end
     head.extra:SetText(extra)
 end
@@ -396,7 +407,7 @@ function Proto:Refresh()
         Bags.Bar.Paint(self)
         return
     end
-    self.dirty, self.waiting = false, false
+    self.dirty, self.waiting, self.untidy = false, false, false
     local ids = self:BagIDs()
     local sizes = self.sizes
     for bag in pairs(sizes) do
@@ -458,8 +469,30 @@ function Proto:Arranged()
     return self.filter == nil and (self.view == "all" or self.view == "bags")
 end
 
--- The coalesced pass: only the changed bags' slots when nothing can move (same container sizes, an arranged view), a full
--- refresh otherwise. Combat-safe either way.
+-- Whether a slot of the changed bags holds an item its record does not know (a new item, another item, the "new" flag of the
+-- game changed): a view that sorts must be arranged for it. A slot that became empty is no such change. No table.
+local function arrives(self)
+    local getID = C_Container.GetContainerItemID
+    local slots, offsets, sizes = self.slots, self.offsets, self.sizes
+    if not (getID and slots) then
+        return false
+    end
+    for bag, on in pairs(self.dirtyBags) do
+        local base = offsets[bag]
+        if on and base then
+            for slot = 1, sizes[bag] or 0 do
+                local rec = slots[base + slot]
+                if rec and Data.Stale(rec) and C.plain(getID(bag, slot)) ~= nil then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- The coalesced pass: only the changed bags' slots when nothing new has to be placed (same container sizes; in a view that
+-- sorts no new item either, a removed item leaves a hole), a full refresh otherwise. Combat-safe either way.
 function Proto:Pass()
     if self.needFull then
         return self:Refresh()
@@ -467,18 +500,19 @@ function Proto:Pass()
     if not self.anyBag then
         return -- nothing of this window's bags changed (a bank-only change, a sort of the other window)
     end
-    if not self:Arranged() then
-        return self:Refresh()
-    end
     local dirtyBags, sizes = self.dirtyBags, self.sizes
     for bag, on in pairs(dirtyBags) do
         if on and (C_Container.GetContainerNumSlots(bag) or 0) ~= sizes[bag] then
             return self:Refresh()
         end
     end
+    local arranged = self:Arranged()
+    if not arranged and arrives(self) then
+        return self:Refresh()
+    end
     local needle = self.needle
     local slots, offsets = self.slots, self.offsets
-    local regroup = false
+    local regroup, refilled = false, false
     for bag, on in pairs(dirtyBags) do
         if on then
             dirtyBags[bag] = false
@@ -495,6 +529,7 @@ function Proto:Pass()
                 if rec and Data.Stale(rec) then
                     local before = Data.Category(rec)
                     Data.Refill(rec)
+                    refilled = true
                     if Data.Category(rec) ~= before then
                         regroup = true
                     end
@@ -503,6 +538,10 @@ function Proto:Pass()
         end
     end
     self.anyBag = false
+    if refilled and not arranged then
+        -- only removed items come here: their holes stay until the window is arranged again
+        self.untidy = true
+    end
     if regroup then
         self:Recount()
         if Bags.Bar.Changed(self) then
@@ -589,11 +628,11 @@ function Proto:Sort()
     return true
 end
 
--- Dims the items whose name does not contain text (case-insensitive); also in combat, nothing moves.
+-- Dims the items whose name does not contain text (case-insensitive, umlauts included); also in combat, nothing moves.
 function Proto:SetSearch(text)
     text = type(text) == "string" and text or ""
     self.search = text
-    self.needle = text ~= "" and lower(text) or nil
+    self.needle = text ~= "" and Buttons.Fold(text) or nil
     self:ApplySearch()
 end
 
@@ -640,18 +679,37 @@ function Proto:Seen()
     end
 end
 
+-- The bags window opened or closed (by the player or Blizzard's flow, never with the layout): the client's bag sound and the
+-- open look of the bag bar (Skins/BagBar.lua), which Blizzard's silenced windows no longer give. The bank is Blizzard's flow.
+function Proto:Announce(open)
+    if self.kind ~= "bags" then
+        return
+    end
+    local kits, play = _G.SOUNDKIT, _G.PlaySound
+    local kit = type(kits) == "table" and kits[open and "IG_BACKPACK_OPEN" or "IG_BACKPACK_CLOSE"] or nil
+    if kit ~= nil and type(play) == "function" then
+        C.guard("bags.sound", play, kit)
+    end
+    local skins = ns.Skins
+    if skins and skins.BagsWindowShown then
+        C.guard("bags.bagbar", skins.BagsWindowShown, open)
+    end
+end
+
+-- Opening arranges a window that changed while hidden or still shows holes (untidy).
 function Proto:Open()
     if self:IsShown() then
         return
     end
     self.frame:Show()
-    if self.dirty then
+    if self.dirty or self.untidy then
         self:Refresh()
     else
         self:UpdateItems()
     end
     Bags.Bar.Money(self)
     Bags.Bar.Paint(self)
+    self:Announce(true)
 end
 
 function Proto:Close()

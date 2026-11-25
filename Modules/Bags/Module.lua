@@ -22,6 +22,9 @@ local M = ns.Modules.New("bags", {
     group = "interface",
     default = false,
     conflicts = { "BetterBags", "Baganator", "Bagnon", "AdiBags", "ArkInventory", "Sorted" },
+    hints = { { addon = "ZenialUtility",
+        text = L("Umschalt-Ziehen aus ZENIAL Utility verschiebt nur Blizzards Taschenfenster, das ZENIAL-Fenster verschiebst du im Layout-Editor.",
+            "ZENIAL Utility's Shift-drag only moves Blizzard's bag window; move the ZENIAL window in the layout editor.") } },
 })
 Bags.Module = M
 
@@ -301,9 +304,6 @@ function M:OnEnable()
         markClosed()
     end)
     closeOnEscape(win.frame)
-    if not takeOver() then
-        self:On("ADDON_LOADED", onAddonLoaded)
-    end
     self:On("BAG_UPDATE", bagChanged)
     self:On("BAG_UPDATE_DELAYED", changed)
     self:On("BAG_CONTAINER_UPDATE", containersChanged)
@@ -315,4 +315,8 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", combat)
     self:On("PLAYER_REGEN_ENABLED", combat)
     Bags.Bank.Enable(self)
+    -- last: an error above fails the module before Blizzard's bags are silenced
+    if not takeOver() then
+        self:On("ADDON_LOADED", onAddonLoaded)
+    end
 end
