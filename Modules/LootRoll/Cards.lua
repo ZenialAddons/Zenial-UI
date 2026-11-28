@@ -56,6 +56,16 @@ C.KindLabel = kindLabel
 
 local function actionLabel(action) return kindLabel(M.ActionKind(action)) end
 
+-- How many players of the group chose each kind so far; nil while no decision of the group is known (unknown is not 0).
+local function kindCounts(roll)
+    if #roll.players == 0 then return nil end
+    local counts = {NEED = 0, GREED = 0, TRANSMOG = 0, PASS = 0}
+    for _, player in ipairs(roll.players) do
+        if counts[player.kind] then counts[player.kind] = counts[player.kind] + 1 end
+    end
+    return counts
+end
+
 local function qualityColor(quality)
     local entry = _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[quality or 1]
     if type(entry) == "table" and entry.r then return entry.r, entry.g, entry.b end
@@ -407,6 +417,7 @@ local function render(card, roll, large, now)
         card.sub:SetText(table.concat(parts, "  |  "))
     end
 
+    local counts = kindCounts(roll)
     for index, button in ipairs(card.buttons) do
         local action = roll.offers[index]
         button.action = action
@@ -414,7 +425,8 @@ local function render(card, roll, large, now)
         if action ~= nil then
             local enabled = pending and roll.allowed[action] == true and not roll.native
             local chosen = roll.ownChoice or (roll.pendingChoice and M.ActionKind(roll.pendingChoice))
-            paintButton(button, actionLabel(action), large and 104 or 51, 22, enabled,
+            local count = counts and counts[M.ActionKind(action)]
+            paintButton(button, actionLabel(action) .. (count and (" " .. count) or ""), large and 104 or 51, 22, enabled,
                 chosen == M.ActionKind(action), not large)
         end
     end
