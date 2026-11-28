@@ -55,12 +55,13 @@ end
 local NAMES = { bags = "ZenialUIBags", bank = "ZenialUIBank" }
 local TITLES = { bags = L("Taschen", "Bags"), bank = L("Bank", "Bank") }
 
--- The layout item of a window. The holder has the size of the window; the bank's default place is left of the bags window.
+-- The layout item of a window. The holder has the largest size of the window (see Layout); the bank's default place is left of
+-- the bags' item.
 local function holderSpec(kind, w, h)
     local x = -Window.EDGE.x
     if kind == "bank" then
         local bags = Bags.win
-        local bw = bags and bags.frame:GetWidth()
+        local bw = bags and (bags.holdW or bags.frame:GetWidth())
         x = x - (type(bw) == "number" and bw or w) - Window.EDGE.gap
     end
     return { title = TITLES[kind], group = "interface", size = { w, h }, resizable = false, scalable = false,
@@ -375,8 +376,10 @@ function Proto:Layout()
     scroll:SetContentHeight(height)
     local fw, fh = scrollWidth + 2 * Window.PAD, top + view + Window.PAD
     self.frame:SetSize(fw, fh)
+    -- The layout item keeps the largest size of the window and the window hangs from its top: the head stays where it is when
+    -- the content gets shorter (a filter, a view, an emptier bag); only the bottom edge follows the content.
     if not C.inCombat() then
-        hold(self, fw, fh)
+        hold(self, width + Window.SCROLL_W + 2 * Window.PAD, max(floor(screen * Window.MAX_HEIGHT), top + 3 * step + Window.PAD))
     end
     Window.inLayout = false
 end
