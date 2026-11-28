@@ -245,10 +245,13 @@ local function money()
     end
 end
 
--- The sort button is off in combat.
-local function combat()
+-- The sort button is off in combat. At the start of a fight a closed window that still waits for its arrangement gets it now
+-- (the last moment out of combat lockdown), so items that came in before the fight show when it opens in combat.
+local function combat(event)
     if win:IsShown() then
         Bags.Bar.Paint(win)
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        win:Prepare()
     end
 end
 

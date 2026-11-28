@@ -140,6 +140,10 @@ function Window.New(kind)
     end
     win.keyRefresh = "zui_bags_refresh_" .. kind
     win.keyLayout = "zui_bags_layout_" .. kind
+    win.keyPrepare = "zui_bags_prepare_" .. kind
+    win.prepare = function()
+        win:Prepare()
+    end
 
     win.holdW, win.holdH = 400, 300
     local holder = ns.Layout.Register(kind, holderSpec(kind, win.holdW, win.holdH))
@@ -436,8 +440,18 @@ function Proto:Refresh()
     self:UpdateItems()
 end
 
--- The contents changed: one pass in the next frame while the window is shown, otherwise a refresh when it opens. full: the
--- next pass is a full refresh (containers changed, item data arrived).
+-- A closed bag window arranges itself while it may (out of combat), so an opening in combat shows what came in before the
+-- fight: in combat no button may be placed or shown, and in "groups" or with a filter the free slots have no shown button.
+-- Not for the bank: its contents cannot be read while it is closed.
+function Proto:Prepare()
+    if self.kind ~= "bags" or self:IsShown() or not (self.dirty or self.untidy) or C.inCombat() then
+        return
+    end
+    self:Refresh()
+end
+
+-- The contents changed: one pass in the next frame while the window is shown, otherwise the closed window is arranged in the
+-- next frame (out of combat) or when it opens. full: the next pass is a full refresh (containers changed, item data arrived).
 function Proto:MarkDirty(full)
     if self:IsShown() then
         if full then
@@ -446,6 +460,7 @@ function Proto:MarkDirty(full)
         E.NextFrame(self.keyRefresh, self.pass)
     else
         self.dirty = true
+        E.NextFrame(self.keyPrepare, self.prepare)
     end
 end
 
@@ -461,6 +476,7 @@ function Proto:MarkBag(bag)
         E.NextFrame(self.keyRefresh, self.pass)
     else
         self.dirty = true
+        E.NextFrame(self.keyPrepare, self.prepare)
     end
 end
 
