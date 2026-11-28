@@ -128,6 +128,7 @@ OPTIONS.auras = {
     steal = p("Stehlbare Stärkungen", "Stealable buffs"),
     dispel = p("Bei Verbündeten: Entfernbare Schwächungen", "On friendly units: Removable debuffs"),
     size = ICON_SIZE,
+    ownSize = p("Größe eigener Schwächungen", "Size of own debuffs"),
     max = p("Höchstzahl (je Gruppe)", "Maximum (per group)"),
     showTime = p("Restzeit", "Time left"),
     showStacks = p("Stapelzahl", "Stack count"),
@@ -206,7 +207,7 @@ local SECTIONS = {
     },
     auras = {
         { key = "show", keys = { "debuffs", "important", "purge", "steal", "dispel" } },
-        { key = "look", keys = { "size", "max", "showTime", "showStacks", "sort" } },
+        { key = "look", keys = { "size", "ownSize", "max", "showTime", "showStacks", "sort" } },
         { key = "arrange", keys = { "perRow", "growth", "spacing" } },
     },
 }

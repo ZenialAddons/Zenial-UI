@@ -40,6 +40,7 @@ local schema = {
     steal = { type = "boolean", default = true },
     dispel = { type = "boolean", default = true },
     size = { type = "number", default = 18, min = 10, max = 40 },
+    ownSize = { type = "number", default = 22, min = 10, max = 48 }, -- the player's own debuffs, larger as on the target frame
     max = { type = "number", default = 4, min = 1, max = 6 },
     showTime = { type = "boolean", default = true },
     showStacks = { type = "boolean", default = false },
@@ -116,18 +117,24 @@ function NP.GenericAuraSpec(P, o)
     if P.hostile then
         local crowd = P.ccInst ~= nil
         local tail = crowd and "|!CROWD_CONTROL" or ""
-        local all = o.debuffs == "all"
+        local ownSize = o.ownSize
+        -- the own debuffs first with their own size (as on the target frame); "all" adds the others behind them in the same row
         if o.debuffs ~= "off" then
-            add(groups, { key = "own", filter = (all and "HARMFUL" or "HARMFUL|PLAYER") .. tail, max = count, size = size,
-                own = not all, order = 1, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
+            add(groups, { key = "own", filter = "HARMFUL|PLAYER" .. tail, max = count, size = ownSize,
+                own = true, order = 1, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
         end
-        if o.debuffs == "own" then
-            -- room in the row: the first group's icons and these share one line when they fit
+        if o.debuffs == "all" then
+            -- "!PLAYER" also takes the debuffs whose source cannot be told (a map with addon restrictions): nothing is lost
+            add(groups, { key = "other", filter = "HARMFUL|!PLAYER" .. tail, max = count, size = size,
+                order = 1.5, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
+        elseif o.debuffs == "own" then
+            -- room in the row, counted at the normal size: the larger own icons may take a second row (the owner's choice: with
+            -- an unreadable source, on maps with addon restrictions, this group holds the own debuffs and keeps up to two)
             local width = o.rowWidth > 0 and o.rowWidth or o.perRow * (size + o.spacing)
             local perLine = floor((width + 2) / (size + 2))
             add(groups, { key = "ownx", filter = "HARMFUL|INCLUDE_NAME_PLATE_ONLY|!PLAYER" .. tail,
                 candidate = { nameplateShowPersonal = true }, max = max(1, min(NP.AURA_LIMITS.fallback, perLine - count)),
-                size = size, order = 1.5, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
+                size = ownSize, order = 1.5, forceNew = false, sort = sort, sortDirection = direction, showTime = time })
         end
         local newRow = true -- the first buff group starts the upper row
         if o.purge then

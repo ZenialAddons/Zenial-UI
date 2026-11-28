@@ -144,7 +144,7 @@ end
 
 -- The aura rows above the bar. `groups` = the switches of the groups and the number; the rows fit the width of the bar.
 local function auraRows(s, size, groups)
-    local o = { size = size, perRow = floor(s.w / (size + 2)), rowWidth = s.w }
+    local o = { size = size, ownSize = floor(size * 1.2 + 0.5), perRow = floor(s.w / (size + 2)), rowWidth = s.w }
     for key, value in pairs(groups) do
         o[key] = value
     end
