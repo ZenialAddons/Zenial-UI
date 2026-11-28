@@ -28,14 +28,33 @@ Buttons.SIZE = 37      -- the template's own size (the default of the slot size)
 Buttons.DIM = 0.3      -- alpha of a button the search does not match
 Buttons.JUNK = 0.6     -- alpha of an item of poor quality (the stronger dimming of search and junk wins)
 Buttons.MARK = 8       -- size of the "new" mark
+Buttons.FLAG = 0.45    -- alpha of the mark other ZENIAL addons set on an item (ZenialUI.RegisterItemMark)
 Buttons.TEMPLATE = "ContainerFrameItemButtonTemplate"
 Buttons.PREFIX = "ZenialUIBagsItem"
 Buttons.showLevel = true
 Buttons.markNew = true
 
 local made = 0
-local state = {}       -- button -> { ilvl = text, mark = texture, dim, junk, isNew }
+local state = {}       -- button -> { ilvl = text, mark = texture, flag = texture, dim, junk, isNew, flagged }
 Buttons.state = state
+
+-- Marks of other addons (ZENIAL Utility marks quest items no quest needs any more): id -> fn(bag, slot, itemID) -> true when
+-- the item is marked. A failing function counts as "not marked".
+local marks = {}
+Buttons.marks = marks
+
+local function flagged(bag, slot, itemID)
+    if itemID == nil then
+        return false
+    end
+    for _, fn in pairs(marks) do
+        local ok, on = pcall(fn, bag, slot, itemID)
+        if ok and on == true then
+            return true
+        end
+    end
+    return false
+end
 
 -- The size of an item button from the settings (out of combat only: Acquire and the layout).
 function Buttons.Size()
@@ -74,10 +93,16 @@ local function extras(button)
     mark:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -3, -3)
     mark:SetColorTexture(D.color("accent"))
     mark:SetAlpha(0)
+    -- the mark of another addon: a red fill over the icon, under the item level and the "new" mark
+    local flag = overlay:CreateTexture(nil, "ARTWORK")
+    flag:SetAllPoints(overlay)
+    flag:SetColorTexture(D.color("danger"))
+    flag:SetAlpha(0)
     D.register(overlay, function()
         mark:SetColorTexture(D.color("accent"))
+        flag:SetColorTexture(D.color("danger"))
     end)
-    state[button] = { ilvl = ilvl, mark = mark, dim = false, junk = false, isNew = false }
+    state[button] = { ilvl = ilvl, mark = mark, flag = flag, dim = false, junk = false, isNew = false, flagged = false }
     button:HookScript("OnEnter", entered)
 end
 
@@ -143,6 +168,8 @@ function Buttons.Extras(button, bag, slot, itemID, link, quality)
     s.ilvl:SetText(level and tostring(level) or "")
     s.isNew = itemID ~= nil and C_NewItems ~= nil and C_NewItems.IsNewItem ~= nil and C_NewItems.IsNewItem(bag, slot) == true
     s.mark:SetAlpha(s.isNew and Buttons.markNew and 1 or 0)
+    s.flagged = flagged(bag, slot, itemID)
+    s.flag:SetAlpha(s.flagged and Buttons.FLAG or 0)
     local poor = _G.Enum and _G.Enum.ItemQuality and _G.Enum.ItemQuality.Poor
     s.junk = itemID ~= nil and poor ~= nil and quality == poor
     paintAlpha(button, s)
@@ -190,6 +217,35 @@ function Buttons.Update(button)
     local tip = _G.GameTooltip
     if button.CheckUpdateTooltip and tip and tip.GetOwner then
         button:CheckUpdateTooltip(tip:GetOwner())
+    end
+end
+
+-- The marks of other addons changed: the shown windows draw their buttons again (a hidden window does it when it opens).
+function Buttons.RefreshMarks()
+    local wins = { Bags.win, Bags.bank }
+    for i = 1, 2 do
+        local win = wins[i]
+        if win and win:IsShown() then
+            win:UpdateItems()
+        end
+    end
+end
+
+-- Public: other ZENIAL addons mark items in the bag and bank windows. fn(bag, slot, itemID) returns true for a marked item; nil
+-- removes the mark of that id.
+local api = _G.ZenialUI
+if type(api) == "table" then
+    function api.RegisterItemMark(id, fn)
+        if type(id) ~= "string" or (fn ~= nil and type(fn) ~= "function") then
+            return false
+        end
+        marks[id] = fn
+        Buttons.RefreshMarks()
+        return true
+    end
+
+    function api.RefreshItemMarks()
+        Buttons.RefreshMarks()
     end
 end
 
