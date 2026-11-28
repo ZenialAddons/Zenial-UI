@@ -6,8 +6,9 @@ local C, D, DB = ns.C, ns.D, ns.DB
 -- for its whole life: SetBagID (Blizzard's own setter, which goes through the attribute "bagid" so the bag id does not taint
 -- the use of an item) and SetID, both once, out of combat. Use, drag, split, tooltip and the "new" glow run through the
 -- template's own scripts; this file sets no script, writes no field on a button and hooks exactly one thing: the OnEnter of
--- the template (a post-hook, made once per button out of combat, one shared function), which takes the "new" mark off the item
--- under the mouse. Its own state (which button belongs to which slot) lives in the window's tables; the extras of a button
+-- the template (a post-hook, made once per button out of combat, one shared function), which takes the "new" glow off the item
+-- under the mouse. The "new" glow is the template's own (NewItemTexture with the quality atlas and its flash), as in the
+-- client's bag window. Its own state (which button belongs to which slot) lives in the window's tables; the extras of a button
 -- (item level text, "new" mark, the two dimmings) live in the side table `state`, keyed by the button, never on the button.
 -- The extras are drawn on a plain child frame of the button (made out of combat with the button).
 -- In combat a button only gets texture, count, quality border, the locked grey, its cooldown, an alpha and the text and alpha
@@ -27,7 +28,6 @@ local max, min, floor = math.max, math.min, math.floor
 Buttons.SIZE = 37      -- the template's own size (the default of the slot size)
 Buttons.DIM = 0.3      -- alpha of a button the search does not match
 Buttons.JUNK = 0.6     -- alpha of an item of poor quality (the stronger dimming of search and junk wins)
-Buttons.MARK = 8       -- size of the "new" mark
 Buttons.FLAG = 0.45    -- alpha of the mark other ZENIAL addons set on an item (ZenialUI.RegisterItemMark)
 Buttons.TEMPLATE = "ContainerFrameItemButtonTemplate"
 Buttons.PREFIX = "ZenialUIBagsItem"
@@ -35,7 +35,7 @@ Buttons.showLevel = true
 Buttons.markNew = true
 
 local made = 0
-local state = {}       -- button -> { ilvl = text, mark = texture, flag = texture, dim, junk, isNew, flagged }
+local state = {}       -- button -> { ilvl = text, flag = texture, glow = bool, dim, junk, isNew, flagged }
 Buttons.state = state
 
 -- Marks of other addons (ZENIAL Utility marks quest items no quest needs any more): id -> fn(bag, slot, itemID) -> true when
@@ -69,40 +69,64 @@ function Buttons.ReadSettings()
     Buttons.markNew = DB.Get("modules.bags.markNew") ~= false
 end
 
+-- The template's own "new" glow: the glow of the item's quality and its flash, as the client's bag window shows it (on) or
+-- hides it (off). Textures and animations only (combat-safe).
+local function newGlow(button, on, quality)
+    local tex = button.NewItemTexture
+    if not tex then
+        return
+    end
+    local flash, glow = button.flashAnim, button.newitemglowAnim
+    if on then
+        local atlases = _G.NEW_ITEM_ATLAS_BY_QUALITY
+        tex:SetAtlas(type(atlases) == "table" and quality ~= nil and atlases[quality] or "bags-glow-white")
+        tex:Show()
+        if flash and glow and not flash:IsPlaying() and not glow:IsPlaying() then
+            flash:Play()
+            glow:Play()
+        end
+    else
+        tex:Hide()
+        if flash then
+            flash:Stop()
+        end
+        if glow then
+            glow:Stop()
+        end
+    end
+    if button.BattlepayItemTexture then
+        button.BattlepayItemTexture:Hide()
+    end
+end
+
 -- Post-hook of the template's OnEnter: the item under the mouse is seen. The window's "Neu" group follows at its next pass.
 local function entered(self)
     local s = state[self]
     if s and s.isNew then
-        s.isNew = false
-        s.mark:SetAlpha(0)
+        s.isNew, s.glow = false, false
+        newGlow(self, false)
         if C_NewItems and C_NewItems.RemoveNewItem then
             C_NewItems.RemoveNewItem(self:GetBagID(), self:GetID())
         end
     end
 end
 
--- The plain frame over a button with the item level text and the "new" mark (out of combat, with the button).
+-- The plain frame over a button with the item level text and the mark of other addons (out of combat, with the button).
 local function extras(button)
     local overlay = CreateFrame("Frame", nil, button)
     overlay:SetAllPoints(button)
     overlay:SetFrameLevel(button:GetFrameLevel() + 5)
     local ilvl = D.text(overlay, "strong", "small", true)
     ilvl:SetPoint("TOPLEFT", overlay, "TOPLEFT", 3, -3)
-    local mark = overlay:CreateTexture(nil, "OVERLAY")
-    mark:SetSize(Buttons.MARK, Buttons.MARK)
-    mark:SetPoint("TOPRIGHT", overlay, "TOPRIGHT", -3, -3)
-    mark:SetColorTexture(D.color("accent"))
-    mark:SetAlpha(0)
     -- the mark of another addon: a red fill over the icon, under the item level and the "new" mark
     local flag = overlay:CreateTexture(nil, "ARTWORK")
     flag:SetAllPoints(overlay)
     flag:SetColorTexture(D.color("danger"))
     flag:SetAlpha(0)
     D.register(overlay, function()
-        mark:SetColorTexture(D.color("accent"))
         flag:SetColorTexture(D.color("danger"))
     end)
-    state[button] = { ilvl = ilvl, mark = mark, flag = flag, dim = false, junk = false, isNew = false, flagged = false }
+    state[button] = { ilvl = ilvl, flag = flag, glow = false, dim = false, junk = false, isNew = false, flagged = false }
     button:HookScript("OnEnter", entered)
 end
 
@@ -167,7 +191,8 @@ function Buttons.Extras(button, bag, slot, itemID, link, quality)
     local level = Buttons.showLevel and levelOf(itemID, link) or nil
     s.ilvl:SetText(level and tostring(level) or "")
     s.isNew = itemID ~= nil and C_NewItems ~= nil and C_NewItems.IsNewItem ~= nil and C_NewItems.IsNewItem(bag, slot) == true
-    s.mark:SetAlpha(s.isNew and Buttons.markNew and 1 or 0)
+    s.glow = s.isNew and Buttons.markNew
+    newGlow(button, s.glow, quality)
     s.flagged = flagged(bag, slot, itemID)
     s.flag:SetAlpha(s.flagged and Buttons.FLAG or 0)
     local poor = _G.Enum and _G.Enum.ItemQuality and _G.Enum.ItemQuality.Poor
