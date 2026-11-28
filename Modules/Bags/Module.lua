@@ -255,6 +255,18 @@ local function combat(event)
     end
 end
 
+-- The game blocked an action of ZenialUI while a bag window was being laid out in combat: from now on (this session) the
+-- arrangement waits for the end of the fight again, as before. Logged for the diagnosis page.
+local function blocked(_, addon, fn)
+    if addon == ADDON and Bags.Window.inLayout then
+        Bags.Window.inLayout = false
+        if Bags.Window.combatLayout then
+            Bags.Window.combatLayout = false
+            C.LogFailure("bags.combatLayout", "blocked: " .. tostring(fn))
+        end
+    end
+end
+
 -- The data of an item arrived: a new sort only when it was asked for (Data caps the requests per item), in the bank too.
 local function itemLoaded(_, itemID)
     if Data.Loaded(C.plain(itemID)) then
@@ -317,6 +329,7 @@ function M:OnEnable()
     self:On("PLAYER_MONEY", money)
     self:On("PLAYER_REGEN_DISABLED", combat)
     self:On("PLAYER_REGEN_ENABLED", combat)
+    self:On("ADDON_ACTION_BLOCKED", blocked)
     Bags.Bank.Enable(self)
     -- last: an error above fails the module before Blizzard's bags are silenced
     if not takeOver() then

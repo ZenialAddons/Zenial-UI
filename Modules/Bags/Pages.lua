@@ -4,12 +4,12 @@ local L, Schema = ns.L, ns.Schema
 local Bags = ns.Bags
 
 -- Settings page of the bags module: the module switch is the card at the top of the page (Config), then the size of both
--- windows and what the slots show. The module carries the addition "Beta" until the game test of the take-over of the bags
--- has passed (BAGS-DESIGN.md 10.1). Every default under modules.bags (but the saved views) has exactly one control.
+-- windows and what the slots show. The addition "Beta" went on 2026-11-28 after the owner's game test (BAGS-DESIGN.md 10.1).
+-- Every default under modules.bags (but the saved views) has exactly one control.
 Schema.Page({ id = "bags", order = 160, icon = "dashboard", module = "bags",
-    title = L("Taschen (Beta)", "Bags (Beta)"),
-    desc = L("Beta: Noch nicht im Spiel erprobt. Alle Taschen und die Bank in je einem Fenster im ZENIAL-Stil.",
-        "Beta: Not tested in the game yet. All bags and the bank in one window each, in the ZENIAL style.") })
+    title = L("Taschen", "Bags"),
+    desc = L("Alle Taschen und die Bank in je einem Fenster im ZENIAL-Stil.",
+        "All bags and the bank in one window each, in the ZENIAL style.") })
 
 Schema.Add("bags", {
     { type = "text",

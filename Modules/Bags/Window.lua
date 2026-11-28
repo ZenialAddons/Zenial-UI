@@ -89,6 +89,13 @@ local function hold(self, w, h)
     end
 end
 
+-- The buttons are placed, shown and hidden in combat too (as Baganator and BetterBags do with the same template): only a button
+-- that does not exist yet (a new bag) and the size of the layout item wait for the end of the fight. Should the game block a
+-- layout in combat anyway (ADDON_ACTION_BLOCKED during Layout, Module.lua), this turns off for the session and the arrangement
+-- waits for the end of the fight again.
+Window.combatLayout = true
+Window.inLayout = false
+
 -- The view saved for a window (a profile holds one per window).
 function Window.SavedView(kind)
     local saved = DB.Get("modules.bags.view." .. kind)
@@ -275,6 +282,7 @@ end
 -- every section but "all" under its header. Buttons that are not placed are hidden. The window takes the height of its
 -- content up to MAX_HEIGHT of the screen; the scroll area shows the rest. Out of combat only.
 function Proto:Layout()
+    Window.inLayout = true
     local gen = self.gen + 1
     self.gen = gen
     self.shownView, self.shownFilter = self.view, self.filter
@@ -367,7 +375,10 @@ function Proto:Layout()
     scroll:SetContentHeight(height)
     local fw, fh = scrollWidth + 2 * Window.PAD, top + view + Window.PAD
     self.frame:SetSize(fw, fh)
-    hold(self, fw, fh)
+    if not C.inCombat() then
+        hold(self, fw, fh)
+    end
+    Window.inLayout = false
 end
 
 -- Fills every shown button from the client (combat-safe), then the search dimming.
@@ -400,16 +411,21 @@ local function clearBags(self)
     self.anyBag, self.needFull = false, false
 end
 
--- Out of combat: scan, sections of the view, layout (the pool grows for new slots), fill. In combat: fill in place and
--- lay out after the fight.
+-- Scan, sections of the view, layout (the pool grows for new slots out of combat), fill. In combat the same with the buttons
+-- that exist, and once more after the fight for new slots and the size of the layout item. With the combat layout turned off
+-- (a blocked action): fill in place and lay out after the fight.
 function Proto:Refresh()
     clearBags(self)
-    if C.inCombat() then
+    local combat = C.inCombat()
+    if combat and not Window.combatLayout then
         self:UpdateItems()
         self.waiting = true
         E.AfterCombat(self.keyLayout, self.refresh)
         Bags.Bar.Paint(self)
         return
+    end
+    if combat then
+        E.AfterCombat(self.keyLayout, self.refresh)
     end
     self.dirty, self.waiting, self.untidy = false, false, false
     local ids = self:BagIDs()
@@ -562,7 +578,7 @@ function Proto:Pass()
         self:Recount()
         if Bags.Bar.Changed(self) then
             -- other groups hold items now: the bar needs other chips (out of combat; nothing else moves)
-            if C.inCombat() then
+            if C.inCombat() and not Window.combatLayout then
                 self.waiting = true
                 E.AfterCombat(self.keyLayout, self.refresh)
             else
