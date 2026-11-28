@@ -217,15 +217,57 @@ end
 
 -- Events ------------------------------------------------------------------------------------------------------------------
 
+-- The game flags the inventory it loads at login (and after /reload) as new. As Baganator does, what is in the bags then
+-- counts as seen: its flags are removed at the start and for a few seconds after it, while the bags still arrive.
+local SEEN_WINDOW = 5
+local seenUntil = 0
+
+local function forgetStartNew()
+    local api = _G.C_NewItems
+    if not (api and api.IsNewItem and api.RemoveNewItem) then
+        return
+    end
+    local ids = Data.BagIDs()
+    for i = 1, #ids do
+        local bag = ids[i]
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            if api.IsNewItem(bag, slot) == true then
+                api.RemoveNewItem(bag, slot)
+            end
+        end
+    end
+end
+
+local function starting()
+    return GetTime() < seenUntil
+end
+
+local function enteringWorld(_, isLogin, isReload)
+    if isLogin or isReload then
+        seenUntil = GetTime() + SEEN_WINDOW
+        forgetStartNew()
+        win:MarkDirty(true)
+    end
+end
+
 local function changed()
+    if starting() then
+        forgetStartNew()
+    end
     win:MarkDirty()
 end
 
 local function containersChanged()
+    if starting() then
+        forgetStartNew()
+    end
     win:MarkDirty(true)
 end
 
 local function bagChanged(_, bag)
+    if starting() then
+        forgetStartNew()
+    end
     win:MarkBag(C.plain(bag))
 end
 
@@ -319,6 +361,7 @@ function M:OnEnable()
         markClosed()
     end)
     closeOnEscape(win.frame)
+    self:On("PLAYER_ENTERING_WORLD", enteringWorld)
     self:On("BAG_UPDATE", bagChanged)
     self:On("BAG_UPDATE_DELAYED", changed)
     self:On("BAG_CONTAINER_UPDATE", containersChanged)
