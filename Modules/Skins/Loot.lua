@@ -9,8 +9,8 @@ local type, ipairs, pairs = type, ipairs, pairs
 -- Edit Mode system with a ScrollBox of reused row frames; it is restyled where it is: a panel behind it, a hairline
 -- border in the quality colour on every row, design fonts. The rows are styled when the ScrollBox has initialised one
 -- (its OnInitializedFrame event), so reused rows are styled again and nothing stacks: the panel and the border of a row
--- exist once. The group loot roll frames (GroupLootFrame1..4, GroupLootContainer) belong to ZenialUtility and are not
--- referenced here at all.
+-- exist once. The group loot roll frames (GroupLootFrame1..4, GroupLootContainer) belong to the lootroll module of
+-- ZenialUI or of ZenialUtility and are not referenced here at all.
 local AREA = "loot"
 
 local PANEL_ART = { "NineSlice", "Bg" }                      -- DefaultPanelFlatTemplate: the panel's border and background

@@ -387,6 +387,8 @@ function DB.Validate()
                 dots = type(char.dots) == "table" and char.dots or nil,
                 -- client settings the damage text module overwrote (Modules/DamageText/CVars.lua), put back when it is switched off
                 cvarOriginals = cleanCvarOriginals(char.cvarOriginals),
+                -- loot roll history, window position and the /reload snapshot (Modules/LootRoll; the model repairs the lists on use)
+                lootRoll = type(char.lootRoll) == "table" and char.lootRoll or nil,
             }
         end
     end

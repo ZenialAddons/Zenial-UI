@@ -291,6 +291,15 @@ Modules\Bags\Bar.lua
 Modules\Bags\Bank.lua
 Modules\Bags\Module.lua
 Modules\Bags\Pages.lua
+Modules\LootRoll\Defaults.lua
+Modules\LootRoll\Model.lua
+Modules\LootRoll\Native.lua
+Modules\LootRoll\LootRoll.lua
+Modules\LootRoll\Cards.lua
+Modules\LootRoll\Demo.lua
+Modules\LootRoll\History.lua
+Modules\LootRoll\Pages.lua
+Modules\LootRoll\Module.lua
 
 # Notify: preview and settings page (after the modules)
 Notify\Preview.lua
