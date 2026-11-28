@@ -178,6 +178,13 @@ local function full(frame)
         setMode(frame, "icon")
         return
     end
+    -- After a real unit switch the model is set again: with a secret identity the signature below cannot tell two
+    -- other units apart (target A and target B both read "01"), and the old model would stay.
+    if frame.zuiPortraitGen ~= frame.zuiSwitchGen then
+        frame.zuiPortraitGen = frame.zuiSwitchGen
+        refresh(frame, true)
+        return
+    end
     local mode, guid = frame.zuiPortraitMode, identity(unit)
     local same = guid ~= nil and guid == frame.zuiPortraitGuid and unit == frame.zuiPortraitSrc
     if mode == "model" then
@@ -239,7 +246,7 @@ UF.Element("portrait", {
         frame.zuiPortraitStyle = style
         frame.zuiPortraitKey = nil
         frame.zuiPortraitGuid, frame.zuiPortraitAt, frame.zuiPortraitSrc, frame.zuiPortraitSig = nil, nil, nil, nil
-        frame.zuiPortraitMode = nil
+        frame.zuiPortraitMode, frame.zuiPortraitGen = nil, nil
         frame.zuiPortrait:SetShown(style ~= "none")
         if style ~= "model" then
             if frame.zuiPortraitModel then

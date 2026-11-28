@@ -180,12 +180,19 @@ local SWITCH = {
     GROUP_ROSTER_UPDATE = function() return true end,
 }
 
+-- Events after which the frame shows another unit: zuiSwitchGen counts them, so an element can tell a real switch
+-- from a refresh of the same unit also while the unit's identity is secret (the portrait uses it).
+local NEW_UNIT = { PLAYER_TARGET_CHANGED = true, PLAYER_FOCUS_CHANGED = true, UNIT_PET = true, INSTANCE_ENCOUNTER_ENGAGE_UNIT = true }
+
 function onSwitch(event, a1)
     local rule = SWITCH[event]
     local frames = UF.frames
     for i = 1, #frames do
         local frame = frames[i]
         if rule(frame, a1) then
+            if NEW_UNIT[event] then
+                frame.zuiSwitchGen = (frame.zuiSwitchGen or 0) + 1
+            end
             UF.Queue(frame)
         end
     end
