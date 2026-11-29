@@ -880,7 +880,7 @@ local function buildLanes(ids, env, ov, gap)
     if lane.n > 0 then
         if arrange(ids, env, ov, gap) then
             plan.lane = true
-            return
+            return true
         end
         -- no room with the lane: the bars are obstacles as before
         lane.n = 0
