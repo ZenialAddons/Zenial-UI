@@ -159,9 +159,18 @@ function Row:Paint(enabled)
     if not entry then
         return
     end
-    local ignored = Notify.SpellOff(entry.spellID, self.category)
+    -- an entry with several ranks (entry.ids) is ignored while every rank is switched off; the switch sets them all
+    local ids = entry.ids or { entry.spellID }
+    local ignored = true
+    for i = 1, #ids do
+        if not Notify.SpellOff(ids[i], self.category) then
+            ignored = false
+        end
+    end
     self.switch:Configure({ on = not ignored, enabled = enabled, onChange = function(value)
-        Notify.SetSpellOff(entry.spellID, self.category, not value)
+        for i = 1, #ids do
+            Notify.SetSpellOff(ids[i], self.category, not value)
+        end
         self:Paint(enabled)
     end })
     if self.status then

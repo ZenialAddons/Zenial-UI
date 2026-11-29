@@ -256,6 +256,7 @@ local snap = {} -- weapon slot -> { id, expires }: the enchantment seen last
 local applied = {} -- weapon slot -> time a new enchantment of at least ENCHANT_MIN showed up
 local wanted = {} -- spellID -> true: missing in this check (reused)
 local names = {} -- name -> true: aura names of this check (reused)
+local wantedName = {} -- name -> spellID: the rank of a missing buff this check reminds of (reused)
 
 local function classToken()
     local ok, _, class = pcall(UnitClass, "player")
@@ -610,24 +611,41 @@ local function spellIcon(id)
     end
 end
 
--- The learned buffs and weapon spells of the player's class, sorted by name: { { spellID, name, icon[, weapon] }, ... }.
+-- The learned buffs and weapon spells of the player's class, sorted by name, one entry per name (the ranks of a spell
+-- have their own ids): { { spellID (the highest rank), ids (all ranks, ascending), name, icon[, weapon] }, ... }.
 function Warn.Buffs()
-    local out, seen = {}, {}
+    local out, seen, byName = {}, {}, {}
+    local function add(id, weapon)
+        local name = spellName(id)
+        local key = (weapon and "w:" or "b:") .. name
+        local entry = byName[key]
+        if not entry then
+            entry = { spellID = id, ids = {}, name = name, icon = spellIcon(id), weapon = weapon or nil }
+            byName[key] = entry
+            out[#out + 1] = entry
+        elseif id > entry.spellID then
+            entry.spellID, entry.icon = id, spellIcon(id)
+        end
+        entry.ids[#entry.ids + 1] = id
+    end
     local class = classToken()
     local list = learned(class, false)
     if list then
         for id in pairs(list) do
             seen[id] = true
-            out[#out + 1] = { spellID = id, name = spellName(id), icon = spellIcon(id) }
+            add(id, false)
         end
     end
     local store = imbueStore(class, false)
     if store then
         for id in pairs(store.spells) do
             if not seen[id] then
-                out[#out + 1] = { spellID = id, name = spellName(id), icon = spellIcon(id), weapon = true }
+                add(id, true)
             end
         end
+    end
+    for i = 1, #out do
+        table.sort(out[i].ids)
     end
     table.sort(out, function(a, b)
         if a.name ~= b.name then
@@ -722,6 +740,9 @@ local function checkBuffs(list, Notify)
     for name in pairs(names) do
         names[name] = nil
     end
+    for name in pairs(wantedName) do
+        wantedName[name] = nil
+    end
     for i = 1, #auras do
         local record = auras[i]
         local id = numberField(record, "spellId")
@@ -749,7 +770,15 @@ local function checkBuffs(list, Notify)
             -- a higher rank of the same spell has another id but the same name
             fired[id] = nil
         elseif known(id) and Notify.On(KIND, id) then
-            wanted[id] = true
+            -- one reminder per name: of several learned ranks the highest
+            local name = spellName(id)
+            local other = wantedName[name]
+            if not other or id > other then
+                if other then
+                    wanted[other] = nil
+                end
+                wanted[id], wantedName[name] = true, id
+            end
         end
     end
     return true
