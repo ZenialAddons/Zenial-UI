@@ -496,6 +496,15 @@ function MM.ApplyBlizzard(own)
     if type(hub) == "table" and type(hub.RepositionAll) == "function" then
         C.guard("minimap.hub", hub.RepositionAll)
     end
+    -- The buttons of other addons that LibDBIcon places: it places them at its PLAYER_LOGIN, which comes before this
+    -- module defines the shape when the addon loads earlier (GetMinimapShape, Module.lua), so they stood on a circle.
+    -- Its own call places them again with the shape that holds now; nothing is shown, hidden or locked by it.
+    local stub = _G.LibStub
+    local dbicon = type(stub) == "table" and type(stub.GetLibrary) == "function"
+        and stub:GetLibrary("LibDBIcon-1.0", true) or nil
+    if type(dbicon) == "table" and type(dbicon.SetButtonRadius) == "function" and type(dbicon.radius) == "number" then
+        C.guard("minimap.dbicon", dbicon.SetButtonRadius, dbicon, dbicon.radius)
+    end
 end
 
 -- Runs the whole thing: the own part first, the Blizzard part after it, out of combat only.
