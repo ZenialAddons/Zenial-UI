@@ -24,22 +24,21 @@ local type, pairs, pcall = type, pairs, pcall
 --                Button:SetShown fail ("Cannot be called with secrets due to existing script handlers"), which broke
 --                the whole container. So no script is ever set or hooked on these buttons, and a tracked boost shows
 --                without a sound: nothing in Lua learns that it appeared.
---   Stack rule   with procs.maxStackGlow on, an aura of STACK_RULES that is a candidate moves into a group of its own
---                (one place, taken from the row's maximum). Its button carries a StatusBar the client shows from the
---                rule's threshold on (SetApplicationBar, minApplications = threshold); the accent ring and the glow hang
---                under that bar, so the client decides when they show and Lua never reads the stack count. When the bar
---                cannot be bound the aura goes back to the shared group.
+--   Full stacks  with procs.maxStackGlow on, every candidate that stacks (C_Spell.GetSpellMaxCumulativeAuraApplications
+--                above 1, read out of combat and kept per id: spell data does not change) moves into a group of its own
+--                per maximum, with one place per boost, taken from the row's maximum. Their buttons carry a StatusBar the
+--                client shows from that maximum on (SetApplicationBar, minApplications = maximum); the accent ring and the
+--                glow hang under that bar, so the client decides when they show and Lua never reads the stack count. An
+--                unreadable maximum is no stacking boost. When a bar cannot be bound every boost goes back to the shared
+--                group.
 
 local T = { buttons = setmetatable({}, { __mode = "k" }),
-    on = false, sig = "", dirty = false, stackOn = false, stackSig = "" }
+    on = false, sig = "", dirty = false, stacks = {}, stackPlaces = 0, stackSig = "" }
 CD.Tracked = T
 
 local GROUP, STACK_GROUP = "tracked", "trackedStack"
 local KEY, KEY_STYLE, KEY_STACK = "cooldowns.tracked", "cooldowns.tracked.style", "cooldowns.tracked.stack"
 local SETTING_STACK = "modules.cooldowns.procs.maxStackGlow"
--- Auras that get the ring from a number of stacks on. Maelstrom Weapon: 408505 is the buff of the rune 408498 (20 % per
--- stack, up to five: SpellEffect of 408498, index 2) in the game data of 1.60.1.70938; to be confirmed in the client.
-local STACK_RULES = { { ids = { 408505 }, threshold = 5 } }
 local KEY_APPLY, KEY_SYNC = "zui_tracked_apply", "zui_tracked_sync"
 local SCAN_DELAY = 0.5
 local EVENTS = { "ZUI_WATCH_CHANGED", "ZUI_SETTING_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
@@ -83,38 +82,92 @@ end
 
 -- Candidates -------------------------------------------------------------------------------------------------------------
 
-local function stackRule(set)
-    local cfg = CD.Procs()
-    if T.stackFailed or not (cfg and cfg.maxStackGlow == true) then
+local maxStacks = {}      -- spell id -> its maximum of stacks (above 1), or false: it does not stack
+
+-- The maximum of stacks of an aura (nil: it does not stack, or it cannot be told; then the second value is true while
+-- the answer was secret, so it is asked again when auras are readable).
+local function stacksOf(id)
+    local known = maxStacks[id]
+    if known ~= nil then
+        return known or nil
+    end
+    local api = type(C_Spell) == "table" and C_Spell.GetSpellMaxCumulativeAuraApplications
+    if type(api) ~= "function" then
         return nil
     end
-    for i = 1, #STACK_RULES do
-        local rule, own, hit = STACK_RULES[i], {}, false
-        for j = 1, #rule.ids do
-            if set[rule.ids[j]] then
-                own[rule.ids[j]] = true
-                hit = true
-            end
-        end
-        if hit then
-            return rule, own
-        end
+    local ok, value = pcall(api, id)
+    value = ok and C.plain(value) or nil
+    if type(value) ~= "number" then
+        return nil, ok     -- secret while auras are restricted: asked again later
     end
-    return nil
+    maxStacks[id] = value > 1 and value or false
+    return value > 1 and value or nil
 end
 
--- What the container may show: set (the shared group's { [spellID] = true }) with its signature general; stack (the
--- stack group's { [spellID] = true }, nil while no rule applies) with stackSig and rule; sig, one signature of both
--- ("" when nothing may be shown).
+local function stacksWanted()
+    local cfg = CD.Procs()
+    return not T.stackFailed and cfg ~= nil and cfg.maxStackGlow == true
+end
+
+-- What the container may show: set (the shared group's { [spellID] = true }) with its signature general; stacks, one
+-- { threshold, set, places, sig } per maximum of stacks (sorted, one place per boost, all of them together at most the
+-- row's maximum), with stackPlaces and stackSig; sig, one signature of everything ("" when nothing may be shown).
 local function candidates()
-    local set, ids = {}, {}
+    local set, ids, byMax, order = {}, {}, {}, {}
     local W = CD.Watch
     local list = type(W) == "table" and W.Tracked() or {}
+    local stacking, unknown = stacksWanted(), false
     for i = 1, #list do
         local entry = list[i]
         if W.TrackedKind(entry.spellID) ~= "long" and not CD.NotifyDenies("proc", entry.spellID) then
+            local counted = {}
             for j = 1, #entry.ids do
                 local id = entry.ids[j]
+                local max, secret
+                if stacking then
+                    max, secret = stacksOf(id)
+                    unknown = unknown or secret == true
+                end
+                if max then
+                    local group = byMax[max]
+                    if not group then
+                        group = { threshold = max, set = {}, ids = {}, entries = 0 }
+                        byMax[max] = group
+                        order[#order + 1] = max
+                    end
+                    if not group.set[id] then
+                        group.set[id] = true
+                        group.ids[#group.ids + 1] = id
+                    end
+                    if not counted[max] then
+                        counted[max] = true
+                        group.entries = group.entries + 1
+                    end
+                elseif not set[id] then
+                    set[id] = true
+                    ids[#ids + 1] = id
+                end
+            end
+        end
+    end
+    table.sort(order)
+    local cfg = CD.Procs()
+    local free = cfg and cfg.max or 0
+    local stacks, sigs, places = {}, {}, 0
+    for i = 1, #order do
+        local group = byMax[order[i]]
+        local n = math.min(group.entries, free)
+        if n > 0 then
+            free, places = free - n, places + n
+            table.sort(group.ids)
+            group.places = n
+            group.sig = group.threshold .. "x" .. n .. ":" .. table.concat(group.ids, ",")
+            stacks[#stacks + 1] = group
+            sigs[#sigs + 1] = group.sig
+        else
+            -- no place left in the row: these boosts stay in the shared group, without the ring
+            for j = 1, #group.ids do
+                local id = group.ids[j]
                 if not set[id] then
                     set[id] = true
                     ids[#ids + 1] = id
@@ -123,20 +176,8 @@ local function candidates()
         end
     end
     table.sort(ids)
-    local rule, own = stackRule(set)
-    local general, stacked = {}, {}
-    for i = 1, #ids do
-        local list = own and own[ids[i]] and stacked or general
-        list[#list + 1] = ids[i]
-    end
-    local plan = { set = set, general = table.concat(general, ","), stackSig = "" }
-    if own then
-        for id in pairs(own) do
-            set[id] = nil
-        end
-        plan.stack, plan.rule = own, rule
-        plan.stackSig = rule.threshold .. ":" .. table.concat(stacked, ",")
-    end
+    local plan = { set = set, general = table.concat(ids, ","), stacks = stacks, stackPlaces = places,
+        stackSig = table.concat(sigs, ";"), unknown = unknown }
     plan.sig = plan.stackSig == "" and plan.general or (plan.general .. "|" .. plan.stackSig)
     return plan
 end
@@ -360,12 +401,9 @@ local function layoutOptions(cfg)
         elementWidth = cfg.size, elementHeight = cfg.size }
 end
 
--- The places of the shared group: the row's maximum, less the one the stack group holds.
+-- The places of the shared group: the row's maximum, less the ones the stack groups hold.
 local function sharedMax(cfg)
-    if T.stackOn then
-        return math.max(0, cfg.max - 1)
-    end
-    return cfg.max
+    return math.max(0, cfg.max - T.stackPlaces)
 end
 
 -- Half an icon left of the row's centre: a single boost sits exactly in the middle.
@@ -434,55 +472,70 @@ local function hasGroup(frame, key)
     return ok and has == true
 end
 
--- The stack group: made the first time a rule applies, switched on and off after that. Answers false when the ring
--- cannot be had (the group cannot be made or its first buttons cannot be bound).
-local function stackGroup(cfg, plan)
-    local frame = T.container
-    if not T.stackMade then
-        T.stackThreshold = plan.rule.threshold
+local function stackKey(threshold)
+    return STACK_GROUP .. threshold
+end
+
+-- The group of one maximum of stacks: made the first time, then filtered, sized and switched on. Answers false when the
+-- ring cannot be had (the group cannot be made or its first buttons cannot be bound).
+local function stackGroup(cfg, stack)
+    local frame, key = T.container, stackKey(stack.threshold)
+    local rec = T.stacks[stack.threshold]
+    if not rec then
+        local threshold = stack.threshold
         local made = try(KEY_STACK, function()
-            frame:AddAuraGroup(STACK_GROUP, "HELPFUL", {
-                maxFrameCount = 1,
-                candidateFilters = { includeSpellIDs = plan.stack },
+            frame:AddAuraGroup(key, "HELPFUL", {
+                maxFrameCount = stack.places,
+                candidateFilters = { includeSpellIDs = stack.set },
                 layout = layoutOptions(cfg),
                 initializeFrame = function(btn)
-                    try(KEY_STYLE, buildButton, btn, T.stackThreshold)
+                    try(KEY_STYLE, buildButton, btn, threshold)
                 end,
             })
             return true
         end)
-        T.stackMade = made == true or hasGroup(frame, STACK_GROUP)
-        if not T.stackMade then
+        if made ~= true and not hasGroup(frame, key) then
             T.stackFailed = true
+            return false
         end
-    elseif T.stackSig ~= plan.stackSig then
-        T.stackThreshold = plan.rule.threshold
-        try(KEY_STACK, frame.SetAuraGroupCandidateFilters, frame, STACK_GROUP, { includeSpellIDs = plan.stack })
+        T.stacks[stack.threshold] = { on = true, set = stack.set, sig = stack.sig, places = stack.places }
+        return not T.stackFailed
     end
-    if T.stackFailed then
-        if T.stackMade then
-            try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, false)
+    if rec.sig ~= stack.sig then
+        try(KEY_STACK, frame.SetAuraGroupCandidateFilters, frame, key, { includeSpellIDs = stack.set })
+        if rec.places ~= stack.places then
+            try(KEY_STACK, frame.SetAuraGroupMaxFrameCount, frame, key, stack.places)
         end
-        return false
+        rec.set, rec.sig, rec.places = stack.set, stack.sig, stack.places
     end
-    if not T.stackOn then
-        try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, true)
+    if not rec.on then
+        try(KEY_STACK, frame.SetAuraGroupEnabled, frame, key, true)
+        rec.on = true
     end
-    return true
+    return not T.stackFailed
 end
 
--- Brings both groups in line with the plan and the row's settings.
+-- Brings every group in line with the plan and the row's settings.
 local function applyGroups(cfg, plan)
     local frame = T.container
-    local wantStack = plan.stack ~= nil and stackGroup(cfg, plan)
-    if not wantStack and plan.stack then
-        plan = candidates()          -- the ring failed: the rule's auras go back to the shared group
+    for i = 1, #plan.stacks do
+        if not stackGroup(cfg, plan.stacks[i]) then
+            plan = candidates()          -- a ring failed: every boost goes back to the shared group
+            break
+        end
     end
-    if not wantStack and T.stackOn and T.stackMade then
-        try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, false)
+    local wanted = {}
+    for i = 1, #plan.stacks do
+        wanted[plan.stacks[i].threshold] = true
     end
-    local stackChanged = T.stackOn ~= wantStack
-    T.stackOn, T.stackSig = wantStack, wantStack and plan.stackSig or ""
+    for threshold, rec in pairs(T.stacks) do
+        if rec.on and not wanted[threshold] then
+            try(KEY_STACK, frame.SetAuraGroupEnabled, frame, stackKey(threshold), false)
+            rec.on = false
+        end
+    end
+    local placesChanged = T.stackPlaces ~= plan.stackPlaces
+    T.stackPlaces, T.stackSig = plan.stackPlaces, plan.stackSig
     if T.general ~= plan.general then
         if plan.general ~= "" then
             try(KEY, frame.SetAuraGroupCandidateFilters, frame, GROUP, { includeSpellIDs = plan.set })
@@ -496,12 +549,12 @@ local function applyGroups(cfg, plan)
     if resized then
         T.size, T.spacing, T.max = cfg.size, cfg.spacing, cfg.max
         try(KEY, frame.SetAuraGroupLayout, frame, GROUP, layoutOptions(cfg))
-        if T.stackMade then
-            try(KEY_STACK, frame.SetAuraGroupLayout, frame, STACK_GROUP, layoutOptions(cfg))
+        for threshold in pairs(T.stacks) do
+            try(KEY_STACK, frame.SetAuraGroupLayout, frame, stackKey(threshold), layoutOptions(cfg))
         end
         try(KEY, position, cfg)
     end
-    if resized or stackChanged then
+    if resized or placesChanged then
         try(KEY, frame.SetAuraGroupMaxFrameCount, frame, GROUP, sharedMax(cfg))
     end
     if resized then
@@ -528,6 +581,7 @@ function apply()
         end
     end
     plan = applyGroups(cfg, plan)
+    T.stackUnknown = plan.unknown
     T.sig, T.wantSig = plan.sig, plan.sig
     if active() ~= was and P.on then
         CD.ProcsReconcile()
@@ -634,8 +688,12 @@ local function onCombatEnd()
     requestSync()
 end
 
+-- Auras are readable again: what had to wait is done, and a maximum of stacks that was secret is asked again.
 local function onRestriction()
     complete()
+    if T.stackUnknown and not restricted() then
+        requestSync()
+    end
 end
 
 local HANDLERS = { ZUI_WATCH_CHANGED = onWatch, ZUI_SETTING_CHANGED = onSetting, PLAYER_ENTERING_WORLD = onWorld,

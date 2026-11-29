@@ -1433,8 +1433,8 @@ local function ctxTracked(r)
     r:put("P-36.unknown", capped(unknown))
     r:put("P-36.container", T.container ~= nil)
     r:put("P-36.failed", T.failed == true)
-    -- the stack rule (Maelstrom Weapon at five): its group in use, or given up
-    r:put("P-36.stackGroup", T.stackOn == true)
+    -- full stacks: places the stack groups hold (0 while none is in use), or given up
+    r:put("P-36.stackPlaces", type(T.stackPlaces) == "number" and T.stackPlaces or 0)
     r:put("P-36.stackFailed", T.stackFailed == true)
 end
 
