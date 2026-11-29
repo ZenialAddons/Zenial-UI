@@ -270,59 +270,66 @@ local function build(content)
         end
         flow:Gap(8)
 
-        local others = {}
+        -- copy a layout: from any profile (the current one first) into the current profile, as a new layout
+        if S.copyFor ~= DB.profileName then
+            S.copyFor, S.copyProfile, S.copyLayout, S.copyMessage = DB.profileName, nil, nil, nil
+        end
         local profiles = DB.Profiles()
+        local sources = { { DB.profileName, DB.profileName } }
         for i = 1, #profiles do
             if profiles[i] ~= DB.profileName then
-                others[#others + 1] = { profiles[i], profiles[i] }
+                sources[#sources + 1] = { profiles[i], profiles[i] }
             end
         end
-        if #others > 0 then
-            if not S.copyProfile or S.copyProfile == DB.profileName or not ZenialUIDB.profiles[S.copyProfile] then
-                S.copyProfile = others[1][1]
+        if not S.copyProfile or not ZenialUIDB.profiles[S.copyProfile] then
+            S.copyProfile, S.copyLayout = DB.profileName, nil
+        end
+        local sourceNames = Layout.ProfileLayoutNames(S.copyProfile)
+        local layoutChoices, selected = {}, nil
+        for i = 1, #sourceNames do
+            local name = sourceNames[i]
+            layoutChoices[i] = { name, name }
+            if name == S.copyLayout then
+                selected = name
             end
-            local sourceNames = Layout.ProfileLayoutNames(S.copyProfile)
-            local found
-            for i = 1, #sourceNames do
-                found = found or sourceNames[i] == S.copyLayout
-            end
-            if not found then
-                S.copyLayout = sourceNames[1]
-            end
-            local layoutChoices = {}
-            for i = 1, #sourceNames do
-                layoutChoices[i] = { sourceNames[i], sourceNames[i] }
-            end
-            header(L("Aus anderem Profil kopieren", "Copy from another profile"))
-            copyRow.frame:Show()
-            copyLayoutRow.frame:Show()
-            copyBar.frame:Show()
-            copyRow:Set({ title = L("Profil", "Profile"),
-                select = { values = others, current = S.copyProfile, onPick = function(value)
-                    S.copyProfile = value
-                    refresh()
-                end } })
-            flow:Row(copyRow.frame, Kit.ROW_H)
-            copyLayoutRow:Set({ title = L("Layout", "Layout"),
-                select = { values = layoutChoices, current = S.copyLayout, onPick = function(value)
-                    S.copyLayout = value
-                    refresh()
-                end } })
-            flow:Row(copyLayoutRow.frame, Kit.ROW_H)
-            flow:Gap(6)
-            copyBar:Set({ { label = L("Kopieren", "Copy"), primary = true, run = function()
-                local ok, result = Layout.CopyFrom(S.copyProfile, S.copyLayout)
-                S.message = ok and { string.format(L("Das Layout „%s“ wurde angelegt.", "The layout \"%s\" was created."), result),
-                    "success" } or { result, "danger" }
+        end
+        S.copyLayout = selected or sourceNames[1]
+        local sourceLayouts = Layout.ProfileLayouts(S.copyProfile)
+        local source = S.copyLayout and sourceLayouts and sourceLayouts[S.copyLayout]
+        header(L("Layout kopieren", "Copy a layout"))
+        copyRow.frame:Show()
+        copyLayoutRow.frame:Show()
+        copyBar.frame:Show()
+        copyRow:Set({ title = L("Quellprofil", "Source profile"),
+            sub = string.format(L("Die Kopie kommt in dein aktuelles Profil „%s“.", "The copy goes into your current profile \"%s\"."),
+                DB.profileName),
+            select = { values = sources, current = S.copyProfile, onPick = function(value)
+                S.copyProfile, S.copyLayout = value, nil
                 refresh()
             end } })
-            flow:Row(copyBar.frame, Kit.BUTTON_H)
-            flow:Gap(8)
-        else
-            copyRow.frame:Hide()
-            copyLayoutRow.frame:Hide()
-            copyBar.frame:Hide()
+        flow:Row(copyRow.frame, Kit.ROW_H)
+        copyLayoutRow:Set({ title = L("Quelllayout", "Source layout"),
+            sub = source and string.format(L("Vorlage: %s", "Template: %s"), presetLabel(source.base or "default")) or nil,
+            select = { values = layoutChoices, current = S.copyLayout, enabled = #layoutChoices > 0, onPick = function(value)
+                S.copyLayout = value
+                refresh()
+            end } })
+        flow:Row(copyLayoutRow.frame, Kit.ROW_H)
+        flow:Gap(6)
+        copyBar:Set({ { label = L("Als neues Layout kopieren", "Copy as a new layout"), primary = true, enabled = source ~= nil,
+            run = function()
+                local from = S.copyLayout
+                local ok, result = Layout.CopyFrom(S.copyProfile, from)
+                S.copyMessage = ok and { string.format(L("„%s“ wurde als „%s“ in deinem aktuellen Profil angelegt.",
+                    "\"%s\" was created as \"%s\" in your current profile."), from, result), "success" } or { result, "danger" }
+                refresh()
+            end } })
+        flow:Row(copyBar.frame, Kit.BUTTON_H)
+        flow:Gap(6)
+        if S.copyMessage then
+            note(S.copyMessage[1], S.copyMessage[2])
         end
+        flow:Gap(8)
 
         header(L("Automatischer Wechsel", "Automatic switching"))
         note(L("Das Layout wechselt erst nach dem Kampf.",
@@ -375,7 +382,7 @@ local function build(content)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
     end
     page.onHide = function()
-        S.message, S.scope = nil, "all"
+        S.message, S.scope, S.copyMessage = nil, "all", nil
     end
     page.ui = { rows = rows, autoRows = autoRows, copyRow = copyRow, copyLayoutRow = copyLayoutRow, copyBar = copyBar, notes = notes, bar = bar, form = form, state = S }
     return page
