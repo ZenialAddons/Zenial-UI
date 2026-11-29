@@ -194,7 +194,8 @@ end
 local pairState = {}
 local pairMicro, pairBags = {}, {}
 
-local function fillPair(env)
+local function fillPair(env, full)
+    full = full or Stack.Width() -- the width the pair takes with matchWidth: the column, or the column with the lane
     local b = block()
     local micro, bags
     micro = fill("micromenu", env)
@@ -210,8 +211,8 @@ local function fillPair(env)
     local scale, target = pairBags.scale, nil
     if Stack.MatchWidth() and natural > 0 then
         local lowest = rowH > 0 and math.min(1, math.max(0.5, MIN_BUTTON / rowH)) or 0.5
-        scale = math.min(1, math.max(lowest, Stack.Width() / natural))
-        target = math.max(natural, Stack.Width() / scale)
+        scale = math.min(1, math.max(lowest, full / natural))
+        target = math.max(natural, full / scale)
     end
     local width = math.max(natural, target or 0, pairMicro.w, pairBags.w)
     pairState.scale, pairState.target, pairState.micro, pairState.bags = scale, target, pairMicro, pairBags
@@ -395,6 +396,7 @@ end
 -- the lane (the minimap); per bar its id, state and width
 local lane = { n = 0, w = 0, h = 0, head = 0 }
 local pairOn = false -- the pair is part of the plan being made: its two bars are no obstacles then
+local wideAt = nil -- the index of the pair while it spans the whole column under the left lane and the bars, else nil
 local laneIds, laneSts, laneEws, inLane = {}, {}, {}, {}
 
 -- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
@@ -433,7 +435,7 @@ local boxList = { box }
 local meterRect = { l = 0, b = 0, r = 0, t = 0 }
 
 -- Width of the first n members and their height, the tracker (index t) at most `cap` high. With the lane: the members
--- above it, then the higher of the left lane and the bars.
+-- above it, then the higher of the left lane and the bars, then the pair over the whole width (wideAt).
 local function columnSize(n, t, cap, gap)
     local width, height = 0, 0
     local laneW, laneH, inLeft = 0, 0, 0
@@ -442,7 +444,9 @@ local function columnSize(n, t, cap, gap)
         if i == t and cap and cap < o then
             o = cap
         end
-        if lane.n > 0 and i > lane.head then
+        if i == wideAt then
+            -- added under both lanes below
+        elseif lane.n > 0 and i > lane.head then
             if ews[i] > laneW then
                 laneW = ews[i]
             end
@@ -462,11 +466,21 @@ local function columnSize(n, t, cap, gap)
         end
         height = height + (height > 0 and gap or 0) + math.max(laneH, lane.h)
     end
+    if wideAt and wideAt <= n then
+        if ews[wideAt] > width then
+            width = ews[wideAt]
+        end
+        height = height + gap + occ[wideAt]
+    end
     return width, height
 end
 
--- The offset from the right edge of the column of member i: the left lane stands left of the bars.
+-- The offset from the right edge of the column of member i: the left lane stands left of the bars, the wide pair spans
+-- both.
 local function insetOf(i, gap)
+    if i == wideAt then
+        return 0
+    end
     if lane.n > 0 and i > lane.head then
         return lane.w + gap
     end
@@ -597,6 +611,10 @@ local function commit(ids, env, n, t, cap, dx, gap)
     for i = 1, n do
         local state, o = sts[i], occ[i]
         local inset = insetOf(i, gap)
+        if i == wideAt then
+            -- the pair under the left lane and the bars, whichever ends lower
+            drop = math.max(drop, laneDrop(gap) + lane.h + gap)
+        end
         state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - inset, -drop
         if i == t then
             trackerDrop = drop
@@ -652,8 +670,9 @@ local function placeBottom(ids, env, n, t, gap, tail)
     local width = columnSize(n, nil, nil, gap)
     local maxShift = math.min(W - width, width * SHIFT_SHARE)
     local dx, bottom, settled = 0, 0, false
-    -- with the lane the meter stands in the left lane only; the bars hang from under the minimap
-    local laneInset = lane.n > 0 and lane.w + gap or 0
+    -- with the lane the meter stands in the left lane only; the bars hang from under the minimap; the wide pair stands on
+    -- what is under the whole width
+    local laneInset = (lane.n > 0 and not wideAt) and lane.w + gap or 0
     local barsBottom = lane.n > 0 and H - laneDrop(gap) - lane.h or H
     for _ = 1, 4 do
         local l, r = W - dx - width, W - dx - laneInset
@@ -689,6 +708,10 @@ local function placeBottom(ids, env, n, t, gap, tail)
     end
     if lane.n > 0 then -- the bars keep clear of what stands under them
         if barsBottom < -EPS then
+            return false
+        end
+        -- the wide pair under the bars: they end a gap above it
+        if wideAt and barsBottom < bottom + occ[wideAt] + gap - EPS then
             return false
         end
         local l, r = W - dx - lane.w, W - dx
@@ -806,10 +829,12 @@ local function arrange(ids, env, ov, gap)
     local withLane = lane.n > 0
     lane.head = (withLane and ids[1] == "minimap") and 1 or 0
     local t
+    -- with the lane the pair closes the column under the left lane and the bars, as wide as the minimap
+    wideAt = (withLane and ids[n] == PAIR) and n or nil
     for i = 1, n do
         local target = (withLane and i <= lane.head) and (Stack.Width() + gap + lane.w) or nil
         if ids[i] == PAIR then
-            local state, occupied, width = fillPair(env)
+            local state, occupied, width = fillPair(env, wideAt and (Stack.Width() + gap + lane.w) or nil)
             sts[i], occ[i], ews[i] = state, occupied, width
         else
             local state, occupied = fill(ids[i], env, target)
@@ -918,6 +943,7 @@ local function build(env, ov)
     plan.shift, plan.fallback, plan.lane, plan.pair, plan.pairTarget = 0, "none", false, false, nil
     lane.n = 0
     pairOn = false
+    wideAt = nil
     wipe(inLane)
     if not Stack.Enabled() then
         return
