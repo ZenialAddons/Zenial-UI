@@ -523,7 +523,7 @@ function Checks.FlushCatalogue(contexts)
             local state = results["P-39.state"]
             local drop = {}
             for id in pairs(results) do
-                if isCatalogueId(id) or Checks.tools.IsId(id) then
+                if isCatalogueId(id) or (Checks.tools and Checks.tools.IsId(id)) then
                     drop[#drop + 1] = id
                 end
             end
@@ -533,7 +533,9 @@ function Checks.FlushCatalogue(contexts)
             local run = Checks.NewRun()
             run.key = key
             Checks.PlateCatalogue(run)
-            Checks.ToolsCatalogue(run) -- P-57 to P-64 (ProbeTools.lua) keep growing the same way
+            if Checks.ToolsCatalogue then -- P-57 to P-64 (ProbeTools.lua) keep growing the same way
+                Checks.ToolsCatalogue(run)
+            end
             for id, value in pairs(run.results) do
                 results[id] = value
             end

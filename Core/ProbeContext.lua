@@ -1546,7 +1546,9 @@ function Checks.NotifyContext(r)
     r:group("P-37", ctxDots)
     r:group("P-38", ctxTargetCounters)
     r:group("P-39", Checks.PlateCatalogue)
-    r:group("P-57", Checks.ToolsCatalogue)
+    if Checks.ToolsCatalogue then
+        r:group("P-57", Checks.ToolsCatalogue)
+    end
 end
 
 function Checks.Context(r)

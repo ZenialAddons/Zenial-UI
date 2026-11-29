@@ -445,7 +445,9 @@ local function start()
     end
     C.unitEvent(frame, "UNIT_AURA", "player")
     Checks.catalogue.Start()
-    Checks.tools.Start()
+    if Checks.tools then -- ProbeTools.lua: a file added while the client runs is only loaded after a restart
+        Checks.tools.Start()
+    end
 end
 
 local function stop()
@@ -463,7 +465,9 @@ local function stop()
     end
     Checks.notify.Stop()
     Checks.catalogue.Stop()
-    Checks.tools.Stop()
+    if Checks.tools then
+        Checks.tools.Stop()
+    end
     pendingCombat, pendingRest = false, false
 end
 
