@@ -26,6 +26,7 @@ Core\ProbeChecks.lua
 Core\ProbeBags.lua
 Core\ProbeContext.lua
 Core\ProbePlates.lua
+Core\ProbeTools.lua
 Core\ProbeStartup.lua
 Core\Probe.lua
 

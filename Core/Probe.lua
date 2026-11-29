@@ -445,6 +445,7 @@ local function start()
     end
     C.unitEvent(frame, "UNIT_AURA", "player")
     Checks.catalogue.Start()
+    Checks.tools.Start()
 end
 
 local function stop()
@@ -462,6 +463,7 @@ local function stop()
     end
     Checks.notify.Stop()
     Checks.catalogue.Stop()
+    Checks.tools.Stop()
     pendingCombat, pendingRest = false, false
 end
 
