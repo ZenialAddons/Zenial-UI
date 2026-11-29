@@ -36,7 +36,7 @@ Schema.Add("cooldowns.procs", {
     { type = "toggle", path = "modules.cooldowns.procs.pulse",
         label = L("Leuchten pulsiert", "Pulsing glow"),
         desc = L("Wirkt nur, wenn Leuchteffekte aktiv sind.", "Only takes effect while glow effects are on.") },
-    { type = "toggle", path = "modules.cooldowns.procs.maxStackGlow",
+    { type = "toggle", more = true, path = "modules.cooldowns.procs.maxStackGlow",
         label = L("Waffe des Mahlstroms bei 5 Stapeln hervorheben", "Highlight Maelstrom Weapon at 5 stacks"),
         desc = L("Hält dafür einen Platz der Höchstzahl frei.", "Keeps one place of the maximum free for it.") },
     { type = "select", more = true, path = "modules.cooldowns.procs.visibility",
