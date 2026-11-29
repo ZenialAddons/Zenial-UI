@@ -3,7 +3,7 @@
 ## Notes: Unit, group and raid frames, action bars, nameplates, cast bars and a layout editor for WoW Forever
 ## Notes-deDE: Einheiten-, Gruppen- und Raidframes, Aktionsleisten, Namensplaketten, Castbars und Layout-Editor für WoW Forever
 ## Author: ZENIAL
-## Version: 1.6.0-beta.3
+## Version: 1.7.0-alpha.1
 ## OptionalDeps: ZenialCrit
 ## SavedVariables: ZenialUIDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialUI\Media\Icon.tga
@@ -95,11 +95,13 @@ Modules\UnitFrames\Format.lua
 Modules\UnitFrames\Chrome.lua
 Modules\UnitFrames\Elements\Health.lua
 Modules\UnitFrames\Elements\Power.lua
+Modules\UnitFrames\Elements\ManaRegen.lua
 Modules\UnitFrames\Elements\Classification.lua
 Modules\UnitFrames\Elements\Name.lua
 Modules\UnitFrames\Elements\Status.lua
 Modules\UnitFrames\Elements\Portrait.lua
 Modules\UnitFrames\Elements\Threat.lua
+Modules\UnitFrames\Elements\ThreatText.lua
 Modules\UnitFrames\Elements\RaidTarget.lua
 Modules\UnitFrames\Elements\Role.lua
 Modules\UnitFrames\Elements\HealPrediction.lua
@@ -136,10 +138,20 @@ Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
 Modules\Castbars\Art.lua
 Modules\Castbars\Cast.lua
+Modules\Castbars\Extras.lua
 Modules\Castbars\Blizzard.lua
 Modules\Castbars\Pages.lua
 Modules\Castbars\PagePreview.lua
 Modules\Castbars\Module.lua
+Modules\SwingTimer\Defaults.lua
+Modules\SwingTimer\Swing.lua
+Modules\SwingTimer\Pages.lua
+Modules\SwingTimer\PagePreview.lua
+Modules\SwingTimer\Module.lua
+Modules\Threat\Defaults.lua
+Modules\Threat\List.lua
+Modules\Threat\Pages.lua
+Modules\Threat\Module.lua
 Modules\Auras\Defaults.lua
 Modules\Auras\Flow.lua
 Modules\Auras\Icons.lua
@@ -151,6 +163,7 @@ Modules\Auras\Module.lua
 Modules\Auras\Pages.lua
 Modules\Auras\PagePreview.lua
 Modules\ClassBar\Defaults.lua
+Modules\ClassBar\ComboStyle.lua
 Modules\ClassBar\Combo.lua
 Modules\ClassBar\Totems.lua
 Modules\ClassBar\TotemRange.lua
@@ -171,6 +184,7 @@ Modules\Nameplates\Widgets\Auras.lua
 Modules\Nameplates\Widgets\Combat.lua
 Modules\Nameplates\Widgets\Status.lua
 Modules\Nameplates\Widgets\Effects.lua
+Modules\Nameplates\Widgets\Combo.lua
 Modules\Nameplates\Legacy.lua
 Modules\Nameplates\DesignBook.lua
 Modules\Nameplates\Rules.lua
@@ -256,6 +270,7 @@ Modules\DotForecast\Spells.lua
 Modules\DotForecast\Tracker.lua
 Modules\DotForecast\Learn.lua
 Modules\DotForecast\Cast.lua
+Modules\DotForecast\Refresh.lua
 Modules\DotForecast\Widget.lua
 Modules\DotForecast\Module.lua
 Modules\DotForecast\Pages.lua

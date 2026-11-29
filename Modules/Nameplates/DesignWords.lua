@@ -93,6 +93,16 @@ local OPTIONS = {
         emphasize = p("Hervorheben, wenn du Ziel bist", "Highlight when you are the target"),
     },
     powerBar = { text = p("Text", "Text") },
+    comboPoints = {
+        style = p("Stil", "Style"),
+        size = p("Größe", "Size"),
+        spacing = p("Abstand", "Spacing"),
+        color = p("Farbe", "Colour"),
+        colorFull = p("Farbe bei voller Leiste", "Colour when full"),
+        energy = p("Energieleiste", "Energy bar"),
+        energyHide = p("Energie ausblenden, wenn voll", "Hide energy when full"),
+        energyPos = p("Energie", "Energy"),
+    },
     guildName = { fontSize = FONT_SIZE, justify = ALIGNMENT, brackets = p("In Klammern", "In brackets") },
     questProgress = { fontSize = FONT_SIZE, justify = ALIGNMENT },
     statusIcons = { combat = p("Kampfsymbol", "Combat icon"), pvp = p("PvP-Symbol", "PvP icon"), iconSize = ICON_SIZE },
@@ -284,6 +294,14 @@ local VALUES = {
     },
     ["threatState.style"] = { label = p("Text", "Text"), icon = p("Symbol", "Icon") },
     ["health.absorbStyle"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
+    ["comboPoints.style"] = {
+        segments = p("Segmentleiste", "Segment bar"),
+        dots = p("Punkte", "Dots"),
+        diamonds = p("Rauten", "Diamonds"),
+        bars = p("Striche", "Strokes"),
+        digit = p("Ziffer", "Digit"),
+    },
+    ["comboPoints.energyPos"] = { below = p("Unter den Punkten", "Below the points"), above = p("Über den Punkten", "Above the points") },
     ["powerBar.text"] = { none = p("Kein Text", "No text"), current = p("Aktuell", "Current"), percent = p("Prozent", "Percent") },
     ["health.targetArrows"] = {
         none = p("Keine", "None"),
@@ -317,7 +335,7 @@ local GROUP_OF = {}
 for key, kinds in pairs({
     bars = { "health", "castbar", "powerBar" },
     texts = { "name", "level", "threatValue", "threatState", "targetOfTarget", "guildName", "questProgress" },
-    icons = { "raidMarker", "questMark", "tankMarker", "focusMarker", "statusIcons", "roleIcon" },
+    icons = { "raidMarker", "questMark", "tankMarker", "focusMarker", "statusIcons", "roleIcon", "comboPoints" },
     auras = { "auras", "crowdControl" },
 }) do
     for _, kind in ipairs(kinds) do

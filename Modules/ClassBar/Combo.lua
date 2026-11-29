@@ -1,13 +1,13 @@
 local ADDON, ns = ...
 
-local C, D, Pixel, CBar = ns.C, ns.D, ns.Pixel, ns.CBar
+local D, CBar, ComboStyle = ns.D, ns.CBar, ns.ComboStyle
 
-local guard = C.guard
+local guard = ns.C.guard
 local GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType = GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType
 local floor = math.floor
 
--- Combo points as one segmented status bar: the value goes straight into the bar (it may be a secret), the
--- maximum is a plain number that only drives the dividers. This flavour reads the count the way ComboFrame.lua does:
+-- Combo points drawn by ComboStyle (a segmented status bar, dots, diamonds, strokes or a digit, the setting `style`): the value goes
+-- straight into the sinks (it may be a secret), the maximum is a plain number that only drives the parts. This flavour reads the count the way ComboFrame.lua does:
 -- GetComboPoints("player", "target") and UnitPowerMax("player", Enum.PowerType.ComboPoints).
 local comp = { id = "combo", order = 20, fixedWidth = true,
     unitEvents = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" },
@@ -80,63 +80,37 @@ function comp.size()
     return cfg.width, cfg.height
 end
 
--- Dividers ----------------------------------------------------------------------------------------------------------
-
-local function placeDividers()
-    local max, width = comp.max, CBar.Cfg("combo").width
-    local lines = comp.dividers
-    for i = 1, MAX_SEGMENTS - 1 do
-        local line = lines[i]
-        if i < max then
-            if not line then
-                line = D.line(comp.over, true)
-                lines[i] = line
-            end
-            local x = Pixel.snap(width * i / max)
-            line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", comp.over, "TOPLEFT", x - Pixel.px(1) / 2, 0)
-            line:SetPoint("BOTTOMLEFT", comp.over, "BOTTOMLEFT", x - Pixel.px(1) / 2, 0)
-            line:Show()
-        elseif line then
-            line:Hide()
-        end
-    end
-end
+-- Drawing -----------------------------------------------------------------------------------------------------------------------
 
 local function paint()
     local cfg = CBar.Cfg("combo")
     if comp.full then
         local c = cfg.colorFull
-        D.barColor(comp.bar, c[1], c[2], c[3])
+        comp.view:Color(c[1], c[2], c[3])
     else
-        D.barColor(comp.bar, D.powerColor("COMBO_POINTS"))
+        comp.view:Color(D.powerColor("COMBO_POINTS"))
     end
 end
 
 local function setMax(max)
+    local cfg = CBar.Cfg("combo")
     comp.max = max
-    comp.bar:SetMinMaxValues(0, max)
-    placeDividers()
+    comp.view:Style(cfg.style)
+    comp.view:Layout(cfg.width, cfg.height, CBar.Gap(), max)
 end
 
 -- Frame -------------------------------------------------------------------------------------------------------------
 
 function comp.create(parent)
-    local frame = CreateFrame("Frame", nil, parent)
-    comp.frame = frame
-    comp.bar = D.bar(frame, {})
-    comp.bar:SetAllPoints(frame)
-    comp.over = CreateFrame("Frame", nil, frame)
-    comp.over:SetAllPoints(frame)
-    comp.over:SetFrameLevel(comp.bar:GetFrameLevel() + 2)
-    comp.dividers = {}
+    local view = ComboStyle.New(parent)
+    comp.view = view
+    comp.frame = view.frame
+    comp.bar, comp.over, comp.dividers = view.bar, view.over, view.dividers
     comp.max, comp.full, comp.count = DEFAULT_MAX, false, 0
     comp.previewing, comp.isDruid = false, CBar.Class() == "DRUID"
 end
 
 function comp.style()
-    local cfg = CBar.Cfg("combo")
-    comp.frame:SetSize(cfg.width, cfg.height)
     setMax(comp.max or DEFAULT_MAX)
     paint()
 end
@@ -159,7 +133,7 @@ function comp.update()
     if max ~= comp.max then
         setMax(max)
     end
-    comp.bar:SetValue(count)
+    comp.view:Value(count)
     local full = false
     if CBar.Number(count) then
         full = count >= max
@@ -185,7 +159,7 @@ function comp.preview(on)
     comp.previewing = on == true
     if on then
         setMax(DEFAULT_MAX)
-        comp.bar:SetValue(PREVIEW_VALUE)
+        comp.view:Value(PREVIEW_VALUE)
         comp.full = false
         paint()
     else

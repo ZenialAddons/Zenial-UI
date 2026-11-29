@@ -148,6 +148,12 @@ local SPEC = {
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
 
+    { section = "power", type = "toggle", more = true, key = "power.fiveSecond",
+        label = L("Fünf-Sekunden-Regel anzeigen", "Show five-second rule"),
+        desc = L("Ein Streifen füllt sich nach jedem Zauber, der Mana kostet.",
+            "A strip fills after every spell that costs mana."),
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+
     { section = "name", type = "toggle", key = "name.enabled",
         label = L("Name anzeigen", "Show name") },
     { section = "name", type = "select", more = true, key = "name.color",

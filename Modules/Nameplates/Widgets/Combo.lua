@@ -1,0 +1,370 @@
+local ADDON, ns = ...
+
+local C, D, E, NP = ns.C, ns.D, ns.E, ns.NP
+
+local L = ns.L
+local Widgets = NP.Widgets
+local secret = C.secret
+local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
+local floor, max = math.floor, math.max
+
+-- The plate part "comboPoints": the combo points of the player on the plate of the current hostile target, in one of the five styles
+-- of ClassBar/ComboStyle.lua, with an optional energy bar beside them (rogue, and the druid in cat form). The part is made on the plate
+-- of every hostile unit (when the class has combo points) and only the plate of the target shows it: the target flag is the decision
+-- of NP.IsTargetQuiet (plain, or secret and then only a boolean-driven alpha sees it). Moving along on a target change costs nothing
+-- but the update of the parts that listen.
+-- Where the count comes from: the part reads GetComboPoints("player", "target") itself, the way ClassBar/Combo.lua does (the class
+-- bar may be switched off or hidden, and a plate must not depend on it). It listens to PLAYER_TARGET_CHANGED and to the message
+-- ZUI_COMBO, which a small private frame sends for the power events of the player while a part is bound: the registry only
+-- dispatches unit events of the plate's own unit, and listening to UNIT_POWER_UPDATE as a global event would wake the part for the
+-- power of every unit in the world.
+-- The count and the energy are never compared: they go to the sinks of ComboStyle / the status bar. The only decisions in Lua are
+-- plain ones (the class, the form, a readable count for the colour of a full bar).
+
+local LEVEL = 12
+local DEFAULT_MAX, MAX_POINTS = 5, 12
+local ENERGY_GAP = 2
+
+local STYLE = { type = "string", default = "dots", values = { "segments", "dots", "diamonds", "bars", "digit" } }
+
+-- Helpers ------------------------------------------------------------------------------------------------------------------------
+
+local function style()
+    return ns.ComboStyle
+end
+
+local function pt()
+    return ns.CBar and ns.CBar.PT
+end
+
+local function number(v)
+    return not secret(v) and type(v) == "number"
+end
+
+local function readMax()
+    local types = pt()
+    if not types or type(UnitPowerMax) ~= "function" then
+        return DEFAULT_MAX
+    end
+    local m = C.guard("plates.combo.max", UnitPowerMax, "player", types.ComboPoints)
+    if not number(m) or m < 1 then
+        return DEFAULT_MAX
+    end
+    m = floor(m)
+    return m > MAX_POINTS and MAX_POINTS or m
+end
+
+-- The count as the class bar reads it; a secret count is passed on untouched.
+local function readCount()
+    local n
+    if type(GetComboPoints) == "function" then
+        n = C.guard("plates.combo.count", GetComboPoints, "player", "target")
+    elseif pt() and type(UnitPower) == "function" then
+        n = C.guard("plates.combo.power", UnitPower, "player", pt().ComboPoints)
+    end
+    if n == nil then
+        return 0
+    end
+    return n
+end
+
+-- Cat form: the display power of the player is energy. A secret answer is not "cat".
+local function isCat()
+    local types = pt()
+    if not types or type(UnitPowerType) ~= "function" then
+        return false
+    end
+    local display = C.plain(UnitPowerType("player"))
+    return display == types.Energy
+end
+
+-- Rogue and cat druid have energy to show; any other class has none.
+local function hasEnergy(class)
+    return class == "ROGUE" or (class == "DRUID" and isCat())
+end
+
+-- The druid shows combo points in cat form and while he holds readable ones on the target; every other class always.
+local function wantsPoints(class, count)
+    if class ~= "DRUID" then
+        return true
+    end
+    return isCat() or (number(count) and count > 0)
+end
+
+-- One curve (alpha 1 below a full resource, 0 from it): the percentage of the client goes straight into SetAlpha.
+local fullCurve
+local function hideWhenFull()
+    if fullCurve == nil and C.has.curves then
+        local made = C.guard("plates.combo.curve", function()
+            local curve = C_CurveUtil.CreateCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, 1)
+            curve:AddPoint(0.9999, 0)
+            return curve
+        end)
+        fullCurve = made or false
+    end
+    return fullCurve or nil
+end
+
+-- The feed ------------------------------------------------------------------------------------------------------------------------
+
+local FEED_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
+local feedFrame
+local bound, boundCount = {}, 0
+
+local function onFeed()
+    E.Fire("ZUI_COMBO")
+end
+
+local function feedOn(el)
+    if not bound[el] then
+        bound[el] = true
+        boundCount = boundCount + 1
+    end
+    if not feedFrame then
+        feedFrame = CreateFrame("Frame")
+    end
+    if not E.unitFrames[feedFrame] then
+        E.UnitEvents(feedFrame, NP.OWNER, "player", FEED_EVENTS, onFeed)
+    end
+end
+
+local function feedOff(el)
+    if bound[el] then
+        bound[el] = nil
+        boundCount = boundCount - 1
+        if boundCount == 0 and feedFrame then
+            E.ReleaseUnitFrame(feedFrame)
+        end
+    end
+end
+
+-- The element -------------------------------------------------------------------------------------------------------------------
+
+local function make(P)
+    local el = CreateFrame("Frame", nil, P)
+    el:SetFrameLevel(P:GetFrameLevel() + LEVEL)
+    el:EnableMouse(false)
+    el:SetAlpha(ALPHA_OFF)
+    el:Hide()
+    el.view = style().New(el)
+    el.energy = D.bar(el, { kind = "power" })
+    el.energy:EnableMouse(false)
+    el.energy:Hide()
+    return el
+end
+
+local function energyHeight(o)
+    return max(3, floor(o.size / 3))
+end
+
+-- Width and height of the element: the points and, with the energy on, the bar beside them.
+local function fit(el, inst)
+    local o = inst.options
+    local w, h = style().Fit(o.style, o.size, o.spacing, el.zMax or DEFAULT_MAX)
+    if o.energy then
+        h = h + ENERGY_GAP + energyHeight(o)
+    end
+    return w, h
+end
+
+local function paint(el, inst)
+    local o = inst.options
+    local c = el.zFull and o.colorFull or o.color
+    if c then
+        el.view:Color(c[1], c[2], c[3])
+    elseif el.zFull then
+        el.view:Color(D.color("accent"))
+    else
+        el.view:Color(D.powerColor("COMBO_POINTS"))
+    end
+end
+
+-- Sizes and places the parts inside the element: the points on one side, the energy bar on the other.
+local function lay(el, inst)
+    local o = inst.options
+    local view = el.view
+    local w, h = style().Fit(o.style, o.size, o.spacing, el.zMax or DEFAULT_MAX)
+    view:Style(o.style)
+    view:Layout(w, h, o.spacing, el.zMax or DEFAULT_MAX)
+    paint(el, inst)
+    local energy = el.energy
+    view.frame:ClearAllPoints()
+    energy:ClearAllPoints()
+    local above = o.energyPos == "above"
+    if o.energy then
+        energy:SetSize(w, energyHeight(o))
+        energy:SetPoint(above and "TOP" or "BOTTOM", el, above and "TOP" or "BOTTOM", 0, 0)
+        view.frame:SetPoint(above and "BOTTOM" or "TOP", el, above and "BOTTOM" or "TOP", 0, 0)
+    else
+        view.frame:SetPoint("CENTER", el, "CENTER", 0, 0)
+        energy:Hide()
+    end
+end
+
+local function place(P, el, inst, rect, env)
+    local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
+    el:ClearAllPoints()
+    el:SetSize(rect.w, rect.h)
+    el:SetPoint(point, P, relPoint, x, y)
+end
+
+local function fromBoolean(el, flag)
+    el:SetAlphaFromBoolean(flag, ALPHA_ON, ALPHA_OFF)
+    return true
+end
+
+-- Whether the part shows: a plain flag sets the alpha, a secret one only goes to the boolean-driven setter.
+local function show(el, flag)
+    if secret(flag) then
+        if not (C.has.alphaFromBoolean and C.broken["plates.combo.alpha"] ~= true
+            and C.guard("plates.combo.alpha", fromBoolean, el, flag) == true) then
+            el:SetAlpha(ALPHA_OFF)
+        end
+    else
+        el:SetAlpha(flag == true and ALPHA_ON or ALPHA_OFF)
+    end
+end
+
+local function drawEnergy(el, o, class)
+    local bar = el.energy
+    local types = pt()
+    if not (o.energy and types and hasEnergy(class) and type(UnitPower) == "function" and type(UnitPowerMax) == "function") then
+        bar:Hide()
+        return
+    end
+    D.barColor(bar, D.powerColor("ENERGY"))
+    D.setBar(bar, UnitPower("player", types.Energy), UnitPowerMax("player", types.Energy))
+    local alpha = ALPHA_ON
+    if o.energyHide then
+        local curve, percent = hideWhenFull(), UnitPowerPercent
+        if curve and type(percent) == "function" then
+            local a = percent("player", types.Energy, false, curve)
+            if type(a) == "number" then
+                alpha = a
+            end
+        end
+    end
+    bar:SetAlpha(alpha)
+    bar:Show()
+end
+
+local function update(P, el, inst)
+    local flag = NP.IsTargetQuiet(P)
+    if not secret(flag) and flag ~= true then
+        el:SetAlpha(ALPHA_OFF)
+        return
+    end
+    local class = ns.CBar and ns.CBar.Class()
+    local count = readCount()
+    if not wantsPoints(class, count) then
+        el:SetAlpha(ALPHA_OFF)
+        return
+    end
+    local o = inst.options
+    local maximum = readMax()
+    if maximum ~= el.zMax then
+        el.zMax = maximum
+        lay(el, inst)
+    end
+    el.view:Value(count)
+    local full = number(count) and count >= maximum
+    if full ~= el.zFull then
+        el.zFull = full
+        paint(el, inst)
+    end
+    drawEnergy(el, o, class)
+    show(el, flag)
+end
+
+local function clear(el)
+    el:SetAlpha(ALPHA_OFF)
+    el.energy:Hide()
+end
+
+Widgets.Register("comboPoints", {
+    title = L("Kombipunkte", "Combo points"),
+    minDetail = 2,
+    defaults = { width = 60, height = 8, placement = { mode = "zone", zone = "below", gap = 2, align = "center" },
+        bounds = { stack = "y", visual = "xy" } },
+    schema = {
+        style = STYLE,
+        size = { type = "number", default = 8, min = 4, max = 24 },
+        spacing = { type = "number", default = 3, min = 0, max = 12 },
+        color = { type = "color" },
+        colorFull = { type = "color" },
+        energy = { type = "boolean", default = false },
+        energyHide = { type = "boolean", default = false },
+        energyPos = { type = "string", default = "below", values = { "below", "above" } },
+    },
+    capabilities = { "secretSafe" },
+    globalEvents = { "PLAYER_TARGET_CHANGED" },
+    messages = { "ZUI_COMBO" },
+    -- hostile plates of a class that has combo points: on any other plate the instance is off and takes no room
+    Acquire = function(P)
+        local cbar = ns.CBar
+        if not P.hostile or not cbar or not style() or not cbar.Applies("combo") then
+            return nil
+        end
+        local el = P.comboEl
+        if not el then
+            el = make(P)
+            P.comboEl = el
+        end
+        el.zMax, el.zFull = P.preview and DEFAULT_MAX or readMax(), false
+        return el
+    end,
+    Measure = function(P, el, inst)
+        return fit(el, inst)
+    end,
+    Apply = function(P, el, inst, rect, env)
+        if el then
+            place(P, el, inst, rect, env)
+            lay(el, inst)
+            el:Show()
+        end
+    end,
+    Park = function(P, _, inst, rect, env)
+        local el = P.comboEl
+        if el and inst then
+            place(P, el, inst, rect, env)
+            lay(el, inst)
+            el:Hide()
+        end
+    end,
+    Bind = function(P, el, inst)
+        el.zInst = inst
+        feedOn(el)
+    end,
+    Unbind = function(_, el)
+        feedOff(el)
+        clear(el)
+    end,
+    Update = update,
+    Release = function(P)
+        local el = P.comboEl
+        if el then
+            feedOff(el)
+            clear(el)
+            el:Hide()
+        end
+    end,
+    -- the designer: three of five points, the energy bar at a part
+    Preview = function(P, el, inst)
+        if not el then
+            return
+        end
+        local o = inst.options
+        lay(el, inst)
+        el.view:Value(3)
+        el:SetAlpha(ALPHA_ON)
+        el:Show()
+        if o.energy then
+            D.barColor(el.energy, D.powerColor("ENERGY"))
+            D.setBar(el.energy, 60, 100)
+            el.energy:SetAlpha(ALPHA_ON)
+            el.energy:Show()
+        end
+    end,
+})

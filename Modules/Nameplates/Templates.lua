@@ -5,7 +5,7 @@ local L, NP = ns.L, ns.NP
 local type, pairs = type, pairs
 local floor = math.floor
 
--- The ready-made designs of the nameplates: thirteen complete, read-only designs a rule, the fallback or the manual override can
+-- The ready-made designs of the nameplates: fourteen complete, read-only designs a rule, the fallback or the manual override can
 -- name (`tpl.<name>`), and a way to copy one into the design book as an own design. They are code, not profile data: nothing selects
 -- one by itself, so a profile that names none shows what it always showed. A template has its own sizes (it reads no flat setting);
 -- the bar is the `health` instance, and everything that covers the bar has the bar's size and hangs on the `health` widget.
@@ -175,7 +175,7 @@ local function right(s, id, kind, w, h, priority, options)
     zoned(s, id, kind, w, h, "right", 2, "center", priority, options, { stack = "y", visual = "xy" })
 end
 
--- The thirteen templates --------------------------------------------------------------------------------------------------------
+-- The fourteen templates --------------------------------------------------------------------------------------------------------
 
 -- id -> function(s). The first four keep the parts and the places of the former ready-made flat designs.
 local BUILD = {}
@@ -310,6 +310,16 @@ BUILD.boss = function(s)
     raidMark(s, 24)
 end
 
+BUILD.combo = function(s)
+    bar(s)
+    nameRow(s, "small", "default")
+    healthText(s, "percent")
+    effect(s, "effectTarget")
+    zoned(s, "comboPoints", "comboPoints", 60, 8, "below", 2, "center", 0, { energy = true, energyHide = true })
+    castBar(s, 10)
+    raidMark(s, 20)
+end
+
 BUILD.nameonly = function(s)
     bar(s)
     nameRow(s, "label", "default", true)
@@ -321,7 +331,7 @@ end
 local ORDER = {
     { "plain", 120, 12 }, { "compact", 100, 8 }, { "numbers", 150, 16 }, { "bare", 120, 12 },
     { "modern", 130, 16 }, { "minimal", 110, 6 }, { "pvp", 120, 12 }, { "tank", 130, 14 }, { "raid", 160, 16 },
-    { "questing", 100, 8 }, { "highcontrast", 140, 14 }, { "boss", 180, 18 }, { "nameonly", 100, 3 },
+    { "questing", 100, 8 }, { "highcontrast", 140, 14 }, { "boss", 180, 18 }, { "nameonly", 100, 3 }, { "combo", 130, 14 },
 }
 
 local TEXTS = {
@@ -341,6 +351,8 @@ local TEXTS = {
     highcontrast = { L("Hoher Kontrast", "High contrast"), L("Weißer Name, kräftige Zielmarkierung, Zahlen im Balken.",
         "White name, strong target mark, numbers in the bar.") },
     boss = { L("Boss", "Boss"), L("Großer Balken mit Absorb, Zauberleiste und Warnungen.", "Large bar with absorb, cast bar and warnings.") },
+    combo = { L("Ziel mit Kombipunkten", "Target with combo points"), L("Kombipunkte und Energie unter dem Balken des Ziels.",
+        "Combo points and energy under the bar of your target.") },
     nameonly = { L("Nur Name", "Name only"), L("Der Name im Vordergrund über einer dünnen Lebenslinie.",
         "The name up front over a thin health line.") },
 }

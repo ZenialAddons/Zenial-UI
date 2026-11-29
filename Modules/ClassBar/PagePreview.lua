@@ -22,15 +22,8 @@ local floor, max = math.floor, math.max
 local build = {}
 
 function build.combo(stage)
-    local frame = CreateFrame("Frame", nil, stage.canvas)
-    local bar = D.bar(frame, {})
-    bar:SetAllPoints(frame)
-    bar:SetMinMaxValues(0, COMBO_MAX)
-    bar:SetValue(COMBO_VALUE)
-    local over = CreateFrame("Frame", nil, frame)
-    over:SetAllPoints(frame)
-    over:SetFrameLevel(bar:GetFrameLevel() + 2)
-    return { frame = frame, bar = bar, over = over, lines = {} }
+    local view = ns.ComboStyle.New(stage.canvas)
+    return { frame = view.frame, view = view, bar = view.bar, lines = view.dividers }
 end
 
 function build.totems(stage)
@@ -72,20 +65,11 @@ end
 local fill = {}
 
 function fill.combo(part, cfg, w, h)
-    part.frame:SetSize(w, h)
-    D.barColor(part.bar, D.powerColor("COMBO_POINTS"))
-    for i = 1, COMBO_MAX - 1 do
-        local line = part.lines[i]
-        if not line then
-            line = D.line(part.over, true)
-            part.lines[i] = line
-        end
-        local x = floor(w * i / COMBO_MAX + 0.5)
-        line:ClearAllPoints()
-        line:SetPoint("TOPLEFT", part.over, "TOPLEFT", x, 0)
-        line:SetPoint("BOTTOMLEFT", part.over, "BOTTOMLEFT", x, 0)
-        line:Show()
-    end
+    local view = part.view
+    view:Style(cfg.style)
+    view:Layout(w, h, CBar.Gap(), COMBO_MAX)
+    view:Value(COMBO_VALUE)
+    view:Color(D.powerColor("COMBO_POINTS"))
 end
 
 function fill.totems(part, cfg, w, h)

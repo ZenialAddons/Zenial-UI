@@ -49,6 +49,8 @@ add(section("combo", {
         label = L("Breite", "Width") },
     { type = "slider", path = "modules.classbar.combo.height", min = 4, max = 40, step = 1, unit = "px",
         label = L("Höhe", "Height") },
+    { type = "select", path = "modules.classbar.combo.style", label = L("Stil", "Style"),
+        values = ns.ComboStyle.Values() },
     { type = "color", more = true, path = "modules.classbar.combo.colorFull", alpha = false,
         label = L("Farbe bei voller Leiste", "Colour when full") },
 }))

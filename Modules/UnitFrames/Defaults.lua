@@ -66,6 +66,7 @@ UF.defaults = {
         status = { combat = true, resting = true, leader = true, assist = true },
         healPrediction = true,
         lowHealth = { enabled = true },
+        power = { fiveSecond = false },
     }),
     target = unit({
         mirror = true, threat = true, healPrediction = true,

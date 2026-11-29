@@ -22,7 +22,7 @@ for _, unit in ipairs(ORDER) do
     KNOWN[unit] = true
 end
 local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "raidtarget", "role", "healprediction",
-    "dotforecast", "lowhealth", "highlight" }
+    "dotforecast", "lowhealth", "highlight", "manaregen" }
 
 local TITLE = {
     player = L("Spieler", "Player"), target = L("Ziel", "Target"), targettarget = L("Ziel des Ziels", "Target of target"),
