@@ -1,12 +1,14 @@
 local ADDON, ns = ...
 
-local E, DB, AB, Layout = ns.E, ns.DB, ns.AB, ns.Layout
+local E, DB, L, AB, Layout = ns.E, ns.DB, ns.L, ns.AB, ns.Layout
 
 -- Micro menu and bag bar as one block (modules.actionbars.menuBlock): the micro menu stands right-aligned above the bag
 -- bar (the place and scale of the bag bar decide the block), the line with money and ammunition above the micro menu, and
 -- the narrower row spreads its buttons to the width of the wider one. Only while both are own bars, both horizontal and
 -- neither is hidden in the layout. Like the smart column it never writes a layout: the micro menu gets an automatic state
--- (Layout.RegisterAuto), switched off everything stands where the layout puts it.
+-- (Layout.RegisterAuto), switched off everything stands where the layout puts it. In the smart column
+-- (smart.members.menuBlock, Layout/Stack.lua) the column places both rows; the block then arranges them the same way, the
+-- narrower row spread to the width the column asks for (Stack.PairTarget).
 local Block = {}
 AB.MenuBlock = Block
 
@@ -14,6 +16,8 @@ local GAP = 4 -- between the rows
 local EPS = 1e-6
 local KEY = "zui_ab_menublock"
 local natural = {} -- key -> the width of the row with its own spacing, reported by its arrangement
+local rowHeight = {} -- key -> the height of the tallest button of the row
+local lineWidth -- the width of the line with money and ammunition (nil without one)
 local state = {}
 
 function Block.On()
@@ -21,11 +25,12 @@ function Block.On()
     return type(db) == "table" and db.menuBlock == true
 end
 
--- True while the block is in force.
-function Block.Active()
-    if not Block.On() then
-        return false
-    end
+local function stack()
+    return ns.Stack
+end
+
+-- True while both rows can form the block: own bars, both horizontal, neither hidden in the layout.
+function Block.Eligible()
     local menu, bags = AB.extras.micromenu, AB.extras.bagbar
     if not (menu and bags and menu.active and bags.active and menu.holder and bags.holder) then
         return false
@@ -33,6 +38,41 @@ function Block.Active()
     local mc, bc = AB.Cfg("micromenu"), AB.Cfg("bagbar")
     return mc ~= nil and bc ~= nil and mc.orientation ~= "vertical" and bc.orientation ~= "vertical"
         and not Layout.IsHidden("micromenu") and not Layout.IsHidden("bagbar")
+end
+
+-- The reason the rows cannot form the block, or nil (for the row of the smart layout page).
+function Block.Reason()
+    if Block.Eligible() then
+        return nil
+    end
+    if Layout.IsHidden("micromenu") or Layout.IsHidden("bagbar") then
+        return L("Mikromenü oder Taschenleiste ist im Layout ausgeblendet.", "The micro menu or the bag bar is hidden in the layout.")
+    end
+    return L("Mikromenü und Taschenleiste müssen eingeschaltet und waagerecht sein.",
+        "The micro menu and the bag bar must be switched on and horizontal.")
+end
+
+-- True while the block is in force: its own switch, or the smart column that placed the pair in its last plan (the last
+-- plan only: this is asked while the rows are arranged, never a new plan).
+function Block.Active()
+    local S = stack()
+    if not (Block.On() or (S and S.PairPlaced())) then
+        return false
+    end
+    return Block.Eligible()
+end
+
+-- What the rows reported: natural width and button height per row, the width of the line (nil until reported).
+function Block.Natural(key)
+    return natural[key]
+end
+
+function Block.RowHeight(key)
+    return rowHeight[key]
+end
+
+function Block.LineWidth()
+    return lineWidth
 end
 
 local function relayoutOf(key)
@@ -55,12 +95,23 @@ function Block.Refresh()
     AB.Defer(KEY, refresh)
 end
 
--- An arrangement reports the width its row has with its own spacing; a new width arranges the other row again.
-function Block.Report(key, width)
+-- An arrangement reports the width its row has with its own spacing, the height of its tallest button and (the bag bar)
+-- the width of its line; a new width arranges the other row again, and the smart column plans again when it holds the pair.
+function Block.Report(key, width, height, line)
+    if type(height) == "number" then
+        rowHeight[key] = height
+    end
+    if key == "bagbar" then
+        lineWidth = line
+    end
     if natural[key] ~= nil and math.abs(natural[key] - width) < EPS then
         return
     end
     natural[key] = width
+    local S = stack()
+    if S and S.PairChosen() then
+        S.Refresh()
+    end
     if Block.Active() then
         local other = key == "micromenu" and "bagbar" or "micromenu"
         E.NextFrame(KEY .. "_" .. other, function()
@@ -78,7 +129,8 @@ function Block.Spread(count, width)
     if count < 2 or not Block.Active() then
         return 0
     end
-    local target = math.max(natural.micromenu or 0, natural.bagbar or 0)
+    local S = stack()
+    local target = math.max(natural.micromenu or 0, natural.bagbar or 0, S and S.PairTarget() or 0)
     if target <= width + EPS then
         return 0
     end

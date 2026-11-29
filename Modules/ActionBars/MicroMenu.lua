@@ -143,16 +143,18 @@ local function place()
     local gap = ns.Pixel.snap(cfg.spacing)
     local holder = el.holder
     local block = AB.MenuBlock
-    local count, natural = 0, 0
+    local count, natural, rowH = 0, 0, 0
     if horizontal then
         for i = 1, #taken do
             if taken[i]:IsShown() then
                 count = count + 1
-                natural = natural + measure(taken[i]) + (count > 1 and gap or 0)
+                local w, h = measure(taken[i])
+                natural = natural + w + (count > 1 and gap or 0)
+                rowH = max(rowH, h)
             end
         end
         if block and count > 0 then
-            block.Report("micromenu", natural)
+            block.Report("micromenu", natural, rowH)
         end
     end
     local extra = (horizontal and block) and block.Spread(count, natural) or 0

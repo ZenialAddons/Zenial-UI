@@ -75,6 +75,21 @@ Schema.Add("smartlayout", {
             return string.format(L("Das Modul „%s“ ist aus.", "The module \"%s\" is off."),
                 module and module.title or "actionbars")
         end },
+    -- micro menu and bag bar as one pair at the end of the column; locked while the action bar module does not run, the
+    -- reason when the two rows cannot form the block
+    { type = "toggle", path = "smart.members.menuBlock", label = L("Mikromenü und Taschenleiste", "Micro menu and bag bar"),
+        disabled = function()
+            return not ns.Modules.IsActive("actionbars")
+        end,
+        desc = function()
+            if not ns.Modules.IsActive("actionbars") then
+                local module = ns.Modules.Get("actionbars")
+                return string.format(L("Das Modul „%s“ ist aus.", "The module \"%s\" is off."),
+                    module and module.title or "actionbars")
+            end
+            local block = ns.AB and ns.AB.MenuBlock
+            return block and block.Reason() or nil
+        end },
     { type = "slider", path = "smart.opacity", min = 0, max = 100, step = 5,
         label = L("Deckkraft", "Opacity") },
     { type = "action", button = L("Öffnen", "Open"), label = L("Layout bearbeiten", "Edit layout"),

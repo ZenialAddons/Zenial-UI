@@ -12,7 +12,11 @@ local Layout, Avoid = ns.Layout, ns.Avoid
 -- and takes buffs and debuffs with it when they meet it. With smart.members.bars the right-hand bars 4 and 5 are a lane of
 -- the column: the minimap spans tracker, gap and bars in the corner, the other members stand in the left lane and the
 -- bars right of them, flush with the edge, their top flush with the lane (phase 8). When that does not fit, the bars are
--- obstacles as before.
+-- obstacles as before. With smart.members.menuBlock the micro menu and the bag bar (AB.MenuBlock) close the column as one
+-- pair: the line with money and ammunition, the micro menu and the bag bar under the last member (task 5 of
+-- COOLDOWNS-LAYOUT-SKINS-PLAN.md). The pair is one member of the plan (PAIR) that becomes two states at the end; with
+-- matchWidth both rows are scaled together to the column's width, never below MIN_BUTTON root units per button. When the
+-- whole column does not find room with the pair, it is planned again without it and the two bars are obstacles as before.
 local Stack = {}
 ns.Stack = Stack
 
@@ -26,7 +30,7 @@ DB.RegisterDefaults("smart", {
     opacity = 100, -- opacity of the panels in percent
     avoidBars = true, -- keep clear of the action bars
     meterBottom = false, -- the damage meter at the bottom end of the column (E11)
-    members = { minimap = true, tracker = true, damagemeter = true, bars = false },
+    members = { minimap = true, tracker = true, damagemeter = true, bars = false, menuBlock = false },
 })
 -- `*` is exactly one segment, so the members need a pattern of their own
 DB.Adjust.Deny("smart.*")
@@ -53,7 +57,13 @@ local IS_COMPANION = { buffs = true, debuffs = true }
 Stack.BARS = { "actionbar4", "actionbar5" }
 local BARS = Stack.BARS
 local IS_BAR = { actionbar4 = true, actionbar5 = true }
-local APPLY = { "minimap", "tracker", "damagemeter", "buffs", "debuffs", "actionbar4", "actionbar5" }
+local APPLY = { "minimap", "tracker", "damagemeter", "buffs", "debuffs", "actionbar4", "actionbar5", "micromenu", "bagbar" }
+-- the pair of the menu block: one member of the plan, two items on the screen (the micro menu above the bag bar)
+local PAIR = "menublock"
+local IS_PAIR = { micromenu = true, bagbar = true }
+local PAIR_GAP = 4 -- between the rows, in root units (as AB.MenuBlock)
+local MIN_BUTTON = 24 -- the lowest a button of the pair is made, in root units
+local KEY_PAIR = "zui_stack_pair"
 local MIN_TRACKER = 120 -- the lowest the tracker is made, in units of its holder
 local SHIFT_SHARE = 0.5 -- the column steps aside by at most this share of its width, else there is no room
 local EPS = 1e-6
@@ -61,10 +71,16 @@ local EPS = 1e-6
 local BLIZZARD_BARS = { "MultiBarRight", "MultiBarLeft" }
 local KEY_BLIZZARD = "stack.blizzard"
 
-local plan = { states = {}, shift = 0, fallback = "none", lane = false }
+local plan = { states = {}, shift = 0, fallback = "none", lane = false, pair = false, pairTarget = nil }
 local pool = {} -- id -> state table, reused
 local list, peers = {}, {}
 local computing = false -- Layout.Rect asks for the state of an item while the plan is being made
+
+-- The menu block of the action bars (micro menu and bag bar), nil while the module is not loaded.
+local function block()
+    local AB = ns.AB
+    return type(AB) == "table" and AB.MenuBlock or nil
+end
 
 function Stack.Cfg()
     return DB.profile and DB.profile.smart
@@ -131,12 +147,15 @@ local function wipe(t)
     end
 end
 
-local function collect()
+local function collect(withPair)
     wipe(list)
     for i = 1, #ORDER do
         if Stack.IsMember(ORDER[i]) then
             list[#list + 1] = ORDER[i]
         end
+    end
+    if withPair then
+        list[#list + 1] = PAIR
     end
     return list
 end
@@ -166,6 +185,61 @@ local function fill(id, env, target)
         high = state.h
     end
     return state, high * state.scale
+end
+
+-- The pair: one state for the plan (anchor and offsets only) and what it occupies. The rows report their natural width and
+-- the height of their buttons (AB.MenuBlock); the holders give the height they have now (the line above the micro menu
+-- comes with the block). With matchWidth the scale makes the wider row as wide as the column (never above 1, never below
+-- MIN_BUTTON per button) and the narrower row spreads to that width; without it the pair keeps the scale of the bag bar.
+local pairState = {}
+local pairMicro, pairBags = {}, {}
+
+local function fillPair(env)
+    local b = block()
+    local micro, bags
+    micro = fill("micromenu", env)
+    for k, v in pairs(micro) do
+        pairMicro[k] = v
+    end
+    bags = fill("bagbar", env)
+    for k, v in pairs(bags) do
+        pairBags[k] = v
+    end
+    local natural = math.max(b.Natural("micromenu") or pairMicro.w, b.Natural("bagbar") or pairBags.w, b.LineWidth() or 0)
+    local rowH = math.min(b.RowHeight("micromenu") or pairMicro.h, b.RowHeight("bagbar") or pairBags.h)
+    local scale, target = pairBags.scale, nil
+    if Stack.MatchWidth() and natural > 0 then
+        local lowest = rowH > 0 and math.min(1, math.max(0.5, MIN_BUTTON / rowH)) or 0.5
+        scale = math.min(1, math.max(lowest, Stack.Width() / natural))
+        target = math.max(natural, Stack.Width() / scale)
+    end
+    local width = math.max(natural, target or 0, pairMicro.w, pairBags.w)
+    pairState.scale, pairState.target, pairState.micro, pairState.bags = scale, target, pairMicro, pairBags
+    pairState.microH = pairMicro.h * scale
+    local occupied = pairMicro.h * scale + PAIR_GAP + pairBags.h * scale
+    return pairState, occupied, width * scale
+end
+
+-- The two states of the pair from the place the plan gave it: the micro menu at the top right of it, the bag bar a gap
+-- under the micro menu, both with the scale of the pair.
+local function expandPair()
+    local st = plan.states[PAIR]
+    plan.states[PAIR] = nil
+    if not st then
+        plan.pair, plan.pairTarget = false, nil
+        return
+    end
+    local micro, bags = pairState.micro, pairState.bags
+    micro.anchor, micro.point, micro.x, micro.y, micro.scale = st.anchor, st.point, st.x, st.y, pairState.scale
+    bags.anchor, bags.point, bags.x = st.anchor, st.point, st.x
+    bags.y, bags.scale = st.y - pairState.microH - PAIR_GAP, pairState.scale
+    if st.point == "TOPLEFT" then
+        -- a free column on the left: both rows flush with the left edge of the column (the micro menu is the wider row
+        -- after the spread)
+        micro.point, bags.point = "TOPLEFT", "TOPLEFT"
+    end
+    plan.states.micromenu, plan.states.bagbar = micro, bags
+    plan.pair, plan.pairTarget = true, pairState.target
 end
 
 -- Obstacles ---------------------------------------------------------------------------------------------------------------
@@ -212,7 +286,32 @@ function Stack.MemberKey(id)
     if IS_BAR[id] then
         return "bars"
     end
+    if IS_PAIR[id] then
+        return "menuBlock"
+    end
     return IN_ORDER[id] and id or nil
+end
+
+-- True while the pair is chosen for the column: on, smart.members.menuBlock, and both bars can form the block (own bars,
+-- horizontal, not hidden in the layout). Whether it finds room is the plan's matter (Stack.PairPlaced).
+function Stack.PairChosen()
+    local cfg = Stack.Cfg()
+    local b = block()
+    return Stack.Enabled() and type(cfg.members) == "table" and cfg.members.menuBlock == true and b ~= nil
+        and b.Eligible() and Layout.Item("micromenu") ~= nil and Layout.Item("bagbar") ~= nil
+end
+
+-- True while the last plan placed the pair, and the width in units of the holders the rows spread to (nil without
+-- matchWidth). Reads the last plan only: the menu block asks it while it arranges its rows.
+function Stack.PairPlaced()
+    return plan.pair == true
+end
+
+function Stack.PairTarget()
+    if plan.pair then
+        return plan.pairTarget
+    end
+    return nil
 end
 
 -- True while the bars are chosen for the column: on, position "right", smart.members.bars.
@@ -295,6 +394,7 @@ end
 -- the bars of the lane (phase 8): count, width with the gaps between them, the height of the tallest, the members above
 -- the lane (the minimap); per bar its id, state and width
 local lane = { n = 0, w = 0, h = 0, head = 0 }
+local pairOn = false -- the pair is part of the plan being made: its two bars are no obstacles then
 local laneIds, laneSts, laneEws, inLane = {}, {}, {}, {}
 
 -- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
@@ -307,7 +407,8 @@ local function collectObstacles(env, ov)
         for i = 1, #items do
             local item = items[i]
             local spec = item.spec
-            if spec and spec.group == "actionbars" and not (lane.n > 0 and inLane[item.id]) then
+            if spec and spec.group == "actionbars" and not (lane.n > 0 and inLane[item.id])
+                and not (pairOn and IS_PAIR[item.id]) then
                 local c = barCfg(item.id)
                 if c and c.enabled == true and c.visibility ~= "hidden" and not Layout.IsHidden(item.id) then
                     local l, b, ew, eh = Layout.Rect(item.id, env, ov, true)
@@ -540,10 +641,13 @@ local function placeBeside(ids, env, n, t, dx, trackerDrop, gap)
     return true
 end
 
--- With smart.meterBottom: the damage meter (the last of n) stands on the highest obstacle of the column area at the
--- bottom of the screen (else on the edge of it), the tracker (index t) reaches from the minimap down to a gap above the
--- meter. False when that does not fit (the tracker would be lower than its minimum).
-local function placeBottom(ids, env, n, t, gap)
+-- With smart.meterBottom: the damage meter (with the pair: the meter and the pair under it, the last `tail` of n) stands
+-- on the highest obstacle of the column area at the bottom of the screen (else on the edge of it), the tracker (index t)
+-- reaches from the minimap down to a gap above the meter. False when that does not fit (the tracker would be lower than
+-- its minimum).
+local function placeBottom(ids, env, n, t, gap, tail)
+    tail = tail or 1
+    local first = n - tail + 1 -- the damage meter
     local W, H = env.W, env.H
     local width = columnSize(n, nil, nil, gap)
     local maxShift = math.min(W - width, width * SHIFT_SHARE)
@@ -595,9 +699,13 @@ local function placeBottom(ids, env, n, t, gap)
             end
         end
     end
-    local meterTop = bottom + occ[n]
+    local tailH = 0
+    for i = first, n do
+        tailH = tailH + occ[i] + (i > first and gap or 0)
+    end
+    local meterTop = bottom + tailH
     local above = 0 -- what stands above the tracker, or above the meter without a tracker
-    for i = 1, (t or n) - 1 do
+    for i = 1, (t or first) - 1 do
         above = above + occ[i] + gap
     end
     local fill = H - above - meterTop - gap
@@ -610,7 +718,7 @@ local function placeBottom(ids, env, n, t, gap)
     end
     local drop = 0
     box.l, box.r, box.t, box.b = W - dx - width, W - dx, H, bottom
-    for i = 1, n - 1 do
+    for i = 1, first - 1 do
         local state = sts[i]
         state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - insetOf(i, gap), -drop
         if i == t then
@@ -621,9 +729,13 @@ local function placeBottom(ids, env, n, t, gap)
         end
         plan.states[ids[i]] = state
     end
-    local state = sts[n]
-    state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - insetOf(n, gap), meterTop - H
-    plan.states[ids[n]] = state
+    local top = meterTop
+    for i = first, n do
+        local state = sts[i]
+        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -dx - insetOf(i, gap), top - H
+        plan.states[ids[i]] = state
+        top = top - occ[i] - gap
+    end
     if lane.n > 0 then
         placeBars(env, dx, laneDrop(gap), gap)
     end
@@ -696,20 +808,27 @@ local function arrange(ids, env, ov, gap)
     local t
     for i = 1, n do
         local target = (withLane and i <= lane.head) and (Stack.Width() + gap + lane.w) or nil
-        local state, occupied = fill(ids[i], env, target)
-        sts[i], occ[i], ews[i] = state, occupied, state.w * state.scale
+        if ids[i] == PAIR then
+            local state, occupied, width = fillPair(env)
+            sts[i], occ[i], ews[i] = state, occupied, width
+        else
+            local state, occupied = fill(ids[i], env, target)
+            sts[i], occ[i], ews[i] = state, occupied, state.w * state.scale
+        end
         if ids[i] == "tracker" then
             t = i
-            local _, lowest = Layout.ClampSize(Layout.Item("tracker"), state.w, 0)
-            minOcc[i] = math.max(MIN_TRACKER, lowest or 0) * state.scale
+            local _, lowest = Layout.ClampSize(Layout.Item("tracker"), sts[i].w, 0)
+            minOcc[i] = math.max(MIN_TRACKER, lowest or 0) * sts[i].scale
         end
     end
     collectObstacles(env, ov)
     if t then
         growTracker(env, sts[t], n, t, gap)
     end
-    local meter = n > 1 and ids[n] == "damagemeter"
-    if meter and Stack.Cfg().meterBottom == true and placeBottom(ids, env, n, t, gap) then
+    local withPair = ids[n] == PAIR
+    local tail = withPair and 2 or 1 -- the damage meter and, with the pair, the pair under it
+    local meter = n > tail and ids[n - tail + 1] == "damagemeter"
+    if meter and Stack.Cfg().meterBottom == true and placeBottom(ids, env, n, t, gap, tail) then
         placeCompanions(env, ov, gap)
         return true
     end
@@ -726,7 +845,7 @@ local function arrange(ids, env, ov, gap)
         placeCompanions(env, ov, gap)
         return true
     end
-    if withLane then
+    if withLane or withPair then
         return false
     end
     -- no room for the whole column: the damage meter goes beside the tracker, or stays where the layout puts it
@@ -756,10 +875,7 @@ local function arrange(ids, env, ov, gap)
     return true
 end
 
-local function buildRight(ids, env, ov, gap)
-    if #ids == 0 then
-        return
-    end
+local function buildLanes(ids, env, ov, gap)
     setLane(env, gap)
     if lane.n > 0 then
         if arrange(ids, env, ov, gap) then
@@ -772,19 +888,43 @@ local function buildRight(ids, env, ov, gap)
         wipe(plan.states)
         plan.shift, plan.fallback = 0, "none"
     end
-    arrange(ids, env, ov, gap)
+    return arrange(ids, env, ov, gap)
+end
+
+-- With the pair the whole column has to find room (also with a lower tracker); else it is planned again without it.
+local function buildRight(env, ov, gap)
+    if Stack.PairChosen() then
+        pairOn = true
+        local ids = collect(true)
+        local ok = buildLanes(ids, env, ov, gap)
+        pairOn = false
+        if ok then
+            expandPair()
+            return
+        end
+        wipe(plan.states)
+        plan.shift, plan.fallback, plan.lane = 0, "none", false
+        lane.n = 0
+        wipe(inLane)
+    end
+    local ids = collect(false)
+    if #ids > 0 then
+        buildLanes(ids, env, ov, gap)
+    end
 end
 
 local function build(env, ov)
     wipe(plan.states)
-    plan.shift, plan.fallback, plan.lane = 0, "none", false
+    plan.shift, plan.fallback, plan.lane, plan.pair, plan.pairTarget = 0, "none", false, false, nil
     lane.n = 0
+    pairOn = false
     wipe(inLane)
     if not Stack.Enabled() then
         return
     end
-    local ids, gap = collect(), Stack.Gap()
+    local gap = Stack.Gap()
     if Stack.Cfg().side == "free" then
+        local ids = collect(false)
         local first = ids[1]
         if not first then
             return
@@ -802,9 +942,41 @@ local function build(env, ov)
             top = top - gap - occupied
             plan.states[ids[i]] = state
         end
+        -- the pair under the last of them, only when both rows are on the screen
+        if Stack.PairChosen() then
+            local state, occupied = fillPair(env)
+            if top - gap - occupied >= -EPS then
+                state.anchor = "screen"
+                state.point = right and "TOPRIGHT" or "TOPLEFT"
+                state.x = right and (l + ew - env.W) or l
+                state.y = top - gap - env.H
+                plan.states[PAIR] = state
+                expandPair()
+            end
+        end
         return
     end
-    buildRight(ids, env, ov, gap)
+    buildRight(env, ov, gap)
+end
+
+-- The rows of the pair are arranged again when the pair comes, goes or gets another width (the line above the micro
+-- menu, the spread): one pass in the next frame, out of combat (AB.MenuBlock.Refresh).
+local lastPair, lastTarget = false, nil
+
+local function pairChanged()
+    local target = plan.pairTarget
+    local same = lastPair == plan.pair and ((lastTarget == nil and target == nil)
+        or (lastTarget ~= nil and target ~= nil and math.abs(lastTarget - target) < 0.01))
+    if same then
+        return
+    end
+    lastPair, lastTarget = plan.pair, target
+    E.NextFrame(KEY_PAIR, function()
+        local b = block()
+        if b and b.Refresh then
+            b.Refresh()
+        end
+    end)
 end
 
 -- { states = { [id] = { point, anchor, x, y, w, h, scale } }, shift, fallback }; the table is reused. A member
@@ -818,13 +990,16 @@ function Stack.Plan(env, ov)
     if not ok then
         error(err, 0)
     end
+    if not ov then
+        pairChanged()
+    end
     return plan
 end
 
 -- The state the column gives item `id`, or nil: not a member, switched off, the first member of a free column, or a
 -- plan being made right now.
 function Stack.StateOf(id, env, ov)
-    if computing or not (IN_ORDER[id] or IS_COMPANION[id] or IS_BAR[id]) or not Stack.Enabled() then
+    if computing or not (IN_ORDER[id] or IS_COMPANION[id] or IS_BAR[id] or IS_PAIR[id]) or not Stack.Enabled() then
         return nil
     end
     return Stack.Plan(env, ov).states[id]
@@ -848,8 +1023,8 @@ end
 -- gone): the others close up. Empty for an id the column never takes.
 function Stack.Peers(id)
     wipe(peers)
-    if (IN_ORDER[id] or IS_BAR[id]) and Stack.Enabled() then
-        local ids = collect()
+    if (IN_ORDER[id] or IS_BAR[id] or IS_PAIR[id]) and Stack.Enabled() then
+        local ids = collect(false)
         for i = 1, #ids do
             if ids[i] ~= id then
                 peers[#peers + 1] = ids[i]
@@ -860,6 +1035,14 @@ function Stack.Peers(id)
             for i = 1, #BARS do
                 if BARS[i] ~= id and Stack.IsBarMember(BARS[i]) then
                     peers[#peers + 1] = BARS[i]
+                end
+            end
+        end
+        -- the pair closes the column, and a row of the pair that leaves it lets the others close up
+        if Stack.PairChosen() or IS_PAIR[id] then
+            for _, pid in ipairs({ "micromenu", "bagbar" }) do
+                if pid ~= id and Layout.Item(pid) then
+                    peers[#peers + 1] = pid
                 end
             end
         end

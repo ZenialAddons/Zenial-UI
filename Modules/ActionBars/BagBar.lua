@@ -288,17 +288,19 @@ local function place()
     local lineW = (cfg.money and MONEY_W or 0) + (cfg.ammo and AMMO_W or 0)
         + (cfg.money and cfg.ammo and LINE_SPACE or 0)
     local block = AB.MenuBlock
-    local count, natural = 0, 0
+    local count, natural, rowH = 0, 0, 0
     if horizontal then
         for i = 1, #NAMES do
             local button = _G[NAMES[i]]
             if placed(button, NAMES[i], compact) then
                 count = count + 1
-                natural = natural + measure(button) + (count > 1 and gap or 0)
+                local w, h = measure(button)
+                natural = natural + w + (count > 1 and gap or 0)
+                rowH = max(rowH, h)
             end
         end
         if block and count > 0 then
-            block.Report("bagbar", natural)
+            block.Report("bagbar", natural, rowH, hasLine and lineW or nil)
         end
     end
     local inBlock = horizontal and block ~= nil and block.Active()
