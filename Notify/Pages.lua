@@ -152,16 +152,21 @@ end
 local Row = {}
 Row.__index = Row
 
--- Switch state from the stored deviation of the spell; `enabled` false greys the row.
+-- Switch state from the stored deviation of the spell; `enabled` false greys the row. Rows with a status line name a
+-- switched-off spell "Ignored".
 function Row:Paint(enabled)
     local entry = self.entry
     if not entry then
         return
     end
-    self.switch:Configure({ on = not Notify.SpellOff(entry.spellID, self.category), enabled = enabled, onChange = function(value)
+    local ignored = Notify.SpellOff(entry.spellID, self.category)
+    self.switch:Configure({ on = not ignored, enabled = enabled, onChange = function(value)
         Notify.SetSpellOff(entry.spellID, self.category, not value)
         self:Paint(enabled)
     end })
+    if self.status then
+        self.status:SetText(ignored and L("Ignoriert", "Ignored") or "")
+    end
     self.icon:SetAlpha(enabled and 1 or 0.5)
     self.name:SetAlpha(enabled and 1 or 0.5)
 end
@@ -173,7 +178,7 @@ function Row:Set(entry, enabled)
     self:Paint(enabled)
 end
 
-local function newRow(parent, category)
+local function newRow(parent, category, status)
     local r = setmetatable({ category = category }, Row)
     local f = CreateFrame("Frame", nil, parent)
     D.panel(f, { surface = "panel", shadow = false })
@@ -186,24 +191,41 @@ local function newRow(parent, category)
     r.switch.frame:SetPoint("RIGHT", f, "RIGHT", -10, 0)
     r.name = Kit.Text(f, "strong", "label", "text")
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    r.name:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
+    if status then
+        r.status = Kit.Text(f, "body", "small", "muted", "RIGHT")
+        r.status:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
+        r.name:SetPoint("RIGHT", r.status, "LEFT", -6, 0)
+    else
+        r.name:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
+    end
     r.name:SetWordWrap(false)
     return r
 end
 
 -- The list of detected abilities: one row per ability in as many columns as fit, or one sentence while there is none.
+-- def.desc (optional) stands above the rows, def.status gives each row a status line.
 local function newList(page, def)
     local source, emptyText = def.source, def.empty
     local list = { rows = Kit.Pool(function()
-        return newRow(page.scroll.child, def.category)
+        return newRow(page.scroll.child, def.category, def.status)
     end), note = Kit.Note(page.scroll.child), banner = newBanner(page.scroll.child), needs = def.needs }
     list.note.frame:Hide()
     list.banner.frame:Hide()
-    function list:Layout()
-        local flow = page.flow
+    if def.desc then
+        list.desc = Kit.Note(page.scroll.child)
+        list.desc.frame:Hide()
+    end
+    function list:Clear()
         self.rows:Reset()
         self.note.frame:Hide()
         self.banner.frame:Hide()
+        if self.desc then
+            self.desc.frame:Hide()
+        end
+    end
+    function list:Layout()
+        local flow = page.flow
+        self:Clear()
         if self.needs and moduleOff(self.needs) then
             self.banner:Set(self.needs)
             self.banner.frame:Show()
@@ -215,6 +237,10 @@ local function newList(page, def)
             self.note.frame:Show()
             flow:Row(self.note.frame, self.note:Set(emptyText, "muted", flow.inner) + 4)
             return
+        end
+        if self.desc then
+            self.desc.frame:Show()
+            flow:Row(self.desc.frame, self.desc:Set(def.desc, "muted", flow.inner) + 4)
         end
         local enabled = not off()
         local frames = {}
@@ -440,9 +466,7 @@ local function buildChild(def, content)
         p.section.frame:SetShown(not gated)
         if gated then
             if p.list then
-                p.list.rows:Reset()
-                p.list.note.frame:Hide()
-                p.list.banner.frame:Hide()
+                p.list:Clear()
             end
             p.flow:Row(p.gateNote.frame, p.gateNote:Set(def.gateText, "muted", p.flow.inner) + 4)
             return
@@ -451,9 +475,7 @@ local function buildChild(def, content)
         paintTest(p)
         if p.list then
             if p.blocked then
-                p.list.rows:Reset()
-                p.list.note.frame:Hide()
-                p.list.banner.frame:Hide()
+                p.list:Clear()
             else
                 header(p, def.list.title)
                 p.list:Layout()
@@ -514,6 +536,9 @@ local CHILDREN = {
         end },
     { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3, needs = "auras",
         list = { category = "auras", needs = "cooldowns", title = L("Dauer-Stärkungen", "Long-term buffs"), source = detected("Buffs", "Auras"),
+            status = true,
+            desc = L("Ausgeschaltete Stärkungen melden weder Fehlen noch Ablauf. Fehlende Stärkungen erscheinen nur außerhalb des Kampfes.",
+                "Switched-off buffs report neither missing nor expiring. Missing buffs only show outside combat."),
             empty = L("Eine Dauer-Stärkung erscheint hier, sobald du sie einmal außerhalb des Kampfes gewirkt hast.",
                 "A long-term buff appears here once you have cast it outside combat.") },
         advanced = function(page)
