@@ -96,8 +96,8 @@ Schema.Add("skins", {
         label = L("Schadensmesser gestalten", "Restyle the damage meter"),
         desc = function()
             if meterInColumn() and ns.Stack.WidthOf("damagemeter") then
-                return L("Zahlen, Farben und Höhe bleiben bei Blizzard, die Breite bestimmt Smart Layout.",
-                    "Numbers, colours and height stay with Blizzard, Smart Layout sets the width.")
+                return L("Zahlen, Farben und Höhe bleiben bei Blizzard, die Breite bestimmt Smart Layout. Nur den Hauptwert zeigt die knappste Zahlenanzeige im Bearbeitungsmodus von Blizzard.",
+                    "Numbers, colours and height stay with Blizzard, Smart Layout sets the width. Only the main value shows with the shortest number display in Blizzard's Edit Mode.")
             end
             return L("Zahlen, Farben und Größe bleiben bei Blizzard.", "Numbers, colours and size stay with Blizzard.")
         end },

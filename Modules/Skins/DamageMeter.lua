@@ -20,11 +20,19 @@ local type, pairs, ipairs, tostring = type, pairs, ipairs, tostring
 -- post-hook on the window sees every entry after Blizzard filled it; the entries of the source window are filled by an
 -- initializer that never goes through the window, so the ScrollBox event OnInitializedFrame covers them. New windows
 -- come through a post-hook of DamageMeterMixin:SetupSessionWindow.
+--
+-- Compact rows: while window 1 is in the smart column and at most COMPACT_WIDTH root units wide, its main list (with the
+-- LocalPlayerEntry) takes smaller fonts and the gap between name and value shrinks from Blizzard's -25 to -4 (only the
+-- RIGHT point of the name, the native point is kept to put back). A post-hook of the entry's UpdateStyle covers the style
+-- changes and recycled entries. The source window and the windows 2 and 3 keep the normal look. Texts and values are never
+-- read: only the width of the window and the anchor points.
 local AREA = "damagemeter"
 local ADDON_NAME = "Blizzard_DamageMeter"
 local WINDOWS = 3                                -- MAX_DAMAGE_METER_SESSION_WINDOWS
 local BAR_ATLAS = "UI-HUD-CoolDownManager-Bar"   -- DamageMeterEntry.xml: the bar texture the client gives every entry
 local ENTRY_FLAGS = "OUTLINE"                    -- the text sits on a coloured bar
+local COMPACT_WIDTH = 260                        -- root units: up to this width window 1 in the column gets compact rows
+local COMPACT_GAP = -4                           -- between name and value in compact rows (Blizzard: -25)
 
 local state = {
     hooked = setmetatable({}, { __mode = "k" }),
@@ -48,6 +56,38 @@ local function option(key)
 end
 
 -- Entries ---------------------------------------------------------------------------------------------------------------
+
+local function plainNumber(v)
+    return type(v) == "number" and not C.secret(v)
+end
+
+-- The width of window 1 in root units: the column's width while the column sets it, else the window's own width with
+-- its effective scale. nil while it cannot be told.
+local function rootWidth(window)
+    local Stack = ns.Stack
+    local column = Stack and Stack.WidthOf("damagemeter")
+    if plainNumber(column) then
+        return column
+    end
+    local root = ns.Root
+    if type(window.GetWidth) ~= "function" or type(window.GetEffectiveScale) ~= "function" or type(root) ~= "table" then
+        return nil
+    end
+    local width, own, base = window:GetWidth(), window:GetEffectiveScale(), root:GetEffectiveScale()
+    if not (plainNumber(width) and plainNumber(own) and plainNumber(base)) or width <= 0 or own <= 0 or base <= 0 then
+        return nil
+    end
+    return width * own / base
+end
+
+-- True while window 1 shows compact rows.
+local function compactWindow(window)
+    if window == nil or window ~= _G.DamageMeterSessionWindow1 or not SK.MeterInColumn() then
+        return false
+    end
+    local width = rootWidth(window)
+    return width ~= nil and width <= COMPACT_WIDTH + 0.5
+end
 
 local function barAsset()
     return D.tex[ns.Theme.barTexture] or D.tex.BarSoft
@@ -81,16 +121,67 @@ local function readableSize(text)
     return D.type.body
 end
 
-local function entryFonts(bar)
+local function entryFonts(bar, compact)
     if type(bar.Name) == "table" then
-        Kit.SetFont(bar.Name, "body", readableSize(bar.Name), ENTRY_FLAGS)
+        Kit.SetFont(bar.Name, "body", compact and D.type.small or readableSize(bar.Name), ENTRY_FLAGS)
     end
     if type(bar.Value) == "table" then
-        Kit.SetFont(bar.Value, "number", readableSize(bar.Value), ENTRY_FLAGS)
+        Kit.SetFont(bar.Value, "number", compact and D.type.tiny or readableSize(bar.Value), ENTRY_FLAGS)
     end
 end
 
-local function styleEntry(entry)
+-- The RIGHT point of the name as Blizzard set it (SetupDefaultStyle / SetupThinStyle: RIGHT to Value LEFT).
+local function nativeRight(name)
+    if type(name.GetNumPoints) ~= "function" or type(name.GetPoint) ~= "function" then
+        return nil
+    end
+    for i = 1, name:GetNumPoints() do
+        local point, relativeTo, relativePoint, x, y = name:GetPoint(i)
+        if point == "RIGHT" then
+            return { relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y }
+        end
+    end
+    return nil
+end
+
+-- The gap between name and value: shrunk in compact rows, Blizzard's point back otherwise.
+local function entryGap(bar, rec, compact)
+    local name = bar.Name
+    if type(name) ~= "table" or type(name.SetPoint) ~= "function" then
+        return
+    end
+    if compact then
+        if not rec.shifted then
+            rec.native = nativeRight(name)
+        end
+        local native = rec.native
+        if native and native.relativeTo == bar.Value and plainNumber(native.y) then
+            name:SetPoint("RIGHT", native.relativeTo, native.relativePoint, COMPACT_GAP, native.y)
+            rec.shifted = true
+        end
+    elseif rec.shifted then
+        local native = rec.native
+        if native then
+            name:SetPoint("RIGHT", native.relativeTo, native.relativePoint, native.x, native.y)
+        end
+        rec.shifted = false
+    end
+end
+
+local styleEntry
+
+-- Post-hook of the entry's UpdateStyle: Blizzard anchored the texts again, so its points are the native ones now.
+local function onEntryStyle(entry)
+    local rec = state.entries[entry]
+    if rec then
+        rec.shifted = false
+        styleEntry(entry)
+    end
+end
+
+-- window: the session window whose main list (or LocalPlayerEntry) holds the entry, false for a source window entry,
+-- nil to keep what the entry was seen as before.
+function styleEntry(entry, window)
     if type(entry) ~= "table" or type(entry.StatusBar) ~= "table" then
         return
     end
@@ -99,6 +190,12 @@ local function styleEntry(entry)
     if not rec then
         rec = {}
         state.entries[entry] = rec
+        if type(entry.UpdateStyle) == "function" then
+            SK.Hook(AREA, entry, "UpdateStyle", onEntryStyle)
+        end
+    end
+    if window ~= nil then
+        rec.window = window or nil
     end
     if option("damagemeterBars") then
         local asset = barAsset()
@@ -110,7 +207,15 @@ local function styleEntry(entry)
         setBarTexture(bar, BAR_ATLAS)
         rec.asset = nil
     end
-    entryFonts(bar)
+    local compact = compactWindow(rec.window)
+    if rec.compact and not compact then
+        -- the sizes before the compact rows, then the normal look
+        Kit.RestoreFont(bar.Name)
+        Kit.RestoreFont(bar.Value)
+    end
+    rec.compact = compact
+    entryFonts(bar, compact)
+    entryGap(bar, rec, compact)
 end
 
 local function restoreEntry(entry, rec)
@@ -122,6 +227,8 @@ local function restoreEntry(entry, rec)
         setBarTexture(bar, BAR_ATLAS)
         rec.asset = nil
     end
+    entryGap(bar, rec, false)
+    rec.compact = nil
     Kit.RestoreFont(bar.Name)
     Kit.RestoreFont(bar.Value)
 end
@@ -132,23 +239,25 @@ local function container(window)
     return type(window.MinimizeContainer) == "table" and window.MinimizeContainer or nil
 end
 
+-- fn(entry, window) for the main list and the LocalPlayerEntry, fn(entry, false) for the source window.
 local function eachEntry(window, fn)
     local box = container(window)
     if not box then
         return
     end
-    local function each(frame)
-        fn(frame)
-    end
     if type(box.ScrollBox) == "table" and type(box.ScrollBox.ForEachFrame) == "function" then
-        box.ScrollBox:ForEachFrame(each)
+        box.ScrollBox:ForEachFrame(function(frame)
+            fn(frame, window)
+        end)
     end
     if type(box.LocalPlayerEntry) == "table" then
-        fn(box.LocalPlayerEntry)
+        fn(box.LocalPlayerEntry, window)
     end
     local source = box.SourceWindow
     if type(source) == "table" and type(source.ScrollBox) == "table" and type(source.ScrollBox.ForEachFrame) == "function" then
-        source.ScrollBox:ForEachFrame(each)
+        source.ScrollBox:ForEachFrame(function(frame)
+            fn(frame, false)
+        end)
     end
 end
 
@@ -186,7 +295,8 @@ local function syncAlpha(window, rec, columnAlpha)
     end
 end
 
-local function headerTexts(window, restore)
+-- compact: the smaller header of window 1 in compact rows (room for the three controls of the header).
+local function headerTexts(window, restore, compact)
     local texts = { { window.SessionTimer, "strong" } }
     if type(window.SessionDropdown) == "table" then
         texts[#texts + 1] = { window.SessionDropdown.SessionName, "strong" }
@@ -198,14 +308,20 @@ local function headerTexts(window, restore)
     if box then
         texts[#texts + 1] = { box.NotActive, "body" }
     end
+    local rec = state.windows[window]
+    local wasCompact = rec and rec.compactHeader
     for _, item in ipairs(texts) do
         if type(item[1]) == "table" then
-            if restore then
+            if restore or (wasCompact and not compact) then
                 Kit.RestoreFont(item[1])
-            else
-                Kit.SetFont(item[1], item[2])
+            end
+            if not restore then
+                Kit.SetFont(item[1], item[2], compact and D.type.small or nil)
             end
         end
+    end
+    if rec then
+        rec.compactHeader = not restore and compact or nil
     end
 end
 
@@ -234,13 +350,13 @@ local function unpanel(window, rec)
     end
 end
 
-local function onInitEntry(_, frame)
-    styleEntry(frame)
+local function onInitEntry(window, frame)
+    styleEntry(frame, window)
 end
 
 local function onSourceEntry(_, frame)
     if SK.Active(AREA) then
-        SK.Run(AREA, styleEntry, frame)
+        SK.Run(AREA, styleEntry, frame, false)
     end
 end
 
@@ -340,7 +456,7 @@ local function styleWindow(window)
     else
         unpanel(window, rec)
     end
-    headerTexts(window, false)
+    headerTexts(window, false, compactWindow(window))
     eachEntry(window, styleEntry)
 end
 
@@ -505,6 +621,8 @@ SK.meterSystem = ns.Systems.New({
         if not owned then
             giveWidthBack(frame)
         end
+        -- the width may have changed (Edit Mode, the column): the compact rows follow in the bundled pass
+        SK.MeterPanel()
     end,
     extent = function(frame)
         return nil, nil, present(frame)
