@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, E, CD = ns.C, ns.D, ns.E, ns.CD
+local C, D, E, Perf, CD = ns.C, ns.D, ns.E, ns.Perf, ns.CD
 
 local type, pairs, pcall = type, pairs, pcall
 
@@ -24,13 +24,22 @@ local type, pairs, pcall = type, pairs, pcall
 --                Button:SetShown fail ("Cannot be called with secrets due to existing script handlers"), which broke
 --                the whole container. So no script is ever set or hooked on these buttons, and a tracked boost shows
 --                without a sound: nothing in Lua learns that it appeared.
+--   Stack rule   with procs.maxStackGlow on, an aura of STACK_RULES that is a candidate moves into a group of its own
+--                (one place, taken from the row's maximum). Its button carries a StatusBar the client shows from the
+--                rule's threshold on (SetApplicationBar, minApplications = threshold); the accent ring and the glow hang
+--                under that bar, so the client decides when they show and Lua never reads the stack count. When the bar
+--                cannot be bound the aura goes back to the shared group.
 
 local T = { buttons = setmetatable({}, { __mode = "k" }),
-    on = false, sig = "", dirty = false }
+    on = false, sig = "", dirty = false, stackOn = false, stackSig = "" }
 CD.Tracked = T
 
-local GROUP = "tracked"
-local KEY, KEY_STYLE = "cooldowns.tracked", "cooldowns.tracked.style"
+local GROUP, STACK_GROUP = "tracked", "trackedStack"
+local KEY, KEY_STYLE, KEY_STACK = "cooldowns.tracked", "cooldowns.tracked.style", "cooldowns.tracked.stack"
+local SETTING_STACK = "modules.cooldowns.procs.maxStackGlow"
+-- Auras that get the ring from a number of stacks on. Maelstrom Weapon: 408505 is the buff of the rune 408498 (20 % per
+-- stack, up to five: SpellEffect of 408498, index 2) in the game data of 1.60.1.70938; to be confirmed in the client.
+local STACK_RULES = { { ids = { 408505 }, threshold = 5 } }
 local KEY_APPLY, KEY_SYNC = "zui_tracked_apply", "zui_tracked_sync"
 local SCAN_DELAY = 0.5
 local EVENTS = { "ZUI_WATCH_CHANGED", "ZUI_SETTING_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
@@ -74,7 +83,29 @@ end
 
 -- Candidates -------------------------------------------------------------------------------------------------------------
 
--- { [spellID] = true } of every id the container may show, and a signature of that set ("" when it is empty).
+local function stackRule(set)
+    local cfg = CD.Procs()
+    if T.stackFailed or not (cfg and cfg.maxStackGlow == true) then
+        return nil
+    end
+    for i = 1, #STACK_RULES do
+        local rule, own, hit = STACK_RULES[i], {}, false
+        for j = 1, #rule.ids do
+            if set[rule.ids[j]] then
+                own[rule.ids[j]] = true
+                hit = true
+            end
+        end
+        if hit then
+            return rule, own
+        end
+    end
+    return nil
+end
+
+-- What the container may show: set (the shared group's { [spellID] = true }) with its signature general; stack (the
+-- stack group's { [spellID] = true }, nil while no rule applies) with stackSig and rule; sig, one signature of both
+-- ("" when nothing may be shown).
 local function candidates()
     local set, ids = {}, {}
     local W = CD.Watch
@@ -92,7 +123,22 @@ local function candidates()
         end
     end
     table.sort(ids)
-    return set, table.concat(ids, ",")
+    local rule, own = stackRule(set)
+    local general, stacked = {}, {}
+    for i = 1, #ids do
+        local list = own and own[ids[i]] and stacked or general
+        list[#list + 1] = ids[i]
+    end
+    local plan = { set = set, general = table.concat(general, ","), stackSig = "" }
+    if own then
+        for id in pairs(own) do
+            set[id] = nil
+        end
+        plan.stack, plan.rule = own, rule
+        plan.stackSig = rule.threshold .. ":" .. table.concat(stacked, ",")
+    end
+    plan.sig = plan.stackSig == "" and plan.general or (plan.general .. "|" .. plan.stackSig)
+    return plan
 end
 
 -- Buttons ----------------------------------------------------------------------------------------------------------------
@@ -143,8 +189,51 @@ local function ensureParts(parts)
             parts.lines[LINES[i]] = btn:CreateTexture(nil, "BORDER")
         end
     end
+    if parts.threshold then
+        if not parts.gate then
+            local gate = CreateFrame("StatusBar", nil, btn)
+            gate:SetAllPoints(btn)
+            gate:EnableMouse(false)
+            gate:Hide()
+            parts.gate, parts.ring = gate, {}
+        end
+        for i = 1, #LINES do
+            if not parts.ring[LINES[i]] then
+                parts.ring[LINES[i]] = parts.gate:CreateTexture(nil, "OVERLAY")
+            end
+        end
+    end
     parts.complete = true
     return true
+end
+
+-- The ring of the stack rule: just outside the button's frame, under the gate, so it shows with the gate. The glow is a
+-- decoration of the performance profile, made once the profile has glow.
+local function layoutRing(parts, size, r, g, b)
+    local t, ring, btn = ns.Pixel.px(3), parts.ring, parts.btn
+    ring.top:ClearAllPoints()
+    ring.top:SetPoint("TOPLEFT", btn, "TOPLEFT", -t, t)
+    ring.top:SetSize(size + 2 * t, t)
+    ring.bottom:ClearAllPoints()
+    ring.bottom:SetPoint("TOPLEFT", btn, "TOPLEFT", -t, -size)
+    ring.bottom:SetSize(size + 2 * t, t)
+    ring.left:ClearAllPoints()
+    ring.left:SetPoint("TOPLEFT", btn, "TOPLEFT", -t, 0)
+    ring.left:SetSize(t, size)
+    ring.right:ClearAllPoints()
+    ring.right:SetPoint("TOPLEFT", btn, "TOPLEFT", size, 0)
+    ring.right:SetSize(t, size)
+    for i = 1, #LINES do
+        ring[LINES[i]]:SetColorTexture(r, g, b, 1)
+    end
+    if Perf.k.glow and not parts.glow then
+        local glow = D.glow(parts.gate)
+        glow:SetColor(r, g, b)
+        glow:Show()
+        parts.glow = glow
+    elseif parts.glow then
+        parts.glow:SetColor(r, g, b)
+    end
 end
 
 -- Size, geometry and colours (the frame of a proc in the accent of the theme).
@@ -185,6 +274,9 @@ local function layout(parts)
     parts.time:SetPoint("BOTTOM", btn, "TOPLEFT", size / 2, -(size - px(2)))
     parts.count:ClearAllPoints()
     parts.count:SetPoint("TOPRIGHT", btn, "TOPLEFT", size - px(2), -px(2))
+    if parts.gate then
+        layoutRing(parts, size, r, g, b)
+    end
     return true
 end
 
@@ -203,6 +295,13 @@ local function bind(parts)
     return true
 end
 
+-- The client shows the gate from the threshold on; Lua never reads the count.
+local function bindStack(parts)
+    parts.btn:SetApplicationBar(parts.gate, { minApplications = parts.threshold, maxApplications = parts.threshold })
+    parts.stackBound = true
+    return true
+end
+
 local function styleOne(parts)
     if not parts.complete then
         try(KEY_STYLE, ensureParts, parts)
@@ -213,14 +312,23 @@ local function styleOne(parts)
         if not parts.bound then
             try(KEY_STYLE, bind, parts)
         end
+        if parts.threshold and parts.gate and not parts.stackBound then
+            if type(parts.btn.SetApplicationBar) ~= "function" or try(KEY_STACK, bindStack, parts) ~= true then
+                -- the ring cannot be had: the rule's auras go back to the shared group with the next apply
+                T.stackFailed = true
+                if T.Resync then
+                    T.Resync()
+                end
+            end
+        end
     end
     parts.dirty = not (done and parts.bound)
     return not parts.dirty
 end
 
 -- initializeFrame callback: runs for every button the client creates, before it is flagged forbidden.
-local function buildButton(btn)
-    local parts = { btn = btn, lines = {} }
+local function buildButton(btn, threshold)
+    local parts = { btn = btn, lines = {}, threshold = threshold }
     T.buttons[btn] = parts
     styleOne(parts)
 end
@@ -252,6 +360,14 @@ local function layoutOptions(cfg)
         elementWidth = cfg.size, elementHeight = cfg.size }
 end
 
+-- The places of the shared group: the row's maximum, less the one the stack group holds.
+local function sharedMax(cfg)
+    if T.stackOn then
+        return math.max(0, cfg.max - 1)
+    end
+    return cfg.max
+end
+
 -- Half an icon left of the row's centre: a single boost sits exactly in the middle.
 local function position(cfg)
     local frame = T.container
@@ -264,7 +380,9 @@ local function active()
     return T.container ~= nil and T.sig ~= ""
 end
 
-local function create(cfg, set)
+local apply
+
+local function create(cfg, plan)
     local P = CD.ProcState
     local frame = try(KEY, CreateFrame, "AuraContainer", nil, P.content, "CustomAuraContainerTemplate")
     if type(frame) ~= "table" or type(frame.AddAuraGroup) ~= "function" or type(frame.SetUnit) ~= "function"
@@ -285,7 +403,7 @@ local function create(cfg, set)
         frame:SetFlowLayoutMaximumLineSize(nil)
         frame:AddAuraGroup(GROUP, "HELPFUL", {
             maxFrameCount = cfg.max,
-            candidateFilters = { includeSpellIDs = set },
+            candidateFilters = { includeSpellIDs = plan.set },
             layout = layoutOptions(cfg),
             initializeFrame = function(btn)
                 try(KEY_STYLE, buildButton, btn)
@@ -299,13 +417,101 @@ local function create(cfg, set)
         T.container, T.failed = nil, true
         return false
     end
+    T.sig, T.general = plan.sig, plan.general
+    if plan.general == "" then
+        try(KEY, frame.SetAuraGroupEnabled, frame, GROUP, false)
+    end
     try(KEY, position, cfg)
     D.register(frame, restyleAll)
     return true
 end
 
+local function hasGroup(frame, key)
+    if type(frame.HasAuraGroup) ~= "function" then
+        return false
+    end
+    local ok, has = pcall(frame.HasAuraGroup, frame, key)
+    return ok and has == true
+end
+
+-- The stack group: made the first time a rule applies, switched on and off after that. Answers false when the ring
+-- cannot be had (the group cannot be made or its first buttons cannot be bound).
+local function stackGroup(cfg, plan)
+    local frame = T.container
+    if not T.stackMade then
+        T.stackThreshold = plan.rule.threshold
+        local made = try(KEY_STACK, function()
+            frame:AddAuraGroup(STACK_GROUP, "HELPFUL", {
+                maxFrameCount = 1,
+                candidateFilters = { includeSpellIDs = plan.stack },
+                layout = layoutOptions(cfg),
+                initializeFrame = function(btn)
+                    try(KEY_STYLE, buildButton, btn, T.stackThreshold)
+                end,
+            })
+            return true
+        end)
+        T.stackMade = made == true or hasGroup(frame, STACK_GROUP)
+        if not T.stackMade then
+            T.stackFailed = true
+        end
+    elseif T.stackSig ~= plan.stackSig then
+        T.stackThreshold = plan.rule.threshold
+        try(KEY_STACK, frame.SetAuraGroupCandidateFilters, frame, STACK_GROUP, { includeSpellIDs = plan.stack })
+    end
+    if T.stackFailed then
+        if T.stackMade then
+            try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, false)
+        end
+        return false
+    end
+    if not T.stackOn then
+        try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, true)
+    end
+    return true
+end
+
+-- Brings both groups in line with the plan and the row's settings.
+local function applyGroups(cfg, plan)
+    local frame = T.container
+    local wantStack = plan.stack ~= nil and stackGroup(cfg, plan)
+    if not wantStack and plan.stack then
+        plan = candidates()          -- the ring failed: the rule's auras go back to the shared group
+    end
+    if not wantStack and T.stackOn and T.stackMade then
+        try(KEY_STACK, frame.SetAuraGroupEnabled, frame, STACK_GROUP, false)
+    end
+    local stackChanged = T.stackOn ~= wantStack
+    T.stackOn, T.stackSig = wantStack, wantStack and plan.stackSig or ""
+    if T.general ~= plan.general then
+        if plan.general ~= "" then
+            try(KEY, frame.SetAuraGroupCandidateFilters, frame, GROUP, { includeSpellIDs = plan.set })
+        end
+        if (T.general == "") ~= (plan.general == "") then
+            try(KEY, frame.SetAuraGroupEnabled, frame, GROUP, plan.general ~= "")
+        end
+        T.general = plan.general
+    end
+    local resized = T.size ~= cfg.size or T.spacing ~= cfg.spacing or T.max ~= cfg.max
+    if resized then
+        T.size, T.spacing, T.max = cfg.size, cfg.spacing, cfg.max
+        try(KEY, frame.SetAuraGroupLayout, frame, GROUP, layoutOptions(cfg))
+        if T.stackMade then
+            try(KEY_STACK, frame.SetAuraGroupLayout, frame, STACK_GROUP, layoutOptions(cfg))
+        end
+        try(KEY, position, cfg)
+    end
+    if resized or stackChanged then
+        try(KEY, frame.SetAuraGroupMaxFrameCount, frame, GROUP, sharedMax(cfg))
+    end
+    if resized then
+        restyleAll()
+    end
+    return plan
+end
+
 -- Brings the container in line with the candidates and the row's settings. Out of combat only.
-local function apply()
+function apply()
     if not T.on or C.inCombat() or T.failed then
         return
     end
@@ -313,32 +519,16 @@ local function apply()
     if not cfg or not P.content then
         return
     end
-    local set, sig = candidates()
-    T.wantSig = sig
+    local plan = candidates()
+    T.wantSig = plan.sig
     local was = active()
     if not T.container then
-        if sig == "" or not create(cfg, set) then
+        if plan.sig == "" or not create(cfg, plan) then
             return
         end
-    else
-        local frame = T.container
-        if T.sig ~= sig then
-            if sig ~= "" then
-                try(KEY, frame.SetAuraGroupCandidateFilters, frame, GROUP, { includeSpellIDs = set })
-            end
-            if (T.sig == "") ~= (sig == "") then
-                try(KEY, frame.SetAuraGroupEnabled, frame, GROUP, sig ~= "")
-            end
-        end
-        if T.size ~= cfg.size or T.spacing ~= cfg.spacing or T.max ~= cfg.max then
-            T.size, T.spacing, T.max = cfg.size, cfg.spacing, cfg.max
-            try(KEY, frame.SetAuraGroupLayout, frame, GROUP, layoutOptions(cfg))
-            try(KEY, frame.SetAuraGroupMaxFrameCount, frame, GROUP, cfg.max)
-            try(KEY, position, cfg)
-            restyleAll()
-        end
     end
-    T.sig = sig
+    plan = applyGroups(cfg, plan)
+    T.sig, T.wantSig = plan.sig, plan.sig
     if active() ~= was and P.on then
         CD.ProcsReconcile()
     end
@@ -349,14 +539,14 @@ local function sync()
     if not T.on then
         return
     end
-    local _, sig = candidates()
-    T.wantSig = sig
+    T.wantSig = candidates().sig
     E.AfterCombat(KEY_APPLY, apply)
 end
 
 local function requestSync()
     E.NextFrame(KEY_SYNC, sync)
 end
+T.Resync = requestSync
 
 -- Asked by CD.ProcsReconcile: true while the container holds candidates, so the row's own icons grow to the left of it.
 -- Never touches the container itself; a needed change is queued.
@@ -418,7 +608,7 @@ local function onWatch()
 end
 
 local function onSetting(_, path)
-    if type(path) == "string" and string.find(path, "^notify") then
+    if type(path) == "string" and (string.find(path, "^notify") or path == SETTING_STACK) then
         requestSync()
     end
 end
@@ -466,8 +656,7 @@ function T.Start()
     if T.container then
         try(KEY, T.container.SetEnabled, T.container, true)
     end
-    local _, sig = candidates()
-    T.wantSig = sig
+    T.wantSig = candidates().sig
     requestSync()
     queueScan()
 end

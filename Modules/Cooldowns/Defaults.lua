@@ -35,7 +35,7 @@ end
 
 CD.defaults = {
     groups = { ["1"] = group(true), ["2"] = group(true), ["3"] = group(false), ["4"] = group(false) },
-    procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always" },
+    procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always", maxStackGlow = false },
 }
 
 DB.RegisterDefaults("modules.cooldowns", CD.defaults)

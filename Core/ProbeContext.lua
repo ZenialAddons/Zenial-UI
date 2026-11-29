@@ -1433,6 +1433,9 @@ local function ctxTracked(r)
     r:put("P-36.unknown", capped(unknown))
     r:put("P-36.container", T.container ~= nil)
     r:put("P-36.failed", T.failed == true)
+    -- the stack rule (Maelstrom Weapon at five): its group in use, or given up
+    r:put("P-36.stackGroup", T.stackOn == true)
+    r:put("P-36.stackFailed", T.stackFailed == true)
 end
 
 -- Group P-37: the DoT forecast (counters of the service, secrecy classes of the APIs it reads, the damage meter)
