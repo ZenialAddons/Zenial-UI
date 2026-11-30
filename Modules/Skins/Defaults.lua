@@ -359,7 +359,10 @@ function SK.Windows(area, windows, opts)
             return
         end
         S.font(tabText(tab), "strong")
-        local selected = tab.isSelected == true or (type(tab.IsEnabled) == "function" and tab:IsEnabled() == false)
+        local system = type(tab.GetParent) == "function" and tab:GetParent() or nil
+        local selected = tab.isSelected == true
+            or (type(system) == "table" and ((system.selectedTabID ~= nil and system.selectedTabID == tab.tabID)
+                or (system.selectedTab ~= nil and type(tab.IsEnabled) == "function" and tab:IsEnabled() == false)))
         if selected then
             local r, g, b = D.color("accent")
             rec.panel:SetBorderColor(r, g, b, 1)
@@ -824,7 +827,8 @@ do
     end
 
     -- Takes the art of a texture region, or the texture regions of a frame (`deep`: of its child frames too), away by alpha. The
-    -- alpha it had is remembered; Restore(owner) gives it back. `owner` is the window the art belongs to (the parent by default).
+    -- alpha it had is remembered; Restore(owner) gives it back. `owner` is the window the art belongs to (a frame target owns
+    -- itself, a texture region its parent by default).
     function Window.Fade(target, deep, owner)
         if not isFrame(target) then
             return false
@@ -856,6 +860,18 @@ do
         return true
     end
 
+    -- Sets the texture coordinates of a region; the ones it had are remembered once (Restore gives them back).
+    local function coords(r, region, c)
+        if not r.coords[region] then
+            if type(region.GetTexCoord) == "function" then
+                r.coords[region] = { n = select("#", region:GetTexCoord()), region:GetTexCoord() }
+            else
+                r.coords[region] = { n = 4, 0, 1, 0, 1 }
+            end
+        end
+        region:SetTexCoord(c[1], c[2], c[3], c[4])
+    end
+
     -- Folds the texture coordinates of a region to one texel (the quality ring of a slot: the client shows it again, a texel shows
     -- nothing). The coordinates it had come back with Restore.
     function Window.Texel(region, owner)
@@ -864,14 +880,7 @@ do
         end
         local r = rec(ownerOf(region, owner))
         turnOn(r)
-        if not r.coords[region] then
-            if type(region.GetTexCoord) == "function" then
-                r.coords[region] = { n = select("#", region:GetTexCoord()), region:GetTexCoord() }
-            else
-                r.coords[region] = { n = 4, 0, 1, 0, 1 }
-            end
-        end
-        region:SetTexCoord(TEXEL[1], TEXEL[2], TEXEL[3], TEXEL[4])
+        coords(r, region, TEXEL)
         return true
     end
 
@@ -1170,7 +1179,7 @@ do
                 local own = r.own[key]
                 if not own then
                     if C.inCombat() then
-                        later(r, "tabs", function()
+                        later(r, "tabs:" .. tostring(source), function()
                             Window.Tabs(source, owner)
                         end)
                     else
@@ -1219,16 +1228,15 @@ do
         end
     end
 
-    -- A control: its art gone (art(r)), an own flat surface behind it. nil while the surface cannot be made (combat).
-    local function control(object, key, o, art)
+    -- A control: its art gone (art(r)), an own flat surface behind it. nil while the surface cannot be made (combat): `again` then
+    -- runs after combat.
+    local function control(object, key, o, art, again)
         local r = rec(object)
         turnOn(r)
         art(r)
         local own = behind(r, key, object, o)
         if not own then
-            later(r, "control:" .. key, function()
-                control(object, key, o, art)
-            end)
+            later(r, "control:" .. key, again) -- the whole public call runs again, so what follows the surface is made too
             return nil
         end
         return r, own
@@ -1254,6 +1262,8 @@ do
         end
         local r, own = control(button, "button", { surface = "bg" }, function(rr)
             flat(rr, button)
+        end, function()
+            Window.Button(button)
         end)
         if not r then
             return false
@@ -1273,6 +1283,8 @@ do
             textureRegions(box, function(region)
                 track(rr, region)
             end)
+        end, function()
+            Window.Search(box)
         end)
         if not r then
             return false
@@ -1300,6 +1312,8 @@ do
                     track(rr, region)
                 end
             end)
+        end, function()
+            Window.Dropdown(dd)
         end)
         if not r then
             return false
@@ -1327,6 +1341,8 @@ do
                     fade(rr, bar[key], true)
                 end
             end
+        end, function()
+            Window.Scroll(bar)
         end)
         if not r then
             return false
@@ -1337,6 +1353,79 @@ do
             end)
             return false
         end
+        return true
+    end
+
+    -- Item slots ----------------------------------------------------------------------------------------------------------------
+
+    local CROP = { 0.08, 0.92, 0.08, 0.92 }  -- the crop of ZenialUI's action buttons
+    local MIN_TINT = 2                       -- Enum.ItemQuality.Uncommon: grey and white keep the line colour
+    local readers = setmetatable({}, weak)   -- slot -> read(slot)
+
+    -- Paints one slot from what it holds now (never from an old state): the item level as the bags show it and the edge in the
+    -- quality colour. Text, colour and alpha only (combat-safe).
+    function Window.PaintSlot(slot)
+        local r, read = state[slot], readers[slot]
+        local own = r and r.on and r.own.slot
+        if not own or not read then
+            return false
+        end
+        local itemID, link, quality = read(slot)
+        local level = C.ItemLevelOf(itemID, link)
+        own.label:SetText(level and tostring(level) or "")
+        local items = _G.C_Item
+        if itemID ~= nil and type(quality) == "number" and quality >= MIN_TINT and type(items) == "table"
+            and type(items.GetItemQualityColor) == "function" then
+            local red, green, blue = items.GetItemQualityColor(quality)
+            if type(red) == "number" and type(green) == "number" and type(blue) == "number" then
+                own.panel:SetBorderColor(red, green, blue, 1)
+                return true
+            end
+        end
+        own.panel:SetBorderColor(nil)
+        return true
+    end
+
+    -- An equipment slot (character window, inspection): the bronze frame, the button art and the quality ring gone (the client
+    -- shows the ring again, so it is folded to a texel as well), the symbol cropped, a dark square behind it, an edge in the quality
+    -- colour and the item level of the piece. `read(slot)` gives item id, link and quality of what the slot holds. Call it again
+    -- after the client's own update of the slot.
+    function Window.Slot(slot, read)
+        if not isFrame(slot) or type(slot.GetID) ~= "function" or type(read) ~= "function" then
+            return false
+        end
+        local r = rec(slot)
+        turnOn(r)
+        readers[slot] = read
+        fade(r, slot.BorderFrame, true)
+        local normal = slot.NormalTexture
+        if not isTexture(normal) and type(slot.GetNormalTexture) == "function" then
+            normal = slot:GetNormalTexture()
+        end
+        for _, art in ipairs({ normal, slot.IconBorder }) do
+            if isTexture(art) then
+                Window.Discard(art, slot)
+            end
+        end
+        if isTexture(slot.IconBorder) then
+            Window.Texel(slot.IconBorder, slot)
+        end
+        local icon = slot.icon or slot.Icon
+        if isTexture(icon) then
+            coords(r, icon, CROP)
+        end
+        local own = behind(r, "slot", slot, { surface = "bg", pad = Kit.Px(slot, 1) })
+        if not own then
+            later(r, "slot", function()
+                Window.Slot(slot, read)
+            end)
+            return false
+        end
+        if not own.over then
+            own.over, own.label = D.itemLevel(slot)
+        end
+        own.over:Show()
+        Window.PaintSlot(slot)
         return true
     end
 
@@ -1378,6 +1467,12 @@ do
             local shown = own.host or own.frame
             if own.host or own.icon then
                 shown:Hide()
+            end
+            if own.over then
+                own.over:Hide()
+            end
+            if own.label then
+                own.label:SetText("")
             end
             if own.panel then
                 own.panel:SetBorderColor(nil)
