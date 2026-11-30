@@ -76,6 +76,16 @@ local pool = {} -- id -> state table, reused
 local list, peers = {}, {}
 local computing = false -- Layout.Rect asks for the state of an item while the plan is being made
 
+-- Plan cache (UI-D-05). The plan has more inputs than can be listed with certainty (the profile, the measured rows of the
+-- menu block, Blizzard's bars), so it is kept only inside a pass (Stack.Batch: an apply pass, the editor's refresh) and
+-- dropped when the outermost pass ends and when the pass starts: nothing outlives one synchronous run. Inside a pass the
+-- known inputs that can still change bump `version` (Stack.Invalidate): extents, settings, layout, bars, rows of the
+-- menu block, anything applied. A cached plan also needs the same profile, active layout, screen size, scale and combat
+-- state. Plans with an editor state (`ov`) are never kept.
+local cache = { depth = 0, valid = false, version = 0, on = true, computed = 0 }
+local version = 0
+local KEY_FIELDS = { "W", "H", "CW", "pixel", "snap", "round" }
+
 -- The menu block of the action bars (micro menu and bag bar), nil while the module is not loaded.
 local function block()
     local AB = ns.AB
@@ -347,6 +357,7 @@ end
 
 -- A bar that shows, hides or changes its size moves the column; the hook only plans a pass.
 local function onBarChange()
+    Stack.Invalidate()
     if Stack.Enabled() then
         Stack.Refresh()
     end
@@ -1009,9 +1020,49 @@ end
 -- without a state stays where the layout puts it. fallback: "none", "shrink" (the tracker made lower), "beside" (the
 -- damage meter beside the tracker) or "manual" (the damage meter where the layout puts it; when even the rest has no
 -- room, no member has a state).
+local function keyMatches(env, combat)
+    local k = cache.key
+    if not k or cache.version ~= version or k.profile ~= DB.profile or k.active ~= Layout.active
+        or k.cfg ~= Stack.Cfg() or k.combat ~= combat then
+        return false
+    end
+    for i = 1, #KEY_FIELDS do
+        if k[KEY_FIELDS[i]] ~= env[KEY_FIELDS[i]] then
+            return false
+        end
+    end
+    return true
+end
+
+local function storeKey(env, combat)
+    local k = cache.key
+    if not k then
+        k = {}
+        cache.key = k
+    end
+    k.profile, k.active, k.cfg, k.combat = DB.profile, Layout.active, Stack.Cfg(), combat
+    for i = 1, #KEY_FIELDS do
+        k[KEY_FIELDS[i]] = env[KEY_FIELDS[i]]
+    end
+    cache.version = version
+    cache.valid = true
+end
+
 function Stack.Plan(env, ov)
+    env = env or Layout.Env()
+    local keep = ov == nil and cache.on and cache.depth > 0 and not computing
+    local combat
+    if keep then
+        combat = C.inCombat() == true
+        if cache.valid and keyMatches(env, combat) then
+            return plan
+        end
+    end
+    -- the plan table is shared: whatever is computed here replaces what the cache stands for
+    cache.valid = false
+    cache.computed = cache.computed + 1
     computing = true
-    local ok, err = pcall(build, env or Layout.Env(), ov)
+    local ok, err = pcall(build, env, ov)
     computing = false
     if not ok then
         error(err, 0)
@@ -1019,7 +1070,47 @@ function Stack.Plan(env, ov)
     if not ov then
         pairChanged()
     end
+    if keep then
+        storeKey(env, combat)
+    end
     return plan
+end
+
+-- Something the plan reads has changed: the cached plan is not used again.
+function Stack.Invalidate()
+    version = version + 1
+    cache.valid = false
+end
+
+-- Runs fn(...) with the plan cache open (see above); nested passes share it. Returns what fn returns.
+local function release(ok, ...)
+    cache.depth = cache.depth - 1
+    if cache.depth <= 0 then
+        cache.depth = 0
+        cache.valid = false
+    end
+    if not ok then
+        error((...), 0)
+    end
+    return ...
+end
+
+function Stack.Batch(fn, ...)
+    if cache.depth == 0 then
+        cache.valid = false
+    end
+    cache.depth = cache.depth + 1
+    return release(pcall(fn, ...))
+end
+
+-- For the tests: switch the cache off (every query computes) or on; how many plans were computed.
+function Stack.SetCache(on)
+    cache.on = on ~= false
+    cache.valid = false
+end
+
+function Stack.PlanCount()
+    return cache.computed
 end
 
 -- The state the column gives item `id`, or nil: not a member, switched off, the first member of a free column, or a
@@ -1108,6 +1199,7 @@ end
 -- The settings of the column and of the action bars (the obstacles) move the column; so does an edit of the layout (a bar
 -- hidden or moved), where the column only runs when it is on.
 E.On("ZUI_SETTING_CHANGED", function(_, path)
+    Stack.Invalidate()
     path = path or ""
     if path == "smart" or string.sub(path, 1, 6) == "smart." then
         Stack.Refresh()
@@ -1117,7 +1209,18 @@ E.On("ZUI_SETTING_CHANGED", function(_, path)
 end, "stack")
 
 E.On("ZUI_LAYOUT_CHANGED", function()
+    Stack.Invalidate()
     if Stack.Enabled() then
         Stack.Refresh()
     end
+end, "stack")
+
+-- A profile switch or another editor of the settings: the profile is part of the cache key, the message drops it as well.
+E.On("ZUI_PROFILE_CHANGED", function()
+    Stack.Invalidate()
+end, "stack")
+
+-- Screen size or UI scale: part of the cache key as well (root size and pixel), the message drops the plan too.
+E.On("ZUI_SCALE_CHANGED", function()
+    Stack.Invalidate()
 end, "stack")

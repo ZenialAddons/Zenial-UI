@@ -98,6 +98,10 @@ end
 -- An arrangement reports the width its row has with its own spacing, the height of its tallest button and (the bag bar)
 -- the width of its line; a new width arranges the other row again, and the smart column plans again when it holds the pair.
 function Block.Report(key, width, height, line)
+    local S0 = stack()
+    if S0 and S0.Invalidate then
+        S0.Invalidate() -- the plan of the column reads the row height and the width of the line
+    end
     if type(height) == "number" then
         rowHeight[key] = height
     end

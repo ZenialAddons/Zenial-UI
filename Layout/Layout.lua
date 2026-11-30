@@ -43,6 +43,23 @@ end
 
 local applyOne
 
+-- Runs fn(...) inside a pass of the smart column's plan cache (Stack.Batch), plain without the column.
+local function batch(fn, ...)
+    local stack = ns.Stack
+    if stack and stack.Batch then
+        return stack.Batch(fn, ...)
+    end
+    return fn(...)
+end
+
+-- A value the smart plan reads has changed.
+local function invalidate()
+    local stack = ns.Stack
+    if stack and stack.Invalidate then
+        stack.Invalidate()
+    end
+end
+
 -- Returns the holder: a plain frame under the root. Registering an id again updates its spec.
 function Layout.Register(id, spec)
     assert(type(id) == "string" and id ~= "" and #id <= 64, "invalid layout item id")
@@ -57,6 +74,7 @@ function Layout.Register(id, spec)
         byId[id] = item
         list[#list + 1] = item
     end
+    invalidate()
     if applied then
         applyOne(item)
     end
@@ -477,6 +495,7 @@ function Layout.SetExtent(id, w, h, present)
         return
     end
     e.w, e.h, e.present = w, h, shown
+    invalidate()
     if ns.Stack then
         ns.Stack.Refresh()
     end
@@ -525,6 +544,7 @@ local function applyItem(item, env, combat)
         return
     end
     item.pending = false
+    local ran = false -- a size, scale or shown callback ran: it may have changed what the plan reads
     local _, anchor, _, _, _, _, _, hidden = resolve(item)
     local auto = autoState(item.id, env, nil)
     if auto then
@@ -543,6 +563,7 @@ local function applyItem(item, env, combat)
     local spec = item.spec
     if item.appliedW ~= w or item.appliedH ~= h then
         item.appliedW, item.appliedH = w, h
+        ran = true
         local fn = spec.onSize
         if fn then
             local ok, err = pcall(fn, w, h)
@@ -554,6 +575,7 @@ local function applyItem(item, env, combat)
     -- the smart column sets the scale of its members, so a scale can change without a stored layout changing
     if item.appliedScale ~= scale then
         item.appliedScale = scale
+        ran = true
         local fn = spec.onScale
         if fn then
             local ok, err = pcall(fn, scale)
@@ -564,6 +586,7 @@ local function applyItem(item, env, combat)
     end
     if item.appliedShown ~= show then
         item.appliedShown = show
+        ran = true
         local fn = spec.onShown
         if fn then
             local ok, err = pcall(fn, show)
@@ -572,9 +595,12 @@ local function applyItem(item, env, combat)
             end
         end
     end
+    if ran then
+        invalidate()
+    end
 end
 
-local function applyPending()
+local function applyPendingNow()
     pendingProtected = false
     local env = Layout.Env()
     for i = 1, #list do
@@ -583,6 +609,10 @@ local function applyPending()
             applyItem(item, env, false)
         end
     end
+end
+
+local function applyPending()
+    return batch(applyPendingNow)
 end
 
 -- Applies the items that follow `ref`, and those that follow them.
@@ -601,7 +631,7 @@ local function applyFollowers(ref, env, combat, depth)
     end
 end
 
-function applyOne(item)
+local function applyOneNow(item)
     if not Layout.active then
         return
     end
@@ -639,8 +669,12 @@ function applyOne(item)
     end
 end
 
+function applyOne(item)
+    return batch(applyOneNow, item)
+end
+
 -- Applies the given items and the ones that follow them; protected ones that must wait are scheduled together.
-function Layout.ApplyItems(ids)
+local function applyItemsNow(ids)
     if not Layout.active then
         return
     end
@@ -657,8 +691,12 @@ function Layout.ApplyItems(ids)
     end
 end
 
+function Layout.ApplyItems(ids)
+    return batch(applyItemsNow, ids)
+end
+
 -- Positions every holder from the active layout. Protected items wait for the end of combat.
-function Layout.Apply()
+local function applyNow()
     if not Layout.active then
         return
     end
@@ -671,6 +709,10 @@ function Layout.Apply()
     if pendingProtected then
         E.AfterCombat(KEY_PROTECTED, applyPending)
     end
+end
+
+function Layout.Apply()
+    return batch(applyNow)
 end
 
 -- Editing the active layout ------------------------------------------------------------------------------------------

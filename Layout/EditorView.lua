@@ -483,10 +483,7 @@ end
 
 -- Creates missing overlays and places every overlay (except the one being dragged) from the layout data; a member of the
 -- smart column where the column puts it, so the tile covers the element and snapping uses its real place.
-function View.Refresh()
-    if not stage then
-        return
-    end
+local function refreshNow()
     local items = Layout.Items()
     local dragged = Editor.IsDragged
     local env = Geo.env()
@@ -500,6 +497,17 @@ function View.Refresh()
     drawCanvas()
     placeHandles()
     View.DrawLinks()
+end
+
+function View.Refresh()
+    if not stage then
+        return
+    end
+    local stack = ns.Stack
+    if stack and stack.Batch then
+        return stack.Batch(refreshNow)
+    end
+    return refreshNow()
 end
 
 -- Counts and positions for the tests and the status line: grid lines shown, the guide positions.
