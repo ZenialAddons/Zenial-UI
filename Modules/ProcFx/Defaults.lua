@@ -28,14 +28,17 @@ local function cleanEntry(entry)
     if type(entry) ~= "table" then
         return nil
     end
-    local out = { full = entry.full == true }
+    local out = {}
+    if type(entry.full) == "boolean" then
+        out.full = entry.full
+    end
     if type(entry.theme) == "string" and isTheme[entry.theme] then
         out.theme = entry.theme
     end
     if type(entry.place) == "string" and isPlace[entry.place] then
         out.place = entry.place
     end
-    if out.theme == nil and out.place == nil and not out.full then
+    if out.theme == nil and out.place == nil and out.full == nil then
         return nil
     end
     return out

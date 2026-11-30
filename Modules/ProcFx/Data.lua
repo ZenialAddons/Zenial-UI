@@ -87,9 +87,10 @@ local function isLong(id)
     return false
 end
 
-local function byName(a, b)
-    if a.name ~= b.name then
-        return a.name < b.name
+-- The order of the client's viewer (category, then position), never the names: the list must not depend on the game language.
+local function byOrder(a, b)
+    if a.order ~= b.order then
+        return a.order < b.order
     end
     return a.id < b.id
 end
@@ -107,6 +108,7 @@ local function read()
             return nil
         end
     end
+    local order = 0
     for _, name in ipairs(CATEGORIES) do
         local okSet, list = pcall(viewer.GetCooldownViewerCategorySet, categoryValue(name), false)
         if okSet and type(list) == "table" then
@@ -116,6 +118,7 @@ local function read()
                     local id = plainId(info.spellID) or plainId(info.overrideSpellID)
                     if id and not seen[id] and not isLong(id) then
                         seen[id] = true
+                        order = order + 1
                         -- every id the entry answers to (own, override, linked): the aura may carry any of them
                         local ids, have, stacks = {}, {}, nil
                         local function take(value)
@@ -139,17 +142,22 @@ local function read()
                             end
                         end
                         table.sort(ids)
-                        out[#out + 1] = { id = id, ids = ids, name = nameOf(id), icon = iconOf(id), stacks = stacks }
+                        out[#out + 1] = { id = id, ids = ids, name = nameOf(id), icon = iconOf(id), stacks = stacks, order = order }
                     end
                 end
             end
         end
     end
-    table.sort(out, byName)
+    table.sort(out, byOrder)
     return out
 end
 
--- The procs the client tracks for the player: { { id, name, icon, stacks }, ... } sorted by name (stacks: the maximum when
+-- True while the list cannot be renewed (combat or restricted auras).
+function PF.Locked()
+    return C.inCombat() or restricted()
+end
+
+-- The procs the client tracks for the player: { { id, name, icon, stacks }, ... } in the viewer's order (stacks: the maximum when
 -- the aura stacks, otherwise nil). Renewed on every call out of combat, the last result in combat
 -- (and when the viewer is missing or not ready).
 function PF.Candidates()
@@ -192,15 +200,16 @@ local function procsRoot()
     return type(cfg) == "table" and cfg or {}
 end
 
--- The assignment of a spell id: { theme, place, full } (theme and place nil when not set).
+-- The assignment of a spell id: { theme, place, full } (theme and place nil when not set). full is on unless it was switched
+-- off explicitly; it only counts for auras that stack.
 function PF.Get(id)
     local class = classKey()
     local list = class and procsRoot()[class]
     local entry = type(list) == "table" and list[tostring(id)]
     if type(entry) ~= "table" then
-        return { full = false }
+        return { full = true }
     end
-    return { theme = entry.theme, place = entry.place, full = entry.full == true }
+    return { theme = entry.theme, place = entry.place, full = entry.full ~= false }
 end
 
 local function copyProcs(map)
@@ -227,9 +236,13 @@ function PF.Set(id, field, value)
     local key = tostring(number)
     local map = copyProcs(procsRoot())
     map[class] = map[class] or {}
-    local entry = map[class][key] or { full = false }
+    local entry = map[class][key] or {}
     if field == "full" then
-        entry.full = value == true
+        if value == nil then
+            entry.full = nil
+        else
+            entry.full = value == true
+        end
     elseif field == "theme" then
         entry.theme = PF.isTheme[value] and value or nil
     else
@@ -254,7 +267,7 @@ function PF.Assigned()
     for _, cand in ipairs(PF.Candidates()) do
         local entry = list[tostring(cand.id)]
         if type(entry) == "table" and entry.theme and entry.place then
-            out[#out + 1] = { id = cand.id, ids = cand.ids, theme = entry.theme, place = entry.place, full = entry.full == true,
+            out[#out + 1] = { id = cand.id, ids = cand.ids, theme = entry.theme, place = entry.place, full = entry.full ~= false,
                 stacks = cand.stacks }
         end
     end
