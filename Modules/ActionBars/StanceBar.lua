@@ -115,7 +115,7 @@ local function stanceCooldown(b)
 end
 
 local function stale()
-    AB.Defer("zui_ab_stance_attrs", AB.StanceAttrs)
+    E.AfterCombat("zui_ab_stance_attrs", AB.StanceAttrs)
 end
 
 local function refreshButton(b)
@@ -183,7 +183,7 @@ local function checkCount()
     local n = numForms()
     local active = bar ~= nil and bar.active == true
     if (not active and n > 0) or (active and (n == 0 or bar.count ~= max(1, min(spec.max, n)))) then
-        AB.Defer("zui_ab_stance", applyBar)
+        E.AfterCombat("zui_ab_stance", applyBar)
     end
 end
 

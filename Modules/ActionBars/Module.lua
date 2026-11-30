@@ -84,7 +84,9 @@ local function onBindings()
 end
 
 local function lockCheck()
-    AB.Defer("zui_ab_lock", AB.ApplyLock)
+    if AB.LockChanged() then
+        AB.Defer("zui_ab_lock", AB.ApplyLock)
+    end
 end
 
 local function onCvar()

@@ -64,6 +64,19 @@ local function readLock()
     return value == true or value == 1 or value == "1"
 end
 
+-- Does a bar header still carry another lock value than the setting says? (a CVAR_UPDATE of any other variable
+-- must not announce deferred work in combat)
+function AB.LockChanged()
+    local locked = readLock()
+    for n = 1, AB.NUM_BARS do
+        local bar = AB.bars[n]
+        if bar and bar.header:GetAttribute("zuilocked") ~= locked then
+            return true
+        end
+    end
+    return false
+end
+
 function AB.ApplyLock()
     local locked = readLock()
     for n = 1, AB.NUM_BARS do
