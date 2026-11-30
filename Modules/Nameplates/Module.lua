@@ -486,13 +486,21 @@ local HOVER_KEY, HOVER_EVENT = "zui_plates_hover", "UPDATE_MOUSEOVER_UNIT"
 local HOVER_OWNED = { [HOVER_EVENT] = true }
 local hoverWanted = false
 
-local function onGlobal(event)
+local function dispatchGlobal(event)
     for _, P in pairs(active) do
         local dispatch = P.dispatch
         local list = dispatch and dispatch[event]
         if list then
             NP.RunKinds(P, list, event)
         end
+    end
+end
+
+local function onGlobal(event)
+    if event == "PLAYER_TARGET_CHANGED" then
+        NP.TargetPass(dispatchGlobal, event) -- (the parts that ask for the target plate share one answer)
+    else
+        dispatchGlobal(event)
     end
 end
 
@@ -577,10 +585,14 @@ local function onRemoved(_, unit)
     end
 end
 
-local function onTarget()
+local function updateTargets()
     for _, P in pairs(active) do
         NP.UpdateTarget(P)
     end
+end
+
+local function onTarget()
+    NP.TargetPass(updateTargets)
 end
 
 -- Hover highlight: the plate under the mouse pointer gets a light outline (the section "mouse" of the bar). The event comes when

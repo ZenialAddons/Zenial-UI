@@ -26,6 +26,12 @@ local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
 
 -- Colours ------------------------------------------------------------------------------------------------------------------
 
+-- A yes/no answer of the client as a plain "yes": a secret answer (restricted content) counts as "no" here and is never
+-- branched on, so the plain case behaves exactly as before.
+local function yes(value)
+    return not secret(value) and value and true or false
+end
+
 local function reactionColor(unit)
     local reaction = UnitReaction("player", unit)
     if not reaction or secret(reaction) then
@@ -52,7 +58,7 @@ end
 -- True when the target of the enemy is a group member with the assigned role of a tank. The role is secret for units
 -- outside the own group; the enemy's target then counts as unknown (the caller keeps the colour it had).
 local function heldByTank(token)
-    if not UnitExists(token) then
+    if not yes(UnitExists(token)) then
         return false
     end
     local role = UnitGroupRolesAssigned(token)
@@ -107,7 +113,7 @@ NP.Holder = holder
 -- "losing or gaining", the third "no aggro"; a tank wants the aggro, everyone else does not. A tank without aggro sees
 -- red, unless another tank holds the enemy: then it is the calm colour "info".
 local function threatColor(P, unit)
-    if not UnitAffectingCombat(unit) then
+    if not yes(UnitAffectingCombat(unit)) then
         return nil
     end
     local status = UnitThreatSituation("player", unit)
@@ -139,9 +145,13 @@ function NP.UpdateColor(P)
         return
     end
     local unit = P.unit
-    if UnitIsTapDenied(unit) and not UnitPlayerControlled(unit) then
-        paint(P, D.color("muted"))
-        return
+    -- tapped by others: only when both answers are plain (a secret answer is "not known", the colour goes on to the next rule)
+    if yes(UnitIsTapDenied(unit)) then
+        local controlled = UnitPlayerControlled(unit)
+        if not secret(controlled) and not controlled then
+            paint(P, D.color("muted"))
+            return
+        end
     end
     if P.threatOn then
         local r, g, b = threatColor(P, unit)
@@ -150,7 +160,7 @@ function NP.UpdateColor(P)
             return
         end
     end
-    if P.classColors and UnitIsPlayer(unit) then
+    if P.classColors and yes(UnitIsPlayer(unit)) then
         local _, class = UnitClass(unit)
         if not secret(class) and class then
             paint(P, D.barClassColor(class))
@@ -204,7 +214,7 @@ function NP.UpdateNameColor(P)
         cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, reactionColor(unit))
         return
     end
-    if (mode == "class" or (not P.barOn and P.classColors)) and UnitIsPlayer(unit) then
+    if (mode == "class" or (not P.barOn and P.classColors)) and yes(UnitIsPlayer(unit)) then
         local _, class = UnitClass(unit)
         if not secret(class) and class then
             cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.classColor(class))
@@ -288,8 +298,21 @@ local TARGET_STATS = { plateWorld = 0, plainWorld = 0, secretWorld = 0, plateIns
     secretInstance = 0 }
 NP.targetStats = TARGET_STATS
 
+-- One pass over all plates for a target change (NP.TargetPass): the plate of the target and the instance state are asked once for
+-- the whole pass instead of once per plate. Outside a pass every call asks the client as before.
+local passState = { plate = nil, plateKnown = false, inInstance = nil }
+local pass = nil
+
 local function count(kind)
-    local inInstance = C.guard("plates.instance", IsInInstance)
+    local inInstance
+    if pass then
+        if pass.inInstance == nil then
+            pass.inInstance = C.guard("plates.instance", IsInInstance) == true
+        end
+        inInstance = pass.inInstance or nil
+    else
+        inInstance = C.guard("plates.instance", IsInInstance)
+    end
     local key = kind .. (inInstance == true and "Instance" or "World")
     TARGET_STATS[key] = TARGET_STATS[key] + 1
 end
@@ -302,11 +325,33 @@ local function plateOfTarget()
 end
 
 local function targetPlate()
+    if pass and pass.plateKnown then
+        return pass.plate
+    end
     local plate = C.guard("plates.targetPlate", plateOfTarget)
     if secret(plate) or plate == nil then
-        return nil
+        plate = nil
+    end
+    if pass then
+        pass.plate, pass.plateKnown = plate, true
     end
     return plate
+end
+
+-- Runs fn (the loop over the plates of one PLAYER_TARGET_CHANGED) with the target plate and the instance state asked once.
+-- The pass ends with fn, also when it fails.
+function NP.TargetPass(fn, ...)
+    if pass then
+        return fn(...)
+    end
+    pass = passState
+    pass.plate, pass.plateKnown, pass.inInstance = nil, false, nil
+    local ok, err = pcall(fn, ...)
+    pass.plate = nil
+    pass = nil
+    if not ok then
+        error(err, 0)
+    end
 end
 
 -- True, false, or a secret boolean; nil when the comparison is not available (unit tokens that cannot be compared).

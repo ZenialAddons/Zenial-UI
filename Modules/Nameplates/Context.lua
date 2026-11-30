@@ -621,7 +621,7 @@ local function onRestriction()
     end
 end
 local function onTarget()
-    touchAll("target")
+    NP.TargetPass(touchAll, "target")
 end
 local function onFocus()
     touchAll("focus")
