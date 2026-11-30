@@ -225,13 +225,13 @@ local EXTRA_PAGES = {
 
 for _, page in ipairs(EXTRA_PAGES) do
     Schema.Page({ id = "actionbars." .. page.key, parent = "actionbars", order = page.order, module = "actionbars",
-        title = AB.ExtraTitle(page.key), tab = page.tab, pillState = "modules.actionbars." .. page.key .. ".enabled" })
+        title = AB.ExtraTitle(page.key), tab = page.tab })
     Schema.Add("actionbars." .. page.key, page.controls())
 end
 
 -- The leave-vehicle button is a child page as well (modules.actionbars.vehicleleave), but no "extra" of the module.
 Schema.Page({ id = "actionbars.vehicleleave", parent = "actionbars", order = 140, module = "actionbars",
-    title = AB.VehicleTitle(), tab = "more", pillState = "modules.actionbars.vehicleleave.enabled" })
+    title = AB.VehicleTitle(), tab = "more" })
 Schema.Add("actionbars.vehicleleave", {
     { type = "header", label = L("Fahrzeug verlassen", "Leave vehicle") },
     { type = "toggle", path = "modules.actionbars.vehicleleave.enabled", protected = true,
