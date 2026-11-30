@@ -6,6 +6,7 @@ local type, pairs, next = type, pairs, next
 local floor = math.floor
 local GetTime = GetTime
 local UnitExists, UnitIsDeadOrGhost, UnitGUID, UnitTokenFromGUID = UnitExists, UnitIsDeadOrGhost, UnitGUID, UnitTokenFromGUID
+local UnitIsUnit = UnitIsUnit
 local plain, call = C.plain, C.call
 
 -- The own DoTs per enemy (DOT-FORECAST.md 4 and 5): entries and dots from a pool, the remembered target of a cast, the window
@@ -250,15 +251,59 @@ local function bindable(token)
     return token and BINDABLE[token] == true
 end
 
+-- The guid of the cast target is readable now, but an entry was made before by token only (the guid was unreadable then): the
+-- entry still bound to the token of the cast target is the same unit and takes the guid.
+local function adoptGuid(slot)
+    local e = bindable(slot.unit) and byToken[slot.unit] or nil
+    if not e and slot.plate then
+        e = byToken[slot.plate]
+    end
+    if e and not e.guid then
+        e.guid = slot.guid
+        byGuid[slot.guid] = e
+        return e
+    end
+    return nil
+end
+
+-- The guid is unreadable now, but an entry with a guid exists for the very unit of the cast target (readable before): found over
+-- the token the guid gives; the cast token is bound to it then.
+local function entryByIdentity(slot)
+    if nList == 0 or not (bindable(slot.unit) or slot.plate) or type(UnitTokenFromGUID) ~= "function"
+        or type(UnitIsUnit) ~= "function" then
+        return nil
+    end
+    for i = 1, nList do
+        local e = list[i]
+        if e.guid then
+            local token = plain(call(UnitTokenFromGUID, e.guid))
+            if type(token) == "string" and token ~= "" then
+                local mine = bindable(slot.unit) and plain(call(UnitIsUnit, token, slot.unit)) == true
+                local onPlate = not mine and slot.plate and plain(call(UnitIsUnit, token, slot.plate)) == true
+                if mine or onPlate then
+                    if bindable(slot.unit) then
+                        bind(e, slot.unit)
+                    end
+                    if slot.plate then
+                        bind(e, slot.plate)
+                    end
+                    return e
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function lookup(slot)
     if slot.guid then
-        return byGuid[slot.guid]
+        return byGuid[slot.guid] or adoptGuid(slot)
     end
     local e = bindable(slot.unit) and byToken[slot.unit] or nil
     if not e and slot.plate then
         e = byToken[slot.plate]
     end
-    return e
+    return e or entryByIdentity(slot)
 end
 
 -- The entry of a cast target; made when missing. nil when the target cannot be told apart from others later.
