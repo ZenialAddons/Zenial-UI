@@ -75,6 +75,10 @@ local function create()
     end
     holder = ns.Layout.Register(LAYOUT_ID, holderSpec(M.db))
     view = List.Create(holder, M.db)
+    -- Alpha of the root only; the content (no attackable target) hides through List.SetWanted, independent of it.
+    ns.Visibility.Attach(LAYOUT_ID, { frame = view.root, read = function()
+        return M.db and M.db.visibility or "combat"
+    end })
     M.view = view
     local item = ns.Layout.Item(LAYOUT_ID)
     if item and item.appliedW then
@@ -93,9 +97,6 @@ end
 local function listWanted(cfg)
     if editor then
         return true
-    end
-    if cfg.hideOutOfCombat == true and not C.inCombat() then
-        return false
     end
     return hasTarget()
 end

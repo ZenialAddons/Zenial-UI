@@ -19,7 +19,7 @@ ST.defaults = {
     width = 200, height = 10, spacing = 3,
     showTime = true,
     oneRow = false,           -- off hand as a thin second fill over the main hand row
-    hideOutOfCombat = false,
+    visibility = "always",    -- ns.Visibility: always, combat, nocombat, mouseover
     colorMain = color("accent"), colorOff = color("info"), colorRanged = color("warning"),
 }
 

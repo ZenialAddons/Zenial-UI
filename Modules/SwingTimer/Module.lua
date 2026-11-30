@@ -61,6 +61,9 @@ local function create()
     end
     holder = ns.Layout.Register(LAYOUT_ID, holderSpec(M.db))
     view = Swing.Create(holder, M.db)
+    ns.Visibility.Attach(LAYOUT_ID, { frame = view.root, read = function()
+        return M.db and M.db.visibility or "always"
+    end })
     local item = ns.Layout.Item(LAYOUT_ID)
     if item and item.appliedW then
         onHolderSize(item.appliedW, item.appliedH)

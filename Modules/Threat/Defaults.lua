@@ -11,7 +11,7 @@ TH.defaults = {
     rows = 5,
     width = 200, height = 14, spacing = 2,
     showValue = true,
-    hideOutOfCombat = true,
+    visibility = "combat",  -- ns.Visibility: always, combat, nocombat, mouseover
     warn = false,   -- a notification when the own share of the threat gets high
     warnAt = 80,    -- percent of the threat of the unit that holds it
 }

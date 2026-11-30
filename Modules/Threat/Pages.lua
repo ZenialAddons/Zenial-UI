@@ -47,8 +47,8 @@ Schema.Add("threat", {
     { type = "slider", path = BASE .. "rows", min = 1, max = 10, step = 1,
         label = L("Zeilen", "Rows") },
     { type = "toggle", path = BASE .. "showValue", label = L("Prozentwert", "Percentage") },
-    { type = "toggle", path = BASE .. "hideOutOfCombat",
-        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
+    { type = "select", path = BASE .. "visibility", label = ns.Visibility.Label(),
+        values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { type = "header", label = L("Größe", "Size") },
     { type = "slider", path = BASE .. "width", min = 80, max = 600, step = 1, unit = "px",
         label = L("Breite", "Width") },
@@ -70,3 +70,5 @@ Schema.Add("threat", {
         label = L("Ton bei Warnung", "Warning sound"),
         hidden = warnOff },
 })
+
+ns.Visibility.RegisterPanel("threat", "modules.threat.visibility", { "always", "combat", "nocombat", "mouseover" }, "threat")

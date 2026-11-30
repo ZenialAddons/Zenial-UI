@@ -47,8 +47,8 @@ Schema.Add("swingtimer", {
         label = L("Abstand der Zeilen", "Row spacing") },
     { type = "header", label = L("Anzeige", "Display") },
     { type = "toggle", path = BASE .. "showTime", label = L("Restzeit", "Remaining time") },
-    { type = "toggle", path = BASE .. "hideOutOfCombat",
-        label = L("Außerhalb des Kampfes ausblenden", "Hide out of combat") },
+    { type = "select", path = BASE .. "visibility", label = ns.Visibility.Label(),
+        values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { type = "header", label = L("Farben", "Colours") },
     { type = "color", more = true, path = BASE .. "colorMain", alpha = false,
         label = L("Farbe: Haupthand", "Colour: main hand") },
@@ -57,3 +57,5 @@ Schema.Add("swingtimer", {
     { type = "color", more = true, path = BASE .. "colorRanged", alpha = false,
         label = L("Farbe: Fernkampf", "Colour: ranged") },
 })
+
+ns.Visibility.RegisterPanel("swingtimer", "modules.swingtimer.visibility", { "always", "combat", "nocombat", "mouseover" }, "swingtimer")

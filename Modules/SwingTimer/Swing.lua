@@ -139,7 +139,7 @@ local function rootShown(view)
     if view.hidden then
         return false
     end
-    return not (view.cfg.hideOutOfCombat and not view.inCombat and not view.editor)
+    return true -- visibility in and out of combat is ns.Visibility (alpha of the root)
 end
 
 local function offThinWanted(view)
