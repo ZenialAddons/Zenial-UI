@@ -311,15 +311,18 @@ local function indexOf(class)
         return index
     end
     index = {}
-    local data = type(ns.BuffData) == "table" and ns.BuffData.classes
-    local entries = type(data) == "table" and data[class]
-    if type(entries) == "table" then
-        for _, entry in ipairs(entries) do
-            if type(entry) == "table" and type(entry.ranks) == "table" then
-                for c, chain in ipairs(entry.ranks) do
-                    for position, id in ipairs(chain) do
-                        if index[id] == nil then
-                            index[id] = { fam = tostring(entry.key) .. ":" .. c, rank = position }
+    -- `classes` (the reminder entries) and `families` (rank chains of learned imbues and buffs without an entry of their own)
+    for _, field in ipairs({ "classes", "families" }) do
+        local data = type(ns.BuffData) == "table" and ns.BuffData[field]
+        local entries = type(data) == "table" and data[class]
+        if type(entries) == "table" then
+            for _, entry in ipairs(entries) do
+                if type(entry) == "table" and type(entry.ranks) == "table" then
+                    for c, chain in ipairs(entry.ranks) do
+                        for position, id in ipairs(chain) do
+                            if index[id] == nil then
+                                index[id] = { fam = tostring(entry.key) .. ":" .. c, rank = position }
+                            end
                         end
                     end
                 end
@@ -641,6 +644,34 @@ local function learnImbue(class, id, slot)
         store.stamp = {}
     end
     local isNew = store.spells[id] == nil
+    local fam, rank = familyOf(class, id)
+    if isNew and fam then
+        -- one spell per family, the highest rank (the data decides, not the age): a higher rank that is known stands for it,
+        -- lower ranks make room
+        local lower
+        for other in pairs(store.spells) do
+            local f2, r2 = familyOf(class, other)
+            if f2 == fam then
+                if r2 > rank then
+                    store.current[slot] = other
+                    return
+                end
+                lower = lower or {}
+                lower[#lower + 1] = other
+            end
+        end
+        for _, other in ipairs(lower or {}) do
+            store.spells[other], fired[other] = nil, nil
+            if type(store.stamp) == "table" then
+                store.stamp[other] = nil
+            end
+            for s, current in pairs(store.current) do
+                if current == other then
+                    store.current[s] = id
+                end
+            end
+        end
+    end
     if isNew then
         local n = 0
         for _ in pairs(store.spells) do
@@ -712,6 +743,18 @@ local function noteCast(spellID)
     local slot = store and store.spells[spellID]
     if slot ~= nil then
         store.current[slot] = spellID
+    elseif store then
+        -- another rank of a learned spell (the store keeps the highest known): that one is the current spell of its slot
+        local class = classToken()
+        local fam = familyOf(class, spellID)
+        if fam then
+            for id, s in pairs(store.spells) do
+                if familyOf(class, id) == fam then
+                    store.current[s] = id
+                    break
+                end
+            end
+        end
     end
 end
 
@@ -1000,8 +1043,16 @@ local function checkWeapons(store, Notify)
             local state = readEnchant(slot)
             if state == "has" then
                 fired[id] = nil
-            elseif state == "none" and weaponIn(slot) and known(id) and Notify.On(KIND, id) then
-                wanted[id] = true
+                local mine = knownRankOf(classToken(), id)
+                if mine then
+                    fired[mine] = nil
+                end
+            else
+                -- the highest rank of the family this character knows (the store keeps only the highest learned one)
+                local mine = state == "none" and weaponIn(slot) and knownRankOf(classToken(), id)
+                if mine and Notify.On(KIND, mine) then
+                    wanted[mine] = true
+                end
             end
         end
     end

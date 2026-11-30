@@ -52,6 +52,21 @@ NS.BuffData = {
             {key = "rogue_off", bar = "combat", def = true, kind = "weapon", slot = "off", de = "Gift (Schildhand)", en = "Poison (off hand)", learn = {2842}},
         },
     },
+    -- Rank chains of spells that are no reminder entry of their own (ZenialUI learns them from the player's casts: weapon imbues and
+    -- long self-buffs). Same format as `ranks` above, one chain per spell, lowest rank first; the data order is the Classic Era
+    -- rank order (wago.tools SpellName and SpellLevels of build 1.60.1.70938). Not used for reminders of ZenialUtility.
+    families = {
+        MAGE = {
+            {key = "mage_amplify", ranks = {{1008, 8455, 10169, 10170}}},
+            {key = "mage_dampen", ranks = {{604, 8450, 8451, 10173, 10174}}},
+        },
+        SHAMAN = {
+            {key = "sham_rockbiter", ranks = {{8017, 8018, 8019, 10399, 16314, 16315, 16316}}},
+            {key = "sham_flametongue", ranks = {{8024, 8027, 8030, 16339, 16341, 16342}}},
+            {key = "sham_frostbrand", ranks = {{8033, 8038, 10456, 16355, 16356}}},
+            {key = "sham_windfury", ranks = {{8232, 8235, 10486, 16362}}},
+        },
+    },
     -- For every class. Gathering only asks for abilities the character has learned.
     general = {
         {key = "gather_nodes", bar = "general", kind = "tracking", de = "Kräuter oder Erze suchen", en = "Find Herbs or Minerals", tracking = {2383, 8387, 2580, 8388}},
