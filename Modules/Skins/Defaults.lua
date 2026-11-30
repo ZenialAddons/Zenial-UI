@@ -116,9 +116,21 @@ function SK.Active(area)
     end
 end
 
+-- The area's own breaker. When this very call opens it, what the area did so far is given back (SK.Restore, below), so a
+-- broken area leaves no half-styled windows behind.
+local function guard(area, fn, ...)
+    local key = SK.Key(area)
+    local was = C.broken[key]
+    local a, b, c, d, e, f = C.guard(key, fn, ...)
+    if not was and C.broken[key] then
+        SK.Restore(area)
+    end
+    return a, b, c, d, e, f
+end
+
 -- Runs fn under the area's own breaker.
 function SK.Run(area, fn, ...)
-    return C.guard(SK.Key(area), fn, ...)
+    return guard(area, fn, ...)
 end
 
 -- Installs one post-hook for an area: hooksecurefunc(target, name, fn) or, without a target, of the global function.
@@ -127,7 +139,7 @@ function SK.Hook(area, target, name, fn)
     C.guard(SK.Key(area) .. ".hook." .. name, function()
         local function hook(...)
             if SK.Active(area) then
-                C.guard(SK.Key(area), fn, ...)
+                guard(area, fn, ...)
             end
         end
         if target then
