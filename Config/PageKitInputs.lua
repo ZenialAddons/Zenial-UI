@@ -314,7 +314,21 @@ function Setting:Set(def)
             return true
         end
     end
-    c:Bind(cdef)
+    -- A list open on this row stays open while the page rebuilds the row (the page refreshes every second): Bind
+    -- cancels the control, and cancelling closes the list of its owner.
+    local Popup = Controls.Popup
+    local keepOpen = kind == "select" and Popup ~= nil and Popup.owner == c
+    if keepOpen then
+        Popup.owner = nil
+    end
+    local ok, err = pcall(c.Bind, c, cdef)
+    if keepOpen then
+        Popup.owner = c
+        Controls.StyleField(c.input, "focus")
+    end
+    if not ok then
+        error(err, 0)
+    end
     self.frame.zuiFlat = c.height -- a setting without a description is the lower row
     self.title, self.sub = c.label, c.desc
     self.select = kind == "select" and { frame = c.input, text = c.valueText, control = c } or nil

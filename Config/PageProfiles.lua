@@ -45,7 +45,17 @@ local function build(content)
     local importBar = Kit.Bar(child)
     S.overwrite = false
 
+    -- The export text and the count of changed settings are costly (serialising the profile, walking every page); they
+    -- are kept until an action of this page, a changed setting or profile, or showing the page marks them stale. A
+    -- layout pass alone (resizing the window) reuses them.
+    S.stale = true
+    for _, event in ipairs({ "ZUI_SETTING_CHANGED", "ZUI_PROFILE_CHANGED" }) do
+        ns.E.On(event, function()
+            S.stale = true
+        end, "config.page.profiles.cache") -- not page:Listen: a change while the page is closed counts as well
+    end
     local function refresh()
+        S.stale = true
         page:Refresh()
     end
 
@@ -221,7 +231,10 @@ local function build(content)
 
         -- the settings that differ from the default; the list opens where the search shows its results
         header(L("Meine Änderungen", "My changes"))
-        local changed = #Schema.Modified()
+        if S.stale or S.changed == nil then
+            S.changed = #Schema.Modified()
+        end
+        local changed = S.changed
         note(changed == 0 and L("Alle Einstellungen stehen auf dem Standard.", "All settings are at their default.")
             or changed == 1 and L("Eine Einstellung weicht vom Standard ab.", "1 setting differs from the default.")
             or string.format(L("%d Einstellungen weichen vom Standard ab.", "%d settings differ from the default."), changed),
@@ -234,11 +247,22 @@ local function build(content)
 
         header(L("Exportieren", "Export"))
         local chosen = S.exportName or DB.profileName
-        local text, err = DB.Export(chosen)
-        if not text then
-            S.exportName, chosen = nil, DB.profileName
-            text, err = DB.Export(chosen)
+        local cached = S.export
+        local exists = false
+        for i = 1, #names do
+            exists = exists or names[i] == chosen
         end
+        if S.stale or not cached or cached.name ~= chosen or not exists then
+            local text, err = DB.Export(chosen)
+            if not text then
+                S.exportName, chosen = nil, DB.profileName
+                text, err = DB.Export(chosen)
+            end
+            cached = { name = chosen, text = text, err = err }
+            S.export = cached
+        end
+        local text, err = cached.text, cached.err
+        S.stale = false
         exportRow:Set({ title = L("Profil", "Profile"),
             sub = L("Der Text enthält nur Einstellungen, keine Namen oder Chatinhalte.",
                 "The text holds settings only, no names or chat content."),
@@ -285,6 +309,9 @@ local function build(content)
         end
     end
 
+    page.onShow = function()
+        S.stale = true
+    end
     page.onHide = function()
         S.message, S.importMessage = nil, nil
     end
