@@ -610,11 +610,18 @@ function applyOne(item)
     applyFollowers(item, env, combat, 1)
     -- a member of the smart column moves the others with it
     local stack = ns.Stack
-    local peers = stack and stack.Peers(item.id)
-    for i = 1, peers and #peers or 0 do
+    -- copied: stack.Peers returns a shared table that a nested applyOne (through a size callback) refills
+    local peers = {}
+    local shared = stack and stack.Peers(item.id)
+    for i = 1, shared and #shared or 0 do
+        peers[i] = shared[i]
+    end
+    for i = 1, #peers do
         local peer = byId[peers[i]]
-        applyItem(peer, env, combat)
-        applyFollowers(peer, env, combat, 1)
+        if peer then
+            applyItem(peer, env, combat)
+            applyFollowers(peer, env, combat, 1)
+        end
     end
     -- and so does an element of another automatic place
     for i = 1, #autos do
