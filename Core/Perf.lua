@@ -215,22 +215,32 @@ function Perf.Record(seconds, label, onDone)
 end
 
 -- Comparison "without modules" ----------------------------------------------------------------------------
--- The player's own profile is never touched: the character moves to a hidden profile with every module off
--- (DB.PrepareHiddenProfile), the record DB.global.perfWithout remembers the profile to go back to. After the reload
--- the measurement starts by itself; "Back to my profile" restores the character and clears the record.
+-- The player's own profile is never touched: the character moves to a hidden profile, a copy of its profile with every
+-- module off (DB.PrepareHiddenProfile). A record per character (DB.WithoutRecord) remembers the profile to go back to.
+-- After the reload the measurement starts by itself; "Back to my profile" restores the character, clears the record and
+-- reloads. Leaving the hidden profile any other way clears the record (DB.SetProfile).
 
 Perf.RECORD_SECONDS = 60
 Perf.LABEL_WITHOUT = "without"
 local AUTO_DELAY = 5
 local autoWaited
 
--- The stored record (a table) or nil.
-function Perf.WithoutRecord()
-    local g = ns.DB and ns.DB.global
-    return g and type(g.perfWithout) == "table" and g.perfWithout or nil
+local function wayBack()
+    return ns.L("zurück über /zui → Leistung → Zurück zu meinem Profil",
+        "back via /zui → Performance → Back to my profile")
 end
 
--- true, or false plus a reason code: "combat", "busy" (measurement or stress test running), "exists" (a record is kept).
+-- This character's record while it is in the hidden profile, else nil.
+function Perf.WithoutRecord()
+    local DB = ns.DB
+    if not DB or DB.profileName ~= DB.hiddenProfile then
+        return nil
+    end
+    return DB.WithoutRecord()
+end
+
+-- true, or false plus a reason code: "combat", "busy" (measurement or stress test running), "exists" (this character
+-- is already in the measuring profile).
 function Perf.StartWithout()
     if Perf.WithoutRecord() then
         return false, "exists"
@@ -247,12 +257,12 @@ function Perf.StartWithout()
         back = "Default"
     end
     -- the record first: if anything fails after this line, the way back exists
-    DB.global.perfWithout = { profile = back, pending = true, started = GetServerTime and GetServerTime() or time() }
+    DB.SetWithoutRecord({ profile = back, pending = true, started = GetServerTime and GetServerTime() or time() })
     local ids = {}
     for _, m in ipairs(ns.Modules.List()) do
         ids[#ids + 1] = m.id
     end
-    DB.PrepareHiddenProfile(ids)
+    DB.PrepareHiddenProfile(ids, back)
     DB.SetProfile(DB.hiddenProfile)
     if ReloadUI then
         ReloadUI()
@@ -264,15 +274,18 @@ end
 function Perf.RestoreWithout()
     local rec = Perf.WithoutRecord()
     if not rec then
-        return false
+        return false, "none"
+    end
+    if C.inCombat() then
+        return false, "combat"
     end
     local DB = ns.DB
     local target = rec.profile
     if not ZenialUIDB.profiles[target] or target == DB.hiddenProfile then
         target = "Default"
     end
-    DB.SetProfile(target)
-    DB.global.perfWithout = nil
+    DB.SetProfile(target) -- clears the record
+    DB.SetWithoutRecord(nil)
     if ReloadUI then
         ReloadUI()
     end
@@ -281,7 +294,7 @@ end
 
 local function autoTick()
     local rec = Perf.WithoutRecord()
-    if not (rec and rec.pending and ns.DB.profileName == ns.DB.hiddenProfile) then
+    if not (rec and rec.pending) then
         E.Cancel("ZUI_perfWithout")
         return
     end
@@ -295,8 +308,8 @@ local function autoTick()
         if r then
             r.pending, r.done = false, true
         end
-        ns.Print(ns.L("Die Messung ohne Module ist fertig. Das Ergebnis steht auf der Seite „Leistung“.",
-            "The measurement without modules is finished. The result is on the Performance page."))
+        ns.Print(ns.L("Die Messung ohne Module ist fertig. Das Ergebnis steht auf der Seite „Leistung“; ",
+            "The measurement without modules is finished. The result is on the Performance page; ") .. wayBack() .. ".")
     end)
     if started then
         ns.Print(string.format(ns.L("Messung ohne Module läuft (%d Sekunden). Bleib an derselben Stelle.",
@@ -306,7 +319,11 @@ end
 
 E.On("PLAYER_ENTERING_WORLD", function()
     local rec = Perf.WithoutRecord()
-    if rec and rec.pending and ns.DB.profileName == ns.DB.hiddenProfile then
+    if not rec then
+        return
+    end
+    ns.Print(ns.L("Messprofil aktiv – ", "Measuring profile active – ") .. wayBack())
+    if rec.pending then
         autoWaited = 0
         E.Every("ZUI_perfWithout", 1, autoTick)
     end

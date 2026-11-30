@@ -555,6 +555,10 @@ local function build(content)
         end })
         buttons[#buttons + 1] = button.frame
         flow:Cols(buttons, Kit.BUTTON_H, 180)
+        if DB.profileName == DB.hiddenProfile then
+            flow:Gap(6)
+            note(L("Messprofil – Änderungen werden nicht gespeichert.", "Measuring profile – changes are not saved."), "warning")
+        end
         if not ok then
             flow:Gap(6)
             note(why, "muted")

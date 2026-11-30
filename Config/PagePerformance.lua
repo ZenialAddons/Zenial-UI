@@ -291,8 +291,9 @@ local function build(content)
         withoutBar:Set({
             { label = L("Ohne Module messen", "Measure without modules"), enabled = not rec and not inCombat and not busy,
                 run = function()
-                    S.label = LABEL_WITHOUT
-                    Perf.StartWithout()
+                    if Perf.StartWithout() then
+                        S.label = LABEL_WITHOUT
+                    end
                     page:Refresh()
                 end },
             { label = L("Zurück zu meinem Profil", "Back to my profile"), enabled = rec ~= nil and not inCombat,
@@ -502,7 +503,7 @@ local function build(content)
 
     page.onShow = function(p)
         S.baseMem, S.baseTime = Perf.Memory(), GetTime()
-        if Perf.WithoutRecord() and DB.profileName == DB.hiddenProfile then
+        if Perf.WithoutRecord() then
             S.label = LABEL_WITHOUT
         end
         read()

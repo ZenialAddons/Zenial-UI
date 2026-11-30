@@ -386,13 +386,7 @@ function DB.Validate()
         db.global = {}
     end
     db.global.perfRuns = cleanRuns(db.global.perfRuns)
-    local without = db.global.perfWithout
-    if type(without) == "table" and type(without.profile) == "string" then
-        db.global.perfWithout = { profile = without.profile, pending = without.pending == true, done = without.done == true,
-            started = type(without.started) == "number" and without.started or 0 }
-    else
-        db.global.perfWithout = nil
-    end
+    local withoutSaved = db.global.perfWithout
     if type(db.probe) ~= "table" then
         db.probe = {}
     end
@@ -435,6 +429,19 @@ function DB.Validate()
         end
     end
     db.chars = chars
+    -- the records of the comparison measurement, one per character (Core/Perf.lua): kept only while that character still
+    -- exists and still uses the hidden profile
+    local without = {}
+    if type(withoutSaved) == "table" then
+        for key, rec in pairs(withoutSaved) do
+            if type(key) == "string" and type(rec) == "table" and type(rec.profile) == "string" and chars[key]
+                and chars[key].profile == HIDDEN_PROFILE then
+                without[key] = { profile = rec.profile, pending = rec.pending == true, done = rec.done == true,
+                    started = type(rec.started) == "number" and rec.started or 0 }
+            end
+        end
+    end
+    db.global.perfWithout = without
     DB.global = db.global
     DB.profileName = DEFAULT_PROFILE
     DB.profile = build(profiles[DEFAULT_PROFILE])
@@ -974,20 +981,44 @@ function DB.SetUpProfiles()
     return names
 end
 
--- The hidden profile of the comparison measurement, built anew: every module switch off, all else at the defaults.
+-- The hidden profile of the comparison measurement, built anew as a copy of profile `from` with every module switch off.
 -- `ids` are the module ids. It is not listed and cannot be renamed, deleted, exported or imported.
-function DB.PrepareHiddenProfile(ids)
-    local modules = {}
-    for _, id in ipairs(ids) do
-        modules[id] = { enabled = false }
+function DB.PrepareHiddenProfile(ids, from)
+    local copy = ZenialUIDB.profiles[from] and deepCopy(ZenialUIDB.profiles[from]) or {}
+    if type(copy.modules) ~= "table" then
+        copy.modules = {}
     end
-    ZenialUIDB.profiles[HIDDEN_PROFILE] = { modules = modules }
+    for _, id in ipairs(ids) do
+        if type(copy.modules[id]) ~= "table" then
+            copy.modules[id] = {}
+        end
+        copy.modules[id].enabled = false
+    end
+    ZenialUIDB.profiles[HIDDEN_PROFILE] = copy
     return HIDDEN_PROFILE
+end
+
+-- The record of the comparison measurement of this character (nil without one).
+function DB.WithoutRecord()
+    local map = ZenialUIDB and ZenialUIDB.global and ZenialUIDB.global.perfWithout
+    return type(map) == "table" and DB.charKey and map[DB.charKey] or nil
+end
+
+function DB.SetWithoutRecord(rec)
+    local global = ZenialUIDB.global
+    if type(global.perfWithout) ~= "table" then
+        global.perfWithout = {}
+    end
+    global.perfWithout[DB.charKey] = rec
 end
 
 function DB.SetProfile(name)
     if not ZenialUIDB.profiles[name] then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
+    end
+    -- leaving the hidden profile by any way ends the comparison measurement of this character
+    if DB.profileName == HIDDEN_PROFILE and name ~= HIDDEN_PROFILE and DB.WithoutRecord() then
+        DB.SetWithoutRecord(nil)
     end
     DB.Char().profile = name
     activate(name)
@@ -1059,6 +1090,11 @@ function DB.RenameProfile(old, new)
     for _, char in pairs(ZenialUIDB.chars) do
         if char.profile == old then
             char.profile = clean
+        end
+    end
+    for _, rec in pairs(ZenialUIDB.global.perfWithout or {}) do
+        if rec.profile == old then
+            rec.profile = clean
         end
     end
     if DB.profileName == old then

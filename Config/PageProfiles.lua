@@ -173,6 +173,9 @@ local function build(content)
         local names = DB.Profiles()
 
         header(L("Deine Profile", "Your profiles"))
+        if DB.profileName == DB.hiddenProfile then
+            note(L("Messprofil – Änderungen werden nicht gespeichert.", "Measuring profile – changes are not saved."), "warning")
+        end
         if S.message then
             note(S.message[1], S.message[2])
         end
@@ -247,6 +250,9 @@ local function build(content)
 
         header(L("Exportieren", "Export"))
         local chosen = S.exportName or DB.profileName
+        if chosen == DB.hiddenProfile then
+            chosen = names[1] or DEFAULT -- the measuring profile is not listed
+        end
         local cached = S.export
         local exists = false
         for i = 1, #names do
@@ -255,7 +261,7 @@ local function build(content)
         if S.stale or not cached or cached.name ~= chosen or not exists then
             local text, err = DB.Export(chosen)
             if not text then
-                S.exportName, chosen = nil, DB.profileName
+                S.exportName, chosen = nil, names[1] or DEFAULT
                 text, err = DB.Export(chosen)
             end
             cached = { name = chosen, text = text, err = err }
