@@ -1,0 +1,7 @@
+<Bindings>
+    <Binding name="ZENIALUI_RADIAL1" header="ZENIALUI" category="ADDONS"/>
+    <Binding name="ZENIALUI_RADIAL2" category="ADDONS"/>
+    <Binding name="ZENIALUI_RADIAL3" category="ADDONS"/>
+    <Binding name="ZENIALUI_RADIAL4" category="ADDONS"/>
+    <Binding name="ZENIALUI_RADIAL5" category="ADDONS"/>
+</Bindings>
