@@ -126,6 +126,12 @@ local function checkGroup(group, level, state)
     return nil
 end
 
+-- The length of a text in characters (UTF-8; the name field of the editor counts characters too).
+local function charLength(text)
+    local _, continuation = text:gsub("[\128-\191]", "")
+    return #text - continuation
+end
+
 local function checkRule(rule)
     if type(rule) ~= "table" then
         return "rule"
@@ -134,7 +140,7 @@ local function checkRule(rule)
         return "id"
     end
     local name = rule.name
-    if name ~= nil and (type(name) ~= "string" or #name > R.LIMITS.name) then
+    if name ~= nil and (type(name) ~= "string" or charLength(name) > R.LIMITS.name) then
         return "name"
     end
     if rule.enabled ~= nil and type(rule.enabled) ~= "boolean" then
