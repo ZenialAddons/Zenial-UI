@@ -145,7 +145,8 @@ local function onInspectReady()
 end
 
 local function onInventory(_, unit)
-    if unit ~= "player" then
+    unit = C.plain(unit)
+    if type(unit) == "string" and unit == inspectUnit() then
         onInspectReady()
     end
 end

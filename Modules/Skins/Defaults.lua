@@ -1373,6 +1373,7 @@ do
     local CROP = { 0.08, 0.92, 0.08, 0.92 }  -- the crop of ZenialUI's action buttons
     local MIN_TINT = 2                       -- Enum.ItemQuality.Uncommon: grey and white keep the line colour
     local readers = setmetatable({}, weak)   -- slot -> read(slot)
+    local noLevel = setmetatable({}, weak)   -- slot -> true (shows no item level)
 
     -- Paints one slot from what it holds now (never from an old state): the item level as the bags show it and the edge in the
     -- quality colour. Text, colour and alpha only (combat-safe).
@@ -1383,8 +1384,10 @@ do
             return false
         end
         local itemID, link, quality = read(slot)
-        local level = C.ItemLevelOf(itemID, link)
-        own.label:SetText(level and tostring(level) or "")
+        local level = not noLevel[slot] and C.ItemLevelOf(itemID, link) or nil
+        if own.label then
+            own.label:SetText(level and tostring(level) or "")
+        end
         local items = _G.C_Item
         if itemID ~= nil and type(quality) == "number" and quality >= MIN_TINT and type(items) == "table"
             and type(items.GetItemQualityColor) == "function" then
@@ -1402,13 +1405,15 @@ do
     -- shows the ring again, so it is folded to a texel as well), the symbol cropped, a dark square behind it, an edge in the quality
     -- colour and the item level of the piece. `read(slot)` gives item id, link and quality of what the slot holds. Call it again
     -- after the client's own update of the slot.
-    function Window.Slot(slot, read)
+    -- opts.level = false: no item level on this slot (the edge in the quality colour only).
+    function Window.Slot(slot, read, opts)
         if not isFrame(slot) or type(slot.GetID) ~= "function" or type(read) ~= "function" then
             return false
         end
         local r = rec(slot)
         turnOn(r)
         readers[slot] = read
+        noLevel[slot] = type(opts) == "table" and opts.level == false or nil
         fade(r, slot.BorderFrame, true)
         local normal = slot.NormalTexture
         if not isTexture(normal) and type(slot.GetNormalTexture) == "function" then
@@ -1433,10 +1438,12 @@ do
             end)
             return false
         end
-        if not own.over then
+        if not own.over and not noLevel[slot] then
             own.over, own.label = D.itemLevel(slot)
         end
-        own.over:Show()
+        if own.over then
+            own.over:Show()
+        end
         Window.PaintSlot(slot)
         return true
     end

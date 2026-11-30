@@ -32,7 +32,8 @@ local function isFrame(object)
     return type(object) == "table" and type(object.SetAlpha) == "function"
 end
 
--- What a link stands for: item id, link and quality (nil while the client has no data; a secret link is no link).
+-- What a link stands for: item id, link and quality (nil while the client has no data; a secret link is no link). `quality` is
+-- what the client call that gave the link already says; it is used when the item data does not give one.
 local function itemOf(link, quality)
     link = C.plain(link)
     if type(link) ~= "string" or link == "" then
@@ -43,11 +44,11 @@ local function itemOf(link, quality)
     if itemID == nil then
         return nil
     end
-    quality = C.plain(quality)
-    if type(quality) ~= "number" and type(items.GetItemQualityByID) == "function" then   -- items is a table here
-        quality = C.plain(items.GetItemQualityByID(link))
+    local known = items and type(items.GetItemQualityByID) == "function" and C.plain(items.GetItemQualityByID(link)) or nil
+    if type(known) ~= "number" then
+        known = C.plain(quality)
     end
-    return itemID, link, type(quality) == "number" and quality or nil
+    return itemID, link, type(known) == "number" and known or nil
 end
 
 local function call(name, ...)
@@ -97,7 +98,7 @@ end
 -- An item field: a Window.Slot that reads what it holds now.
 local function slot(button, read)
     if isFrame(button) and type(button.GetID) == "function" then
-        Window.Slot(button, read)
+        Window.Slot(button, read, { level = false })    -- the item level belongs to the character and inspection slots
         styled[button] = true
         slots[button] = true
     end
@@ -131,6 +132,7 @@ end
 -- the item of a vendor tile (the buyback page lists what the client calls with the same tile id)
 local function merchantRead(button)
     local link = C.plain(button.link)
+    local quality
     if link == nil then
         local id = C.plain(button:GetID())
         local merchant = _G.MerchantFrame
@@ -141,9 +143,12 @@ local function merchantRead(button)
             link = call("GetBuybackItemLink", id)
         elseif type(id) == "number" then
             link = call("GetMerchantItemLink", id)
+            local api = _G.C_MerchantFrame
+            local info = type(api) == "table" and type(api.GetItemInfo) == "function" and api.GetItemInfo(id) or nil
+            quality = type(info) == "table" and info.quality or nil
         end
     end
-    return itemOf(link)
+    return itemOf(link, quality)
 end
 
 local function merchantTiles()
@@ -171,7 +176,8 @@ local function inboxRead(i)
             local page = type(inbox) == "table" and C.plain(inbox.pageNum) or nil
             index = ((type(page) == "number" and page or 1) - 1) * INBOX_PAGE + i
         end
-        return itemOf(call("GetInboxItemLink", index, 1))
+        local _, _, _, _, quality = call("GetInboxItem", index, 1)
+        return itemOf(call("GetInboxItemLink", index, 1), quality)
     end
 end
 
@@ -219,7 +225,11 @@ local function openRead(i)
     return function()
         local inbox = _G.InboxFrame
         local mail = type(inbox) == "table" and C.plain(inbox.openMailID) or nil
-        return itemOf(type(mail) == "number" and call("GetInboxItemLink", mail, i) or nil)
+        if type(mail) ~= "number" then
+            return nil
+        end
+        local _, _, _, _, quality = call("GetInboxItem", mail, i)
+        return itemOf(call("GetInboxItemLink", mail, i), quality)
     end
 end
 
@@ -247,16 +257,17 @@ local TRADE_ART = { "TradeFrameBg", "TradeRecipientBG", "TradeRecipientLeftBorde
 local TRADE_INSETS = { "TradeFrameInset", "TradeRecipientItemsInset", "TradeRecipientEnchantInset", "TradePlayerItemsInset",
     "TradePlayerEnchantInset", "TradePlayerInputMoneyInset", "TradeRecipientMoneyInset", "TradeRecipientMoneyBg" }
 
-local function tradeRead(getter, i)
+local function tradeRead(getter, info, i)
     return function()
-        return itemOf(call(getter, i))
+        local _, _, _, quality = call(info, i)
+        return itemOf(call(getter, i), quality)
     end
 end
 
 local function tradeSlots()
     for i = 1, TRADE_SLOTS do
-        tile(_G["TradePlayerItem" .. i], tradeRead("GetTradePlayerItemLink", i))
-        tile(_G["TradeRecipientItem" .. i], tradeRead("GetTradeTargetItemLink", i))
+        tile(_G["TradePlayerItem" .. i], tradeRead("GetTradePlayerItemLink", "GetTradePlayerItemInfo", i))
+        tile(_G["TradeRecipientItem" .. i], tradeRead("GetTradeTargetItemLink", "GetTradeTargetItemInfo", i))
     end
 end
 
