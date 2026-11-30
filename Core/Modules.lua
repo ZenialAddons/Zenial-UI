@@ -39,6 +39,20 @@ local function refresh(m)
     m.enabled = m.db ~= nil and m.db.enabled == true
 end
 
+-- ZUI_MODULE_STATE(id) fires once whenever active, failed, reason or needsReload of a module changed (also when the
+-- activation comes after combat); the settings header follows it.
+local function signature(m)
+    return table.concat({ tostring(m.active), tostring(m.failed), tostring(m.reason), tostring(m.needsReload) }, "|")
+end
+
+local function publish(m)
+    local now = signature(m)
+    if m.stateSig ~= now then
+        m.stateSig = now
+        E.Fire("ZUI_MODULE_STATE", m.id)
+    end
+end
+
 function Modules.New(id, opts)
     assert(not byId[id], "module registered twice: " .. id)
     opts = opts or {}
@@ -56,6 +70,7 @@ function Modules.New(id, opts)
         needsReload = false,
     }, Proto)
     DB.RegisterDefaults("modules." .. id, { enabled = m.default })
+    m.stateSig = signature(m)
     list[#list + 1] = m
     byId[id] = m
     return m
@@ -110,7 +125,7 @@ local function findConflict(m)
     end
 end
 
-local function enableNow(m)
+local function enableInner(m)
     if m.active then
         m.needsReload = false
         return
@@ -140,6 +155,11 @@ local function enableNow(m)
     C.LogFailure("module:" .. m.id, err)
 end
 
+local function enableNow(m)
+    enableInner(m)
+    publish(m)
+end
+
 local function enable(m)
     if C.inCombat() then
         E.AfterCombat("zui_module_" .. m.id, function()
@@ -157,7 +177,7 @@ function Modules.EnableAll()
     end
 end
 
-local function disableNow(m)
+local function disableInner(m)
     if not m.active then
         return
     end
@@ -168,6 +188,11 @@ local function disableNow(m)
     hook(m, "OnDisable")
     E.OffAll(m.id)
     m.active, m.reason = false, nil
+end
+
+local function disableNow(m)
+    disableInner(m)
+    publish(m)
 end
 
 function Modules.SetEnabled(id, on)
@@ -181,6 +206,7 @@ function Modules.SetEnabled(id, on)
     if on then
         m.failed = false -- an explicit request retries a failed module
         enable(m)
+        publish(m)
     elseif m.active then
         E.AfterCombat("zui_module_" .. id, function()
             disableNow(m)

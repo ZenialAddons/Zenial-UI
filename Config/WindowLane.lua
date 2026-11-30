@@ -190,9 +190,8 @@ function Config.ApplyLane()
     Config.ApplyPreview()
     -- the title stops before the select, or before the layout button when there is none
     local right = schemaPage and sel.frame or W.editor.frame
-    W.title:ClearAllPoints()
-    W.title:SetPoint("TOPLEFT", W.header, "TOPLEFT", SIDE_W + 24, -10)
-    W.title:SetPoint("TOPRIGHT", right, "TOPLEFT", -12, 14)
+    W.headRight = right
+    Config.LayoutHeadModule()
 end
 
 -- The adjustments of the chosen lane on a page -----------------------------------------------------------------------------------------

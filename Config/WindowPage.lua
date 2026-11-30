@@ -632,6 +632,94 @@ local function updateHeader(W, page)
     end
     W.title:SetText(page.title or page.id)
     Config.SetSubtitle(sub)
+    Config.LayoutHeadModule()
+end
+
+-- Module switch in the page header ---------------------------------------------------------------------------------------------
+
+-- The module of the main page of the shown page (a sub page stands under its main page's module), or nil.
+function Config.HeadModule()
+    local W = window()
+    local pageId = Config.GetPage()
+    if not W or W.searching or not pageId then
+        return nil
+    end
+    local page = Schema.GetPage(Schema.Root(pageId))
+    local id = page and page.module
+    if id and ns.Modules and ns.Modules.Get(id) then
+        return id
+    end
+    return nil
+end
+
+local HEAD_GAP, HEAD_MAX_TITLE = 14, 360
+
+function Config.BuildHeadModule(W, header)
+    local frame = CreateFrame("Frame", nil, header)
+    frame:SetHeight(Controls.Switch.H)
+    local box = {}
+    Controls.Switch.Build(box, frame, function()
+        local id = W.headModule
+        if id then
+            ns.Modules.SetEnabled(id, DB.Get("modules." .. id .. ".enabled") ~= true)
+        end
+    end)
+    box.input:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    local state = D.text(frame, "body", "small")
+    state:SetPoint("LEFT", box.input, "RIGHT", 8, 0)
+    state:SetJustifyH("LEFT")
+    state.zuiColor = "muted"
+    Controls.Paint(state)
+    frame:Hide()
+    W.headMod, W.headSwitch, W.headState = frame, box, state
+end
+
+-- Shows or hides the switch, sets its state and text, and anchors title and switch: the switch stands right of the title,
+-- the title stops before it (before the lane select or the layout button when there is no switch).
+function Config.LayoutHeadModule()
+    local W = window()
+    if not W or not W.headMod then
+        return
+    end
+    local id = Config.HeadModule()
+    W.headModule = id
+    local right = W.headRight or W.editor.frame
+    W.title:ClearAllPoints()
+    W.title:SetPoint("TOPLEFT", W.header, "TOPLEFT", Config.SIDE_W + 24, -10)
+    if not id then
+        W.headMod:Hide()
+        W.title:SetPoint("TOPRIGHT", right, "TOPLEFT", -12, 14)
+        return
+    end
+    local x = Config.SIDE_W + 24 + math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE) + HEAD_GAP
+    W.headMod:ClearAllPoints()
+    W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x, -16)
+    W.title:SetPoint("TOPRIGHT", W.headMod, "TOPLEFT", -HEAD_GAP + 2, 6)
+    W.headMod:Show()
+    Config.RefreshHeadModule()
+end
+
+function Config.RefreshHeadModule()
+    local W = window()
+    local id = W and W.headModule
+    if not id or not W.headMod then
+        return
+    end
+    local m = ns.Modules.Get(id)
+    Controls.Switch.Set(W.headSwitch, DB.Get("modules." .. id .. ".enabled") == true)
+    local text, color = moduleState(m)
+    W.headState:SetText(text)
+    W.headState.zuiColor = color
+    Controls.Paint(W.headState)
+    W.headMod:SetWidth(Controls.Switch.W + 8 + math.max(W.headState:GetStringWidth() or 0, 1))
+end
+
+-- The state of a module changed (activation after combat, failure, reload note), or its switch: the header follows.
+function Config.OnModuleState(id)
+    local W = window()
+    if W and W.frame:IsShown() and W.headModule == id then
+        Config.RefreshHeadModule()
+    end
 end
 
 -- Custom pages ------------------------------------------------------------------------------------------------------------------
@@ -732,9 +820,6 @@ function Config.Render(keepScroll)
     end
     W.host:Hide()
     W.footer:Show()
-    if page.module and ns.Modules and ns.Modules.Get(page.module) then
-        bindRow(W, Config.ModuleDef(ns.Modules.Get(page.module)), true).sec = -1 -- the module head is a card of its own
-    end
     local list = Schema.Controls(pageId)
     local sec = 0 -- the number of the header the row stands under; the rows before the first header are section 0
     if page.parent and page.desc and page.desc ~= "" then

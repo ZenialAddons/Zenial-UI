@@ -78,7 +78,13 @@ end
 -- Events while open -----------------------------------------------------------------------------------------------------
 
 local listeners = {
+    ZUI_MODULE_STATE = function(event, id)
+        Config.OnModuleState(id)
+    end,
     ZUI_SETTING_CHANGED = function(event, path)
+        if type(path) == "string" and string.match(path, "^modules%.[^%.]+%.enabled$") then
+            Config.RefreshHeadModule()
+        end
         Config.PreviewSoon()
         Config.TabsOnSetting(path)
         return Config.OnSetting(path)
@@ -280,6 +286,7 @@ local function build()
     -- title and subtitle stop before the button
     W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
     Config.UpdateEditorButton()
+    Config.BuildHeadModule(W, header)
     Config.BuildPage(W, frame)
     Config.BuildTabs(W, frame)
     Config.BuildLane(W, frame, header)
