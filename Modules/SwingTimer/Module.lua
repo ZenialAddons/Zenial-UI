@@ -50,7 +50,14 @@ local function onHolderSize(w, h)
         -- the element is as high as all rows; the setting stays the height of one row. The size the layout derived from
         -- the setting (snapped to whole pixels) is no resize: the setting stays untouched then.
         local K = ns.Pixel and ns.Pixel.K and ns.Pixel.K() or 1
-        if math.abs(h - (ns.Pixel and ns.Pixel.snap(Swing.Height(cfg)) or Swing.Height(cfg))) >= 1 / K then
+        local snap = ns.Pixel and ns.Pixel.snap or function(v) return v end
+        local minTotal = Swing.Rows(cfg) * 4 + (Swing.Rows(cfg) - 1) * cfg.spacing
+        if Swing.Rows(cfg) > 1 and (math.abs(h - snap(cfg.height)) < 0.5 / K
+            or (cfg.height < minTotal and math.abs(h - snap(minTotal)) < 0.5 / K)) then
+            -- a layout (another layout, a profile) that still stores the one-row height of an older version (a value
+            -- below the element minimum arrives clamped to it)
+            M.restore = true
+        elseif math.abs(h - snap(Swing.Height(cfg))) >= 0.5 / K then
             local rowHeight = math.max(4, math.min(40, Swing.RowHeight(cfg, h)))
             if math.abs(cfg.height - rowHeight) > 0.01 then
                 DB.Set("modules.swingtimer.height", rowHeight)
