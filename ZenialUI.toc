@@ -317,6 +317,7 @@ Modules\Skins\Spells.lua
 Modules\Skins\Professions.lua
 Modules\Skins\Trade.lua
 Modules\Skins\Social.lua
+Modules\Skins\Map.lua
 Modules\Skins\Misc.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua

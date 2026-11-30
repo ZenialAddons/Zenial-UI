@@ -5,8 +5,8 @@ local D, SK = ns.D, ns.Skins
 
 local type, pairs, ipairs = type, pairs, ipairs
 
--- Area "misc": four windows in the ZenialUI look. The world map (WorldMapFrame, Blizzard_WorldMap): only its frame, the map itself
--- stays as it is. The inspection (InspectFrame, Blizzard_InspectUI): the frame, the tabs and the equipment slots as flat fields with
+-- Area "misc": four windows in the ZenialUI look. The world map (WorldMapFrame, Blizzard_WorldMap): its frame, bar and quest panes
+-- (Map.lua), the map itself stays as it is. The inspection (InspectFrame, Blizzard_InspectUI): the frame, the tabs and the equipment slots as flat fields with
 -- an edge in the quality colour, and the item level of the piece the inspected player wears as a small number on every slot (only
 -- what the client lets the addon read). The auction house (AuctionHouseFrame, Blizzard_AuctionHouseUI): only its frame, the
 -- panels inside stay Blizzard's. The game menu (GameMenuFrame): a panel instead of the frame art and flat buttons. The windows are
@@ -128,7 +128,7 @@ end
 -- Other windows -----------------------------------------------------------------------------------------------------------------
 
 local function styleMap(_, frame)
-    S.window(frame, { owner = type(frame.BorderFrame) == "table" and frame.BorderFrame or frame, globals = { "WorldMapFramePortrait" } })
+    SK.Map.Style(S, frame)
 end
 
 -- the panels inside the auction house stay Blizzard's: only the frame around them changes
@@ -183,6 +183,7 @@ local function restore()
     if type(_G.InspectFrame) == "table" then
         SK.Window.Restore(_G.InspectFrame)
     end
+    SK.Map.Restore()
 end
 
 S = SK.Windows(AREA, {
