@@ -181,9 +181,3 @@ function Scroll:Update()
     self.thumb:SetPoint("TOPRIGHT", self.bar, "TOPRIGHT", 0, -(track - size) * self.offset / range)
     self.bar:Show()
 end
-
--- The earlier measurement of the scroll passes is gone; its stored records are removed once when the file loads
--- (the saved variables exist by then). The rest of ZenialUIDB.probe stays.
-if type(ZenialUIDB) == "table" and type(ZenialUIDB.probe) == "table" then
-    ZenialUIDB.probe.ui = nil
-end

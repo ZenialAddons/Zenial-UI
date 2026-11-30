@@ -377,6 +377,7 @@ function DB.Validate()
     if type(db.probe) ~= "table" then
         db.probe = {}
     end
+    db.probe.ui = nil -- the earlier measurement of the scroll passes (UI-B-06); the saved variables exist here
     if type(db.profiles) ~= "table" then
         db.profiles = {}
     end
@@ -496,6 +497,32 @@ local function unclaimed(db, keys, guid, ...)
     return nil
 end
 
+-- The one "Name-Realm" record of this first name that no other GUID claims (the 1.2.1 behaviour for players without
+-- ZENIAL Community, whose realm names are blank and who never had a remembered key). Used for the session only.
+local function sessionAdopt(db, keys, guid, ...)
+    for i = 1, select("#", ...) do
+        local prefix = select(i, ...) .. "-"
+        local found, count = nil, 0
+        for key in pairs(db.chars) do
+            if string.sub(key, 1, #prefix) == prefix and #key > #prefix then
+                found, count = key, count + 1
+            end
+        end
+        if count > 0 then
+            if count == 1 then
+                for other, claimed in pairs(keys) do
+                    if claimed == found and other ~= guid then
+                        return nil
+                    end
+                end
+                return found
+            end
+            return nil
+        end
+    end
+    return nil
+end
+
 -- The key of the saved record. With a realm it is "Name-Realm" as always. While the game gives no realm, the realm comes
 -- from the key last used by this character (by its GUID) when that has a realm, else from ZENIAL Community (same GUID),
 -- else from the game mode (learned at an earlier login), and nothing is guessed: a character whose realm stays unknown
@@ -512,7 +539,7 @@ local function charKey(remember)
         remembered = nil
     end
     local realm = realmName()
-    local key
+    local key, sessionOnly
     if realm then
         key = name .. "-" .. realm
     elseif remembered and not realmless(remembered) then
@@ -520,18 +547,27 @@ local function charKey(remember)
     else
         -- ZENIAL Community keeps the realm of each character (by full name) from before the realm names went blank.
         -- Its answer counts only for this very character (same GUID).
-        local communityRealm
+        local communityRealm, communityKnows
         pcall(function()
             local me = type(ZenialCommunity) == "table" and ZenialCommunity.me
-            if type(me) == "table" and guid and me.guid == guid and type(me.realm) == "string" and me.realm ~= "" then
-                communityRealm = me.realm
+            if type(me) == "table" and guid and me.guid == guid and type(me.realm) == "string" then
+                communityKnows = true
+                if me.realm ~= "" then
+                    communityRealm = me.realm
+                end
             end
         end)
         realm = communityRealm and (communityRealm:gsub("%s", "")) or learnedRealm(db)
         if realm then
             key = name .. "-" .. realm
         else
-            key = remembered or unclaimed(db, keys, guid, full, name) or (guid and ("guid:" .. guid)) or full
+            key = remembered or unclaimed(db, keys, guid, full, name)
+            if not key and not communityKnows then
+                -- a match by first name is a guess: used for this session, never remembered
+                key = sessionAdopt(db, keys, guid, full, name)
+                sessionOnly = key ~= nil
+            end
+            key = key or (guid and ("guid:" .. guid)) or full
         end
     end
     if remember then
@@ -539,8 +575,10 @@ local function charKey(remember)
             if remembered and remembered ~= key and realmless(remembered) and not realmless(key) then
                 mergeRecord(db, remembered, key)
             end
-            keys[guid] = key
-            db.global.charKeys = keys
+            if not sessionOnly then
+                keys[guid] = key
+                db.global.charKeys = keys
+            end
         end
     elseif remembered and remembered ~= key and realmless(remembered) and not realmless(key) and db.chars[remembered]
         and not db.chars[key] then
@@ -559,7 +597,7 @@ end
 
 -- Records of other characters expire after 180 days without a login, with their global.charKeys entries (mirrors
 -- ZENIAL Community, PublicLFGContact.lua). Kept always: the current character, and a record with radial menu rings that
--- hold entries (the player built them on purpose, so they are not removed by age). Never in combat. Returns the count.
+-- hold entries or quests taken off the tracker by hand (the player made them on purpose, so age does not remove them). Never in combat. Returns the count.
 DB.EXPIRE_AFTER = 180 * 86400
 
 local function hasRadialEntries(char)
@@ -575,6 +613,11 @@ local function hasRadialEntries(char)
     return false
 end
 
+local function hasTrackerOff(char)
+    local auto = char.trackerAuto
+    return type(auto) == "table" and type(auto.off) == "table" and next(auto.off) ~= nil
+end
+
 function DB.Expire(keep)
     local db = ZenialUIDB
     if (ns.C and ns.C.inCombat and ns.C.inCombat()) or type(db) ~= "table" or type(db.chars) ~= "table" then
@@ -583,7 +626,8 @@ function DB.Expire(keep)
     local cutoff = serverNow() - DB.EXPIRE_AFTER
     local removed, count = {}, 0
     for key, char in pairs(db.chars) do
-        if key ~= keep and type(char.seen) == "number" and char.seen < cutoff and not hasRadialEntries(char) then
+        if key ~= keep and type(char.seen) == "number" and char.seen < cutoff and not hasRadialEntries(char)
+            and not hasTrackerOff(char) then
             removed[key] = true
         end
     end
