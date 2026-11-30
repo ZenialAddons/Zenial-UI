@@ -6,7 +6,7 @@ local L, Schema, D, Cast, CB = ns.L, ns.Schema, ns.D, ns.Cast, ns.CB
 -- example spell with the settings of the bar. It reads no game data.
 
 local ROOT = "modules.castbars."
-local ICONS = "Interface\Icons\\"
+local ICONS = "Interface\\Icons\\"
 local BOSS_WIDTH = 200 -- the boss bar takes the width of its frame, it has no setting
 local MARGIN = 8
 

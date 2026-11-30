@@ -5,7 +5,7 @@ local Schema, DB, Auras = ns.Schema, ns.DB, ns.Auras
 -- The preview strip of the aura pages: a row (or grid) of real aura icons (Auras.NewIcon, Auras.FillPreview) filled with example
 -- auras, in the size, number, spacing and direction of the settings, as many as fit in the strip. It reads no game data.
 
-local ICONS = "Interface\Icons\\"
+local ICONS = "Interface\\Icons\\"
 local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
 local PAGES = { "buffs", "debuffs", "target", "targetBuffs", "focus", "boss" }
 local DEBUFF_PAGES = { debuffs = true, target = true, focus = true, boss = true }
