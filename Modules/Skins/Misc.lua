@@ -21,10 +21,9 @@ local INSPECT_SLOTS = {
     "InspectSecondaryHandSlot", "InspectRangedSlot",
 }
 local INSPECT_TABS = 4
-local MIN_TINT = 2                                            -- Enum.ItemQuality.Uncommon: grey and white keep the line colour
 
 local S
-local labels = setmetatable({}, { __mode = "k" })           -- slot -> { overlay, label }
+local labels = setmetatable({}, { __mode = "k" })           -- slot -> true (the slots the area styled)
 local listening = false
 
 -- Inspection ------------------------------------------------------------------------------------------------------------------
@@ -43,57 +42,21 @@ local function inventory(name, unit, slotID)
     return C.plain((fn(unit, slotID)))
 end
 
--- The edge colour of a slot: the quality of what the inspected player wears (nil for grey, white and an empty slot).
-local function slotColor(slot)
+-- What the inspected player wears in a slot now: item id, link, quality (the slot frames are used again for every target).
+local function worn(slot)
     local unit = inspectUnit()
     local slotID = type(slot.GetID) == "function" and slot:GetID() or nil
     if not unit or type(slotID) ~= "number" then
         return nil
     end
-    local quality = inventory("GetInventoryItemQuality", unit, slotID)
-    local items = _G.C_Item
-    if type(quality) == "number" and quality >= MIN_TINT and type(items) == "table" and type(items.GetItemQualityColor) == "function" then
-        local r, g, b = items.GetItemQualityColor(quality)
-        if type(r) == "number" and type(g) == "number" and type(b) == "number" then
-            return r, g, b
-        end
-    end
-    return nil
-end
-
--- The item level of one slot from what the inspected player wears now (the slot frames are used again for every target).
-local function paintLevel(slot, rec)
-    local unit = inspectUnit()
-    local slotID = type(slot.GetID) == "function" and slot:GetID() or nil
-    local level
-    if unit and type(slotID) == "number" then
-        level = C.ItemLevelOf(inventory("GetInventoryItemID", unit, slotID), inventory("GetInventoryItemLink", unit, slotID))
-    end
-    rec.label:SetText(level and tostring(level) or "")
-end
-
-local function styleLevel(slot)
-    local rec = labels[slot]
-    if not rec then
-        if C.inCombat() then
-            return S.defer()
-        end
-        rec = {}
-        rec.overlay = CreateFrame("Frame", nil, slot)
-        rec.overlay:EnableMouse(false)
-        rec.overlay:SetAllPoints(slot)
-        rec.overlay:SetFrameLevel(slot:GetFrameLevel() + 5)
-        rec.label = D.text(rec.overlay, "strong", "small", true)
-        rec.label:SetPoint("TOPLEFT", rec.overlay, "TOPLEFT", 3, -3)
-        labels[slot] = rec
-    end
-    rec.overlay:Show()
-    paintLevel(slot, rec)
+    local itemID = inventory("GetInventoryItemID", unit, slotID)
+    return itemID, inventory("GetInventoryItemLink", unit, slotID),
+        itemID ~= nil and inventory("GetInventoryItemQuality", unit, slotID) or nil
 end
 
 local function paintLevels()
-    for slot, rec in pairs(labels) do
-        paintLevel(slot, rec)
+    for slot in pairs(labels) do
+        SK.Window.PaintSlot(slot)
     end
 end
 
@@ -107,9 +70,10 @@ for _, name in ipairs(INSPECT_SLOTS) do
     SLOT_SET[name] = true
 end
 
+-- The slots of the inspection are styled like those of the character window (SK.Window.Slot).
 local function styleSlot(slot)
-    S.item(slot, slotColor)
-    styleLevel(slot)
+    SK.Window.Slot(slot, worn)
+    labels[slot] = true
 end
 
 -- After the client's own update of a slot: the symbol it set again is cropped again, the item level read again.
@@ -216,9 +180,8 @@ local function restore()
         E.Off("UNIT_INVENTORY_CHANGED", onInventory)
         E.Off("GET_ITEM_INFO_RECEIVED", onItemData)
     end
-    for _, rec in pairs(labels) do
-        rec.overlay:Hide()
-        rec.label:SetText("")
+    if type(_G.InspectFrame) == "table" then
+        SK.Window.Restore(_G.InspectFrame)
     end
 end
 

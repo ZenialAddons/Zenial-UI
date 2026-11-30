@@ -450,3 +450,17 @@ function D.text(parent, role, size, outline)
     fs:SetTextColor(D.color("text"))
     return fs
 end
+
+-- The item level number on an item button, as the bags show it: a plain frame over the button (five levels up, no mouse) with a
+-- small outlined strong text in its top left corner. Shared by the bags, the character window and the inspection. Returns the
+-- frame and the text; the caller sets the text. Made once per button, out of combat for a protected button.
+function D.itemLevel(button)
+    local overlay = CreateFrame("Frame", nil, button)
+    overlay:EnableMouse(false)
+    overlay:SetAllPoints(button)
+    overlay:SetFrameLevel(button:GetFrameLevel() + 5)
+    local text = D.text(overlay, "strong", "small", true)
+    text:SetPoint("TOPLEFT", overlay, "TOPLEFT", 3, -3)
+    return overlay, text
+end
+

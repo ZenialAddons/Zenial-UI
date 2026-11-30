@@ -113,11 +113,7 @@ end
 
 -- The plain frame over a button with the item level text and the mark of other addons (out of combat, with the button).
 local function extras(button)
-    local overlay = CreateFrame("Frame", nil, button)
-    overlay:SetAllPoints(button)
-    overlay:SetFrameLevel(button:GetFrameLevel() + 5)
-    local ilvl = D.text(overlay, "strong", "small", true)
-    ilvl:SetPoint("TOPLEFT", overlay, "TOPLEFT", 3, -3)
+    local overlay, ilvl = D.itemLevel(button)
     -- the mark of another addon: a red fill over the icon, under the item level and the "new" mark
     local flag = overlay:CreateTexture(nil, "ARTWORK")
     flag:SetAllPoints(overlay)
