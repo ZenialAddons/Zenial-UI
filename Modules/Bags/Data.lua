@@ -110,7 +110,7 @@ end
 -- Reads a slot into its record (bag, slot and family stay); an empty slot has no itemID.
 local function fill(rec)
     rec.itemID, rec.link, rec.count, rec.quality, rec.icon, rec.locked = nil, nil, nil, nil, nil, nil
-    rec.classID, rec.subClassID, rec.isQuest, rec.isNew, rec.name = nil, nil, nil, nil, nil
+    rec.classID, rec.subClassID, rec.isQuest, rec.isNew, rec.name, rec.lname = nil, nil, nil, nil, nil, nil
     rec.loaded = true
     local bag, slot = rec.bag, rec.slot
     local info = C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot) or nil
@@ -141,6 +141,7 @@ local function fill(rec)
     rec.isQuest = rec.isQuest == true
     rec.isNew = (C_NewItems and C_NewItems.IsNewItem and C_NewItems.IsNewItem(bag, slot)) == true
     rec.name = nameOf(itemID, info, rec.link)
+    rec.lname = rec.name and rec.name:lower() or nil -- once here, not twice per comparison of the sort
     local cached = true
     if C_Item and C_Item.IsItemDataCachedByID then
         cached = C_Item.IsItemDataCachedByID(itemID) ~= false
@@ -192,7 +193,8 @@ end
 
 -- The slots of the given containers as a list, bag by bag and slot by slot; empty slots have no itemID. Every record carries
 -- the family of its container (later tasks route a dropped item by it).
-function Data.Scan(bagIDs)
+-- previous: the list of the last scan; its records are read again in place when they belong to the same slot (no new tables).
+function Data.Scan(bagIDs, previous)
     local out = {}
     if not (C_Container and C_Container.GetContainerNumSlots) then
         return out
@@ -202,7 +204,13 @@ function Data.Scan(bagIDs)
         local n = C_Container.GetContainerNumSlots(bag) or 0
         local family = n > 0 and Data.Family(bag) or 0
         for slot = 1, n do
-            out[#out + 1] = record(bag, slot, family)
+            local old = previous and previous[#out + 1]
+            if old and old.bag == bag and old.slot == slot then
+                old.family = family
+                out[#out + 1] = fill(old)
+            else
+                out[#out + 1] = record(bag, slot, family)
+            end
         end
     end
     return out
@@ -311,7 +319,7 @@ function Data.BagTitle(bag)
 end
 
 local function lowerName(slot)
-    return (slot.name or ""):lower()
+    return slot.lname or (slot.name or ""):lower()
 end
 
 -- Quality descending, then name, then position.

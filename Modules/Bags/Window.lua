@@ -463,7 +463,7 @@ function Proto:Refresh()
         offsets[ids[i]] = total
         total = total + n
     end
-    local slots = Data.Scan(ids)
+    local slots = Data.Scan(ids, self.slots)
     -- the pool holds a button for every slot, also for those the view does not show now
     for i = 1, #slots do
         Buttons.Acquire(self, slots[i].bag, slots[i].slot)
