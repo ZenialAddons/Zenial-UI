@@ -50,7 +50,7 @@ local function controls(key)
     end
     local out = {
         { type = "toggle", path = base .. "enabled",
-            label = L("Castbar anzeigen", "Show cast bar") },
+            label = L("Anzeigen", "Show") },
         { type = "header", label = L("Größe", "Size") },
     }
     if key ~= "boss" then

@@ -78,7 +78,7 @@ local SECTION = {
     power = L("Ressource", "Resource"),
     name = L("Name und Stufe", "Name and level"),
     portrait = L("Porträt", "Portrait"),
-    show = L("Anzeigen", "Indicators"),
+    show = L("Symbole", "Icons"),
 }
 
 local function color(unit)
@@ -90,7 +90,7 @@ end
 -- "More options" of its card.
 local SPEC = {
     { section = "general", type = "toggle", key = "enabled", protected = true,
-        label = L("Frame anzeigen", "Show frame"),
+        label = L("Anzeigen", "Show"),
         desc = L("Auch bei ausgeschaltetem Frame bleibt Blizzards Frame verborgen.",
             "Blizzard's frame stays hidden even when this frame is off.") },
     { section = "general", type = "select", more = true, key = "visibility",

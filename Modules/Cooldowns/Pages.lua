@@ -21,7 +21,7 @@ Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "
 Schema.Add("cooldowns.procs", {
     { type = "header", label = L("Hinweisreihe", "Alert row") },
     { type = "toggle", path = "modules.cooldowns.procs.enabled", layoutItem = "procs",
-        label = L("Hinweisreihe verwenden", "Use the alert row") },
+        label = L("Anzeigen", "Show") },
     { type = "slider", path = "modules.cooldowns.procs.size", min = 24, max = 96, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
     { type = "slider", path = "modules.cooldowns.procs.max", min = 1, max = 8, step = 1,
@@ -45,7 +45,7 @@ local function groupControls(n)
     return {
         { type = "header", label = L("Gruppe", "Group") },
         { type = "toggle", path = base .. "enabled", layoutItem = "cooldowns" .. n,
-            label = L("Gruppe verwenden", "Use this group") },
+            label = L("Anzeigen", "Show") },
         { type = "input", more = true, path = base .. "title", maxLength = 24,
             label = L("Name", "Name"),
             desc = L("Erscheint in den Einstellungen und im Layout-Editor.",
@@ -82,7 +82,7 @@ local function groupControls(n)
         { type = "slider", more = true, path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
             label = L("Abstand", "Spacing") },
         { type = "slider", more = true, path = base .. "perRow", min = 1, max = CD.MAX_SPELLS, step = 1,
-            label = L("Symbole pro Reihe", "Icons per row"),
+            label = L("Symbole pro Zeile", "Icons per row"),
             desc = L("Bei senkrechtem Wachstum beginnt eine neue Spalte.",
                 "When the group grows vertically, a new column starts.") },
         { type = "select", more = true, path = base .. "growth",
@@ -116,7 +116,7 @@ do
         Panel.RegisterSettings("cooldowns" .. n, function()
             return {
                 Panel.PathEntry("size", L("Symbolgröße", "Icon size"), base .. "size", 24, 64),
-                Panel.PathEntry("perRow", L("Symbole pro Reihe", "Icons per row"), base .. "perRow", 1, CD.MAX_SPELLS),
+                Panel.PathEntry("perRow", L("Symbole pro Zeile", "Icons per row"), base .. "perRow", 1, CD.MAX_SPELLS),
                 ns.Visibility.PanelEntry(base .. "visibility", { "always", "combat", "nocombat" }),
             }
         end, "cooldowns.group" .. n)

@@ -130,8 +130,7 @@ local function arrangement(kind)
     local base = ROOT .. kind .. "."
     local out = {
         { type = "toggle", path = base .. "enabled", protected = true,
-            label = kind == "party" and L("Gruppenframes verwenden", "Use the group frames")
-                or L("Raidframes verwenden", "Use the raid frames"),
+            label = L("Anzeigen", "Show"),
             desc = L("Blizzards Frames kehren erst nach einem Neustart zurück.",
                 "Blizzard's frames only return after a restart.") },
         { type = "select", more = true, path = base .. "visibility",

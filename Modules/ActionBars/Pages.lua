@@ -31,7 +31,7 @@ local function barControls(n)
     return {
         { type = "header", label = L("Leiste", "Bar") },
         { type = "toggle", path = base .. "enabled", protected = true, layoutItem = "actionbar" .. n,
-            label = L("Leiste verwenden", "Use this bar"),
+            label = L("Anzeigen", "Show"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
@@ -82,7 +82,7 @@ local function specialControls(key)
     return {
         { type = "header", label = L("Leiste", "Bar") },
         { type = "toggle", path = base .. "enabled", protected = true, layoutItem = key,
-            label = L("Leiste verwenden", "Use this bar"),
+            label = L("Anzeigen", "Show"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
@@ -253,7 +253,7 @@ do
         Panel.RegisterSettings("actionbar" .. n, function()
             return {
                 entry("buttons", L("Tasten", "Buttons"), base .. "buttons", 1, 12),
-                entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, 12),
+                entry("perRow", L("Pro Zeile", "Per row"), base .. "perRow", 1, 12),
                 entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
                 entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
                 ns.Visibility.PanelEntry(base .. "visibility", AB.VISIBILITY),
@@ -267,7 +267,7 @@ do
         local base = "modules.actionbars." .. key .. "."
         Panel.RegisterSettings(key, function()
             return {
-                entry("perRow", L("Pro Reihe", "Per row"), base .. "perRow", 1, AB.SPECIAL[key].max),
+                entry("perRow", L("Pro Zeile", "Per row"), base .. "perRow", 1, AB.SPECIAL[key].max),
                 entry("buttonSize", L("Tastengröße", "Button size"), base .. "buttonSize", 24, 64),
                 entry("spacing", L("Abstand", "Spacing"), base .. "spacing", 0, 12),
                 ns.Visibility.PanelEntry(base .. "visibility", AB.SPECIAL_VISIBILITY),

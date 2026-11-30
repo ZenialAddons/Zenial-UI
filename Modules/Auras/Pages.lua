@@ -124,7 +124,7 @@ local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
     local list = {
         { type = "toggle", path = p .. "enabled",
-            label = L("Anzeige aktiv", "Display enabled") },
+            label = L("Anzeigen", "Show") },
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = p .. "size", min = 12, max = 64, step = 1,
             label = L("Symbolgröße", "Icon size") },
