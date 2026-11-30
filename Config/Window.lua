@@ -83,7 +83,7 @@ local listeners = {
     end,
     ZUI_SETTING_CHANGED = function(event, path)
         if type(path) == "string" and string.match(path, "^modules%.[^%.]+%.enabled$") then
-            Config.RefreshHeadModule()
+            Config.LayoutHeadModule()
         end
         Config.PreviewSoon()
         Config.TabsOnSetting(path)
@@ -220,6 +220,9 @@ local function build()
     end)
     W.header = header
     header:SetScript("OnSizeChanged", function()
+        if Config.LayoutHeadModule then
+            Config.LayoutHeadModule()
+        end
         if W.subtitleFull then
             Config.SetSubtitle(W.subtitleFull)
         end

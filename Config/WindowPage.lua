@@ -652,7 +652,7 @@ function Config.HeadModule()
     return nil
 end
 
-local HEAD_GAP, HEAD_MAX_TITLE = 14, 360
+local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE = 14, 360, 120, 12
 
 function Config.BuildHeadModule(W, header)
     local frame = CreateFrame("Frame", nil, header)
@@ -670,6 +670,29 @@ function Config.BuildHeadModule(W, header)
     state:SetJustifyH("LEFT")
     state.zuiColor = "muted"
     Controls.Paint(state)
+    state:SetWordWrap(false)
+    D.register(state, function()
+        Controls.Paint(state)
+    end)
+    -- over the state text, only while it is cut: the full text as a tooltip
+    local hit = CreateFrame("Frame", nil, frame)
+    hit:SetPoint("TOPLEFT", state, "TOPLEFT", 0, 2)
+    hit:SetPoint("BOTTOMRIGHT", state, "BOTTOMRIGHT", 0, -2)
+    hit:EnableMouse(true)
+    hit:SetScript("OnEnter", function(self)
+        local tip = _G.GameTooltip
+        if tip and W.headStateCut then
+            tip:SetOwner(self, "ANCHOR_BOTTOM")
+            tip:SetText(W.headStateFull, 1, 1, 1, 1, true)
+            tip:Show()
+        end
+    end)
+    hit:SetScript("OnLeave", function()
+        local tip = _G.GameTooltip
+        if tip and tip.Hide then
+            tip:Hide()
+        end
+    end)
     frame:Hide()
     W.headMod, W.headSwitch, W.headState = frame, box, state
 end
@@ -691,12 +714,28 @@ function Config.LayoutHeadModule()
         W.title:SetPoint("TOPRIGHT", right, "TOPLEFT", -12, 14)
         return
     end
-    local x = Config.SIDE_W + 24 + math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE) + HEAD_GAP
+    local x0 = Config.SIDE_W + 24
     W.headMod:ClearAllPoints()
-    W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x, -16)
+    W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0, -16) -- x is set below, once the state text is known
+    W.headModule = id
+    Config.RefreshHeadModule()
+    local editor = W.editor and W.editor.frame
+    local laneBox = W.laneSelect and W.laneSelect.frame
+    local lane = laneBox and laneBox:IsShown() and ((laneBox:GetWidth() or 0) + 10) or 0
+    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14 + lane
+    local headW = W.header:GetWidth() or 0
+    local avail = headW > 0 and (headW - x0 - zone - HEAD_SPACE) or math.huge
+    local fixed = Controls.Switch.W + 8
+    local full = W.headStateFull and W.headState:GetStringWidth() or 0
+    local stateW = math.max(0, math.min(full, avail - HEAD_MIN_TITLE - HEAD_GAP - fixed))
+    local titleW = math.max(0, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE, avail - HEAD_GAP - fixed - math.max(stateW, 1)))
+    W.headState:SetWidth(math.max(stateW, 1))
+    W.headStateCut = stateW < full - 0.5
+    W.headMod:SetWidth(fixed + math.max(stateW, 1))
+    W.headMod:ClearAllPoints()
+    W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0 + titleW + HEAD_GAP, -16)
     W.title:SetPoint("TOPRIGHT", W.headMod, "TOPLEFT", -HEAD_GAP + 2, 6)
     W.headMod:Show()
-    Config.RefreshHeadModule()
 end
 
 function Config.RefreshHeadModule()
@@ -708,17 +747,18 @@ function Config.RefreshHeadModule()
     local m = ns.Modules.Get(id)
     Controls.Switch.Set(W.headSwitch, DB.Get("modules." .. id .. ".enabled") == true)
     local text, color = moduleState(m)
+    W.headStateFull = text
+    W.headState:SetWidth(4096) -- measure uncut
     W.headState:SetText(text)
     W.headState.zuiColor = color
     Controls.Paint(W.headState)
-    W.headMod:SetWidth(Controls.Switch.W + 8 + math.max(W.headState:GetStringWidth() or 0, 1))
 end
 
 -- The state of a module changed (activation after combat, failure, reload note), or its switch: the header follows.
 function Config.OnModuleState(id)
     local W = window()
     if W and W.frame:IsShown() and W.headModule == id then
-        Config.RefreshHeadModule()
+        Config.LayoutHeadModule()
     end
 end
 
