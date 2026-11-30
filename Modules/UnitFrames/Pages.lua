@@ -11,7 +11,7 @@ local function kit()
     return ns.Config and ns.Config.Kit
 end
 
-Schema.Page({ id = "unitframes", order = 30, icon = "units", module = "unitframes",
+Schema.Page({ id = "unitframes", order = 100, icon = "units", module = "unitframes",
     title = L("Einheitenframes", "Unit frames"),
     tabs = { { "_root", L("Allgemein", "General") }, { "frames", L("Frames", "Frames") } },
     desc = L("Frames für Spieler, Ziel, Fokus, Begleiter und Bosse.",

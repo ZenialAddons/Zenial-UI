@@ -4,7 +4,7 @@ local L, Schema = ns.L, ns.Schema
 local CH = ns.Chat
 
 -- Settings page of the chat module. Every default under modules.chat has exactly one control.
-Schema.Page({ id = "chat", order = 120, icon = "chat", module = "chat",
+Schema.Page({ id = "chat", order = 310, icon = "chat", module = "chat",
     title = L("Chat", "Chat"),
     desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
         "Background, font, tabs and edit box in the ZENIAL style.") })

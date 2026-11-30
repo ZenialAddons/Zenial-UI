@@ -4,7 +4,7 @@ local L, Schema = ns.L, ns.Schema
 local TT = ns.TT
 
 -- Settings page of the tooltip module. Every default under modules.tooltip has exactly one control.
-Schema.Page({ id = "tooltip", order = 110, icon = "tooltip", module = "tooltip",
+Schema.Page({ id = "tooltip", order = 320, icon = "tooltip", module = "tooltip",
     title = L("Tooltips", "Tooltips"),
     desc = L("Rahmen, Schrift, Lebensleiste, Einheitenfarben und Position.",
         "Frame, font, health bar, unit colours and position.") })

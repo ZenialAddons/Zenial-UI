@@ -4,7 +4,7 @@ local L, Schema, CBar = ns.L, ns.Schema, ns.CBar
 
 -- Settings page of the class bar module: one section per component. A section is hidden while the component does
 -- not exist for the player's class; every default under modules.classbar has exactly one control.
-Schema.Page({ id = "classbar", order = 60, icon = "units", module = "classbar",
+Schema.Page({ id = "classbar", order = 190, icon = "units", module = "classbar",
     title = L("Klassenleiste", "Class bar"),
     desc = L("Klassenspezifische Anzeigen wie Combopunkte, Totems, Zusatz-Mana, Begleiter-Zufriedenheit und Seelensplitter.",
         "Class resources such as combo points, totems, extra mana, pet happiness and soul shards.") })

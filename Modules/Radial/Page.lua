@@ -8,7 +8,7 @@ local RS, RA, RX, RK = ns.RadialStore, ns.RadialActions, ns.RadialSecure, ns.Rad
 -- list of everything that can be put into a slot. A slot is filled by a click on a list entry (it goes into the selected
 -- slot) or by dragging something onto the cell; a right click empties it. The module switch sits in the page header next to the title.
 
-Schema.Page({ id = "radial", order = 41, icon = "actionbars", module = "radial",
+Schema.Page({ id = "radial", order = 140, icon = "actionbars", module = "radial",
     title = L("Radialmenü", "Radial menu"),
     desc = L("Taste halten, mit der Maus zeigen, loslassen.", "Hold the key, point with the mouse, release.") })
 

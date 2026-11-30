@@ -12,7 +12,7 @@ local Stage = Notify.Stage
 local ROW_H = 40
 local CARD_H = 64
 
-Schema.Page({ id = "notify", order = 55, group = "combat", icon = "cooldowns",
+Schema.Page({ id = "notify", order = 180, group = "combat", icon = "cooldowns",
     title = L("Benachrichtigungen", "Notifications"),
     tabs = { { "_root", L("Allgemein", "General") }, { "notify.cooldowns", L("Abklingzeiten & Resets", "Cooldowns & resets") },
         { "notify.procs", L("Procs", "Procs") }, { "notify.auras", L("Stärkungen & Schwächungen", "Buffs & debuffs") } },

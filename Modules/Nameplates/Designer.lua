@@ -14,7 +14,7 @@ local unpack = unpack or table.unpack
 -- The draft lives while a design is selected: a design switch, a profile switch and a change of the stored design from elsewhere
 -- drop it (and its history) and open the stored data again; nothing is written by that.
 
-Schema.Page({ id = "nameplates", order = 80, icon = "nameplate", module = "nameplates",
+Schema.Page({ id = "nameplates", order = 120, icon = "nameplate", module = "nameplates",
     title = L("Namensplaketten", "Nameplates"),
     tabs = { { "_root", L("Aussehen", "Look") }, { "nameplates.rules", L("Situationen", "Situations") },
         { "nameplates.behavior", L("Verhalten", "Behaviour") } },

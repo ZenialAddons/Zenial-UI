@@ -6,7 +6,7 @@ local DT = ns.DT
 -- Settings page of the damage text module. Every default under modules.damagetext has exactly one control. A control that
 -- stands for client settings is hidden when the client has none of them; the font choices are hidden on a client whose language
 -- none of the fonts covers (Korean, Chinese).
-Schema.Page({ id = "damagetext", order = 150, icon = "damage", module = "damagetext",
+Schema.Page({ id = "damagetext", order = 240, icon = "damage", module = "damagetext",
     title = L("Damage Text", "Damage Text"),
     desc = L("Schrift, Größe und Farben der Kampfzahlen.", "Font, size and colours of the combat numbers.") })
 

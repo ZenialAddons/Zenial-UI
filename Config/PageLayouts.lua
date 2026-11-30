@@ -6,7 +6,7 @@ local Kit = Config.Kit
 -- Layouts of the active profile: list, activate, duplicate, rename, delete, create from a preset and the
 -- automatic switch per situation. Switching only ever selects a layout; it never changes one.
 
-Schema.Page({ id = "layouts", order = 700, icon = "layout",
+Schema.Page({ id = "layouts", order = 30, icon = "layout",
     title = L("Layouts", "Layouts"),
     tabs = { { "_root", L("Layouts", "Layouts") }, { "smartlayout", L("Smart Layout", "Smart Layout") } },
     desc = L("Positionen und Größen der Oberfläche.",

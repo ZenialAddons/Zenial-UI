@@ -8,7 +8,7 @@ local L, Schema = ns.L, ns.Schema
 
 local DB = ns.DB
 
-Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
+Schema.Page({ id = "auras", order = 200, icon = "auras", module = "auras",
     title = L("Auren", "Auras"),
     tabs = { { "_root", L("Übersicht", "Overview") }, { "displays", L("Anzeigen", "Displays") } },
     desc = L("Wo Buffs und Debuffs erscheinen.", "Where buffs and debuffs show.") })

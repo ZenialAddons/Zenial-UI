@@ -6,7 +6,7 @@ local L, Schema, CD = ns.L, ns.Schema, ns.CD
 -- the scalar options (the spell lists have their own pages in Editor.lua). Every default under modules.cooldowns
 -- has exactly one control here; the spell lists are stored maps and are edited on the list pages.
 
-Schema.Page({ id = "cooldowns", order = 50, icon = "cooldowns", module = "cooldowns",
+Schema.Page({ id = "cooldowns", order = 160, icon = "cooldowns", module = "cooldowns",
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
     tabs = { { "_root", L("Allgemein", "General") }, { "cooldowns.procs", L("Hinweisreihe", "Alert row") },
         { "groups", L("Gruppen", "Groups") }, { "lists", L("Zauberlisten", "Spell lists") } },

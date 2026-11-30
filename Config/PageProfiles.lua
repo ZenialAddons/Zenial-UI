@@ -6,7 +6,7 @@ local Kit = Config.Kit
 -- Profiles: list, use, duplicate, rename, delete, create, export and import. Buttons only call the DB functions;
 -- their error texts are shown next to the action that failed.
 
-Schema.Page({ id = "profiles", order = 710, icon = "profiles",
+Schema.Page({ id = "profiles", order = 50, icon = "profiles",
     title = L("Profile", "Profiles"),
     desc = L("Einstellungen je Charakter, Export und Import.",
         "Settings per character, export and import."),

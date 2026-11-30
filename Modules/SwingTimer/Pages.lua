@@ -4,7 +4,7 @@ local L, Schema = ns.L, ns.Schema
 
 -- The settings page of the swing timer module.
 
-Schema.Page({ id = "swingtimer", order = 45, icon = "castbar", module = "swingtimer",
+Schema.Page({ id = "swingtimer", order = 220, icon = "castbar", module = "swingtimer",
     title = L("Swing-Timer", "Swing timer"),
     desc = L("Zeigt, wann dein nächster Schlag kommt: je eine Zeile für Haupthand, Nebenhand und Fernkampf.",
         "Shows when your next swing comes: one row each for main hand, off hand and ranged.") })

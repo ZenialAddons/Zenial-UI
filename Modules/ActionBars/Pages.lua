@@ -5,7 +5,7 @@ local L, Schema, AB = ns.L, ns.Schema, ns.AB
 -- Settings pages of the action bars: one page with the shared options, one child page per bar. Every control
 -- has a label and a one-sentence description; the ones that change protected frames are marked.
 
-Schema.Page({ id = "actionbars", order = 40, icon = "actionbars", module = "actionbars",
+Schema.Page({ id = "actionbars", order = 130, icon = "actionbars", module = "actionbars",
     title = L("Aktionsleisten", "Action bars"),
     tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") },
         { "petstance", L("Begleiter und Haltung", "Pet and stance") }, { "menu", L("Menü und Taschen", "Menu and bags") },

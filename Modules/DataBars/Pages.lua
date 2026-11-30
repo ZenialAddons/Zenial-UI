@@ -5,7 +5,7 @@ local DBars = ns.DBars
 
 -- Settings page of the data bars module: one section per bar. The pet section is hidden for classes that have no pet
 -- experience. Every default under modules.databars has exactly one control.
-Schema.Page({ id = "databars", order = 90, icon = "dashboard", module = "databars",
+Schema.Page({ id = "databars", order = 330, icon = "dashboard", module = "databars",
     title = L("Statusleisten", "Status bars"),
     desc = L("Erfahrungs-, Ruf- und Begleiter-Erfahrungsleiste am unteren Bildschirmrand.",
         "Experience, reputation and pet experience bars at the bottom of the screen.") })

@@ -113,50 +113,28 @@ local function getGroup(W, i)
     return group
 end
 
--- The top-level pages have no group of their own. The pages of the modules (page.module) are the group "Module",
--- everything before them is "Einstellungen", everything after them "System"; a page without a module between two
--- module pages (Notifications) belongs to the modules.
+-- Sidebar groups come from the schema (Schema.Groups). "start" has no heading, its page stands first.
 local GROUP_TITLES = {
-    settings = function() return L("Einstellungen", "Settings") end,
-    modules = function() return L("Module", "Modules") end,
+    setup = function() return L("Einrichten", "Setup") end,
+    combat = function() return L("Kampf", "Combat") end,
+    interface = function() return L("Oberfläche", "Interface") end,
     system = function() return L("System", "System") end,
 }
-
-local function groupIds(roots)
-    local first, last
-    for i = 1, #roots do
-        if roots[i].module then
-            first, last = first or i, i
-        end
-    end
-    local ids = {}
-    for i = 1, #roots do
-        ids[i] = (first and i >= first and i <= last) and "modules" or (first and i > last and "system" or "settings")
-    end
-    return ids
-end
 
 -- Rebuilds the visible entries from the schema (module pages appear and disappear with their module).
 function Config.RefreshNav()
     local W = Config.W
     local nav = W.nav
     local list = {}
-    local roots = {}
-    local allRoots = Schema.Pages()
-    for i = 1, #allRoots do
-        if Schema.IsVisible(allRoots[i].id) then
-            roots[#roots + 1] = allRoots[i]
+    local groupList = Schema.Groups()
+    for g = 1, #groupList do
+        local id = groupList[g].id
+        if GROUP_TITLES[id] then
+            list[#list + 1] = { group = id }
         end
-    end
-    local ids = groupIds(roots)
-    local lastGroup
-    for i = 1, #roots do
-        local root = roots[i]
-        if ids[i] ~= lastGroup then
-            lastGroup = ids[i]
-            list[#list + 1] = { group = ids[i] }
+        for i = 1, #groupList[g].pages do
+            list[#list + 1] = { page = groupList[g].pages[i] }
         end
-        list[#list + 1] = { page = root }
     end
     local selectedRoot = Config.GetPage() and Schema.Root(Config.GetPage())
     for i = 1, #nav.items do

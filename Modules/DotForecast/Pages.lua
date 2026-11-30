@@ -12,7 +12,7 @@ local floor = math.floor
 -- The settings page of the DoT forecast: a preview stage with two sample bars (the real widget fed with plain numbers) and the
 -- controls of modules.dots. The module switch sits in the page header next to the title. The page is a Kit page so that the
 -- stage can sit on top; every setting has exactly one control and is listed in `items` for the search.
-Schema.Page({ id = "dots", order = 85, icon = "curse", module = "dots",
+Schema.Page({ id = "dots", order = 210, icon = "curse", module = "dots",
     title = L("DoT-Prognose", "DoT forecast"),
     desc = L("Zeigt an gegnerischen Lebensbalken, wie viel Schaden deine DoTs noch verursachen.",
         "Shows on enemy health bars how much damage your DoTs will still deal.") })

@@ -5,7 +5,7 @@ local LR = ns.LootRoll
 
 -- Settings page of the loot roll module: the module switch is the card at the top of the page (Config). Every default under
 -- modules.lootroll has exactly one control. The position is a layout item (/zui edit), so it has no setting here.
-Schema.Page({ id = "lootroll", order = 170, icon = "bags", module = "lootroll",
+Schema.Page({ id = "lootroll", order = 360, icon = "bags", module = "lootroll",
     title = L("Loot-Würfe", "Loot rolls"),
     desc = L("Eigenes Fenster für Bedarf, Gier und Passen statt des Blizzard-Fensters.",
         "Own window for need, greed and pass instead of the Blizzard window.") })

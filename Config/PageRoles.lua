@@ -7,7 +7,7 @@ local Kit = Config.Kit
 -- Core/Adjust.lua). The adjustments are edited on the settings pages with "Edit for" in the header; here they are listed,
 -- removed and opened.
 
-Schema.Page({ id = "roles", order = 25, icon = "group",
+Schema.Page({ id = "roles", order = 40, icon = "group",
     title = L("Rollen und Situationen", "Roles and situations"),
     desc = L("Was sich automatisch umstellt.", "What changes automatically.") })
 

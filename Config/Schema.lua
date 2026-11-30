@@ -8,7 +8,7 @@ local Schema = {}
 ns.Schema = Schema
 
 local pages, byPath, seq = {}, {}, 0
-local tree, index, tabCache, groupCache
+local tree, index, tabCache
 
 -- Sidebar groups in their fixed order. "start" is internal: its pages stand first, without a heading.
 local GROUP_ORDER = { "start", "setup", "combat", "interface", "system" }
@@ -106,7 +106,7 @@ function Schema.Page(def)
     def.seq, def.order = seq, def.order or 100
     def.controls = {}
     pages[def.id] = def
-    tree, index, tabCache, groupCache = nil, nil, nil, nil
+    tree, index, tabCache = nil, nil, nil
     return def
 end
 
@@ -180,11 +180,8 @@ function Schema.GroupOf(pageId)
 end
 
 -- { { id, pages = { page, ... } }, ... } for the sidebar: groups in fixed order, the visible main pages of each by order,
--- empty groups left out. A page whose module group is unknown stands in "setup" (CheckGroups reports it).
+-- empty groups left out (not cached: a module registered later makes its page visible). A page whose module group is unknown stands in "setup" (CheckGroups reports it).
 function Schema.Groups()
-    if groupCache then
-        return groupCache
-    end
     local by = {}
     local roots = Schema.Pages()
     for i = 1, #roots do
@@ -206,7 +203,6 @@ function Schema.Groups()
             out[#out + 1] = { id = GROUP_ORDER[i], pages = list }
         end
     end
-    groupCache = out
     return out
 end
 

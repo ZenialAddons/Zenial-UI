@@ -4,7 +4,7 @@ local L, Schema, CB = ns.L, ns.Schema, ns.CB
 
 -- Settings pages of the castbars module: one page with the shared option and one child page per bar.
 
-Schema.Page({ id = "castbars", order = 40, icon = "castbar", module = "castbars",
+Schema.Page({ id = "castbars", order = 150, icon = "castbar", module = "castbars",
     title = L("Castbars", "Cast bars"),
     tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") } },
     desc = L("Für Spieler, Ziel, Fokus, Begleiter und Bosse.",

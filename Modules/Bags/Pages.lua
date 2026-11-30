@@ -6,7 +6,7 @@ local Bags = ns.Bags
 -- Settings page of the bags module: the module switch is the card at the top of the page (Config), then the size of both
 -- windows and what the slots show. The addition "Beta" went on 2026-11-28 after the owner's game test (BAGS-DESIGN.md 10.1).
 -- Every default under modules.bags (but the saved views) has exactly one control.
-Schema.Page({ id = "bags", order = 160, icon = "dashboard", module = "bags",
+Schema.Page({ id = "bags", order = 350, icon = "dashboard", module = "bags",
     title = L("Taschen", "Bags"),
     desc = L("Alle Taschen und die Bank in je einem Fenster im ZENIAL-Stil.",
         "All bags and the bank in one window each, in the ZENIAL style.") })

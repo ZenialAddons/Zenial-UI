@@ -9,7 +9,7 @@ local GF = ns.GroupFrames
 
 local ROOT = "modules.groupframes."
 
-Schema.Page({ id = "groupframes", order = 35, icon = "group", module = "groupframes",
+Schema.Page({ id = "groupframes", order = 110, icon = "group", module = "groupframes",
     title = L("Gruppe und Raid", "Party and raid"),
     tabs = { { "_root", L("Allgemein", "General") }, { "groupframes.party", L("Gruppe", "Party") },
         { "groupframes.raid", L("Raid", "Raid") }, { "groupframes.clicks", L("Klickbelegung", "Click casting") } },

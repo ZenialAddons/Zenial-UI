@@ -7,7 +7,7 @@ local Kit = Config.Kit
 -- failure log, the probe and conflicting addons. Nothing here runs by itself; the page reads its data when it is shown,
 -- after one of its own actions and while one of the values of the status changes.
 
-Schema.Page({ id = "diagnostics", order = 950, group = "system", icon = "warning",
+Schema.Page({ id = "diagnostics", order = 410, group = "system", icon = "warning",
     title = L("Diagnose", "Diagnostics"),
     desc = L("Fähigkeiten, abgeschaltete Prüfungen und Fehler.",
         "Capabilities, switched-off checks and errors."),
