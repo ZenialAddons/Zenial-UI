@@ -65,14 +65,19 @@ local function newBanner(parent)
     b.frame = f
     b.button = Kit.Button(f)
     b.button.frame:SetPoint("RIGHT", f, "RIGHT", 0, 0)
-    b.button:Configure({ label = L("Zu den Modulen", "To the modules"), run = function()
-        Config.Open("modules")
+    b.button:Configure({ label = L("Modul einschalten", "Switch the module on"), run = function()
+        -- the switch stands in the header of the module's page
+        local page = b.id and Kit.ModulePage(b.id)
+        if page then
+            Config.Select(page)
+        end
     end })
     b.text = Kit.Text(f, "body", "small", "muted")
     b.text:SetPoint("LEFT", f, "LEFT", 0, 0)
     b.text:SetPoint("RIGHT", b.button.frame, "LEFT", -10, 0)
     b.text:SetWordWrap(false)
     function b:Set(id)
+        self.id = id
         local m = ns.Modules and ns.Modules.Get(id)
         self.text:SetText(string.format(L("Das Modul „%s“ ist ausgeschaltet.", "The module \"%s\" is switched off."),
             m and m.title or id))

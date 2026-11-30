@@ -399,7 +399,7 @@ function Config.ApplyPreview()
         return
     end
     local pageId = Config.GetPage()
-    local spec = not W.searching and not Config.custom[pageId] and Schema.GetPreview(pageId) or nil
+    local spec = not W.searching and not Config.custom[pageId] and not Config.HeadModuleOff() and Schema.GetPreview(pageId) or nil
     local entry
     if spec then
         entry = p.entries[pageId]

@@ -166,7 +166,7 @@ function Config.ApplyLane()
     if not sel then
         return
     end
-    local schemaPage = not W.searching and not Config.custom[Config.GetPage()]
+    local schemaPage = not W.searching and not Config.custom[Config.GetPage()] and not Config.HeadModuleOff()
     local lane = schemaPage and Config.lane or nil
     Controls.lane = lane
     sel.frame:SetShown(schemaPage)

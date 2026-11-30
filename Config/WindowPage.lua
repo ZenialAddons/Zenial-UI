@@ -652,6 +652,12 @@ function Config.HeadModule()
     return nil
 end
 
+-- True while the shown page belongs to a module that is switched off in the profile (the switch decides, not the activation).
+function Config.HeadModuleOff()
+    local id = Config.HeadModule()
+    return id ~= nil and DB.Get("modules." .. id .. ".enabled") ~= true
+end
+
 local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE = 14, 360, 120, 12
 
 function Config.BuildHeadModule(W, header)
@@ -754,12 +760,50 @@ function Config.RefreshHeadModule()
     Controls.Paint(W.headState)
 end
 
+-- The module switch of the shown page went on or off: the page is built (or replaced by the hint) at once. True when it was.
+function Config.CheckModuleOff()
+    local W = window()
+    if not W or not W.frame:IsShown() or W.releasing or W.searching then
+        return false
+    end
+    if Config.HeadModuleOff() ~= (W.offShown == true) then
+        Config.Render()
+        return true
+    end
+    return false
+end
+
 -- The state of a module changed (activation after combat, failure, reload note), or its switch: the header follows.
 function Config.OnModuleState(id)
     local W = window()
     if W and W.frame:IsShown() and W.headModule == id then
         Config.LayoutHeadModule()
+        Config.CheckModuleOff()
     end
+end
+
+-- The hint of a page whose module is off: centred in the content area. The footer is hidden then, so the hint frame reaches
+-- down to the window edge (the middle of the content area without the footer gap).
+local function showOffHint(W, on)
+    W.offShown = on
+    if not W.offHint then
+        local frame = CreateFrame("Frame", nil, W.frame)
+        frame:SetPoint("TOPLEFT", W.view, "TOPLEFT", 0, 0)
+        frame:SetPoint("BOTTOMRIGHT", W.frame, "BOTTOMRIGHT", 0, 0)
+        local text = D.text(frame, "body", "small")
+        text:SetPoint("LEFT", frame, "LEFT", 40, 0)
+        text:SetPoint("RIGHT", frame, "RIGHT", -40, 0)
+        text:SetJustifyH("CENTER")
+        text:SetWordWrap(true)
+        text.zuiColor = "muted"
+        Controls.Paint(text)
+        D.register(text, function()
+            Controls.Paint(text)
+        end)
+        text:SetText(L("Modul deaktiviert. Oben neben dem Namen aktivieren.", "Module disabled. Switch it on next to the name above."))
+        W.offHint = { frame = frame, text = text }
+    end
+    W.offHint.frame:SetShown(on)
 end
 
 -- Custom pages ------------------------------------------------------------------------------------------------------------------
@@ -834,6 +878,8 @@ function Config.Render(keepScroll)
     Controls.CloseAll()
     W.scroll.frame:Show()
     W.focusSec, W.focusRow = nil, nil
+    local off = Config.HeadModuleOff()
+    showOffHint(W, off)
     Config.ApplyTabs()
     Config.ApplyLane()
     if W.searching then
@@ -845,6 +891,14 @@ function Config.Render(keepScroll)
     local pageId = Config.GetPage()
     local page = Schema.GetPage(pageId)
     updateHeader(W, page)
+    if off then
+        -- module off: only the hint; no rows, no custom page built, no footer
+        W.scroll.frame:Hide()
+        W.host:Hide()
+        W.footer:Hide()
+        W.scroll:SetContentHeight(0)
+        return
+    end
     local custom = Config.custom[pageId]
     if custom then
         showCustom(W, pageId, custom)
@@ -922,7 +976,10 @@ function Config.OnSetting(path)
     if W.releasing then
         return
     end
-    if W.searching or W.active or type(path) ~= "string" then
+    if type(path) == "string" and string.match(path, "^modules%.[^%.]+%.enabled$") and Config.CheckModuleOff() then
+        return
+    end
+    if W.searching or W.active or W.offShown or type(path) ~= "string" then
         return
     end
     local seen, relayout = {}, false

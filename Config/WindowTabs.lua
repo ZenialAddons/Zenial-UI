@@ -262,7 +262,7 @@ function Config.ApplyTabs()
         return
     end
     local pageId = Config.GetPage()
-    local rootId = not W.searching and pageId and Schema.Root(pageId) or nil
+    local rootId = not W.searching and not Config.HeadModuleOff() and pageId and Schema.Root(pageId) or nil -- module off: no tabs
     local tabs = rootId and Schema.Tabs(rootId) or {}
     local shownTabs = {}
     for i = 1, #tabs do
