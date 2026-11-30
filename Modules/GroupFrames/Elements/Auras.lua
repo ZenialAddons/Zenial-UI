@@ -78,22 +78,35 @@ local function enabledFor(frame, which)
     return frame.zuiGS[which].enabled == true
 end
 
--- Brings the displays of one frame in line with the settings: release what is off, restyle what exists, create what
--- is missing (out of combat, once the frame has a unit).
+-- Brings the displays of one frame in line with the settings: park what is off (suspended, kept for the next time it is
+-- switched on: a display is a frame that cannot be freed), restyle what exists, create what is missing (out of combat; a
+-- button without a unit gets its displays on the idle token, so a member who arrives in combat has them already).
 local function sync(frame)
     if not available() then
         return
     end
     local displays = frame.zuiAura
-    local unit = frame.zuiPreview and PREVIEW_UNIT or frame.unit
+    local idle = frame.zuiAuraIdle
+    local unit = frame.zuiPreview and PREVIEW_UNIT or frame.unit or PREVIEW_UNIT
     for i = 1, #KINDS do
         local which = KINDS[i]
         local d = displays[which]
         if not enabledFor(frame, which) then
             if d then
-                d:Release()
+                if d.preview then
+                    d:SetPreview(nil)
+                end
+                d:Suspend()
+                idle[which] = d
                 displays[which] = nil
             end
+        elseif not d and idle[which] then
+            d = idle[which]
+            idle[which] = nil
+            displays[which] = d
+            d:Resume(unit)
+            d:Restyle(specFor(frame, which))
+            place(frame, which)
         elseif d then
             d:Restyle(specFor(frame, which))
             place(frame, which)
@@ -142,6 +155,7 @@ UF.Element("groupauras", {
 
     Create = function(frame)
         frame.zuiAura = {}
+        frame.zuiAuraIdle = {} -- displays that are switched off: suspended, reused when switched on again
         frame.zuiAuraKey = "zui_gf_aura_" .. frame.zuiKey
     end,
 
