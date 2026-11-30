@@ -381,10 +381,32 @@ local function build(kind, parent)
     return c
 end
 
+-- The restyle callback of a window part that is not a row (links, footer, strips, navigation): while the window is
+-- closed it is only remembered, and Controls.Restyle (opening the window) runs it once.
+local deferred = {}
+function Controls.Deferred(object, fn)
+    return function()
+        if Controls.suspended then
+            deferred[object], Controls.stale = fn, true
+            return
+        end
+        deferred[object] = nil
+        fn()
+    end
+end
+
 function Controls.Restyle()
     Controls.stale = false
     for i = 1, #Controls.all do
         restyle(Controls.all[i])
+    end
+    local pending = deferred
+    deferred = {}
+    for _, fn in pairs(pending) do
+        local ok, err = pcall(fn)
+        if not ok then
+            C.LogFailure("config.restyle", err)
+        end
     end
 end
 

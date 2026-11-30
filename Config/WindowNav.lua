@@ -88,11 +88,9 @@ local function getItem(W, i)
     item:SetScript("OnClick", function()
         Config.NavClick(item.pageId)
     end)
-    D.register(item, function()
-        if not Controls.suspended then
-            paintItem(item)
-        end
-    end)
+    D.register(item, Controls.Deferred(item, function()
+        paintItem(item)
+    end))
     nav.items[i] = item
     return item
 end
@@ -113,11 +111,9 @@ local function getGroup(W, i)
     group.text:SetWordWrap(false)
     group.text.zuiColor = "muted"
     Controls.Paint(group.text)
-    D.register(group, function()
-        if not Controls.suspended then
-            Controls.Paint(group.text)
-        end
-    end)
+    D.register(group, Controls.Deferred(group, function()
+        Controls.Paint(group.text)
+    end))
     nav.groups[i] = group
     return group
 end
@@ -323,16 +319,14 @@ function Config.BuildSearch(W, side)
         clearSearch(W)
         edit:SetFocus()
     end)
-    D.register(box, function()
-        if not Controls.suspended then
-            if not edit:HasFocus() then
-                rest()
-            end
-            icon:SetVertexColor(D.color("muted"))
-            edit:SetTextColor(D.color("text"))
-            Controls.Paint(placeholder)
+    D.register(box, Controls.Deferred(box, function()
+        if not edit:HasFocus() then
+            rest()
         end
-    end)
+        icon:SetVertexColor(D.color("muted"))
+        edit:SetTextColor(D.color("text"))
+        Controls.Paint(placeholder)
+    end))
 end
 
 -- Typing shows the results page; clearing the text returns to the page that was open. `changes`: the list of the settings that
@@ -415,13 +409,11 @@ local function getResult(W, i)
     item:SetScript("OnClick", function()
         Config.HighlightControl(item.pageId, item.control)
     end)
-    D.register(item, function()
-        if not Controls.suspended then
-            item.label:SetTextColor(D.color("text"))
-            item.crumb:SetTextColor(D.color("accent"))
-            item.desc:SetTextColor(D.color("muted"))
-        end
-    end)
+    D.register(item, Controls.Deferred(item, function()
+        item.label:SetTextColor(D.color("text"))
+        item.crumb:SetTextColor(D.color("accent"))
+        item.desc:SetTextColor(D.color("muted"))
+    end))
     item.label:SetTextColor(D.color("text"))
     item.crumb:SetTextColor(D.color("accent"))
     item.desc:SetTextColor(D.color("muted"))

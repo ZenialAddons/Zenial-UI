@@ -295,11 +295,9 @@ function Controls.Link(parent, onClick)
             onClick(link)
         end
     end)
-    D.register(link, function()
-        if not Controls.suspended then
-            paint()
-        end
-    end)
+    D.register(link, Controls.Deferred(link, function()
+        paint()
+    end))
     link.Paint = paint
     function link:Set(text)
         link.text:SetText(text or "")

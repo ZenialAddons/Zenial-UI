@@ -48,11 +48,9 @@ function Config.NewChip(parent, onClick, height)
     frame:SetScript("OnClick", function()
         onClick(chip)
     end)
-    D.register(frame, function()
-        if not Controls.suspended then
-            paintChip(chip)
-        end
-    end)
+    D.register(frame, Controls.Deferred(frame, function()
+        paintChip(chip)
+    end))
     return chip
 end
 

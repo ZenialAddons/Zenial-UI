@@ -137,11 +137,9 @@ function Config.BuildLane(W, frame, header)
         strip.text:SetTextColor(D.color("text"))
     end
     paint()
-    D.register(strip, function()
-        if not Controls.suspended then
-            paint()
-        end
-    end)
+    D.register(strip, Controls.Deferred(strip, function()
+        paint()
+    end))
     W.laneStrip = strip
     sel.frame:HookScript("OnLeave", function()
         if sel.frame.zuiGold then
