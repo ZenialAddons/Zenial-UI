@@ -25,6 +25,25 @@ function C.plain(v)
     return v
 end
 
+-- The level of weapons and armour (the game's own number for this very item, through its link); nil for anything else or while
+-- the data is not there. No table. Shared by the bags and the character window.
+function C.ItemLevelOf(itemID, link)
+    local items = _G.C_Item
+    if itemID == nil or link == nil or not (items and items.GetItemInfoInstant and items.GetDetailedItemLevelInfo) then
+        return nil
+    end
+    local classes = _G.Enum and _G.Enum.ItemClass
+    local class = select(6, items.GetItemInfoInstant(itemID))
+    if classes == nil or class == nil or (class ~= classes.Weapon and class ~= classes.Armor) then
+        return nil
+    end
+    local level = C.plain((items.GetDetailedItemLevelInfo(link)))
+    if type(level) == "number" and level > 1 then
+        return level
+    end
+    return nil
+end
+
 -- Full unit names. On this client UnitName(unit) returns the first name and the surname (players only); the client
 -- joins them with Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR. Either part may be secret.
 local nameSeparator

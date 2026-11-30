@@ -13,7 +13,7 @@ local ipairs = ipairs
 -- step is guarded. Each area has its own switch and its own circuit breaker (the guard key "skins.<area>"): when it
 -- trips, only that area stops, and the failure log of the diagnostics page names it.
 local SK = {
-    AREAS = { "tracker", "micromenu", "loot", "alerts", "mirror", "damagemeter", "bags" },
+    AREAS = { "tracker", "micromenu", "loot", "alerts", "mirror", "damagemeter", "bags", "character" },
     areas = {},
 }
 ns.Skins = SK
@@ -45,6 +45,7 @@ SK.defaults = {
     damagemeterPanel = true,
     bags = true,
     bagbarButtons = false,
+    character = false,
 }
 
 DB.RegisterDefaults("modules.skins", SK.defaults)
@@ -58,6 +59,7 @@ SK.SETTING_AREA = {
     trackerAutoSkipRepeat = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
     micromenuButtons = "micromenu", loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
     damagemeterPanel = "damagemeter", bags = "bags", bagbarButtons = "bags",
+    character = "character",
 }
 
 SK.TITLES = {
@@ -68,6 +70,7 @@ SK.TITLES = {
     mirror = L("Spiegel-Timer", "Mirror timers"),
     damagemeter = L("Schadensmesser", "Damage meter"),
     bags = L("Taschen", "Bags"),
+    character = L("Charakterfenster", "Character window"),
 }
 
 -- The settings of the module (nil while the profile is not loaded).

@@ -3,16 +3,16 @@ local ADDON, ns = ...
 local C, L = ns.C, ns.L
 local Kit, SK = ns.Kit, ns.Skins
 
--- The skins module: restyles seven areas of Blizzard's interface (quest tracker, micro menu, loot window, alerts, mirror
--- timers, damage meter, bags). Every area has its own switch and its own circuit breaker, installs its post-hooks once when it is first
+-- The skins module: restyles eight areas of Blizzard's interface (quest tracker, micro menu, loot window, alerts, mirror
+-- timers, damage meter, bags, character window). Every area has its own switch and its own circuit breaker, installs its post-hooks once when it is first
 -- needed and does nothing while it is off. Nothing is created while the module is off. There is no OnDisable:
 -- switching the module off takes a reload; switching an area off takes back what can be taken back (art, fonts, own
 -- frames) and stops its hooks.
 local M = ns.Modules.New("skins", {
     title = L("Oberflächen-Stile", "Interface skins"),
-    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser und Taschen im ZENIAL-Stil. "
+    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen und Charakterfenster im ZENIAL-Stil. "
         .. "Der Schadensmesser muss in den Spieloptionen eingeschaltet sein, die Taschen sind die von Blizzard.",
-        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and bags in the ZENIAL style. "
+        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags and character window in the ZENIAL style. "
         .. "The damage meter has to be switched on in the game options, the bags are Blizzard's own."),
     group = "interface",
     default = true,

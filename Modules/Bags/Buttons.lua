@@ -156,24 +156,6 @@ function Buttons.Acquire(win, bag, slot)
     return button
 end
 
--- The level of weapons and armour (the game's own number for this very item, through its link); nil for anything else or while
--- the data is not there. No table.
-local function levelOf(itemID, link)
-    if itemID == nil or link == nil or not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetDetailedItemLevelInfo) then
-        return nil
-    end
-    local classes = _G.Enum and _G.Enum.ItemClass
-    local class = select(6, C_Item.GetItemInfoInstant(itemID))
-    if classes == nil or class == nil or (class ~= classes.Weapon and class ~= classes.Armor) then
-        return nil
-    end
-    local level = plain((C_Item.GetDetailedItemLevelInfo(link)))
-    if type(level) == "number" and level > 1 then
-        return level
-    end
-    return nil
-end
-
 local function paintAlpha(button, s)
     local alpha = s.dim and Buttons.DIM or 1
     if s.junk and Buttons.JUNK < alpha then
@@ -188,7 +170,7 @@ function Buttons.Extras(button, bag, slot, itemID, link, quality)
     if not s then
         return
     end
-    local level = Buttons.showLevel and levelOf(itemID, link) or nil
+    local level = Buttons.showLevel and C.ItemLevelOf(itemID, link) or nil
     s.ilvl:SetText(level and tostring(level) or "")
     s.isNew = itemID ~= nil and C_NewItems ~= nil and C_NewItems.IsNewItem ~= nil and C_NewItems.IsNewItem(bag, slot) == true
     s.glow = s.isNew and Buttons.markNew

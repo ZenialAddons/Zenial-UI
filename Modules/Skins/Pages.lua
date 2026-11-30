@@ -6,8 +6,8 @@ local SK = ns.Skins
 -- Settings page of the skins module. Every default under modules.skins has exactly one control.
 Schema.Page({ id = "skins", order = 130, icon = "quest", module = "skins",
     title = L("Oberflächen-Stile", "Interface skins"),
-    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser und Taschen im ZENIAL-Stil.",
-        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and bags in the ZENIAL style.") })
+    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen und Charakterfenster im ZENIAL-Stil.",
+        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags and character window in the ZENIAL style.") })
 
 local function soundValues()
     local list = ns.Sound and ns.Sound.LIST or {}
@@ -175,4 +175,9 @@ Schema.Add("skins", {
         label = L("Eigene Symbole", "Own icons"),
         desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
             "Flat buttons with own icons instead of Blizzard's art.") },
+    { type = "header", label = SK.TITLES.character },
+    { type = "toggle", path = "modules.skins.character",
+        label = L("Charakterfenster gestalten", "Restyle the character window"),
+        desc = L("Zeigt die Gegenstandsstufe an jedem Ausrüstungsplatz, die Werte bleiben von Blizzard.",
+            "Shows the item level on every equipment slot, the stats stay Blizzard's.") },
 })
