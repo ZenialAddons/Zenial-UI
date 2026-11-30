@@ -184,6 +184,15 @@ function Auras.ExpiryBarOptions()
         direction = direction and direction.ElapsedTime or 0 }
 end
 
+-- The same values once for the icon path (read only there; the container gets a table of its own per button).
+local iconBarOptions
+local function barOptionsOnce()
+    if not iconBarOptions then
+        iconBarOptions = Auras.ExpiryBarOptions()
+    end
+    return iconBarOptions
+end
+
 -- Icon -------------------------------------------------------------------------------------------------------------
 
 -- Time below the icon (outside, centred, in the strip the flow reserves) or inside at the bottom edge; the stack
@@ -365,7 +374,7 @@ function Auras.FillIcon(icon, unit, aura, spec)
         if spec.expiry == "clock" then
             icon.cd:SetCooldownFromDurationObject(duration, true)
         elseif spec.expiry == "top" then
-            local options = Auras.ExpiryBarOptions()
+            local options = barOptionsOnce()
             icon.bar:SetTimerDuration(duration, options.interpolation, options.direction)
         end
         if binding then
