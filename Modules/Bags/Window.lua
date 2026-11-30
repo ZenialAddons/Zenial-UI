@@ -150,6 +150,7 @@ function Window.New(kind)
     win.keyLayout = "zui_bags_layout_" .. kind
     win.keyPrepare = "zui_bags_prepare_" .. kind
     win.prepare = function()
+        win.prepareQueued = false
         win:Prepare()
     end
 
@@ -469,6 +470,21 @@ function Proto:Prepare()
     self:Refresh()
 end
 
+-- A closed window arranges itself once per burst of changes (0.25 s after the first), not once per change.
+local PREPARE_DELAY = 0.25
+
+function Proto:QueuePrepare()
+    if self.prepareQueued then
+        return
+    end
+    if C_Timer and C_Timer.After then
+        self.prepareQueued = true
+        C_Timer.After(PREPARE_DELAY, self.prepare)
+    else
+        E.NextFrame(self.keyPrepare, self.prepare)
+    end
+end
+
 -- The contents changed: one pass in the next frame while the window is shown, otherwise the closed window is arranged in the
 -- next frame (out of combat) or when it opens. full: the next pass is a full refresh (containers changed, item data arrived).
 function Proto:MarkDirty(full)
@@ -479,7 +495,7 @@ function Proto:MarkDirty(full)
         E.NextFrame(self.keyRefresh, self.pass)
     else
         self.dirty = true
-        E.NextFrame(self.keyPrepare, self.prepare)
+        self:QueuePrepare()
     end
 end
 
@@ -495,7 +511,7 @@ function Proto:MarkBag(bag)
         E.NextFrame(self.keyRefresh, self.pass)
     else
         self.dirty = true
-        E.NextFrame(self.keyPrepare, self.prepare)
+        self:QueuePrepare()
     end
 end
 
