@@ -368,14 +368,22 @@ local function ready(slot, spec, holder)
         frame:SetFlowLayoutAnchorPoint("TOPLEFT")
         frame:SetFlowLayoutGrowthDirection(flowDirection("Right", 1), flowDirection("Down", -1))
         frame:SetFlowLayoutMaximumLineSize(nil)
-        frame:AddAuraGroup(GROUP, "HELPFUL", {
-            maxFrameCount = 1,
-            candidateFilters = filterOf(spec),
-            layout = layoutOptions(spec),
-            initializeFrame = function(btn)
-                try(keyOf(slot.spec or spec), build, slot, btn)
-            end,
-        })
+        -- a retry after a half done first run: the group may already be there
+        local has = false
+        if type(frame.HasAuraGroup) == "function" then
+            local okHas, found = pcall(frame.HasAuraGroup, frame, GROUP)
+            has = okHas and found == true
+        end
+        if not has then
+            frame:AddAuraGroup(GROUP, "HELPFUL", {
+                maxFrameCount = 1,
+                candidateFilters = filterOf(spec),
+                layout = layoutOptions(spec),
+                initializeFrame = function(btn)
+                    try(keyOf(slot.spec or spec), build, slot, btn)
+                end,
+            })
+        end
     end)
     if not ok then
         switchOff(slot)
@@ -444,7 +452,7 @@ function PF.Sync()
     if not running then
         return
     end
-    if restricted() then
+    if C.inCombat() or restricted() then
         -- the cached plan stays; PF.Set and the events already dropped it when something changed
         local _, waiting = desired()
         PF.pending = waiting ~= appliedSig
@@ -490,18 +498,13 @@ local function sync()
     PF.Sync()
 end
 
-local function syncIfPending()
-    if PF.pending then
-        PF.Sync()
-    end
-end
-
 -- Called by the module when it is switched on: the events (they are removed with the module) and the first sync.
 function PF.Start(m)
     running = true
     m:On("PLAYER_ENTERING_WORLD", sync)
-    m:On("PLAYER_REGEN_ENABLED", syncIfPending)
-    m:On("ADDON_RESTRICTION_STATE_CHANGED", syncIfPending)
+    -- always a sync, not only when something waits: a change made under restriction (a /reload in combat) is not marked
+    m:On("PLAYER_REGEN_ENABLED", sync)
+    m:On("ADDON_RESTRICTION_STATE_CHANGED", sync)
     m:On("SPELLS_CHANGED", later)
     m:On("PLAYER_TALENT_UPDATE", later)
     m:On("ACTIVE_TALENT_GROUP_CHANGED", later)
