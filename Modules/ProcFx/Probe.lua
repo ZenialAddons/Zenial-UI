@@ -56,6 +56,11 @@ end
 
 -- White soft glow with a looping alpha and size animation, no scripts. Each step on its own pcall.
 local function buildButton(btn)
+    -- the button takes no mouse input and cancels nothing
+    try("procfx.probe.mouse", btn.EnableMouse, btn, false)
+    if type(btn.SetCancelAuraButtons) == "function" then
+        try("procfx.probe.cancel", btn.SetCancelAuraButtons, btn, nil)
+    end
     try("procfx.probe.size", btn.SetSize, btn, WIDTH, HEIGHT)
     try("procfx.probe.texture", function()
         local tex = btn:CreateTexture(nil, "ARTWORK")

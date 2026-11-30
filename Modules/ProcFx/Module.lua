@@ -36,7 +36,7 @@ end
 
 function M:OnEnable()
     create()
-    holder:Show()
+    holder:SetShown(not ns.Layout.IsHidden(LAYOUT_ID))
     ns.ProcFx.Start(M)
 end
 
@@ -49,5 +49,7 @@ end
 
 -- A setting of the module (size, distance, assignments) changed.
 function M:OnSettings()
+    -- the list and the plan are read afresh (a profile switch or import in combat is picked up after combat)
+    ns.ProcFx.Invalidate()
     ns.ProcFx.Sync()
 end
