@@ -179,7 +179,16 @@ end
 -- Events
 ----------------------------------------------------------------------
 local function started(rollID, rollTime, lootHandle)
-    if not R.active or N.Gamepad() then return end
+    if not R.active then return end
+    if N.Gamepad() then
+        -- Gamepad interface switched on after the takeover: the game's roll handler is off for this session, so the
+        -- roll would go unseen. Hand it to the game's own window (nothing happens if that handler is not there).
+        if N.suppressed then
+            N.ShowNative(rollID, rollTime)
+            notice("gamepad", tr("Ein Wurf läuft im Blizzard-Fenster, weil die Gamepad-Oberfläche an ist.", "A roll runs in the Blizzard window because the gamepad interface is on."))
+        end
+        return
+    end
     if not N.Public(rollID) or type(rollID) ~= "number" then
         N.ShowNative(rollID, rollTime)
         notice("badid", tr("Ein Wurf hatte keine lesbare Kennung und läuft im Blizzard-Fenster.", "A roll had no readable id and runs in the Blizzard window."))
