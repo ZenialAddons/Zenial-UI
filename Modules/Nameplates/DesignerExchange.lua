@@ -102,8 +102,21 @@ function Exchange.Build(p, child, ctx)
             refresh()
         end
         if not Q.nameTyped then
-            local design = NP.Trim(text) ~= "" and NP.ReadDesign(text) or nil
-            nameEdit:SetText(design and design.name or "")
+            -- read once the text rests for a moment (a long text is decoded and compiled in full): the last change wins
+            Q.suggestToken = (Q.suggestToken or 0) + 1
+            local token = Q.suggestToken
+            local function suggest()
+                if Q.suggestToken ~= token or Q.nameTyped or importArea:GetText() ~= text then
+                    return
+                end
+                local design = NP.Trim(text) ~= "" and NP.ReadDesign(text) or nil
+                nameEdit:SetText(design and design.name or "")
+            end
+            if text == "" or not C_Timer then
+                suggest() -- (an emptied field clears the name at once)
+            else
+                C_Timer.After(0.25, suggest)
+            end
         end
     end
     nameEdit.onChange = function(text)
