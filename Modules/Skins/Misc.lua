@@ -133,8 +133,14 @@ local function styleInspect(_, frame)
 end
 
 -- The item data of the client arrives in bursts: one repaint of the next frame for all of them.
+-- A closed inspection window is painted when it opens (the windows engine), so these events repaint only a shown one.
+local function shownWindow()
+    local frame = _G.InspectFrame
+    return type(frame) == "table" and type(frame.IsShown) == "function" and frame:IsShown()
+end
+
 local function onItemData()
-    if SK.Active(AREA) then
+    if SK.Active(AREA) and shownWindow() then
         E.NextFrame("zui_skins_misc_items", function()
             if SK.Active(AREA) then
                 SK.Run(AREA, repaintSlots)
@@ -144,7 +150,7 @@ local function onItemData()
 end
 
 local function onInspectReady()
-    if SK.Active(AREA) then
+    if SK.Active(AREA) and shownWindow() then
         SK.Run(AREA, repaintSlots)
     end
 end

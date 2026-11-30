@@ -338,8 +338,14 @@ end
 
 -- Events (registered while the area is on) -------------------------------------------------------------------------------
 
+-- A closed window is painted when it opens (its OnShow), so the item events repaint only a shown one.
+local function shownWindow()
+    local frame = characterFrame()
+    return frame ~= nil and type(frame.IsShown) == "function" and frame:IsShown()
+end
+
 local function onEquipment()
-    if SK.Active(AREA) then
+    if SK.Active(AREA) and shownWindow() then
         SK.Run(AREA, paintSlots)
     end
 end
@@ -352,7 +358,7 @@ end
 
 -- The item data of the client arrives in bursts: one repaint of the next frame for all of them.
 local function onItemInfo()
-    if SK.Active(AREA) then
+    if SK.Active(AREA) and shownWindow() then
         E.NextFrame("zui_skins_character_items", function()
             if SK.Active(AREA) then
                 SK.Run(AREA, paintSlots)
