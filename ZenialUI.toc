@@ -135,6 +135,7 @@ Modules\ActionBars\Pages.lua
 Modules\ActionBars\PagePreview.lua
 Modules\ActionBars\Module.lua
 Modules\Radial\Store.lua
+Modules\Radial\Actions.lua
 Modules\Radial\Probe.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
