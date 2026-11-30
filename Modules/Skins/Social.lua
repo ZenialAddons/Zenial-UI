@@ -32,7 +32,7 @@ local QUEST_TEXTS = { "QuestInfoTitleHeader", "QuestInfoDescriptionHeader", "Que
     "QuestProgressRequiredMoneyText", "QuestFrameNpcNameText" }
 local QUEST_FRAMES = { "QuestInfoRewardsFrame", "QuestInfoObjectivesFrame", "QuestInfoSpellObjectiveFrame",
     "QuestInfoRequiredMoneyFrame" }
-local BLACK = "|cff000000"                                    -- the colour code the client writes into available quest titles
+local BLACK = "|[cC][fF][fF]000000"                              -- the colour code the client writes into quest titles (any case)
 
 local S
 local replaced = setmetatable({}, { __mode = "k" })           -- font string -> { was, now } (a text the area rewrote)
@@ -158,6 +158,20 @@ end
 
 -- Gossip (the greeting and the options keep the client's font: the rows are measured by it) ------------------------------------
 
+-- A quest title carries a black colour code that no text colour overrides: written out light, the original given back when the area
+-- is switched off (only while the text still is the rewritten one). A secret text is left alone.
+local function lightCode(text)
+    if type(text) ~= "table" or type(text.GetText) ~= "function" or type(text.SetText) ~= "function" then
+        return
+    end
+    local value = C.plain(text:GetText())
+    if type(value) == "string" and value:find(BLACK) then
+        local now = value:gsub(BLACK, "|cffffffff")
+        replaced[text] = { was = value, now = now }
+        text:SetText(now)
+    end
+end
+
 -- the text of a row the client colours for the parchment is lifted, nothing else
 local function gossipRow(row)
     if type(row) ~= "table" then
@@ -165,7 +179,9 @@ local function gossipRow(row)
     end
     Window.LiftIn(row, AREA, 1)
     if type(row.GetFontString) == "function" then
-        Window.Lift(row:GetFontString(), AREA)
+        local text = row:GetFontString()
+        Window.Lift(text, AREA)
+        lightCode(text)
     end
 end
 
@@ -185,23 +201,13 @@ end
 
 -- Quests ------------------------------------------------------------------------------------------------------------------------
 
--- An available quest title carries a black colour code that no text colour overrides: written out light, the original given back
--- when the area is switched off.
 local function lightTitle(button)
     if type(button) ~= "table" or type(button.GetFontString) ~= "function" then
         return
     end
     local text = button:GetFontString()
-    if type(text) ~= "table" or type(text.GetText) ~= "function" or type(text.SetText) ~= "function" then
-        return
-    end
     Window.Lift(text, AREA)
-    local value = C.plain(text:GetText())
-    if type(value) == "string" and value:find(BLACK, 1, true) then
-        local now = value:gsub(BLACK, "|cffffffff")
-        replaced[text] = { was = value, now = now }
-        text:SetText(now)
-    end
+    lightCode(text)
 end
 
 local function liftQuest(frame)
