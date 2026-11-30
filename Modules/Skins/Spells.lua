@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local C, E = ns.C, ns.E
 local D, Kit, SK = ns.D, ns.Kit, ns.Skins
 
-local type, pairs, ipairs = type, pairs, ipairs
+local type, pairs, ipairs, select = type, pairs, ipairs, select
 
 -- Area "spells": the spellbook, the talents and the specialisation page (PlayerSpellsFrame in the load-on-demand
 -- Blizzard_PlayerSpells; WoW Forever keeps all of it in this one window) in the ZenialUI look, built from the shared window engine
@@ -21,9 +21,10 @@ local Window = SK.Window
 
 local ITEM_ART = { "Border", "BorderSheen" }                   -- of the button of a spell book item
 local BOOK_ART = { "BookBGLeft", "BookBGRight", "BookBGHalved", "TopBar", "BookCornerFlipbook" }
+local ITEM_TEXT = { Name = "strong", SubName = "body", RequiredLevel = "body" }
 local CROP = { 0.08, 0.92, 0.08, 0.92 }                        -- the crop of ZenialUI's action buttons
 local DIM = 0.35                                               -- the class background of the talents
-local DARK = 0.3                                               -- a text darker than this was made for the parchment
+local DARK = 0.4                                              -- a text whose brightest channel is below this was made for the parchment
 local DIVIDER_W, DIVIDER_H = 80, 30                            -- wider and lower than this is an ornate divider
 
 local state = {
@@ -33,6 +34,7 @@ local state = {
     lines = setmetatable({}, { __mode = "k" }),     -- divider region -> own line
     own = setmetatable({}, { __mode = "k" }),       -- own textures (the sweep leaves them alone)
     colors = setmetatable({}, { __mode = "k" }),    -- font string -> the colour it had
+    lifted = setmetatable({}, { __mode = "k" }),    -- font string -> the design colour the area gave it
     texts = setmetatable({}, { __mode = "k" }),     -- font string -> true (the area gave it the design font)
     dimmed = setmetatable({}, { __mode = "k" }),    -- region -> the alpha it had
     hooked = setmetatable({}, { __mode = "k" }),    -- object -> { script = true } (hooks are set once)
@@ -77,28 +79,50 @@ end
 
 -- A text the client colours for the parchment (dark) is lifted to the design text colour; gold, red and the like stay. The colour
 -- it had is remembered once.
+local function near(a, b)
+    return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 0.002
+end
+
 local function lift(text)
     if type(text) ~= "table" or type(text.GetTextColor) ~= "function" or type(text.SetTextColor) ~= "function" then
         return
     end
     local r, g, b, a = text:GetTextColor()
+    r, g, b = C.plain(r), C.plain(g), C.plain(b)
     if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
-        return
+        return                                  -- a secret colour: the text stays as it is
     end
-    if 0.299 * r + 0.587 * g + 0.114 * b < DARK then
+    if math.max(r, g, b) < DARK then
         if not state.colors[text] then
-            state.colors[text] = { r, g, b, a or 1 }
+            state.colors[text] = { r, g, b, C.plain(a) or 1 }
         end
         local tr, tg, tb = D.color("text")
+        state.lifted[text] = { tr, tg, tb }
         text:SetTextColor(tr, tg, tb, 1)
+    else
+        local mine = state.lifted[text]
+        if not (mine and near(r, mine[1]) and near(g, mine[2]) and near(b, mine[3])) then
+            state.colors[text] = nil            -- the client coloured it itself since (gold, red): nothing to give back
+            state.lifted[text] = nil
+        end
     end
 end
 
+-- Gives a colour back only while the text still wears the design colour this area set.
 local function unlift()
     for text, c in pairs(state.colors) do
-        text:SetTextColor(c[1], c[2], c[3], c[4])
+        local mine = state.lifted[text]
+        local r, g, b
+        if mine and type(text.GetTextColor) == "function" then
+            r, g, b = text:GetTextColor()
+            r, g, b = C.plain(r), C.plain(g), C.plain(b)
+        end
+        if mine and near(r, mine[1]) and near(g, mine[2]) and near(b, mine[3]) then
+            text:SetTextColor(c[1], c[2], c[3], c[4])
+        end
     end
     state.colors = setmetatable({}, { __mode = "k" })
+    state.lifted = setmetatable({}, { __mode = "k" })
 end
 
 -- Own surfaces and flat arrows ----------------------------------------------------------------------------------------------
@@ -168,6 +192,7 @@ end
 local function sizeOf(region)
     if type(region.GetSize) == "function" then
         local w, h = region:GetSize()
+        w, h = C.plain(w), C.plain(h)
         if type(w) == "number" and type(h) == "number" then
             return w, h
         end
@@ -180,8 +205,11 @@ local function dividerLine(region)
     local line = state.lines[region]
     if not line then
         local parent = type(region.GetParent) == "function" and region:GetParent() or nil
-        if not parent or C.inCombat() then
+        if not parent then
             return
+        end
+        if C.inCombat() then
+            return defer()
         end
         line = Kit.Line(parent, "OVERLAY", 1, function(texture, px)
             texture:ClearAllPoints()
@@ -196,11 +224,25 @@ local function dividerLine(region)
 end
 
 -- The texture regions of a page view or a header: wide and low ones are the ornate dividers, the rest is wash; the text is lifted.
+local scratch = {}
+local function collect(...)
+    for i = #scratch, 1, -1 do
+        scratch[i] = nil
+    end
+    local n = select("#", ...)
+    for i = 1, n do
+        scratch[i] = (select(i, ...))
+    end
+    return n
+end
 local function sweepDeco(host, owner)
     if type(host) ~= "table" or type(host.GetRegions) ~= "function" then
         return
     end
-    for _, region in ipairs({ host:GetRegions() }) do
+    local n = collect(host:GetRegions())
+    local list = scratch
+    for i = 1, n do
+        local region = list[i]
         if type(region) == "table" and not state.own[region] and type(region.GetObjectType) == "function" then
             local kind = region:GetObjectType()
             if kind == "FontString" then
@@ -254,7 +296,7 @@ local function styleItem(item)
             rec.mask = mask
         end
     end
-    for key, role in pairs({ Name = "strong", SubName = "body", RequiredLevel = "body" }) do
+    for key, role in pairs(ITEM_TEXT) do
         if type(item[key]) == "table" then
             Kit.SetFont(item[key], role)
             lift(item[key])
