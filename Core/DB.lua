@@ -824,6 +824,11 @@ function DB.DeleteProfile(name)
     end
     local wasActive = DB.profileName == name
     ZenialUIDB.profiles[name] = nil
+    -- the "client values taken over" marker of the damage text module belongs to the profile (Modules/DamageText/CVars.lua)
+    local adopted = ZenialUIDB.global and ZenialUIDB.global.damageTextAdopted
+    if type(adopted) == "table" then
+        adopted[name] = nil
+    end
     if wasActive then
         activate(DEFAULT_PROFILE)
         E.Fire("ZUI_PROFILE_CHANGED", DEFAULT_PROFILE)
@@ -847,6 +852,10 @@ function DB.RenameProfile(old, new)
     end
     ZenialUIDB.profiles[clean] = ZenialUIDB.profiles[old]
     ZenialUIDB.profiles[old] = nil
+    local adopted = ZenialUIDB.global and ZenialUIDB.global.damageTextAdopted
+    if type(adopted) == "table" then
+        adopted[clean], adopted[old] = adopted[old], nil
+    end
     for _, char in pairs(ZenialUIDB.chars) do
         if char.profile == old then
             char.profile = clean
