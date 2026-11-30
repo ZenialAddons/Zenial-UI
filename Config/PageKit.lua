@@ -269,6 +269,24 @@ function Page:OnHide()
     end
 end
 
+-- The description of a sub page is the first text line of its content (the header shows the main page).
+function Page:DescNote()
+    local schemaPage = ns.Schema and ns.Schema.GetPage(self.id)
+    local desc = schemaPage and schemaPage.parent and schemaPage.desc
+    if not desc or desc == "" then
+        if self.descNote then
+            self.descNote.frame:Hide()
+        end
+        return
+    end
+    if not self.descNote then
+        self.descNote = Kit.Note(self.scroll.child)
+    end
+    local h = self.descNote:Set(desc, "muted", self.flow.inner)
+    self.descNote.frame:Show()
+    self.flow:Row(self.descNote.frame, h + 4)
+end
+
 -- One layout pass at a time. Measured in the game: reading the scroll area's size inside a pass makes the client
 -- resolve the size of a page that is shown for the first time, OnSizeChanged fires and asks for a refresh while the
 -- pass is still running. The nested pass reset the flow and the pools, and the outer one went on below it, so the
@@ -285,6 +303,7 @@ function Page:Refresh()
         self.refreshCount = self.refreshCount + 1
         ok, err = pcall(function()
             self.flow:Begin()
+            self:DescNote()
             self.build(self)
             self.flow:End()
         end)
