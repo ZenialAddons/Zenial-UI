@@ -49,7 +49,7 @@ local function ringIdle(n)
             break
         end
     end
-    return not filled or not (GetBindingKey and GetBindingKey(RX.COMMAND .. n))
+    return not filled or not GetBindingKey(RX.COMMAND .. n)
 end
 
 local function paintIcon(tex, info)
