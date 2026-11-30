@@ -181,13 +181,20 @@ local function build(content)
     -- viewer or the combat state changes.
     page.onShow = function(p)
         PF.Invalidate()
-        p:Listen({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "COOLDOWN_VIEWER_DATA_LOADED", "SPELLS_CHANGED" }, function()
+        local function later()
             E.NextFrame("zui_procfx_page", function()
                 if p.shown then
                     PF.Invalidate()
                     p:Refresh()
                 end
             end)
+        end
+        p:Listen({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "COOLDOWN_VIEWER_DATA_LOADED", "SPELLS_CHANGED",
+            "ZUI_PROFILE_CHANGED" }, later)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if type(path) == "string" and path:sub(1, 14) == "modules.procfx" then
+                later()
+            end
         end)
     end
 
