@@ -678,6 +678,7 @@ end
 NP.BarParts.Register("absorb", {
     switch = "absorb",
     minDetail = 2, -- the old kind was drawn from detail 2 on
+    own = { UNIT_ABSORB_AMOUNT_CHANGED = true, UNIT_MAXHEALTH = true },
     events = function()
         return ABSORB_EVENTS
     end,
@@ -774,6 +775,7 @@ end
 NP.BarParts.Register("range", {
     switch = "range",
     minDetail = 1, -- the old kind was drawn at every detail
+    own = { UNIT_IN_RANGE_UPDATE = true },
     events = function()
         return RANGE_EVENTS
     end,

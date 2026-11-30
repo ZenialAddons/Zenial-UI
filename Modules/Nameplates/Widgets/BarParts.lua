@@ -59,6 +59,9 @@ function BarParts.Register(key, def)
             error("bar section " .. key .. ": " .. field .. " must be a function", 2)
         end
     end
+    if def.own ~= nil and type(def.own) ~= "table" then
+        error("bar section " .. key .. ": own must be a set of event names", 2)
+    end
     local stored = {}
     for k, v in pairs(def) do
         stored[k] = v
@@ -185,7 +188,8 @@ function BarParts.Update(P, inst, event)
     end
     for i = 1, #order do
         local def = order[i]
-        if def.update and on[def.key] and not C.broken[def.guardKey] then
+        -- `own` (optional): the set of events the section answers; any other event does not reach it (no breaker call for nothing)
+        if def.update and on[def.key] and not C.broken[def.guardKey] and (event == nil or def.own == nil or def.own[event]) then
             guarded(def, def.update, P, cache[def.key], inst, event)
         end
     end

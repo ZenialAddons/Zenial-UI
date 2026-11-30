@@ -239,6 +239,7 @@ local function effect(key, def)
     local update = def.update
     Register(key, {
         switch = key,
+        own = own,
         minDetail = 2, -- the effect kinds were drawn from detail 2 on
         events = function()
             return def.events, def.globalEvents
