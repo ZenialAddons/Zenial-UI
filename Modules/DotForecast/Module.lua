@@ -69,6 +69,8 @@ local function onChange()
 end
 
 local function onCombatStart()
+    -- buffs of before the pull (elixir, flask, aura) changed the power: read it once more (a secret value keeps the old one)
+    Learn.RefreshPower()
     Learn.StartSession()
     Learn.MarkRunning(GetTime())
 end
@@ -118,6 +120,11 @@ local function onSpells()
     E.AfterCombat("dots.spells", Spells.Wipe)
 end
 
+-- The level values of the cache (tick and direct part per level) are made again after a level up as well.
+local function onLevelUp()
+    onSpells()
+end
+
 local function onPlate(_, token)
     if type(token) == "string" and not C.secret(token) then
         Cast.ClearToken(token)
@@ -153,6 +160,7 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_ENABLED", onCombatEnd)
     self:On("PLAYER_ENTERING_WORLD", onWorld)
     self:On("SPELLS_CHANGED", onSpells)
+    self:On("PLAYER_LEVEL_UP", onLevelUp)
     self:On("SPELL_TEXT_UPDATE", onSpellText)
     self:On("PLAYER_EQUIPMENT_CHANGED", onEquipment)
     if not C.fighting() then
