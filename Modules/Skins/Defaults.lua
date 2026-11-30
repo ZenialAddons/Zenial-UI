@@ -1441,6 +1441,93 @@ do
         return true
     end
 
+    -- Text colour ---------------------------------------------------------------------------------------------------------------
+
+    local DARK = 0.4                          -- a text whose brightest channel is below this was made for the parchment
+    local lifts = {}                          -- owner -> { colors = text -> colour it had, lifted = text -> design colour given }
+
+    local function near(a, b)
+        return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 0.002
+    end
+
+    local function liftSet(owner)
+        local set = lifts[owner]
+        if not set then
+            set = { colors = setmetatable({}, weak), lifted = setmetatable({}, weak) }
+            lifts[owner] = set
+        end
+        return set
+    end
+
+    -- A text the client colours for the parchment (dark) is lifted to the design text colour; gold, red and the like stay. The colour
+    -- it had is remembered once per owner (an area name). A secret colour leaves the text alone.
+    function Window.Lift(text, owner)
+        if type(text) ~= "table" or type(text.GetTextColor) ~= "function" or type(text.SetTextColor) ~= "function" then
+            return false
+        end
+        local set = liftSet(owner)
+        local r, g, b, a = text:GetTextColor()
+        r, g, b = C.plain(r), C.plain(g), C.plain(b)
+        if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+            return false
+        end
+        if math.max(r, g, b) < DARK then
+            if not set.colors[text] then
+                set.colors[text] = { r, g, b, C.plain(a) or 1 }
+            end
+            local tr, tg, tb = D.color("text")
+            set.lifted[text] = { tr, tg, tb }
+            text:SetTextColor(tr, tg, tb, 1)
+            return true
+        end
+        local mine = set.lifted[text]
+        if not (mine and near(r, mine[1]) and near(g, mine[2]) and near(b, mine[3])) then
+            set.colors[text] = nil               -- the client coloured it itself since (gold, red): nothing to give back
+            set.lifted[text] = nil
+        end
+        return false
+    end
+
+    -- Gives the colours back, only to the texts that still wear the design colour the owner set.
+    function Window.Unlift(owner)
+        local set = lifts[owner]
+        if not set then
+            return
+        end
+        for text, c in pairs(set.colors) do
+            local mine = set.lifted[text]
+            local r, g, b
+            if mine and type(text.GetTextColor) == "function" then
+                r, g, b = text:GetTextColor()
+                r, g, b = C.plain(r), C.plain(g), C.plain(b)
+            end
+            if mine and near(r, mine[1]) and near(g, mine[2]) and near(b, mine[3]) then
+                text:SetTextColor(c[1], c[2], c[3], c[4])
+            end
+        end
+        lifts[owner] = nil
+    end
+
+    -- Lifts every font string of a frame and of the frames inside it (`depth` levels; 3 by default).
+    function Window.LiftIn(frame, owner, depth)
+        if type(frame) ~= "table" then
+            return
+        end
+        if type(frame.GetRegions) == "function" then
+            for _, region in ipairs({ frame:GetRegions() }) do
+                if type(region) == "table" and type(region.GetObjectType) == "function" and region:GetObjectType() == "FontString" then
+                    Window.Lift(region, owner)
+                end
+            end
+        end
+        local left = (depth or 3) - 1
+        if left >= 0 and type(frame.GetChildren) == "function" then
+            for _, child in ipairs({ frame:GetChildren() }) do
+                Window.LiftIn(child, owner, left)
+            end
+        end
+    end
+
     -- Restore, rehook -----------------------------------------------------------------------------------------------------------
 
     local function within(r, frame)
