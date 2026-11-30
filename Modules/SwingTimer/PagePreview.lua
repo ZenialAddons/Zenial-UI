@@ -22,7 +22,7 @@ Schema.Preview("swingtimer", {
             return
         end
         local cfg = m.db
-        local rows = (cfg.showMain and 1 or 0) + ((cfg.showOff and not cfg.oneRow) and 1 or 0) + (cfg.showRanged and 1 or 0)
+        local rows = (cfg.showMain and 1 or 0) + ((cfg.showOff and not (cfg.oneRow and cfg.showMain)) and 1 or 0) + (cfg.showRanged and 1 or 0)
         rows = math.max(rows, 1)
         local h = rows * cfg.height + (rows - 1) * cfg.spacing + ROW_GAP
         local canvas = stage:Fit(cfg.width + 2 * MARGIN, h + 2 * MARGIN)
