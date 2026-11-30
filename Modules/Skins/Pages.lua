@@ -6,8 +6,8 @@ local SK = ns.Skins
 -- Settings page of the skins module. Every default under modules.skins has exactly one control.
 Schema.Page({ id = "skins", order = 130, icon = "quest", module = "skins",
     title = L("Oberflächen-Stile", "Interface skins"),
-    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen und Charakterfenster im ZENIAL-Stil.",
-        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags and character window in the ZENIAL style.") })
+    desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen, Charakterfenster, Zauberbuch, Talente, Berufe und Lehrer im ZENIAL-Stil.",
+        "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags, character window, spellbook, talents, professions and trainers in the ZENIAL style.") })
 
 local function soundValues()
     local list = ns.Sound and ns.Sound.LIST or {}
@@ -180,4 +180,14 @@ Schema.Add("skins", {
         label = L("Charakterfenster gestalten", "Restyle the character window"),
         desc = L("Zeigt die Gegenstandsstufe an jedem Ausrüstungsplatz, die Werte bleiben von Blizzard.",
             "Shows the item level on every equipment slot, the stats stay Blizzard's.") },
+    { type = "header", label = SK.TITLES.spells },
+    { type = "toggle", path = "modules.skins.spells",
+        label = L("Zauberbuch und Talente gestalten", "Restyle the spellbook and talents"),
+        desc = L("Zauber, Ränge und Talente bleiben von Blizzard.",
+            "Spells, ranks and talents stay Blizzard's.") },
+    { type = "header", label = SK.TITLES.professions },
+    { type = "toggle", path = "modules.skins.professions",
+        label = L("Berufe und Lehrer gestalten", "Restyle professions and trainers"),
+        desc = L("Rezepte, Fertigkeiten und Preise bleiben von Blizzard.",
+            "Recipes, skills and prices stay Blizzard's.") },
 })
