@@ -194,7 +194,14 @@ function N.Strings()
     return out
 end
 
+-- The own name for chat lines: with the surname where the client has one (C.FullName), else the plain name.
 function N.OwnName()
+    local full = ns.C.FullName and ns.C.FullName("player")
+    if type(full) == "string" and full ~= "" then return full end
+    return N.PlainName()
+end
+
+function N.PlainName()
     local name = A.Call(_G.UnitName, "player")
     return type(name) == "string" and name or nil
 end

@@ -483,7 +483,8 @@ end
 -- A chat line has no drop key, so it is only used when it can belong to one roll for sure: the
 -- only roll with this link that is not open for me, not matched through the loot history and not
 -- from another encounter. It never touches a roll that is still open.
-function M.ApplyChat(state, event, ownName, now)
+-- ownName: the own name as the chat shows it (with the surname where the client has one); otherName: the plain name, also taken as own.
+function M.ApplyChat(state, event, ownName, now, otherName)
     if type(event) ~= "table" or type(event.link) ~= "string" then return false end
     local all = {}
     for _, rollID in ipairs(state.order) do
@@ -502,7 +503,7 @@ function M.ApplyChat(state, event, ownName, now)
     if event.encounterID and roll.encounterID and event.encounterID ~= roll.encounterID then return false end
     roll.match, roll.source = "unique", "chat"
     local name = event.name
-    local isSelf = name == nil or (ownName ~= nil and name == ownName)
+    local isSelf = name == nil or (ownName ~= nil and name == ownName) or (otherName ~= nil and name == otherName)
     if name == nil then name = ownName end
     if event.type == "allPassed" then
         roll.allPassed = true

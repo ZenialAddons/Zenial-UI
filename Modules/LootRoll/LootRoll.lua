@@ -246,7 +246,7 @@ local function chatLine(message)
     if type(message) ~= "string" or not N.Public(message) or #R.state.order == 0 then return end
     R.patterns = R.patterns or M.ChatPatterns(N.Strings())
     local event = M.ParseChat(message, R.patterns)
-    if event and M.ApplyChat(R.state, event, N.OwnName(), N.Now()) then R.Update() end
+    if event and M.ApplyChat(R.state, event, N.OwnName(), N.Now(), N.PlainName()) then R.Update() end
 end
 
 local function enteringWorld()
