@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local DB = ns.DB
+local DB, L = ns.DB, ns.L
 
 -- Settings schema (ARCHITECTURE section 8). Pages and controls are plain data; the window, the search and the
 -- per-page reset all work on it.
@@ -8,7 +8,7 @@ local Schema = {}
 ns.Schema = Schema
 
 local pages, byPath, seq = {}, {}, 0
-local tree, index
+local tree, index, tabCache
 
 local MAX_RESULTS = 40
 
@@ -98,7 +98,7 @@ function Schema.Page(def)
     def.seq, def.order = seq, def.order or 100
     def.controls = {}
     pages[def.id] = def
-    tree, index = nil, nil
+    tree, index, tabCache = nil, nil, nil
     return def
 end
 
@@ -160,6 +160,156 @@ function Schema.Crumb(pageId)
         guard = guard + 1
     end
     return list
+end
+
+-- Tabs of a main page ---------------------------------------------------------------------------------------------------
+-- Main page: tabs = { { key, title }, ... } (order of the tabs; key "_root" is the main page itself). Sub page: tab = key of
+-- one of those tabs (pages with the same key share a tab, in page order), none = a tab of its own with its title.
+
+local MAX_TABS = 6
+
+function Schema.Root(pageId)
+    local page, guard = pages[pageId], 0
+    while page and page.parent and pages[page.parent] and guard < 8 do
+        page = pages[page.parent]
+        guard = guard + 1
+    end
+    return page and page.id
+end
+
+-- A main page counts as a tab of its own when it has controls, builds some, is a custom page, or lists "_root" itself.
+local function hasOwnContent(root)
+    if #root.controls > 0 or root.build then
+        return true
+    end
+    local custom = ns.Config and ns.Config.custom
+    if custom and custom[root.id] then
+        return true
+    end
+    for i = 1, #(root.tabs or {}) do
+        if root.tabs[i][1] == "_root" then
+            return true
+        end
+    end
+    return false
+end
+
+local function buildTabs(root)
+    local list, byKey = {}, {}
+    if #root.children == 0 then
+        return list
+    end
+    local function tabFor(key, title)
+        local tab = byKey[key]
+        if not tab then
+            tab = { key = key, title = title, pages = {} }
+            byKey[key] = tab
+            list[#list + 1] = tab
+        end
+        return tab
+    end
+    local declared = {}
+    for i = 1, #(root.tabs or {}) do
+        declared[root.tabs[i][1]] = root.tabs[i][2]
+    end
+    -- declared tabs first, in their order; one without pages is dropped below (except the main page)
+    for i = 1, #(root.tabs or {}) do
+        local key = root.tabs[i][1]
+        if key ~= "_root" or hasOwnContent(root) then
+            tabFor(key, root.tabs[i][2])
+        end
+    end
+    if not byKey._root and hasOwnContent(root) then
+        local tab = { key = "_root", title = L("Allgemein", "General"), pages = {} }
+        byKey._root = tab
+        table.insert(list, 1, tab)
+    end
+    for i = 1, #root.children do
+        local child = root.children[i]
+        local key = child.tab or child.id
+        local tab = byKey[key]
+        if not tab and child.tab then
+            tab = tabFor(key, declared[key] or child.title)
+        elseif not tab then
+            tab = tabFor(key, child.title)
+        end
+        tab.pages[#tab.pages + 1] = child.id
+    end
+    local out = {}
+    for i = 1, #list do
+        if #list[i].pages > 0 or list[i].key == "_root" then
+            out[#out + 1] = list[i]
+        end
+    end
+    return out
+end
+
+local function tabsOf(rootId)
+    Schema.Pages()
+    tabCache = tabCache or {}
+    local cached = tabCache[rootId]
+    if not cached then
+        local root = pages[rootId]
+        cached = root and buildTabs(root) or {}
+        tabCache[rootId] = cached
+    end
+    return cached
+end
+
+-- { { key, title, pages = { pageId, ... } }, ... }; for a sub page id the tabs of its main page. Treat as read-only.
+function Schema.Tabs(rootId)
+    local root = Schema.Root(rootId)
+    return root and tabsOf(root) or {}
+end
+
+-- Index of the tab of a page and the index of the page in it; the main page itself is the first page of "_root".
+function Schema.TabOf(pageId)
+    local rootId = Schema.Root(pageId)
+    if not rootId then
+        return nil
+    end
+    local list = tabsOf(rootId)
+    for i = 1, #list do
+        if rootId == pageId then
+            if list[i].key == "_root" then
+                return i, 1
+            end
+        else
+            for j = 1, #list[i].pages do
+                if list[i].pages[j] == pageId then
+                    return i, j
+                end
+            end
+        end
+    end
+end
+
+-- Problems of the tab model over all pages: a sub page with a tab key its main page does not list, more than 6 tabs.
+function Schema.CheckTabs()
+    local problems = {}
+    Schema.Pages()
+    for id, page in pairs(pages) do
+        if page.parent and pages[page.parent] and page.tab then
+            local known = false
+            local root = pages[Schema.Root(id)]
+            for i = 1, #(root.tabs or {}) do
+                if root.tabs[i][1] == page.tab then
+                    known = true
+                end
+            end
+            if not known then
+                problems[#problems + 1] = id .. ": unknown tab " .. tostring(page.tab)
+            end
+        end
+    end
+    for _, root in ipairs(Schema.Pages()) do
+        local count = #tabsOf(root.id)
+        if count > MAX_TABS then
+            problems[#problems + 1] = root.id .. ": " .. count .. " tabs (max " .. MAX_TABS .. ")"
+        end
+    end
+    table.sort(problems)
+    return problems
 end
 
 function Schema.Add(pageId, controls)
