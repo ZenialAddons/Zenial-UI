@@ -184,7 +184,7 @@ local SWITCH = {
 -- from a refresh of the same unit also while the unit's identity is secret (the portrait uses it).
 local NEW_UNIT = { PLAYER_TARGET_CHANGED = true, PLAYER_FOCUS_CHANGED = true, UNIT_PET = true, INSTANCE_ENCOUNTER_ENGAGE_UNIT = true }
 
-function onSwitch(event, a1)
+local function dispatch(event, a1)
     local rule = SWITCH[event]
     local frames = UF.frames
     for i = 1, #frames do
@@ -196,6 +196,32 @@ function onSwitch(event, a1)
             UF.Queue(frame)
         end
     end
+end
+
+-- GROUP_ROSTER_UPDATE comes in bursts (battlegrounds, raids forming) and concerns every frame: the first event is handled
+-- at once, the rest of a 0.25 s window collapses into one trailing pass at its end, which reads the state as it is then.
+local ROSTER_WINDOW = 0.25
+local rosterAt, rosterTrailing = nil, false
+
+local function rosterTrail()
+    rosterTrailing = false
+    rosterAt = GetTime()
+    dispatch("GROUP_ROSTER_UPDATE")
+end
+
+function onSwitch(event, a1)
+    if event == "GROUP_ROSTER_UPDATE" and C_Timer and C_Timer.After then
+        local now = GetTime()
+        if rosterAt and now - rosterAt < ROSTER_WINDOW then
+            if not rosterTrailing then
+                rosterTrailing = true
+                C_Timer.After(rosterAt + ROSTER_WINDOW - now, rosterTrail)
+            end
+            return
+        end
+        rosterAt = now
+    end
+    dispatch(event, a1)
 end
 
 local switchReady = false
