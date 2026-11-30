@@ -391,6 +391,8 @@ function DB.Validate()
                 lootRoll = type(char.lootRoll) == "table" and char.lootRoll or nil,
                 -- quests the quest tracker added by itself and those the player took off by hand (Modules/Skins/TrackerAuto.lua)
                 trackerAuto = type(char.trackerAuto) == "table" and char.trackerAuto or nil,
+                -- radial menu rings per character (Modules/Radial/Store.lua repairs the table on access)
+                radial = type(char.radial) == "table" and char.radial or nil,
             }
         end
     end
