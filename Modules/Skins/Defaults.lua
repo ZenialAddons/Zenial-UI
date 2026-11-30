@@ -844,12 +844,7 @@ do
     end
 
     -- Takes a region away for good: the vertex colour alpha goes too, and a later SetAlpha of the client is answered by alpha 0.
-    function Window.Discard(region, owner)
-        if not isTexture(region) then
-            return false
-        end
-        local r = rec(ownerOf(region, owner))
-        turnOn(r)
+    local function discard(r, region)
         track(r, region, true)
         r.discarded[region] = true
         hookMethod(region, "SetAlpha", function(self, alpha)
@@ -857,6 +852,15 @@ do
                 self:SetAlpha(0)
             end
         end)
+    end
+
+    function Window.Discard(region, owner)
+        if not isTexture(region) then
+            return false
+        end
+        local r = rec(ownerOf(region, owner))
+        turnOn(r)
+        discard(r, region)
         return true
     end
 
@@ -937,7 +941,13 @@ do
 
     -- The art of a button: its state textures and three-part pieces.
     local function flat(r, button)
-        for _, key in ipairs({ "Left", "Middle", "Right", "Background", "Bg", "Border", "NormalTexture" }) do
+        -- the three slices are set again by the client with every state change (three-slice buttons): they stay away
+        for _, key in ipairs({ "Left", "Center", "Middle", "Right" }) do
+            if isTexture(button[key]) then
+                discard(r, button[key])
+            end
+        end
+        for _, key in ipairs({ "Background", "Bg", "Border", "NormalTexture" }) do
             if isTexture(button[key]) then
                 track(r, button[key])
             end
