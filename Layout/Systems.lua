@@ -437,6 +437,8 @@ function Systems.New(spec)
         return all
     end
 
+    local givenBack = false -- a system without an extent told the layout it is gone (release)
+
     -- Takes the frame back to Blizzard's points (and scale). Out of combat only.
     local function release()
         if not s.active then
@@ -457,6 +459,10 @@ function Systems.New(spec)
             -- given back: not there for the column (the next report after taking it again is a real one)
             reported, lastW, lastH, lastPresent = true, nil, nil, false
             ns.Layout.SetExtent(id, nil, nil, false)
+        elseif s.holder then
+            -- a system without an extent (the minimap) is also no member of the column any more once given back
+            givenBack = true
+            ns.Layout.SetExtent(id, nil, nil, false)
         end
     end
 
@@ -472,6 +478,11 @@ function Systems.New(spec)
             s.holder = ns.Layout.Register(id, layoutSpec(w, h))
         end
         s.active = true
+        if givenBack then
+            -- taken again: present for the column (no report follows for a system without an extent)
+            givenBack = false
+            ns.Layout.SetExtent(id, nil, nil, true)
+        end
         if f == nil and spec.extent and not (reported and lastPresent == false and lastW == nil and lastH == nil) then
             -- no frame (yet): not there for the column (the real report comes with the first anchor)
             reported, lastW, lastH, lastPresent = true, nil, nil, false
