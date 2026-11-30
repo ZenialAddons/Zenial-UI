@@ -121,9 +121,10 @@ local function rgb(cfg, key)
     return c[1], c[2], c[3]
 end
 
--- The hand lives in the main row (a thin fill) when the hands share one row.
+-- The hand lives in the main row (a thin fill) when the hands share one row. Without the main hand there is no row to share: the
+-- off hand then keeps its own row.
 local function shared(cfg, key)
-    return key == "off" and cfg.oneRow == true
+    return key == "off" and cfg.oneRow == true and cfg.showMain == true
 end
 
 -- A row is wanted when its hand is switched on and a swing of the hand came (the editor shows an example instead).
@@ -144,7 +145,7 @@ end
 
 local function offThinWanted(view)
     local cfg, off = view.cfg, view.rows.off
-    return cfg.oneRow == true and cfg.showOff == true and (view.editor or (off ~= nil and off.seen))
+    return shared(cfg, "off") and cfg.showOff == true and (view.editor or (off ~= nil and off.seen))
 end
 
 local function styleRow(view, row)
@@ -213,13 +214,16 @@ function Swing.Start(view, key, duration)
         return false
     end
     local row = rowFor(view, key)
+    local first = not row.seen
     row.seen = true
     local owner, target = row, row.bar
     if shared(cfg, key) then
         owner = rowFor(view, "main")
         target = thinBar(owner)
     end
-    Swing.Layout(view)
+    if first then -- the layout depends on which rows were seen, not on the single swing
+        Swing.Layout(view)
+    end
     local object = owner.durations and owner.durations[target]
     if not object then
         object = C_DurationUtil.CreateDuration()
@@ -239,18 +243,31 @@ function Swing.Start(view, key, duration)
     end
     row.active = true
     row.gen = row.gen + 1
-    local gen = row.gen
-    C_Timer.After(duration + REST_GAP, function()
-        if row.gen ~= gen then
-            return
+    -- one reusable callback per row and target; an older timer finds `due` in the future (or cleared by Reset) and does nothing
+    local kind = target == row.bar and "bar" or "thin"
+    row.due = row.due or {}
+    row.due[kind] = GetTime() + duration + REST_GAP
+    row.restFn = row.restFn or {}
+    local fn = row.restFn[kind]
+    if not fn then
+        fn = function()
+            local due = row.due[kind]
+            if due == nil or GetTime() + 0.001 < due then
+                return
+            end
+            row.due[kind] = nil
+            if kind == "bar" then
+                rest(row)
+            else
+                row.active = false
+                C.guard(KEY_TIMER, setValue, row.dueTarget[kind], 0)
+            end
         end
-        if target == row.bar then
-            rest(row)
-        else
-            row.active = false
-            C.guard(KEY_TIMER, setValue, target, 0)
-        end
-    end)
+        row.restFn[kind] = fn
+    end
+    row.dueTarget = row.dueTarget or {}
+    row.dueTarget[kind] = target
+    C_Timer.After(duration + REST_GAP, fn)
     return true
 end
 
@@ -296,6 +313,7 @@ end
 function Swing.Reset(view)
     for _, row in pairs(view.rows) do
         row.gen = row.gen + 1
+        row.due = nil
         row.seen = false
         rest(row)
         row.frame:Hide()
