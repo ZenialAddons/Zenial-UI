@@ -345,6 +345,22 @@ local function cleanCharNotify(saved)
     return out
 end
 
+local function serverNow()
+    return type(GetServerTime) == "function" and GetServerTime() or time()
+end
+
+-- A number from an API that may be missing or raise.
+local function plainNumber(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, value = pcall(fn, ...)
+    if ok and type(value) == "number" and value == value then
+        return value
+    end
+    return nil
+end
+
 function DB.Validate()
     local db = ZenialUIDB
     if type(db) ~= "table" then
@@ -393,6 +409,8 @@ function DB.Validate()
                 trackerAuto = type(char.trackerAuto) == "table" and char.trackerAuto or nil,
                 -- radial menu rings per character (Modules/Radial/Store.lua repairs the table on access)
                 radial = type(char.radial) == "table" and char.radial or nil,
+                -- last login of this character (server time); a record without one gets "now" (see DB.Expire)
+                seen = type(char.seen) == "number" and char.seen == char.seen and char.seen or serverNow(),
             }
         end
     end
@@ -418,65 +436,95 @@ local function realmName()
     return plainString(GetNormalizedRealmName) or plainString(GetRealmName)
 end
 
--- The key of the saved record. With a realm it is "Name-Realm" as always. While the game gives no realm, the key last used
--- by this character (by its GUID) is kept; otherwise the single saved key of that name; otherwise the full name without a realm.
-local function charKey()
+-- The game mode (Forever: PvE, PvP, ...) names the world while the realm names are empty. Same API and range check as
+-- ZENIAL Community (CommunityDirectory.lua), read here on its own: ZENIAL UI works without Community.
+local function gameMode()
+    local rules = _G.C_GameRules
+    local id = type(rules) == "table" and plainNumber(rules.GetCurrentGameModeRecordID)
+    return id and id >= 1 and id <= 1000000 and id == math.floor(id) and id or nil
+end
+
+-- The realm learned for the game mode of this session (DB.Resolve learns it at every login with a known realm).
+local function learnedRealm(db)
+    local mode = gameMode()
+    local map = mode and type(db.global.worldRealms) == "table" and db.global.worldRealms or nil
+    local realm = map and map[mode]
+    return type(realm) == "string" and realm ~= "" and realm or nil
+end
+
+-- Names never contain "-": a key without one (or a GUID key) was created while no realm was known.
+local function realmless(key)
+    return string.sub(key, 1, 5) == "guid:" or not string.find(key, "-", 1, true)
+end
+
+-- Moves the record created without a realm onto the key with the realm. The record that is merged away is copied to
+-- global.charBackups first. An existing record of the target key stays as it is (it is the older, established one).
+local function mergeRecord(db, from, to)
+    local chars = db.chars
+    if from == to or type(chars[from]) ~= "table" then
+        return
+    end
+    if type(db.global.charBackups) ~= "table" then
+        db.global.charBackups = {}
+    end
+    if db.global.charBackups[from] == nil then
+        db.global.charBackups[from] = deepCopy(chars[from])
+    end
+    if chars[to] == nil then
+        chars[to] = chars[from]
+    end
+    chars[from] = nil
+end
+
+-- The key of the saved record. With a realm it is "Name-Realm" as always. While the game gives no realm, the realm comes
+-- from the key last used by this character (by its GUID) when that has a realm, else from ZENIAL Community (same GUID),
+-- else from the game mode (learned at an earlier login), and nothing is guessed: a character whose realm stays unknown
+-- gets a key of its GUID. A record created without a realm moves to the "Name-Realm" key once the realm is known.
+-- `remember` (DB.Resolve only) stores the key by GUID and does the merge; without it nothing is written (DB.Peek).
+local function charKey(remember)
     local name = plainString(UnitName, "player") or "Unknown"
     local full = plainString(GetUnitName, "player", true) or name
     local guid = plainString(UnitGUID, "player")
     local db = ZenialUIDB
     local keys = type(db.global.charKeys) == "table" and db.global.charKeys or {}
-    local realm = realmName()
-    if realm then
-        local key = name .. "-" .. realm
-        if guid then
-            keys[guid] = key
-            db.global.charKeys = keys
-        end
-        return key
-    end
     local remembered = guid and keys[guid]
-    if type(remembered) == "string" and remembered ~= "" then
-        return remembered
+    if type(remembered) ~= "string" or remembered == "" then
+        remembered = nil
     end
-    -- ZENIAL Community keeps the realm of each character (by full name) from before the realm names went blank.
-    -- Its answer counts only for this very character (same GUID). If it knows the character without a realm, the
-    -- character is new: keys hold only the first name, so a name search could hand it another character's record.
-    local known, communityRealm = false, nil
-    local okCommunity = pcall(function()
-        local me = type(ZenialCommunity) == "table" and ZenialCommunity.me
-        if type(me) == "table" and guid and me.guid == guid and type(me.realm) == "string" then
-            known = true
-            if me.realm ~= "" then
+    local realm = realmName()
+    local key
+    if realm then
+        key = name .. "-" .. realm
+    elseif remembered and not realmless(remembered) then
+        key = remembered
+    else
+        -- ZENIAL Community keeps the realm of each character (by full name) from before the realm names went blank.
+        -- Its answer counts only for this very character (same GUID).
+        local communityRealm
+        pcall(function()
+            local me = type(ZenialCommunity) == "table" and ZenialCommunity.me
+            if type(me) == "table" and guid and me.guid == guid and type(me.realm) == "string" and me.realm ~= "" then
                 communityRealm = me.realm
             end
+        end)
+        realm = communityRealm and (communityRealm:gsub("%s", "")) or learnedRealm(db)
+        if realm then
+            key = name .. "-" .. realm
+        else
+            key = remembered or (guid and ("guid:" .. guid)) or full
         end
-    end)
-    if okCommunity and communityRealm then
-        local key = name .. "-" .. (communityRealm:gsub("%s", ""))
+    end
+    if remember then
         if guid then
+            if remembered and remembered ~= key and realmless(remembered) and not realmless(key) then
+                mergeRecord(db, remembered, key)
+            end
             keys[guid] = key
             db.global.charKeys = keys
         end
-        return key
-    end
-    local found, count, firstName = nil, 0, false
-    for _, prefix in ipairs(known and {} or { full .. "-", name .. "-" }) do
-        for key in pairs(db.chars) do
-            if string.sub(key, 1, #prefix) == prefix and #key > #prefix then
-                found, count = key, count + 1
-            end
-        end
-        if count > 0 then
-            firstName = prefix == name .. "-"
-            break
-        end
-    end
-    local key = count == 1 and found or full
-    -- A match by first name alone is a guess: use it for this session but never remember it for the GUID.
-    if guid and not (count == 1 and firstName) then
-        keys[guid] = key
-        db.global.charKeys = keys
+    elseif remembered and remembered ~= key and realmless(remembered) and not realmless(key) and db.chars[remembered]
+        and not db.chars[key] then
+        key = remembered -- read only: the merge happens at DB.Resolve
     end
     return key
 end
@@ -489,14 +537,69 @@ local function activate(name)
     end
 end
 
+-- Records of other characters expire after 180 days without a login, with their global.charKeys entries (mirrors
+-- ZENIAL Community, PublicLFGContact.lua). Kept always: the current character, and a record with radial menu rings that
+-- hold entries (the player built them on purpose, so they are not removed by age). Never in combat. Returns the count.
+DB.EXPIRE_AFTER = 180 * 86400
+
+local function hasRadialEntries(char)
+    local rings = type(char.radial) == "table" and char.radial.rings
+    if type(rings) ~= "table" then
+        return false
+    end
+    for _, ring in pairs(rings) do
+        if type(ring) == "table" and type(ring.entries) == "table" and next(ring.entries) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+function DB.Expire(keep)
+    local db = ZenialUIDB
+    if (ns.C and ns.C.inCombat and ns.C.inCombat()) or type(db) ~= "table" or type(db.chars) ~= "table" then
+        return 0
+    end
+    local cutoff = serverNow() - DB.EXPIRE_AFTER
+    local removed, count = {}, 0
+    for key, char in pairs(db.chars) do
+        if key ~= keep and type(char.seen) == "number" and char.seen < cutoff and not hasRadialEntries(char) then
+            removed[key] = true
+        end
+    end
+    for key in pairs(removed) do
+        db.chars[key] = nil
+        count = count + 1
+    end
+    local keys = db.global and db.global.charKeys
+    if count > 0 and type(keys) == "table" then
+        for guid, key in pairs(keys) do
+            if removed[key] then
+                keys[guid] = nil
+            end
+        end
+    end
+    return count
+end
+
 function DB.Resolve()
     local db = ZenialUIDB
-    DB.charKey = charKey()
+    DB.charKey = charKey(true)
+    -- the realm of the game mode, learned at every login that knows the realm (used while the realm names are empty)
+    local mode, realm = gameMode(), realmName()
+    if mode and realm then
+        if type(db.global.worldRealms) ~= "table" then
+            db.global.worldRealms = {}
+        end
+        db.global.worldRealms[mode] = realm
+    end
     local char = db.chars[DB.charKey]
     if not char then
         char = { profile = DEFAULT_PROFILE, setupDone = false }
         db.chars[DB.charKey] = char
     end
+    char.seen = serverNow()
+    DB.Expire(DB.charKey)
     if not db.profiles[char.profile] then
         char.profile = DEFAULT_PROFILE
     end
@@ -514,7 +617,7 @@ function DB.Peek()
     if type(db) ~= "table" or type(db.global) ~= "table" or type(db.chars) ~= "table" or type(db.profiles) ~= "table" then
         return nil, nil
     end
-    local ok, key = pcall(charKey)
+    local ok, key = pcall(charKey, false)
     local char = ok and db.chars[key]
     if type(char) ~= "table" then
         return nil, nil
