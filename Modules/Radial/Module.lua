@@ -10,7 +10,7 @@ local M = ns.Modules.New("radial", {
     desc = L("Menü aus Zaubern, Reittieren, Gegenständen und Markern, das du mit einer Taste öffnest.",
         "Menu of spells, mounts, items and markers that you open with a key."),
     group = "combat",
-    default = true,
+    default = false,
 })
 ns.RadialModule = M
 
