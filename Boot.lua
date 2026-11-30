@@ -42,6 +42,11 @@ local function profile()
 end
 
 local function perf()
+    if Perf.recording then
+        -- a running measurement owns the profiler; switching it off here would spoil the saved run
+        Print(L("Eine Leistungsmessung läuft noch.", "A performance recording is still running."))
+        return
+    end
     if not Perf.IsProfiling() then
         Perf.SetProfiling(true)
         Print(L("Profiler eingeschaltet. Mit /zui perf erneut aufrufen für die Auswertung.",
