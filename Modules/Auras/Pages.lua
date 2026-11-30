@@ -199,7 +199,7 @@ local PAGES = {
 
 -- short labels for the pill row (the titles are too long for six chips side by side)
 local PILL = {
-    buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"), target = L("Ziel", "Target"),
+    buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"), target = L("Ziel-Debuffs", "Target debuffs"),
     targetBuffs = L("Ziel-Buffs", "Target buffs"), focus = L("Fokus", "Focus"), boss = L("Bosse", "Bosses"),
 }
 
