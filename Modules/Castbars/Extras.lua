@@ -161,7 +161,9 @@ local function applyLatency(bar, kind, isNew)
     local latency = bar.zuiLatency
     local _, startMs, endMs = ownInfo(bar.unit, kind)
     local sb = bar.zuiBar
-    local width = sb:GetWidth()
+    -- strip and marks sit on zuiOver; sb may be scaled by Art.fitScale, so the width is read in the units of zuiOver
+    -- (SetAllPoints(sb)), not of sb
+    local width = bar.zuiOver:GetWidth()
     if type(latency) ~= "number" or type(startMs) ~= "number" or type(endMs) ~= "number" or type(width) ~= "number"
         or width <= 0 or endMs <= startMs then
         hideStrip(bar)
@@ -225,7 +227,9 @@ local function applyTicks(bar, kind)
     local _, _, _, spellID = ownInfo(bar.unit, kind)
     local count = type(spellID) == "number" and tickCount(spellID) or nil
     local sb = bar.zuiBar
-    local width = sb:GetWidth()
+    -- strip and marks sit on zuiOver; sb may be scaled by Art.fitScale, so the width is read in the units of zuiOver
+    -- (SetAllPoints(sb)), not of sb
+    local width = bar.zuiOver:GetWidth()
     if not count or type(width) ~= "number" or width <= 0 then
         hideTicks(bar)
         return true
