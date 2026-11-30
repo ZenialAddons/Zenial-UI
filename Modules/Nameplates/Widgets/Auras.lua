@@ -80,11 +80,12 @@ table.sort(KEYS)
 
 -- Generic spec ----------------------------------------------------------------------------------------------------------------
 
--- The plate's crowd control instance of the design (the icon is a slot of this display), nil when the design has none.
+-- The plate's crowd control instance of the design (the icon is a slot of this display), nil when the design has none or
+-- the part is switched off or invisible.
 local function crowdInstance(plan)
     local widgets = plan and plan.widgets
     for i = 1, widgets and #widgets or 0 do
-        if widgets[i].kind == "crowdControl" then
+        if widgets[i].kind == "crowdControl" and widgets[i].enabled and widgets[i].visible then
             return widgets[i]
         end
     end
