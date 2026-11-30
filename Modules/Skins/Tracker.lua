@@ -400,7 +400,9 @@ local function styleHeader(header)
     if type(header.Text) == "table" then
         paint(header.Text, D.color("text"))
     end
-    if not headers[header] then
+    if headers[header] then
+        headers[header]:Show() -- hidden when the area was switched off
+    else
         if C.inCombat() then
             return defer()
         end
@@ -453,7 +455,9 @@ local function styleBar(progress)
     if type(bar.Label) == "table" then
         Kit.SetFont(bar.Label, "strong")
     end
-    if not bars[progress] then
+    if bars[progress] then
+        bars[progress]:Show() -- hidden when the area was switched off
+    else
         if C.inCombat() then
             return defer()
         end
@@ -799,10 +803,26 @@ local function restore()
         if SK.Auto then
             SK.Auto.Restore()
         end
-        for header in pairs(headers) do
+        for header, line in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
                 Kit.RestoreArt(header[key])
             end
+            line:Hide()
+        end
+        for progress, host in pairs(bars) do
+            local bar = progress.Bar
+            if type(bar) == "table" then
+                for _, key in ipairs(BAR_ART) do
+                    Kit.RestoreArt(bar[key])
+                end
+                for _, region in ipairs(regionsOf(bar)) do
+                    Kit.RestoreArt(region)
+                end
+            end
+            host:Hide()
+        end
+        for block in pairs(blocks) do
+            Kit.RestoreFont(block.HeaderText)
         end
     end
     Kit.RestoreFont(_G.ObjectiveTrackerLineFont)
