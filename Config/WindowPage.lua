@@ -33,7 +33,18 @@ local function paintReset(W)
         W.resetText:SetText(confirming and L("Wirklich entfernen?", "Really remove?")
             or L("Anpassungen der Seite entfernen", "Remove adjustments of this page"))
     else
-        W.resetText:SetText(confirming and L("Wirklich zurücksetzen?", "Really reset?") or L("Seite zurücksetzen", "Reset page"))
+        local plain = L("Seite zurücksetzen", "Reset page")
+        local entry = Config.EntryName and Config.EntryName()
+        local text = plain
+        if entry and entry ~= "" then
+            text = string.format(L("„%s“ zurücksetzen", "Reset “%s”"), entry)
+            W.resetText:SetText(text)
+            local w = W.resetText:GetStringWidth()
+            if type(w) == "number" and w > RESET_W - 16 then
+                text = plain -- the long form does not fit the button
+            end
+        end
+        W.resetText:SetText(confirming and L("Wirklich zurücksetzen?", "Really reset?") or text)
     end
     W.resetText.zuiColor = confirming and "danger" or "text"
     Controls.Paint(W.resetText)
@@ -85,7 +96,7 @@ end
 -- those that are shown now. Headers and texts are not settings.
 local function updateCount(W)
     if Controls.lane then
-        W.countText:SetText(Config.LaneCountText(Config.GetPage()))
+        W.countText:SetText(Config.LaneCountText(Config.GetPage(), Config.EntryName and Config.EntryName()))
         layoutFooter(W)
         return
     end

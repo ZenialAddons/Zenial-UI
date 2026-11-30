@@ -221,10 +221,13 @@ function Config.LaneCount(pageId)
 end
 
 -- The footer text while a lane is chosen: "Rolle Heiler: 3 Anpassungen auf dieser Seite".
-function Config.LaneCountText(pageId)
+function Config.LaneCountText(pageId, entry)
     local lane = Controls.lane
     local n = Config.LaneCount(pageId)
     local what = n == 1 and L("1 Anpassung", "1 adjustment") or string.format(L("%d Anpassungen", "%d adjustments"), n)
+    if entry and entry ~= "" then
+        return string.format(L("%s: %s bei „%s“", "%s: %s for “%s”"), Controls.LanePhrase(lane.kind, lane.key), what, entry)
+    end
     return string.format(L("%s: %s auf dieser Seite", "%s: %s on this page"), Controls.LanePhrase(lane.kind, lane.key), what)
 end
 

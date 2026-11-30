@@ -202,18 +202,35 @@ local function pagesOf(rootId, tab)
     return list
 end
 
+-- The label of a page in the pill row: the tab title for the main page, else page.pill, else the page title.
+local function labelOf(T, id)
+    local page = Schema.GetPage(id)
+    local label = page.title or id
+    if id == T.rootId then
+        label = T.tab.title or label
+    elseif page.pill and page.pill ~= "" then
+        label = page.pill
+    end
+    return label
+end
+
+-- The name of the shown page in the pill row (the footer names it); nil while no pill row is visible.
+function Config.EntryName()
+    local W = window()
+    local T = W and W.tabs
+    if not W or (W.pillsH or 0) <= 0 or not T or not T.pages then
+        return nil
+    end
+    return labelOf(T, Config.GetPage())
+end
+
 local function pillItems(T)
     local pageId = Config.GetPage()
     local items = {}
     for i = 1, #T.pages do
         local id = T.pages[i]
         local page = Schema.GetPage(id)
-        local label = page.title or id
-        if id == T.rootId then
-            label = T.tab.title or label
-        elseif page.pill and page.pill ~= "" then
-            label = page.pill
-        end
+        local label = labelOf(T, id)
         local dim = page.pillState ~= nil and DB.Get(page.pillState) == false
         items[i] = { label = label, selected = id == pageId, dim = dim, run = function()
             Config.Select(id)
