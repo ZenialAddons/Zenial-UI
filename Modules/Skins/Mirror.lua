@@ -24,13 +24,15 @@ local function timers()
     return type(container) == "table" and type(container.mirrorTimers) == "table" and container.mirrorTimers or {}
 end
 
-local function hideBackground(frame)
+local function hideBackground(frame, rec)
     if type(frame.GetRegions) ~= "function" then
         return
     end
     for _, region in ipairs({ frame:GetRegions() }) do
         if type(region) == "table" and type(region.GetAtlas) == "function" and region:GetAtlas() == BACKGROUND_ATLAS then
             Kit.HideArt(region)
+            rec.background = rec.background or {}
+            rec.background[region] = true
         end
     end
 end
@@ -53,7 +55,7 @@ local function style(frame, timer)
     for _, key in ipairs(ART) do
         Kit.HideArt(frame[key])
     end
-    hideBackground(frame)
+    hideBackground(frame, rec)
     bar:SetStatusBarTexture(D.tex[ns.Theme.barTexture] or D.tex.BarSoft)
     bar:SetStatusBarColor(D.color(COLORS[timer or frame.timer] or "accent"))
     if type(frame.Text) == "table" then
@@ -90,6 +92,9 @@ local function restore()
         rec.host:Hide()
         for _, key in ipairs(ART) do
             Kit.RestoreArt(frame[key])
+        end
+        for region in pairs(rec.background or {}) do
+            Kit.RestoreArt(region)
         end
         Kit.RestoreFont(frame.Text)
     end
