@@ -8,7 +8,7 @@ local PF = ns.ProcFx
 -- and (for procs that stack) the switch for full stacks. The list is read from the client, so it is there and editable while
 -- the module is off. The module switch sits in the page header next to the title.
 
-Schema.Page({ id = "procfx", order = 170, icon = "cooldowns", module = "procfx",
+Schema.Page({ id = "procfx", order = 170, icon = "procfx", module = "procfx",
     title = L("Proc-Effekte", "Proc effects"),
     desc = L("Leuchtbögen um die Figur, solange ein Proc aktiv ist.", "Arcs of light around the figure while a proc is active.") })
 

@@ -4,7 +4,7 @@ local L, Schema = ns.L, ns.Schema
 
 -- The settings page of the threat module.
 
-Schema.Page({ id = "threat", order = 230, icon = "units", module = "threat",
+Schema.Page({ id = "threat", order = 230, icon = "threat", module = "threat",
     title = L("Bedrohung", "Threat"),
     desc = L("Zeigt, wie viel Bedrohung du und deine Gruppe auf dem Ziel haben, und warnt, bevor du Aggro ziehst.",
         "Shows how much threat you and your group have on the target, and warns before you pull aggro.") })
