@@ -34,7 +34,7 @@ local function paintReset(W)
             or L("Anpassungen der Seite entfernen", "Remove adjustments of this page"))
     else
         local plain = L("Seite zurücksetzen", "Reset page")
-        local entry = Config.EntryName and Config.EntryName()
+        local entry = Config.EntryName()
         local text = plain
         if entry and entry ~= "" then
             text = string.format(L("„%s“ zurücksetzen", "Reset “%s”"), entry)
@@ -96,7 +96,7 @@ end
 -- those that are shown now. Headers and texts are not settings.
 local function updateCount(W)
     if Controls.lane then
-        W.countText:SetText(Config.LaneCountText(Config.GetPage(), Config.EntryName and Config.EntryName()))
+        W.countText:SetText(Config.LaneCountText(Config.GetPage(), Config.EntryName()))
         layoutFooter(W)
         return
     end
