@@ -82,7 +82,7 @@ function Swing.Create(parent, cfg)
     local view = { cfg = cfg, rows = {}, inCombat = false, editor = false, hidden = false }
     view.root = CreateFrame("Frame", nil, parent)
     view.root:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
-    view.root:SetSize(cfg.width, cfg.height)
+    view.root:SetSize(cfg.width, Swing.Height(cfg))
     return view
 end
 
@@ -136,6 +136,26 @@ local function wanted(view, key)
     return view.editor or (row ~= nil and row.seen)
 end
 
+-- Rows the settings reserve (not the rows that already had a swing): main, off (a thin fill inside the main row when shared)
+-- and ranged, at least one.
+function Swing.Rows(cfg)
+    local n = (cfg.showMain == true and 1 or 0) + ((cfg.showOff == true and not shared(cfg, "off")) and 1 or 0)
+        + (cfg.showRanged == true and 1 or 0)
+    return math.max(n, 1)
+end
+
+-- Height of the whole element: the rows and the gaps between them. cfg.height stays the height of one row.
+function Swing.Height(cfg)
+    local n = Swing.Rows(cfg)
+    return n * cfg.height + (n - 1) * cfg.spacing
+end
+
+-- Height of one row for a given element height (the inverse of Swing.Height).
+function Swing.RowHeight(cfg, total)
+    local n = Swing.Rows(cfg)
+    return (total - (n - 1) * cfg.spacing) / n
+end
+
 local function rootShown(view)
     if view.hidden then
         return false
@@ -169,12 +189,13 @@ end
 -- Places the wanted rows below each other in the order main hand, off hand, ranged.
 function Swing.Layout(view)
     local cfg = view.cfg
-    view.root:SetSize(cfg.width, cfg.height)
+    view.root:SetSize(cfg.width, Swing.Height(cfg))
     view.root:SetShown(rootShown(view))
     local main = view.rows.main
     if main and main.thin == nil and offThinWanted(view) then
         thinBar(main)
     end
+    local up = cfg.grow == "up"
     local y = 0
     for _, key in ipairs(ST.HANDS) do
         local row = view.rows[key]
@@ -182,7 +203,11 @@ function Swing.Layout(view)
             if wanted(view, key) then
                 styleRow(view, row)
                 row.frame:ClearAllPoints()
-                row.frame:SetPoint("TOPLEFT", view.root, "TOPLEFT", 0, -y)
+                if up then -- main hand at the bottom, further rows above
+                    row.frame:SetPoint("BOTTOMLEFT", view.root, "BOTTOMLEFT", 0, y)
+                else
+                    row.frame:SetPoint("TOPLEFT", view.root, "TOPLEFT", 0, -y)
+                end
                 row.frame:Show()
                 y = y + cfg.height + cfg.spacing
             else

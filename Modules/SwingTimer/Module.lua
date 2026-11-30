@@ -30,12 +30,14 @@ local function onHolderSize(w, h)
     if not cfg then
         return
     end
+    -- the element is as high as all rows; the setting stays the height of one row
+    local rowHeight = math.max(4, math.min(40, Swing.RowHeight(cfg, h)))
     syncing = true
     if math.abs(cfg.width - w) > 0.01 then
         DB.Set("modules.swingtimer.width", w)
     end
-    if math.abs(cfg.height - h) > 0.01 then
-        DB.Set("modules.swingtimer.height", h)
+    if math.abs(cfg.height - rowHeight) > 0.01 then
+        DB.Set("modules.swingtimer.height", rowHeight)
     end
     syncing = false
     if view then
@@ -46,10 +48,10 @@ end
 local function holderSpec(cfg)
     return {
         title = L("Swing-Timer", "Swing timer"), group = "combat",
-        size = { cfg.width, cfg.height },
+        size = { cfg.width, Swing.Height(cfg) },
         default = { point = PLACE.point, anchor = PLACE.anchor, x = PLACE.x, y = PLACE.y },
         resizable = true,
-        minSize = { 60, 4 }, maxSize = { 600, 40 },
+        minSize = { 60, 4 }, maxSize = { 600, 3 * 40 + 2 * cfg.spacing },
         protected = false,
         onSize = onHolderSize,
     }
@@ -128,13 +130,39 @@ function M:OnDisable()
     end
 end
 
+-- Gives the element its new size and keeps the chosen edge in place: the top edge (grow "down") or the bottom edge (grow
+-- "up"). The offset of the stored position moves by the height difference, by the share the anchor point of the element has
+-- in that edge, so repeated changes do not drift (the same rows give the same offset again).
+local function resizeElement()
+    local cfg = M.db
+    local fields = { w = cfg.width, h = Swing.Height(cfg) }
+    local st = ns.Layout.State(LAYOUT_ID)
+    if st and not st.attached and not st.follow and st.h and st.y and st.point then
+        local dh = (fields.h - st.h) * (st.scale or 1)
+        local top, bottom = st.point:find("TOP", 1, true), st.point:find("BOTTOM", 1, true)
+        local share -- how much of dh moves the anchor point
+        if cfg.grow == "up" then
+            share = top and 1 or (bottom and 0 or 0.5)
+        else
+            share = bottom and -1 or (top and 0 or -0.5)
+        end
+        if dh ~= 0 and share ~= 0 then
+            fields.y = st.y + share * dh
+        end
+    end
+    ns.Layout.Set(LAYOUT_ID, fields)
+end
+
 function M:OnSettings(path)
     if syncing or not view then
         return
     end
-    if path == "modules.swingtimer.width" or path == "modules.swingtimer.height" then
+    -- the element follows the width, the row height and everything that changes the number of rows
+    if path == "modules.swingtimer.width" or path == "modules.swingtimer.height" or path == "modules.swingtimer.spacing"
+        or path == "modules.swingtimer.showMain" or path == "modules.swingtimer.showOff"
+        or path == "modules.swingtimer.showRanged" or path == "modules.swingtimer.oneRow" then
         if ns.Layout.Set then
-            ns.Layout.Set(LAYOUT_ID, { w = M.db.width, h = M.db.height })
+            resizeElement()
         end
     end
     Swing.Style(view, M.db)

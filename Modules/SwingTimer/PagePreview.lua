@@ -22,9 +22,7 @@ Schema.Preview("swingtimer", {
             return
         end
         local cfg = m.db
-        local rows = (cfg.showMain and 1 or 0) + ((cfg.showOff and not (cfg.oneRow and cfg.showMain)) and 1 or 0) + (cfg.showRanged and 1 or 0)
-        rows = math.max(rows, 1)
-        local h = rows * cfg.height + (rows - 1) * cfg.spacing + ROW_GAP
+        local h = ns.Swing.Height(cfg) + ROW_GAP
         local canvas = stage:Fit(cfg.width + 2 * MARGIN, h + 2 * MARGIN)
         view.root:ClearAllPoints()
         view.root:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -MARGIN)
