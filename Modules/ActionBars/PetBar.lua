@@ -343,10 +343,12 @@ end
 local unitFrames
 function spec.activated()
     AB.PetAutocastRefresh()
-    if unitFrames then
-        return
+    unitFrames = unitFrames or { CreateFrame("Frame"), CreateFrame("Frame") }
+    -- registered again whenever a failed start released the frames (E.OffAll), not only the first time
+    if not E.unitFrames[unitFrames[1]] then
+        E.UnitEvents(unitFrames[1], "actionbars", "player", { "UNIT_PET" }, onPetUnit)
     end
-    unitFrames = { CreateFrame("Frame"), CreateFrame("Frame") }
-    E.UnitEvents(unitFrames[1], "actionbars", "player", { "UNIT_PET" }, onPetUnit)
-    E.UnitEvents(unitFrames[2], "actionbars", "pet", { "UNIT_FLAGS", "UNIT_AURA" }, onPet)
+    if not E.unitFrames[unitFrames[2]] then
+        E.UnitEvents(unitFrames[2], "actionbars", "pet", { "UNIT_FLAGS", "UNIT_AURA" }, onPet)
+    end
 end
