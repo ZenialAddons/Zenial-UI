@@ -5,28 +5,37 @@ local D, Kit, SK = ns.D, ns.Kit, ns.Skins
 
 local type, pairs, ipairs = type, pairs, ipairs
 
--- Area "spells": the spellbook and the talents (PlayerSpellsFrame in the load-on-demand Blizzard_PlayerSpells; WoW Forever
--- keeps the spellbook, the talents with their two spec tabs and the specialisation page in this one window): a ZenialUI panel
--- behind the window instead of Blizzard's frame art, the three tab rows as flat fields with the accent edge on the shown one,
--- the spell symbols of the book as cropped squares with a plain edge, design fonts on the title, the tabs and the spell
--- texts. The pages themselves (the book's parchment, the talent tree, the specialisation tiles) and every colour of a text stay
--- Blizzard's, and so do the spells, ranks and talents. The client's frames are never moved, resized, re-parented, shown or
--- hidden, no script is set; own frames are children of the frame they decorate and are made out of combat (a spell button is a
--- protected frame); in combat only alpha, texture and font calls happen. The window is styled when the client has loaded
--- its addon. Everything the area changed is taken back when it is switched off.
+-- Area "spells": the spellbook, the talents and the specialisation page (PlayerSpellsFrame in the load-on-demand
+-- Blizzard_PlayerSpells; WoW Forever keeps all of it in this one window) in the ZenialUI look, built from the shared window engine
+-- (SK.Window in Defaults.lua): a surface and a slim title bar behind the window, the three tab rows flat with the accent line on the
+-- shown tab, dark pages instead of the book's parchment (BookBG*, TopBar, corner flipbook gone), the ornate dividers of the page
+-- replaced by one-pixel lines, light headers and page text, flat search boxes, option drop-downs and page arrows, the spell symbols
+-- as cropped squares with a plain edge. The layout stays Blizzard's. The talent tree keeps its class background, dimmed; the
+-- spells, ranks, talents and the tiles of the specialisation page are the client's. Items, headers and pages the client makes
+-- later are styled when it sets them up (SpellBookItemMixin hooks), turns a page, changes a tab or the wheel moves the list.
+-- The client's frames are never moved, resized, hidden or scripted; own frames are made out of combat (a spell button is a
+-- protected frame); in combat only alpha, texture, colour and font calls happen. The window is styled when the client has
+-- loaded its addon. Switching the area off gives everything back.
 local AREA = "spells"
+local Window = SK.Window
 
-local FRAME_ART = { "NineSlice", "Bg" }                        -- PortraitFrameTemplate
-local PORTRAIT = "PortraitContainer"
-local TAB_ART = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive", "LeftHighlight",
-    "MiddleHighlight", "RightHighlight" }                      -- TabSystemButtonArtTemplate
 local ITEM_ART = { "Border", "BorderSheen" }                   -- of the button of a spell book item
+local BOOK_ART = { "BookBGLeft", "BookBGRight", "BookBGHalved", "TopBar", "BookCornerFlipbook" }
 local CROP = { 0.08, 0.92, 0.08, 0.92 }                        -- the crop of ZenialUI's action buttons
+local DIM = 0.35                                               -- the class background of the talents
+local DARK = 0.3                                               -- a text darker than this was made for the parchment
+local DIVIDER_W, DIVIDER_H = 80, 30                            -- wider and lower than this is an ornate divider
 
 local state = {
     items = setmetatable({}, { __mode = "k" }),     -- spell book item -> { host, panel, cropped, mask }
-    tabs = setmetatable({}, { __mode = "k" }),      -- tab -> { host, panel }
-    hooked = setmetatable({}, { __mode = "k" }),    -- tab / tab system / frame -> true (hooks are set once)
+    faces = setmetatable({}, { __mode = "k" }),     -- frame -> own surface behind it
+    arrows = setmetatable({}, { __mode = "k" }),    -- page arrow -> { host, panel }
+    lines = setmetatable({}, { __mode = "k" }),     -- divider region -> own line
+    own = setmetatable({}, { __mode = "k" }),       -- own textures (the sweep leaves them alone)
+    colors = setmetatable({}, { __mode = "k" }),    -- font string -> the colour it had
+    texts = setmetatable({}, { __mode = "k" }),     -- font string -> true (the area gave it the design font)
+    dimmed = setmetatable({}, { __mode = "k" }),    -- region -> the alpha it had
+    hooked = setmetatable({}, { __mode = "k" }),    -- object -> { script = true } (hooks are set once)
 }
 
 local function spellsFrame()
@@ -46,86 +55,165 @@ local function defer()
     end)
 end
 
--- Tabs ------------------------------------------------------------------------------------------------------------------
-
-local function tabButtons(system)
-    local list = {}
-    if type(system) ~= "table" or type(system.GetChildren) ~= "function" then
-        return list
+local function hookScript(object, script, fn)
+    if type(object) ~= "table" or type(object.HookScript) ~= "function" then
+        return
     end
-    for _, child in ipairs({ system:GetChildren() }) do
-        if type(child) == "table" and type(child.GetObjectType) == "function" and child:GetObjectType() == "Button" then
-            list[#list + 1] = child
+    local set = state.hooked[object]
+    if not set then
+        set = {}
+        state.hooked[object] = set
+    end
+    if not set[script] then
+        set[script] = true
+        C.guard(SK.Key(AREA) .. ".hook." .. script, function()
+            object:HookScript(script, fn)
+            return true
+        end)
+    end
+end
+
+-- Text colour ---------------------------------------------------------------------------------------------------------------
+
+-- A text the client colours for the parchment (dark) is lifted to the design text colour; gold, red and the like stay. The colour
+-- it had is remembered once.
+local function lift(text)
+    if type(text) ~= "table" or type(text.GetTextColor) ~= "function" or type(text.SetTextColor) ~= "function" then
+        return
+    end
+    local r, g, b, a = text:GetTextColor()
+    if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+        return
+    end
+    if 0.299 * r + 0.587 * g + 0.114 * b < DARK then
+        if not state.colors[text] then
+            state.colors[text] = { r, g, b, a or 1 }
         end
-    end
-    return list
-end
-
--- The client marks the shown tab (TabSystemButtonArtMixin:SetTabSelected sets isSelected): that tab gets the accent edge.
-local function paintTab(tab, rec)
-    local text = tab.Text
-    if type(text) == "table" then
-        Kit.SetFont(text, "strong")             -- the client sets the font object again with every change of the selection
-    end
-    if tab.isSelected == true then
-        local r, g, b = D.color("accent")
-        rec.panel:SetBorderColor(r, g, b, 1)
-    else
-        rec.panel:SetBorderColor(nil)
+        local tr, tg, tb = D.color("text")
+        text:SetTextColor(tr, tg, tb, 1)
     end
 end
 
-local function onTab(tab)
-    local rec = state.tabs[tab]
-    if rec then
-        paintTab(tab, rec)
+local function unlift()
+    for text, c in pairs(state.colors) do
+        text:SetTextColor(c[1], c[2], c[3], c[4])
+    end
+    state.colors = setmetatable({}, { __mode = "k" })
+end
+
+-- Own surfaces and flat arrows ----------------------------------------------------------------------------------------------
+
+-- A surface behind a frame, made once and out of combat; nil while it cannot be made.
+local function face(frame, level)
+    local rec = state.faces[frame]
+    if not rec then
+        if C.inCombat() then
+            defer()
+            return nil
+        end
+        rec = {}
+        rec.host, rec.panel = Kit.Host(frame, { surface = "bg", level = level })
+        state.faces[frame] = rec
+    end
+    rec.host:Show()
+    return rec
+end
+
+local function dim(region, alpha)
+    if not isFrame(region) then
+        return
+    end
+    if state.dimmed[region] == nil and type(region.GetAlpha) == "function" then
+        state.dimmed[region] = region:GetAlpha() or 1
+    end
+    if state.dimmed[region] ~= nil then
+        region:SetAlpha(alpha)
     end
 end
 
-local function styleTab(tab)
-    local rec = state.tabs[tab]
+local function undim()
+    for region, alpha in pairs(state.dimmed) do
+        region:SetAlpha(alpha)
+    end
+    state.dimmed = setmetatable({}, { __mode = "k" })
+end
+
+-- A page arrow keeps its symbol; a flat field behind it, the edge in the accent while hovered.
+local function flatArrow(button)
+    if not isFrame(button) then
+        return
+    end
+    local rec = state.arrows[button]
     if not rec then
         if C.inCombat() then
             return defer()
         end
         rec = {}
-        rec.host, rec.panel = Kit.Host(tab, { surface = "bg" })
-        state.tabs[tab] = rec
+        rec.host, rec.panel = Kit.Host(button, { surface = "bg" })
+        state.arrows[button] = rec
+        hookScript(button, "OnEnter", function()
+            if SK.Active(AREA) and not state.restored then
+                rec.panel:SetBorderColor(D.color("accent"))
+            end
+        end)
+        hookScript(button, "OnLeave", function()
+            rec.panel:SetBorderColor(nil)
+        end)
     end
     rec.host:Show()
-    for _, key in ipairs(TAB_ART) do
-        if tab[key] ~= nil then
-            Kit.HideArt(tab[key])
+end
+
+-- Dividers and page decoration -----------------------------------------------------------------------------------------------
+
+local function sizeOf(region)
+    if type(region.GetSize) == "function" then
+        local w, h = region:GetSize()
+        if type(w) == "number" and type(h) == "number" then
+            return w, h
         end
     end
-    if type(tab.SetTabSelected) == "function" and not state.hooked[tab] then
-        state.hooked[tab] = true
-        SK.Hook(AREA, tab, "SetTabSelected", onTab)
-    end
-    paintTab(tab, rec)
+    return 0, 0
 end
 
-local function restoreTab(tab, rec)
-    rec.host:Hide()
-    rec.panel:SetBorderColor(nil)
-    for _, key in ipairs(TAB_ART) do
-        Kit.RestoreArt(tab[key])
+-- One-pixel line in place of an ornate divider (made once per region, out of combat).
+local function dividerLine(region)
+    local line = state.lines[region]
+    if not line then
+        local parent = type(region.GetParent) == "function" and region:GetParent() or nil
+        if not parent or C.inCombat() then
+            return
+        end
+        line = Kit.Line(parent, "OVERLAY", 1, function(texture, px)
+            texture:ClearAllPoints()
+            texture:SetPoint("LEFT", region, "LEFT", 0, 0)
+            texture:SetPoint("RIGHT", region, "RIGHT", 0, 0)
+            texture:SetHeight(px)
+        end)
+        state.lines[region] = line
+        state.own[line] = true
     end
-    Kit.RestoreFont(tab.Text)
+    line:Show()
 end
 
-local function styleSystem(system)
-    if type(system) ~= "table" then
+-- The texture regions of a page view or a header: wide and low ones are the ornate dividers, the rest is wash; the text is lifted.
+local function sweepDeco(host, owner)
+    if type(host) ~= "table" or type(host.GetRegions) ~= "function" then
         return
     end
-    for _, tab in ipairs(tabButtons(system)) do
-        styleTab(tab)
-    end
-    if not state.hooked[system] then
-        state.hooked[system] = true
-        for _, name in ipairs({ "SetTab", "AddTab" }) do
-            if type(system[name]) == "function" then
-                SK.Hook(AREA, system, name, styleSystem)
+    for _, region in ipairs({ host:GetRegions() }) do
+        if type(region) == "table" and not state.own[region] and type(region.GetObjectType) == "function" then
+            local kind = region:GetObjectType()
+            if kind == "FontString" then
+                if Kit.SetFont(region, "strong") then
+                    state.texts[region] = true
+                end
+                lift(region)
+            elseif kind == "Texture" then
+                local w, h = sizeOf(region)
+                Window.Fade(region, false, owner)
+                if w > DIVIDER_W and h > 0 and h <= DIVIDER_H then
+                    dividerLine(region)
+                end
             end
         end
     end
@@ -169,6 +257,7 @@ local function styleItem(item)
     for key, role in pairs({ Name = "strong", SubName = "body", RequiredLevel = "body" }) do
         if type(item[key]) == "table" then
             Kit.SetFont(item[key], role)
+            lift(item[key])
         end
     end
 end
@@ -198,15 +287,35 @@ local function restoreItem(item, rec)
     end
 end
 
-local function sweepItems()
+local function bookOf()
     local frame = spellsFrame()
     local book = frame and frame.SpellBookFrame
-    local paged = type(book) == "table" and book.PagedSpellsFrame
-    if type(paged) ~= "table" or type(paged.EnumerateFrames) ~= "function" then
+    return type(book) == "table" and book or nil, frame
+end
+
+-- The list of the book: items get their symbol styling, headers and spacers lose their wash and divider, the two views of the
+-- page lose their divider art.
+local function sweepItems()
+    local book, frame = bookOf()
+    local paged = book and book.PagedSpellsFrame
+    if type(paged) ~= "table" then
+        return
+    end
+    for _, key in ipairs({ "View1", "View2" }) do
+        sweepDeco(paged[key], frame)
+    end
+    if type(paged.EnumerateFrames) ~= "function" then
         return
     end
     for _, element in paged:EnumerateFrames() do
-        styleItem(element)
+        if type(element) == "table" and isFrame(element.Button) and isFrame(element.Backplate) then
+            styleItem(element)
+        elseif isFrame(element) then
+            if isFrame(element.Backplate) then
+                Window.Fade(element.Backplate, false, frame)
+            end
+            sweepDeco(element, frame)
+        end
     end
 end
 
@@ -215,47 +324,77 @@ local function sweepLater()
     if SK.Active(AREA) then
         E.NextFrame("zui_skins_spells_items", function()
             if SK.Active(AREA) then
-                SK.Run(AREA, sweepItems)
+                SK.Run(AREA, SK.SpellsSweep)
             end
         end)
     end
 end
 
--- The window ------------------------------------------------------------------------------------------------------------
+-- The pages ---------------------------------------------------------------------------------------------------------------------
 
-local function stylePanel(frame)
-    if not state.host then
-        if C.inCombat() then
-            return defer()
-        end
-        state.host = Kit.Host(frame, { surface = "panel" })
-    end
-    state.host:Show()
-    for _, key in ipairs(FRAME_ART) do
-        Kit.HideArt(frame[key])
-    end
-    Kit.HideArt(frame[PORTRAIT])
-    local title = frame.TitleContainer
-    if type(title) == "table" and type(title.TitleText) == "table" then
-        Kit.SetFont(title.TitleText, "strong")
-    end
-end
-
-local function restorePanel(frame)
-    if state.host then
-        state.host:Hide()
-    end
-    if not frame then
+local function styleSearch(owner)
+    if type(owner) ~= "table" then
         return
     end
-    for _, key in ipairs(FRAME_ART) do
-        Kit.RestoreArt(frame[key])
+    Window.Search(owner.SearchBox)
+    for _, key in ipairs({ "SearchOptionsDropdown", "SettingsDropdown", "OptionsDropdown" }) do
+        Window.Dropdown(owner[key])
     end
-    Kit.RestoreArt(frame[PORTRAIT])
-    if type(frame.TitleContainer) == "table" then
-        Kit.RestoreFont(frame.TitleContainer.TitleText)
+    local loadout = owner.LoadSystem
+    if type(loadout) == "table" then
+        Window.Dropdown(loadout.Dropdown)
     end
 end
+
+local function styleBook(book, frame)
+    if type(book) ~= "table" then
+        return
+    end
+    Window.Pane(book, { surface = "bg", art = BOOK_ART })
+    local paged = book.PagedSpellsFrame
+    if type(paged) == "table" then
+        local controls = paged.PagingControls
+        if type(controls) == "table" then
+            Window.Fade(controls, false, frame)
+            if Kit.SetFont(controls.PageText, "body") then
+                state.texts[controls.PageText] = true
+            end
+            lift(controls.PageText)
+            flatArrow(controls.PrevPageButton)
+            flatArrow(controls.NextPageButton)
+        end
+    end
+    if isFrame(book.AssistedCombatRotationSpellFrame) then
+        Window.Fade(book.AssistedCombatRotationSpellFrame, false, frame)
+    end
+    styleSearch(book)
+end
+
+-- Talents: the page is dark, the class background stays, dimmed.
+local function styleTalents(talents, frame)
+    if type(talents) ~= "table" then
+        return
+    end
+    face(talents, -1)
+    if isFrame(talents.ClassBackground) then
+        dim(talents.ClassBackground, DIM)
+        Window.Fade(talents.Background, false, frame)  -- the backdrop of its own that Forever draws over the shell
+    else
+        dim(talents.Background, DIM)
+    end
+    styleSearch(talents)
+end
+
+local function styleSpec(spec, frame)
+    if type(spec) ~= "table" then
+        return
+    end
+    face(spec, -1)
+    Window.Fade(spec.BlackBG, false, frame)
+    Window.Fade(spec.Background, false, frame)
+end
+
+-- The window ------------------------------------------------------------------------------------------------------------
 
 local function systemsOf(frame)
     local list = { frame.TabSystem }
@@ -268,32 +407,46 @@ local function systemsOf(frame)
     return list
 end
 
+local function styleTabs(frame)
+    for _, system in ipairs(systemsOf(frame)) do
+        if type(system) == "table" then
+            Window.Tabs(system, frame)
+        end
+    end
+end
+
 -- Area ------------------------------------------------------------------------------------------------------------------
+
+-- What a change of page, tab or the list asks for: the pages, the items and the dim of the talents.
+function SK.SpellsSweep()
+    local frame = spellsFrame()
+    if not frame then
+        return
+    end
+    local key = SK.Key(AREA)
+    C.guard(key .. ".book", styleBook, frame.SpellBookFrame, frame)
+    C.guard(key .. ".talents", styleTalents, frame.TalentsFrame, frame)
+    C.guard(key .. ".spec", styleSpec, frame.SpecFrame, frame)
+    C.guard(key .. ".items", sweepItems)
+end
 
 function SK.SpellsApply()
     local frame = spellsFrame()
     if not frame then
         return
     end
-    stylePanel(frame)
-    for _, system in ipairs(systemsOf(frame)) do
-        styleSystem(system)
-    end
-    sweepItems()
-end
-
-local function onShow()
-    if SK.Active(AREA) then
-        defer()
-    end
-end
-
-local function hookScript(object, key, fn)
-    if type(object) == "table" and type(object.HookScript) == "function" and not state.hooked[object] then
-        state.hooked[object] = true
-        C.guard(SK.Key(AREA) .. ".hook." .. key, function()
-            object:HookScript("OnShow", fn)
-            return true
+    state.restored = nil
+    -- every part under its own breaker key: an error in one part leaves the others styled
+    local key = SK.Key(AREA)
+    C.guard(key .. ".shell", Window.Shell, frame, {})
+    C.guard(key .. ".tabs", styleTabs, frame)
+    SK.SpellsSweep()
+    if not state.rehooked then
+        state.rehooked = true
+        Window.Rehook(frame, function()
+            if SK.Active(AREA) then
+                SK.Run(AREA, SK.SpellsApply)
+            end
         end)
     end
 end
@@ -303,10 +456,9 @@ local function hookOnce(frame)
         return
     end
     state.installed = true
-    hookScript(frame, "OnShow", onShow)
     local book = frame.SpellBookFrame
     if type(book) == "table" then
-        hookScript(book, "BookOnShow", sweepLater)
+        hookScript(book, "OnShow", sweepLater)
         if type(book.SetTab) == "function" then
             SK.Hook(AREA, book, "SetTab", sweepLater)
         end
@@ -314,22 +466,13 @@ local function hookOnce(frame)
         if type(paged) == "table" then
             local controls = paged.PagingControls
             for _, key in ipairs({ "PrevPageButton", "NextPageButton" }) do
-                local button = type(controls) == "table" and controls[key]
-                if type(button) == "table" and type(button.HookScript) == "function" then
-                    C.guard(SK.Key(AREA) .. ".hook." .. key, function()
-                        button:HookScript("OnClick", sweepLater)
-                        return true
-                    end)
-                end
+                hookScript(type(controls) == "table" and controls[key] or nil, "OnClick", sweepLater)
             end
-            if type(paged.HookScript) == "function" then
-                C.guard(SK.Key(AREA) .. ".hook.wheel", function()
-                    paged:HookScript("OnMouseWheel", sweepLater)
-                    return true
-                end)
-            end
+            hookScript(paged, "OnMouseWheel", sweepLater)
         end
     end
+    hookScript(frame.TalentsFrame, "OnShow", sweepLater)
+    hookScript(frame.SpecFrame, "OnShow", sweepLater)
     -- the items the client makes after this point are styled when it sets them up and when the pointer passes
     local mixin = _G.SpellBookItemMixin
     if type(mixin) == "table" then
@@ -358,13 +501,31 @@ local function install()
 end
 
 local function restore()
-    restorePanel(spellsFrame())
-    for tab, rec in pairs(state.tabs) do
-        restoreTab(tab, rec)
+    state.restored = true
+    state.rehooked = nil
+    local frame = spellsFrame()
+    if frame then
+        Window.Restore(frame)
+    end
+    for _, rec in pairs(state.faces) do
+        rec.host:Hide()
+    end
+    for _, rec in pairs(state.arrows) do
+        rec.host:Hide()
+        rec.panel:SetBorderColor(nil)
+    end
+    for _, line in pairs(state.lines) do
+        line:Hide()
     end
     for item, rec in pairs(state.items) do
         restoreItem(item, rec)
     end
+    undim()
+    unlift()
+    for text in pairs(state.texts) do
+        Kit.RestoreFont(text)
+    end
+    state.texts = setmetatable({}, { __mode = "k" })
 end
 
 SK.Register(AREA, { Install = install, Apply = defer, Restore = restore })
