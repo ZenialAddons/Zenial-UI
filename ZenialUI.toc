@@ -301,6 +301,9 @@ Modules\Skins\BagBar.lua
 Modules\Skins\Character.lua
 Modules\Skins\Spells.lua
 Modules\Skins\Professions.lua
+Modules\Skins\Trade.lua
+Modules\Skins\Social.lua
+Modules\Skins\Misc.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
 Modules\DamageText\Defaults.lua
