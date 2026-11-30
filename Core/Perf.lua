@@ -214,6 +214,7 @@ function Perf.Record(seconds, label, onDone)
     return true
 end
 
+-- N3: there is one shared hidden profile; its module switches are off for every character that uses it.
 -- Comparison "without modules" ----------------------------------------------------------------------------
 -- The player's own profile is never touched: the character moves to a hidden profile, a copy of its profile with every
 -- module off (DB.PrepareHiddenProfile). A record per character (DB.WithoutRecord) remembers the profile to go back to.
@@ -307,9 +308,9 @@ local function autoTick()
         local r = Perf.WithoutRecord()
         if r then
             r.pending, r.done = false, true
+            ns.Print(ns.L("Die Messung ohne Module ist fertig. Das Ergebnis steht auf der Seite „Leistung“; ",
+                "The measurement without modules is finished. The result is on the Performance page; ") .. wayBack() .. ".")
         end
-        ns.Print(ns.L("Die Messung ohne Module ist fertig. Das Ergebnis steht auf der Seite „Leistung“; ",
-            "The measurement without modules is finished. The result is on the Performance page; ") .. wayBack() .. ".")
     end)
     if started then
         ns.Print(string.format(ns.L("Messung ohne Module läuft (%d Sekunden). Bleib an derselben Stelle.",
@@ -317,12 +318,15 @@ local function autoTick()
     end
 end
 
-E.On("PLAYER_ENTERING_WORLD", function()
+E.On("PLAYER_ENTERING_WORLD", function(_, isInitialLogin, isReloadingUi)
     local rec = Perf.WithoutRecord()
     if not rec then
         return
     end
-    ns.Print(ns.L("Messprofil aktiv – ", "Measuring profile active – ") .. wayBack())
+    -- the line only at login and /reload, not at every loading screen
+    if isInitialLogin or isReloadingUi then
+        ns.Print(ns.L("Messprofil aktiv – ", "Measuring profile active – ") .. wayBack())
+    end
     if rec.pending then
         autoWaited = 0
         E.Every("ZUI_perfWithout", 1, autoTick)

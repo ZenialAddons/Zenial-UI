@@ -501,6 +501,14 @@ local function mergeRecord(db, from, to)
         chars[to] = chars[from]
     end
     chars[from] = nil
+    -- the record of the comparison measurement (Core/Perf.lua) follows its character; an existing target record stays
+    local without = db.global.perfWithout
+    if type(without) == "table" and without[from] ~= nil then
+        if without[to] == nil then
+            without[to] = without[from]
+        end
+        without[from] = nil
+    end
 end
 
 -- A record of an earlier version under the plain name (the old fallback key) that no other character claims: this
