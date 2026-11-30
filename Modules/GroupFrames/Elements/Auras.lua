@@ -151,7 +151,30 @@ local function previewList(fake, which)
 end
 
 UF.Element("groupauras", {
-    Update = function() end,
+    -- the full update after a roster change: when the button shows another player under the same token, the client may send no
+    -- UNIT_AURA for it. The displays read the auras again when the player behind the token changed or cannot be told (a
+    -- secret GUID); an unchanged GUID costs nothing. A refresh without need is harmless.
+    Update = function(frame)
+        local unit = frame.unit
+        if frame.zuiPreview or type(unit) ~= "string" then
+            return
+        end
+        local ok, guid = pcall(UnitGUID, unit)
+        if ok and type(guid) == "string" and not C.secret(guid) then
+            if guid == frame.zuiAuraGuid then
+                return
+            end
+            frame.zuiAuraGuid = guid
+        else
+            frame.zuiAuraGuid = nil
+        end
+        for i = 1, #KINDS do
+            local d = frame.zuiAura[KINDS[i]]
+            if d and d.unit == unit then
+                d:Refresh()
+            end
+        end
+    end,
 
     Create = function(frame)
         frame.zuiAura = {}
