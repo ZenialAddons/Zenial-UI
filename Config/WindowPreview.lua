@@ -150,20 +150,23 @@ end
 
 -- Placement ------------------------------------------------------------------------------------------------------------------------
 
--- The strip stands under the header, or under the lane strip; the content view starts under both.
+-- Top to bottom: header, tab row, pill row, lane strip, preview strip, content view.
 function Config.PlaceView()
     local W = window()
     local p = W and W.preview
     if not p then
         return
     end
+    local tabs = (W.tabsH or 0) + (W.pillsH or 0)
     local lane = W.stripOn and Config.LANE_STRIP_H or 0
     local height = W.previewH or 0
-    local key = lane * 1000 + height
+    local key = tabs * 1000000 + lane * 1000 + height
     if W.viewKey == key then
         return
     end
     W.viewKey = key
+    Config.PlaceLaneStrip(tabs)
+    lane = lane + tabs
     p.frame:ClearAllPoints()
     p.frame:SetPoint("TOPLEFT", W.frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - lane)
     p.frame:SetPoint("TOPRIGHT", W.frame, "TOPRIGHT", 0, -HEADER_H - 1 - lane)

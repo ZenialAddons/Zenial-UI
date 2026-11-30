@@ -256,6 +256,11 @@ local function tabsOf(rootId)
     return cached
 end
 
+-- Forgets the tabs (a custom page registered later changes whether the main page has content of its own).
+function Schema.ResetTabs()
+    tabCache = nil
+end
+
 -- { { key, title, pages = { pageId, ... } }, ... }; for a sub page id the tabs of its main page. Treat as read-only.
 function Schema.Tabs(rootId)
     local root = Schema.Root(rootId)

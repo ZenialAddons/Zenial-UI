@@ -148,6 +148,17 @@ function Config.BuildLane(W, frame, header)
     end)
 end
 
+-- The lane strip stands under the tab row and the pill row (`offset` is their height).
+function Config.PlaceLaneStrip(offset)
+    local strip = window().laneStrip
+    if not strip then
+        return
+    end
+    strip:ClearAllPoints()
+    strip:SetPoint("TOPLEFT", strip:GetParent(), "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - (offset or 0))
+    strip:SetPoint("TOPRIGHT", strip:GetParent(), "TOPRIGHT", 0, -HEADER_H - 1 - (offset or 0))
+end
+
 -- Called on every render of the window: decides what the rows follow and shows the select and the strip as that needs.
 function Config.ApplyLane()
     local W = window()

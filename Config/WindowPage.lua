@@ -606,6 +606,7 @@ end
 
 -- Title left; the subtitle is the description of the page, a page without one shows its parent page.
 local function updateHeader(W, page)
+    page = Schema.GetPage(Schema.Root(page.id)) or page -- a sub page shows its main page in the header
     local crumb = Schema.Crumb(page.id)
     local sub = page.desc
     if sub == nil or sub == "" then
@@ -688,6 +689,7 @@ function Config.Render(keepScroll)
     Controls.CloseAll()
     W.scroll.frame:Show()
     W.focusSec, W.focusRow = nil, nil
+    Config.ApplyTabs()
     Config.ApplyLane()
     if W.searching then
         W.footer:Hide()
@@ -718,6 +720,10 @@ function Config.Render(keepScroll)
     end
     local list = Schema.Controls(pageId)
     local sec = 0 -- the number of the header the row stands under; the rows before the first header are section 0
+    if page.parent and page.desc and page.desc ~= "" then
+        -- the description of a sub page is not in the header (that shows the main page): first line of the content
+        bindRow(W, { type = "text", text = page.desc }).sec = 0
+    end
     for i = 1, #list do
         if list[i].type == "header" then
             sec = sec + 1

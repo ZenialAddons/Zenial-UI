@@ -1,0 +1,297 @@
+local ADDON, ns = ...
+
+local D, DB, L, Schema, Controls = ns.D, ns.DB, ns.L, ns.Schema, ns.Controls
+local Config = ns.Config
+
+-- The tab row and the pill row of a main page with sub pages: under the header, above the lane strip and the preview. The tab
+-- row shows the tabs of the main page (Schema.Tabs), the pill row the pages that share the chosen tab. Both are pooled and
+-- built once; a click opens a page with Config.Select. Config.ApplyTabs (on every render) sets W.tabsH and W.pillsH, which
+-- Config.PlaceView adds to the offsets of everything below.
+
+local SIDE_W, HEADER_H = Config.SIDE_W, Config.HEADER_H
+local TABS_H, PILLS_H = 32, 30
+local TAB_PAD, TAB_MIN = 14, 40
+local EDGE = 23 -- the left edge of rows and strips (the title stands at 24 from the window edge)
+local CHIP_PAD, CHIP_GAP, CHIP_MIN = 10, 4, 28
+local DIM_ALPHA = 0.5
+
+local function window()
+    return Config.W
+end
+
+-- Pill row ---------------------------------------------------------------------------------------------------------------------
+
+-- A row of chips. row:Set({ { label, selected, dim, run }, ... }) shows them left to right (a chosen one has the accent border, a
+-- dim one is pale), row:Width() is the width they use. The caller places row.frame.
+function Config.PillRow(parent)
+    local row = { frame = CreateFrame("Frame", nil, parent), chips = {}, used = 0, width = 0 }
+    local function chipAt(i)
+        local chip = row.chips[i]
+        if not chip then
+            chip = Config.NewChip(row.frame, function(c)
+                if c.run then
+                    c.run()
+                end
+            end)
+            chip.dim = false
+            row.chips[i] = chip
+        end
+        return chip
+    end
+
+    function row:Set(items)
+        local widths, total = {}, 0
+        for i = 1, #items do
+            local item, chip = items[i], chipAt(i)
+            chip.run = item.run
+            chip.dim = item.dim == true
+            chip.text:SetText(item.label or "")
+            chip.frame.zuiGold = item.selected == true
+            chip.frame:SetAlpha(chip.dim and DIM_ALPHA or 1)
+            Config.PaintChip(chip)
+            widths[i] = math.max(CHIP_MIN, (chip.text:GetStringWidth() or 0) + 2 * CHIP_PAD)
+            total = total + widths[i] + (i > 1 and CHIP_GAP or 0)
+        end
+        -- more than the room: every chip gives up the same share
+        local room = row.frame:GetWidth() or 0
+        if room > 0 and total > room and #items > 0 then
+            local cut = (total - room) / #items
+            total = 0
+            for i = 1, #items do
+                widths[i] = math.max(CHIP_MIN, widths[i] - cut)
+                total = total + widths[i] + (i > 1 and CHIP_GAP or 0)
+            end
+        end
+        local x = 0
+        for i = 1, #items do
+            local chip = row.chips[i]
+            chip.frame:SetWidth(widths[i])
+            chip.frame:ClearAllPoints()
+            chip.frame:SetPoint("LEFT", row.frame, "LEFT", x, 0)
+            chip.frame:Show()
+            x = x + widths[i] + CHIP_GAP
+        end
+        for i = #items + 1, #row.chips do
+            row.chips[i].frame:Hide()
+        end
+        row.used, row.width = #items, total
+    end
+
+    function row:Width()
+        return row.width
+    end
+
+    return row
+end
+
+-- Build ------------------------------------------------------------------------------------------------------------------------
+
+local function paintTab(btn)
+    local on = btn.selected == true
+    btn.text:SetTextColor(D.color(on and "accent" or "muted"))
+    btn.line:SetColorTexture(D.color("accent"))
+    btn.line:SetShown(on)
+end
+
+local function newTab(T, i)
+    local frame = CreateFrame("Button", nil, T.frame)
+    frame:SetHeight(TABS_H)
+    frame:RegisterForClicks("LeftButtonUp")
+    local btn = { frame = frame, selected = false }
+    btn.text = D.text(frame, "strong", "label")
+    btn.text:SetPoint("CENTER", frame, "CENTER", 0, 1)
+    btn.line = frame:CreateTexture(nil, "OVERLAY")
+    btn.line:SetHeight(2)
+    btn.line:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    btn.line:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    frame:SetScript("OnEnter", function()
+        if not btn.selected then
+            btn.text:SetTextColor(D.color("text"))
+        end
+    end)
+    frame:SetScript("OnLeave", function()
+        paintTab(btn)
+    end)
+    frame:SetScript("OnClick", function()
+        if btn.target then
+            Config.Select(btn.target)
+        end
+    end)
+    D.register(frame, Controls.Deferred(frame, function()
+        paintTab(btn)
+    end))
+    T.buttons[i] = btn
+    return btn
+end
+
+function Config.BuildTabs(W, frame)
+    W = W or window()
+    frame = frame or W.frame
+    local bar = CreateFrame("Frame", nil, frame)
+    bar:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1)
+    bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H - 1)
+    bar:SetHeight(TABS_H)
+    bar:Hide()
+    local line = D.line(bar)
+    line:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    line:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+
+    local pillsFrame = CreateFrame("Frame", nil, frame)
+    pillsFrame:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - TABS_H)
+    pillsFrame:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H - 1 - TABS_H)
+    pillsFrame:SetHeight(PILLS_H)
+    pillsFrame:Hide()
+    local pillsLine = D.line(pillsFrame)
+    pillsLine:SetPoint("BOTTOMLEFT", pillsFrame, "BOTTOMLEFT", 0, 0)
+    pillsLine:SetPoint("BOTTOMRIGHT", pillsFrame, "BOTTOMRIGHT", 0, 0)
+    local pills = Config.PillRow(pillsFrame)
+    pills.frame:SetPoint("TOPLEFT", pillsFrame, "TOPLEFT", EDGE, 0)
+    pills.frame:SetPoint("BOTTOMRIGHT", pillsFrame, "BOTTOMRIGHT", -EDGE, 0)
+
+    local T = { frame = bar, pillsFrame = pillsFrame, pills = pills, buttons = {}, widths = {}, count = 0, pillPaths = {} }
+    W.tabs = T
+    W.tabsH, W.pillsH = 0, 0
+    -- a new window width changes how much room the tabs have
+    bar:SetScript("OnSizeChanged", function()
+        Config.LayoutTabs()
+    end)
+end
+
+-- Placement of the tabs: natural width, together shorter than the row; more than the room, every tab gives up the same share.
+function Config.LayoutTabs()
+    local W = window()
+    local T = W and W.tabs
+    if not T or T.count == 0 then
+        return
+    end
+    local widths, total = {}, 0
+    for i = 1, T.count do
+        widths[i] = math.max(TAB_MIN, (T.buttons[i].text:GetStringWidth() or 0) + 2 * TAB_PAD)
+        total = total + widths[i]
+    end
+    local room = (T.frame:GetWidth() or 0) - EDGE
+    if room > 0 and total > room then
+        local cut = (total - room) / T.count
+        for i = 1, T.count do
+            widths[i] = math.max(TAB_MIN, widths[i] - cut)
+        end
+    end
+    local x = EDGE
+    for i = 1, T.count do
+        local frame = T.buttons[i].frame
+        frame:SetWidth(widths[i])
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", T.frame, "TOPLEFT", x, 0)
+        x = x + widths[i]
+    end
+end
+
+-- State -------------------------------------------------------------------------------------------------------------------------
+
+-- The pages of a tab that can be opened now; the main page itself is the first page of its own tab.
+local function pagesOf(rootId, tab)
+    local list = {}
+    if tab.key == "_root" then
+        list[1] = rootId
+    end
+    for i = 1, #tab.pages do
+        if Schema.IsVisible(tab.pages[i]) then
+            list[#list + 1] = tab.pages[i]
+        end
+    end
+    return list
+end
+
+local function pillItems(T)
+    local pageId = Config.GetPage()
+    local items = {}
+    for i = 1, #T.pages do
+        local id = T.pages[i]
+        local page = Schema.GetPage(id)
+        local label = page.title or id
+        if id == T.rootId then
+            label = T.tab.title or label
+        elseif page.pill and page.pill ~= "" then
+            label = page.pill
+        end
+        local dim = page.pillState ~= nil and DB.Get(page.pillState) == false
+        items[i] = { label = label, selected = id == pageId, dim = dim, run = function()
+            Config.Select(id)
+        end }
+    end
+    return items
+end
+
+-- Called on every render, before the lane and the preview are placed.
+function Config.ApplyTabs()
+    local W = window()
+    local T = W and W.tabs
+    if not T then
+        return
+    end
+    local pageId = Config.GetPage()
+    local rootId = not W.searching and pageId and Schema.Root(pageId) or nil
+    local tabs = rootId and Schema.Tabs(rootId) or {}
+    local shownTabs = {}
+    for i = 1, #tabs do
+        local pages = pagesOf(rootId, tabs[i])
+        if #pages > 0 then
+            shownTabs[#shownTabs + 1] = { tab = tabs[i], pages = pages }
+        end
+    end
+    T.pillPaths = {}
+    T.pages = nil
+    if #shownTabs == 0 then
+        W.tabsH, W.pillsH = 0, 0
+        T.count = 0
+        T.frame:Hide()
+        T.pillsFrame:Hide()
+        return
+    end
+    local current = Schema.TabOf(pageId)
+    local chosen
+    for i = 1, #shownTabs do
+        local btn = T.buttons[i] or newTab(T, i)
+        local entry = shownTabs[i]
+        btn.target = entry.pages[1]
+        btn.text:SetText(entry.tab.title or entry.tab.key)
+        btn.selected = entry.tab == tabs[current or 1]
+        if btn.selected then
+            chosen = entry
+        end
+        paintTab(btn)
+        btn.frame:Show()
+    end
+    for i = #shownTabs + 1, #T.buttons do
+        T.buttons[i].frame:Hide()
+    end
+    T.count = #shownTabs
+    Config.LayoutTabs()
+    W.tabsH = TABS_H
+    T.frame:Show()
+    chosen = chosen or shownTabs[1]
+    if #chosen.pages > 1 then
+        T.rootId, T.tab, T.pages = rootId, chosen.tab, chosen.pages
+        for i = 1, #chosen.pages do
+            local state = Schema.GetPage(chosen.pages[i]).pillState
+            if state then
+                T.pillPaths[state] = true
+            end
+        end
+        T.pills:Set(pillItems(T))
+        W.pillsH = PILLS_H
+        T.pillsFrame:Show()
+    else
+        W.pillsH = 0
+        T.pillsFrame:Hide()
+    end
+end
+
+-- A setting changed: the pill row of the shown tab follows the switches of its pages (only the row, no render).
+function Config.TabsOnSetting(path)
+    local W = window()
+    local T = W and W.tabs
+    if T and T.pages and T.pillPaths[path] and T.pillsFrame:IsShown() then
+        T.pills:Set(pillItems(T))
+    end
+end

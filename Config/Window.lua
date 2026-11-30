@@ -80,6 +80,7 @@ end
 local listeners = {
     ZUI_SETTING_CHANGED = function(event, path)
         Config.PreviewSoon()
+        Config.TabsOnSetting(path)
         return Config.OnSetting(path)
     end,
     ZUI_PROFILE_CHANGED = function()
@@ -280,6 +281,7 @@ local function build()
     W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
     Config.UpdateEditorButton()
     Config.BuildPage(W, frame)
+    Config.BuildTabs(W, frame)
     Config.BuildLane(W, frame, header)
     Config.BuildPreview(W, frame)
 
@@ -506,4 +508,5 @@ end
 -- opts.static: the page has no settings the search could list, so it is not built for it (its title is still found).
 function Config.RegisterCustomPage(pageId, buildFn, opts)
     Config.custom[pageId] = { build = buildFn, static = opts and opts.static == true }
+    Schema.ResetTabs()
 end
