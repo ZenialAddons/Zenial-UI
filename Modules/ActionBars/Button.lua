@@ -251,6 +251,14 @@ function AB.NewButton(bar, index)
     local b = CreateFrame("CheckButton", name, bar.header, "SecureActionButtonTemplate")
     b.zuiBar, b.zuiIndex = bar, index
     b.zuiPage = AB.BARS[bar.n].page
+    if bar.n == 1 then
+        -- a button added while another page is active (form, vehicle, bar:2) starts on that page: the page snippet
+        -- only hands the page over on a state change (the header attribute zuipage)
+        local current = bar.header:GetAttribute("zuipage")
+        if type(current) == "number" and current >= 1 then
+            b.zuiPage = current
+        end
+    end
     AB.SecureButton(b, index, b.zuiPage)
     b.slot = AB.SlotOf(b, b.zuiPage)
 
