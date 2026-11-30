@@ -822,11 +822,16 @@ end
 function Warn.Held()
     local out = {}
     local entries = Warn.Buffs()
+    local class = classToken()
     for i = 1, #entries do
         local entry = entries[i]
+        local seen = {}
         for j = 1, #entry.ids do
-            local id = entry.ids[j]
-            if held[id] then
+            local learnedId = entry.ids[j]
+            -- the reminder may be held under the highest rank this character knows (an alt of a higher-rank main)
+            local id = held[learnedId] and learnedId or (class and knownRankOf(class, learnedId))
+            if id and held[id] and not seen[id] then
+                seen[id] = true
                 out[#out + 1] = { id = id, ids = entry.ids, name = entry.name, weapon = entry.weapon }
             end
         end
@@ -965,6 +970,10 @@ local function checkBuffs(list, Notify)
             if present[id] or (fam and presentFam[fam]) or (not fam and names[spellName(id)]) then
                 -- another rank of the same spell is up (the family of the buff data; an id without family: the same name)
                 fired[id] = nil
+                local mine = knownRankOf(class, id)
+                if mine then
+                    fired[mine] = nil
+                end
             elseif knownRankOf(class, id) and Notify.On(KIND, id) then
                 -- one reminder per spell: of several learned ranks the highest; for the highest known rank of the chain
                 local mine = knownRankOf(class, id)
