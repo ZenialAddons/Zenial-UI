@@ -552,9 +552,18 @@ end
 -- The settings with a path whose value differs from the default (the test of the reset symbol of a row), in the order of
 -- the pages: { { pageId, control, section }, ... }. A setting that is hidden by its own rule is left out, a path is listed once.
 function Schema.Modified()
-    local out, seen = {}, {}
+    local out, seen, seenModule = {}, {}, {}
     local function walk(page)
         if Schema.IsVisible(page.id) then
+            -- a module switch that differs from the module's default belongs to the main page of the module
+            local mod = page.module and not seenModule[page.module] and ns.Modules and ns.Modules.Get(page.module)
+            if mod and ns.Config and ns.Config.ModuleDef then
+                local ctl = ns.Config.ModuleDef(mod)
+                if ns.Controls.IsModified(ctl) then
+                    seenModule[page.module] = true
+                    out[#out + 1] = { pageId = Schema.Root(page.id) or page.id, control = ctl }
+                end
+            end
             local list = Schema.Controls(page.id)
             for i = 1, #list do
                 local ctl = list[i]

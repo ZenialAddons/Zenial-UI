@@ -179,10 +179,10 @@ local function hintLines()
         local enabled = DB.Get("modules." .. m.id .. ".enabled") == true
         if m.failed and enabled then
             out[#out + 1] = { string.format(L("Das Modul „%s“ ist fehlgeschlagen: %s", "The module \"%s\" failed: %s"),
-                m.title, Kit.Short(m.reason, 70)), "warning", Kit.ModulePage(m.id) or "modules" }
+                m.title, Kit.Short(m.reason, 70)), "warning", Kit.ModulePage(m.id) }
         elseif enabled and not m.active and m.reason then
             out[#out + 1] = { string.format(L("Das Modul „%s“ wurde übersprungen: %s", "The module \"%s\" was skipped: %s"),
-                m.title, Kit.Short(m.reason, 70)), "warning", Kit.ModulePage(m.id) or "modules" }
+                m.title, Kit.Short(m.reason, 70)), "warning", Kit.ModulePage(m.id) }
         end
     end
     local hints = ns.Modules.Hints()
@@ -387,17 +387,6 @@ end
 local function adjustmentsText(kind, key, count)
     local what = count == 1 and L("1 Anpassung", "1 adjustment") or string.format(L("%d Anpassungen", "%d adjustments"), count)
     return string.format("%s: %s", Controls.LanePhrase(kind, key), what)
-end
-
-local function activeModules()
-    local n = 0
-    local list = ns.Modules.List()
-    for i = 1, #list do
-        if list[i].active then
-            n = n + 1
-        end
-    end
-    return n
 end
 
 local function build(content)
@@ -622,9 +611,6 @@ local function build(content)
             end
         end
         flow:Gap(6)
-        link(string.format(L("Module verwalten (%d aktiv)", "Manage modules (%d active)"), activeModules()), function()
-            Config.Select("modules")
-        end)
     end
 
     local function onSetting(path)

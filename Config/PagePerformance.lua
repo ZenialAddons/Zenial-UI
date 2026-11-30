@@ -265,8 +265,8 @@ local function build(content)
     end
 
     local function recordSection(flow, compare)
-        note(L("Schalte auf der Seite „Module“ alle Module aus, gib /reload ein und starte „Ohne ZenialUI-Module“ an derselben Stelle.",
-            "Switch all modules off on the page \"Modules\", type /reload and start \"Without ZenialUI modules\" in the same place."),
+        note(L("Schalte alle Module aus (der Schalter steht auf der Seite des Moduls neben dem Namen), gib /reload ein und starte „Ohne ZenialUI-Module“ an derselben Stelle.",
+            "Switch all modules off (the switch sits on the module's page next to its name), type /reload and start \"Without ZenialUI modules\" in the same place."),
             "muted")
         recordRow:Set({ title = L("Beschriftung der Messung", "Label of the measurement"),
             sub = L("Ordnet den Lauf der Vergleichstabelle zu.", "Assigns the run to the comparison."),

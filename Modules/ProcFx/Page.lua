@@ -6,7 +6,7 @@ local PF = ns.ProcFx
 
 -- The settings page of the proc effects: the size and the distance, then every proc the class can track with a theme, a place
 -- and (for procs that stack) the switch for full stacks. The list is read from the client, so it is there and editable while
--- the module is off. The module switch lives on the dashboard.
+-- the module is off. The module switch sits in the page header next to the title.
 
 Schema.Page({ id = "procfx", order = 56, icon = "cooldowns", module = "procfx",
     title = L("Proc-Effekte", "Proc effects"),

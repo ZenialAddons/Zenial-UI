@@ -6,7 +6,7 @@ local RS, RA, RX, RK = ns.RadialStore, ns.RadialActions, ns.RadialSecure, ns.Rad
 
 -- The settings page of the radial menu: a tab per ring, below it the key, the number of slots, the slots as cells and the
 -- list of everything that can be put into a slot. A slot is filled by a click on a list entry (it goes into the selected
--- slot) or by dragging something onto the cell; a right click empties it. The module switch lives on the dashboard.
+-- slot) or by dragging something onto the cell; a right click empties it. The module switch sits in the page header next to the title.
 
 Schema.Page({ id = "radial", order = 41, icon = "actionbars", module = "radial",
     title = L("Radialmenü", "Radial menu"),

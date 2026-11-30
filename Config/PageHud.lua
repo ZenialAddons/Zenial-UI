@@ -69,8 +69,8 @@ function Row:Set(spec)
     local off = not moduleOn(spec.module)
     local f = self.frame
     self.spec = spec
-    self.page = off and "modules" or pageOf(spec)
-    self.link:Set(off and L("Module", "Modules") or L("Einstellungen", "Settings"))
+    self.page = off and Kit.ModulePage(spec.module) or pageOf(spec)
+    self.link:Set(off and L("Modul", "Module") or L("Einstellungen", "Settings"))
     self.link.frame:SetWidth(LINK_W)
     local reserve = LINK_W + GAP
 

@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local L, Schema, Themes, Config = ns.L, ns.Schema, ns.Themes, ns.Config
 
--- Schema pages for the settings that exist so far: general, appearance and the module list.
+-- Schema pages for the settings that exist so far: general and appearance.
 
 Schema.Page({ id = "general", order = 10, icon = "settings",
     title = L("Allgemein", "General"),
@@ -194,39 +194,3 @@ Schema.Add("appearance", {
         label = L("Porträtstil", "Portrait style"),
         values = { { "none", L("Kein Porträt", "No portrait") }, { "model", L("Modellporträt", "Model portrait") } } },
 })
-
--- Modules --------------------------------------------------------------------------------------------------------------
-
-local GROUPS = {
-    { id = "combat", title = L("Kampf", "Combat") },
-    { id = "interface", title = L("Oberfläche", "Interface") },
-    { id = "system", title = L("System", "System") },
-}
-
--- Built each time the page is shown, so modules that register later appear without further work.
-local function moduleControls()
-    local modules = ns.Modules and ns.Modules.List() or {}
-    if #modules == 0 then
-        return { { type = "text",
-            text = L("Keine Module vorhanden.",
-                "No modules available.") } }
-    end
-    local out = {}
-    for g = 1, #GROUPS do
-        local first = true
-        for i = 1, #modules do
-            local m = modules[i]
-            if m.group == GROUPS[g].id or (g == 2 and m.group ~= "combat" and m.group ~= "system") then
-                if first then
-                    out[#out + 1] = { type = "header", label = GROUPS[g].title }
-                    first = false
-                end
-                out[#out + 1] = Config.ModuleDef(m)
-            end
-        end
-    end
-    return out
-end
-
-Schema.Page({ id = "modules", order = 900, icon = "grid", build = moduleControls,
-    title = L("Module", "Modules") })
