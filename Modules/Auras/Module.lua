@@ -17,6 +17,7 @@ ns.AurasModule = M
 M.displays = {} -- id -> display; ids: buffs, debuffs, target, targetBuffs, focus, boss1..boss5
 M.cfgOf = {}    -- id -> settings key
 M.attachedFrame = {} -- id -> the unit frame an attached display hangs on
+M.parked = {}   -- id -> a switched-off display kept for the next switch-on (the client never frees a frame)
 M.editorOpen = false
 
 local HOLDERS = { "buffs", "debuffs" }
@@ -197,12 +198,44 @@ local function placeHolderDisplay(name)
     d:SetAnchor(holder, Auras.Corner(M.db[name].growth), 0, 0)
 end
 
+-- A switched-off display is suspended and kept (per id); switched on again on the same parent it is resumed, with the settings
+-- of the moment, instead of making new frames.
+local function park(id, d)
+    local old = M.parked[id]
+    if old and old ~= d then
+        old:Release()
+    end
+    d:SetPreview(nil)
+    d:Suspend()
+    M.parked[id] = d
+end
+
+local function unpark(id, parent, unit, spec)
+    local d = M.parked[id]
+    M.parked[id] = nil
+    if not d then
+        return nil
+    end
+    -- only while the way it shows auras still exists (else a new Attach decides again)
+    local usable = (d.engine == "icons" and Auras.IconsAvailable()) or (d.engine == "container" and C.has.auraContainer ~= false)
+    if d.released or d.parent ~= parent or not usable then
+        d:Release()
+        return nil
+    end
+    d:Restyle(spec)
+    d:Resume(unit)
+    return d
+end
+
 local function createHolderDisplay(name)
     if M.displays[name] or not M.db[name].enabled then
         return
     end
     local holder = registerHolder(name, false)
-    local ok, d = pcall(Auras.Attach, holder, "player", specFor(name))
+    local ok, d = pcall(function()
+        local spec = specFor(name)
+        return unpark(name, holder, "player", spec) or Auras.Attach(holder, "player", spec)
+    end)
     if not ok then
         C.LogFailure("auras." .. name, d)
         report(d)
@@ -248,7 +281,10 @@ local function createAttached(id, def, frame)
     if M.displays[id] or type(frame.unit) ~= "string" or not M.db[def.cfg].enabled then
         return
     end
-    local ok, d = pcall(Auras.Attach, frame, frame.unit, specFor(def.cfg))
+    local ok, d = pcall(function()
+        local spec = specFor(def.cfg)
+        return unpark(id, frame, frame.unit, spec) or Auras.Attach(frame, frame.unit, spec)
+    end)
     if not ok then
         C.LogFailure("auras." .. id, d)
         report(d)
@@ -321,7 +357,7 @@ end
 
 local function releaseAll()
     for id, d in pairs(M.displays) do
-        d:Release()
+        park(id, d)
         M.displays[id], M.cfgOf[id], M.attachedFrame[id] = nil, nil, nil
     end
 end
@@ -352,7 +388,7 @@ local function applyEnabled(cfgName)
             end
         else
             eachOf(cfgName, function(id, d)
-                d:Release()
+                park(id, d)
                 M.displays[id], M.cfgOf[id], M.attachedFrame[id] = nil, nil, nil
             end)
             placeStacked()
