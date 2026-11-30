@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local D, Pixel = ns.D, ns.Pixel
 
-local type, pairs, max = type, pairs, math.max
+local type, pairs, max, pcall = type, pairs, math.max, pcall
 
 -- Shared tools of the two modules that restyle Blizzard's frames (chat and skins). Everything here follows the same
 -- rules: Blizzard's frames are never replaced, moved, resized, re-parented or hidden; a piece of art disappears through
@@ -18,6 +18,7 @@ local FALLBACK_FILE = "Fonts\\FRIZQT__.TTF"
 -- region -> { alpha, r, g, b, a } as found; font object or font string -> { file, size, flags } as found
 local art = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
+local roles = setmetatable({}, { __mode = "k" }) -- object -> { role, size, flags } as Kit.SetFont got them
 local hosts = setmetatable({}, { __mode = "k" }) -- own frame -> the Blizzard frame it decorates
 
 -- Art -----------------------------------------------------------------------------------------------------------------
@@ -107,6 +108,8 @@ function Kit.SetFont(object, role, size, flags)
     if not fonts[object] and file then
         fonts[object] = { file = file, size = current, flags = currentFlags }
     end
+    -- remembered so a change of the font face (theme.fontFace) restyles the object; the size stays the one it has
+    roles[object] = { role = role, size = size, flags = flags }
     if type(size) ~= "number" or size <= 0 then
         size = type(current) == "number" and current > 0 and current or D.type.body
     end
@@ -128,9 +131,18 @@ function Kit.RestoreFont(object)
         return false
     end
     fonts[object] = nil
+    roles[object] = nil
     object:SetFont(rec.file, rec.size or D.type.body, rec.flags or "")
     return true
 end
+
+-- The font face is a theme value: every object Kit.SetFont styled gets the file of the new face. A size that was given
+-- is kept; otherwise the object keeps the size it has. Objects the client forbids raise: that concerns one object only.
+ns.E.On("ZUI_THEME_CHANGED", function()
+    for object, rec in pairs(roles) do
+        pcall(Kit.SetFont, object, rec.role, rec.size, rec.flags)
+    end
+end, "design")
 
 -- Own frames -------------------------------------------------------------------------------------------------------------
 

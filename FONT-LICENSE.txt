@@ -1,3 +1,9 @@
+The add-on also ships further fonts for the setting "Font": Inter, Exo 2, Fira Sans and
+Oxanium (Regular and SemiBold), Russo One, and the fonts of the damage text module. They are
+licensed under the SIL Open Font License, Version 1.1, the same text as below. Each family has
+its own copyright notice and licence file in Media/Fonts/ (OFL-<Family>.txt).
+
+Noto Sans:
 Copyright 2018 The Noto Project Authors (github.com/googlei18n/noto-fonts)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

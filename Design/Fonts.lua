@@ -5,11 +5,60 @@ local C, E, D, Pixel = ns.C, ns.E, ns.D, ns.Pixel
 local pcall, pairs, type = pcall, pairs, type
 
 local MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\"
-D.fonts = {
-    body = MEDIA .. "NotoSans-Regular.ttf",
-    strong = MEDIA .. "NotoSans-SemiBold.ttf",
-    number = MEDIA .. "NotoSans-SemiBold.ttf",
+local FONTS = MEDIA .. "Fonts\\"
+
+-- The choices of "Schrift" (theme.fontFace). `regular` serves the role body, `strong` the roles strong and number.
+-- `cyrillic`: the face has Cyrillic glyphs; without them a Russian client keeps Noto Sans. Noto Sans is the default and
+-- the fallback for an unknown key.
+local FACES = {
+    { key = "noto", label = "Noto Sans", regular = MEDIA .. "NotoSans-Regular.ttf",
+        strong = MEDIA .. "NotoSans-SemiBold.ttf", cyrillic = true },
+    { key = "inter", label = "Inter", regular = FONTS .. "Inter-Regular.ttf", strong = FONTS .. "Inter-SemiBold.ttf",
+        cyrillic = true },
+    { key = "exo2", label = "Exo 2", regular = FONTS .. "Exo2-Regular.ttf", strong = FONTS .. "Exo2-SemiBold.ttf",
+        cyrillic = true },
+    { key = "fira", label = "Fira Sans", regular = FONTS .. "FiraSans-Regular.ttf",
+        strong = FONTS .. "FiraSans-SemiBold.ttf", cyrillic = true },
+    { key = "oxanium", label = "Oxanium", regular = FONTS .. "Oxanium-Regular.ttf",
+        strong = FONTS .. "Oxanium-SemiBold.ttf", cyrillic = false },
+    { key = "russo", label = "Russo One", regular = FONTS .. "RussoOne-Regular.ttf",
+        strong = FONTS .. "RussoOne-Regular.ttf", cyrillic = true },
 }
+local FACE_BY_KEY = {}
+for i = 1, #FACES do
+    FACE_BY_KEY[FACES[i].key] = FACES[i]
+end
+D.fontFaces = FACES
+
+-- The face in use: the chosen one, or Noto Sans when the key is unknown or the client's language needs glyphs it lacks.
+local function activeFace()
+    local face = FACE_BY_KEY[ns.Theme and ns.Theme.fontFace]
+    if not face or (not face.cyrillic and GetLocale() == "ruRU") then
+        return FACES[1]
+    end
+    return face
+end
+D.ActiveFontFace = activeFace
+
+-- The choices of the select on the page "Aussehen": every face that covers the client's language.
+function D.FontFaceValues()
+    local out = {}
+    for i = 1, #FACES do
+        if FACES[i].cyrillic or GetLocale() ~= "ruRU" then
+            out[#out + 1] = { FACES[i].key, FACES[i].label }
+        end
+    end
+    return out
+end
+
+-- D.fonts[role] is the file of the chosen face; read it again at every use, it follows the choice by itself.
+D.fonts = setmetatable({}, { __index = function(_, role)
+    if role == "body" then
+        return activeFace().regular
+    elseif role == "strong" or role == "number" then
+        return activeFace().strong
+    end
+end })
 
 local FLAGS = { thin = "OUTLINE", thick = "THICKOUTLINE" }
 local NO_NOTO = { koKR = true, zhCN = true, zhTW = true }

@@ -67,7 +67,8 @@ local function copy(value)
     return value
 end
 
-local defaults = { preset = "modern" }
+-- The font face is no part of a preset: choosing a style keeps the chosen font.
+local defaults = { preset = "modern", fontFace = "noto" }
 for _, key in ipairs(KEYS) do
     defaults[key] = copy(Themes.presets.modern.style[key])
 end
@@ -140,13 +141,13 @@ end
 local lastSignature
 
 local function signature()
-    local t, parts = ns.Theme, {}
+    local t, parts = ns.Theme, { tostring(ns.Theme.fontFace) }
     for i, key in ipairs(KEYS) do
         local value = t[key]
         if type(value) == "table" then
             value = table.concat(value, ",")
         end
-        parts[i] = tostring(value)
+        parts[i + 1] = tostring(value)
     end
     local pk = Perf.k
     parts[#parts + 1] = D.contrast .. D.colorVision .. Perf.profile .. tostring(pk.shadows) .. tostring(pk.corners)

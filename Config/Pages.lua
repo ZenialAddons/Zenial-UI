@@ -175,6 +175,12 @@ Schema.Add("appearance", {
             "Applies to unit frames.") },
 
     { type = "header", label = L("Text und Porträt", "Text and portrait") },
+    { type = "select", path = "theme.fontFace",
+        label = L("Schrift", "Font"),
+        desc = L("Gilt für alle Texte des Addons.", "Applies to all texts of the add-on."),
+        values = function()
+            return ns.D.FontFaceValues()
+        end },
     { type = "slider", path = "theme.fontScale", min = 0.8, max = 1.4, step = 0.05, format = "%.2f",
         label = L("Schriftgröße", "Font scale") },
     { type = "select", more = true, path = "theme.hudOutline",
