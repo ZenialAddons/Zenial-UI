@@ -444,12 +444,14 @@ function PF.Sync()
     if not running then
         return
     end
-    cached = nil
-    local specs, sig = desired()
     if restricted() then
-        PF.pending = sig ~= appliedSig
+        -- the cached plan stays; PF.Set and the events already dropped it when something changed
+        local _, waiting = desired()
+        PF.pending = waiting ~= appliedSig
         return
     end
+    cached = nil
+    local specs, sig = desired()
     local holder = holderFrame()
     if not holder then
         return
