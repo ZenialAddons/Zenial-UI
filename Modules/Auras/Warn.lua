@@ -1050,7 +1050,7 @@ local function checkWeapons(store, Notify)
             else
                 -- the highest rank of the family this character knows (the store keeps only the highest learned one)
                 local mine = state == "none" and weaponIn(slot) and knownRankOf(classToken(), id)
-                if mine and Notify.On(KIND, mine) then
+                if mine and Notify.On(KIND, id) then
                     wanted[mine] = true
                 end
             end
