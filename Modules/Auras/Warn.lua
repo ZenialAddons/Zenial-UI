@@ -612,6 +612,25 @@ local function known(id)
     return type(CD) == "table" and type(CD.Known) == "function" and CD.Known(id) == true
 end
 
+-- The id to remind of for a learned buff: the learned id when this character knows it, else the highest rank of the same
+-- family that it does know (the learned lists are account-wide and keep only the highest rank, an alt may know less).
+local function knownRankOf(class, id)
+    if known(id) then
+        return id
+    end
+    local fam = familyOf(class, id)
+    if not fam then
+        return nil
+    end
+    local best, bestRank
+    for other, rec in pairs(indexOf(class)) do
+        if rec.fam == fam and (not bestRank or rec.rank > bestRank) and known(other) then
+            best, bestRank = other, rec.rank
+        end
+    end
+    return best
+end
+
 local function learnImbue(class, id, slot)
     local store = imbueStore(class, true)
     if not store then
@@ -946,16 +965,18 @@ local function checkBuffs(list, Notify)
             if present[id] or (fam and presentFam[fam]) or (not fam and names[spellName(id)]) then
                 -- another rank of the same spell is up (the family of the buff data; an id without family: the same name)
                 fired[id] = nil
-            elseif known(id) and Notify.On(KIND, id) then
-                -- one reminder per spell: of several learned ranks the highest
+            elseif knownRankOf(class, id) and Notify.On(KIND, id) then
+                -- one reminder per spell: of several learned ranks the highest; for the highest known rank of the chain
+                local mine = knownRankOf(class, id)
                 local key = fam or ("n:" .. spellName(id))
                 local other = wantedName[key]
+                local myRank = select(2, familyOf(class, mine)) or mine
                 local otherRank = other and (select(2, familyOf(class, other)) or other)
-                if not other or (rank or id) > otherRank then
+                if not other or myRank > otherRank then
                     if other then
                         wanted[other] = nil
                     end
-                    wanted[id], wantedName[key] = true, id
+                    wanted[mine], wantedName[key] = true, mine
                 end
             end
         end
