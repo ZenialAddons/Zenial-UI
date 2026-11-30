@@ -13,6 +13,8 @@ ns.RadialActions = RA
 
 local MARKER_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
 local MARKER_COLUMNS, MARKER_ROWS = 4, 4
+-- World marker id of the raid target index 1 .. 8; copy of WORLD in GroupFrames/LeaderTools.lua (that file loads after this one).
+local WORLD = { 5, 6, 3, 2, 7, 1, 4, 8 }
 local CLEAR_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 local function plain(v)
@@ -126,8 +128,9 @@ function RA.Attributes(entry)
     elseif kind == "item" then
         if type(entry.id) == "number" then return "item", "item", "item:" .. entry.id end
     elseif kind == "mount" then
-        local name, _, _, collected = mountInfo(entry.id)
-        if name and collected then return "spell", "spell", name end
+        local name, spell, _, collected = mountInfo(entry.id)
+        -- The mount's own spell is what gets cast; its name can differ from the journal name.
+        if name and collected then return "spell", "spell", (type(spell) == "number" and spellName(spell)) or name end
     elseif kind == "macro" then
         if isString(entry.name) then return "macro", "macro", entry.name end
     elseif kind == "raidtarget" then
@@ -137,7 +140,7 @@ function RA.Attributes(entry)
     elseif kind == "worldmarker" then
         local n = entry.marker
         if n == 0 then return "macro", "macrotext", "/cwm all" end
-        if type(n) == "number" and n >= 1 and n <= 8 then return "worldmarker", "marker", n end
+        if type(n) == "number" and n >= 1 and n <= 8 then return "worldmarker", "marker", WORLD[n] end
     end
     return nil
 end
