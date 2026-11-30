@@ -73,8 +73,13 @@ local function build(content)
             c = Controls.Acquire(kind, child)
             generals[key] = c
         end
-        def.type, def.path = kind, "modules.procfx." .. key
-        c:Bind(def)
+        -- bound once: a new Bind would end a drag of the slider, afterwards only the control is refreshed
+        if not c.def then
+            def.type, def.path = kind, "modules.procfx." .. key
+            c:Bind(def)
+        else
+            c:Refresh()
+        end
         c.frame:Show()
         c.frame.zuiFlat = c.height
         page.flow:Row(c.frame, c.height)
@@ -158,6 +163,7 @@ local function build(content)
         header(L("Allgemein", "General"))
         general("size", "select", { label = L("Größe", "Size"), values = sizes() })
         general("distance", "slider", { label = L("Abstand zur Figur", "Distance to the figure"), min = 50, max = 300, step = 5 })
+        p.pendingShown = PF.pending == true
         if PF.pending then
             note(L("Wird nach dem Kampf übernommen", "Applied after combat"), "muted")
         end
@@ -165,7 +171,9 @@ local function build(content)
 
         header(L("Procs", "Procs"))
         local list = PF.Candidates()
-        if #list == 0 then
+        if #list == 0 and PF.Locked() then
+            note(L("Die Liste wird nach dem Kampf geladen.", "The list is loaded after combat."), "muted")
+        elseif #list == 0 then
             note(L("Blizzards Abklingzeit-Manager verfolgt für deine Klasse keine Procs.",
                 "Blizzard's cooldown manager tracks no procs for your class."), "muted")
         end
@@ -190,11 +198,21 @@ local function build(content)
             end)
         end
         p:Listen({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "COOLDOWN_VIEWER_DATA_LOADED", "SPELLS_CHANGED",
-            "ZUI_PROFILE_CHANGED" }, later)
+            "ADDON_RESTRICTION_STATE_CHANGED", "ZUI_PROFILE_CHANGED" }, later)
         p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
-            if type(path) == "string" and path:sub(1, 14) == "modules.procfx" then
-                later()
+            if type(path) ~= "string" or path:sub(1, 14) ~= "modules.procfx" then
+                return
             end
+            -- a drag of size or distance must not be rebuilt: only the controls follow (unless the note of the page changes)
+            if (path == "modules.procfx.size" or path == "modules.procfx.distance") and p.pendingShown == (PF.pending == true) then
+                for _, c in pairs(generals) do
+                    if c.def then
+                        c:Refresh()
+                    end
+                end
+                return
+            end
+            later()
         end)
     end
 
