@@ -130,7 +130,7 @@ local function build()
         return W
     end
     local frame = CreateFrame("Frame", "ZenialUIConfig", ns.Root)
-    W = { frame = frame, rows = {}, byPath = {}, watchers = {}, conditional = {}, expanded = {} }
+    W = { frame = frame, rows = {}, byPath = {}, watchers = {}, conditional = {}, lastTab = {} }
     Config.W = W
     frame:SetFrameStrata("DIALOG")
     frame:SetToplevel(true)
@@ -429,12 +429,21 @@ function Config.GetPage()
     return selected
 end
 
+-- The page of a main page that was shown last (this session): a click on the main page in the sidebar returns to it.
+local function remember(pageId)
+    local root = W and pageId and Schema.Root(pageId)
+    if root then
+        W.lastTab[root] = pageId
+    end
+end
+
 -- Remembers the page; the window shows it right away when it is open.
 function Config.Select(pageId)
     if not usable(pageId) then
         return false
     end
     selected = pageId
+    remember(pageId)
     if Config.IsOpen() then
         if W.search:GetText() ~= "" then
             W.search:SetText("")
@@ -458,6 +467,7 @@ function Config.Open(pageId)
         return false
     end
     build()
+    remember(selected)
     if W.search:GetText() ~= "" then
         W.search:SetText("")
         W.searching = false

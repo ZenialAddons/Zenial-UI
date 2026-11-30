@@ -13,35 +13,6 @@ local RESULT_H = 68
 
 -- Navigation -------------------------------------------------------------------------------------------------------
 
-local function visibleChildren(page)
-    local out = {}
-    for i = 1, #page.children do
-        if Schema.IsVisible(page.children[i].id) then
-            out[#out + 1] = page.children[i]
-        end
-    end
-    return out
-end
-
-local function insideRoot(root, pageId)
-    local page = Schema.GetPage(pageId)
-    while page do
-        if page.id == root.id then
-            return true
-        end
-        page = page.parent and Schema.GetPage(page.parent)
-    end
-    return false
-end
-
-local function isExpanded(W, root)
-    local state = W.expanded[root.id]
-    if state ~= nil then
-        return state
-    end
-    return insideRoot(root, Config.GetPage())
-end
-
 local function paintItem(item)
     local selected = item.selected
     local r, g, b = D.color("raised")
@@ -52,7 +23,6 @@ local function paintItem(item)
     item.title.zuiColor = selected and "text" or "muted"
     Controls.Paint(item.title)
     item.icon:SetVertexColor(D.color(selected and "accent" or "muted"))
-    item.chevron:SetVertexColor(D.color("muted"))
 end
 
 local function getItem(W, i)
@@ -74,9 +44,6 @@ local function getItem(W, i)
     item.title = D.text(item, "strong", "body")
     item.title:SetJustifyH("LEFT")
     item.title:SetWordWrap(false)
-    item.chevron = item:CreateTexture(nil, "OVERLAY")
-    item.chevron:SetSize(12, 12)
-    item.chevron:SetPoint("RIGHT", item, "RIGHT", -14, 0)
     item:SetScript("OnEnter", function()
         item.hot = true
         paintItem(item)
@@ -161,15 +128,9 @@ function Config.RefreshNav()
             lastGroup = ids[i]
             list[#list + 1] = { group = ids[i] }
         end
-        local kids = visibleChildren(root)
-        list[#list + 1] = { page = root, depth = 0, kids = #kids }
-        if #kids > 0 and isExpanded(W, root) then
-            for k = 1, #kids do
-                list[#list + 1] = { page = kids[k], depth = 1, kids = 0 }
-            end
-        end
+        list[#list + 1] = { page = root }
     end
-    local selected = Config.GetPage()
+    local selectedRoot = Config.GetPage() and Schema.Root(Config.GetPage())
     for i = 1, #nav.items do
         nav.items[i]:Hide()
     end
@@ -194,29 +155,18 @@ function Config.RefreshNav()
             local item = getItem(W, count)
             local page = entry.page
             item.pageId = page.id
-            item.selected = not W.searching and page.id == selected
+            item.selected = not W.searching and page.id == selectedRoot
             item:ClearAllPoints()
             item:SetPoint("TOPLEFT", nav.scroll.child, "TOPLEFT", 0, -y)
             item:SetPoint("TOPRIGHT", nav.scroll.child, "TOPRIGHT", 0, -y)
             item.icon:ClearAllPoints()
             item.title:ClearAllPoints()
-            if entry.depth == 0 then
-                D.setIcon(item.icon, page.icon or "settings")
-                item.icon:SetPoint("LEFT", item, "LEFT", 16, 0)
-                item.icon:Show()
-                item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
-            else
-                item.icon:Hide()
-                item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
-            end
-            item.title:SetPoint("RIGHT", item, "RIGHT", -32, 0)
+            D.setIcon(item.icon, page.icon or "settings")
+            item.icon:SetPoint("LEFT", item, "LEFT", 16, 0)
+            item.icon:Show()
+            item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
+            item.title:SetPoint("RIGHT", item, "RIGHT", -16, 0)
             item.title:SetText(page.title or page.id)
-            if entry.kids > 0 then
-                D.setIcon(item.chevron, isExpanded(W, page) and "down" or "right")
-                item.chevron:Show()
-            else
-                item.chevron:Hide()
-            end
             paintItem(item)
             item:Show()
             y = y + ITEM_H
@@ -232,14 +182,11 @@ function Config.NavClick(pageId)
     if not page then
         return
     end
-    if #visibleChildren(page) > 0 then
-        if Config.GetPage() == pageId and not W.searching then
-            W.expanded[pageId] = not isExpanded(W, page)
-        else
-            W.expanded[pageId] = true
-        end
+    local last = W.lastTab[pageId]
+    if last and not (Schema.Root(last) == pageId and Schema.IsVisible(last)) then
+        last = nil
     end
-    Config.Select(pageId)
+    Config.Select(last or pageId)
     Config.RefreshNav()
 end
 
