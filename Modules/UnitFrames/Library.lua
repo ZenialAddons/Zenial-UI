@@ -282,6 +282,21 @@ end
 
 -- Tooltip and hover ---------------------------------------------------------------------------------------------
 
+-- Like C.guard without the session breaker: one odd item or unit must not switch the function off for everybody. The first
+-- failures per key are logged, the count stays for the diagnosis page.
+local function soft(key, fn, ...)
+    local ok, a, b = pcall(fn, ...)
+    if ok then
+        return a, b
+    end
+    local count = (C.counts[key] or 0) + 1
+    C.counts[key] = count
+    if count <= 3 then
+        C.LogFailure(key, a)
+    end
+    return nil
+end
+
 local function tooltipUnit(frame)
     GameTooltip_SetDefaultAnchor(GameTooltip, frame)
     GameTooltip:SetUnit(frame.unit)
@@ -293,7 +308,7 @@ local function onEnter(frame)
         hover[i](frame, true)
     end
     if not frame.zuiPreview and GameTooltip and GameTooltip_SetDefaultAnchor then
-        C.guard("uf.tooltip", tooltipUnit, frame)
+        soft("uf.tooltip", tooltipUnit, frame)
     end
 end
 
@@ -555,6 +570,11 @@ function UF.Resume(frame)
         RegisterUnitWatch(frame)
         frame.zuiWatch = true
     end
+end
+
+-- For the elements: guarded call without the session breaker (see soft).
+function UF.Soft(key, fn, ...)
+    return soft(key, fn, ...)
 end
 
 -- Only the real frames made by UF.Spawn: adopted frames (settings page previews, group buttons) share keys with them.

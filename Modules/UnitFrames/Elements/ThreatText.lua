@@ -59,7 +59,7 @@ local function update(frame)
         clear(frame)
         return
     end
-    local scaled, status = C.guard(KEY, read, unit)
+    local scaled, status = UF.Soft(KEY, read, unit)
     if not secret(scaled) and type(scaled) ~= "number" then
         clear(frame)
         return

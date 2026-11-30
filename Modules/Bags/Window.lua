@@ -24,6 +24,21 @@ local Bags = ns.Bags
 local Data, Buttons = Bags.Data, Bags.Buttons
 local DB, Config = ns.DB, ns.Config
 
+-- Like C.guard without the session breaker: one odd item or unit must not switch the function off for everybody. The first
+-- failures per key are logged, the count stays for the diagnosis page.
+local function soft(key, fn, ...)
+    local ok, a, b = pcall(fn, ...)
+    if ok then
+        return a, b
+    end
+    local count = (C.counts[key] or 0) + 1
+    C.counts[key] = count
+    if count <= 3 then
+        C.LogFailure(key, a)
+    end
+    return nil
+end
+
 local Window = {}
 Bags.Window = Window
 
@@ -391,7 +406,7 @@ function Proto:UpdateItems()
     for i = 1, #buttons do
         local button = buttons[i]
         if button:IsShown() then
-            C.guard("bags.button", Buttons.Update, button)
+            soft("bags.button", Buttons.Update, button)
         end
     end
     self:ApplySearch()
@@ -403,7 +418,7 @@ function Proto:UpdateCooldowns()
     for i = 1, #buttons do
         local button = buttons[i]
         if button:IsShown() then
-            C.guard("bags.cooldown", Buttons.Cooldown, button)
+            soft("bags.cooldown", Buttons.Cooldown, button)
         end
     end
 end
@@ -572,7 +587,7 @@ function Proto:Pass()
             for slot = 1, byBag and sizes[bag] or 0 do
                 local button = byBag[slot]
                 if button and button:IsShown() then
-                    C.guard("bags.button", Buttons.Update, button)
+                    soft("bags.button", Buttons.Update, button)
                     Buttons.Dim(button, needle ~= nil and not Buttons.Matches(button, needle))
                 end
                 -- a slot whose item changed: its record again (same table), and whether its group changed
@@ -616,7 +631,7 @@ function Proto:UpdateSlot(bag, slot)
     local byBag = self.pool[bag]
     local button = byBag and byBag[slot]
     if button and button:IsShown() then
-        C.guard("bags.button", Buttons.Update, button)
+        soft("bags.button", Buttons.Update, button)
     end
 end
 
