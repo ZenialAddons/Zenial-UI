@@ -191,8 +191,14 @@ local FIELDS = { "tick", "cp", "level", "baseLevel", "maxLevel", "period", "dura
     "dBase", "dLevel", "dCoef" }
 
 -- The line of one spell, decoded when the id is asked for first. Returns a table of numbers and flags, or nil.
+-- The long string of the data starts without a line break, so the records are searched in a copy with one in front.
+local searchRaw, searchText
 local function record(id)
     local rec = Dots.Data.rec
+    if searchRaw ~= rec then
+        searchRaw, searchText = rec, "\n" .. rec
+    end
+    rec = searchText
     local _, e = find(rec, "\n" .. id .. ":", 1, true)
     if not e then
         return nil
@@ -377,7 +383,9 @@ end
 -- The text of a spell arrived late (SPELL_TEXT_UPDATE): its empty answers and a negative entry are forgotten.
 function Spells.Forget(id)
     empty[id], emptyAt[id] = nil, nil
-    if cache[id] == false then
+    local info = cache[id]
+    -- a record kept as it was because its description never came (calibrate): it is made again now
+    if info == false or (type(info) == "table" and info.source == "data" and info.calibrated == false) then
         cache[id] = nil
     end
 end
