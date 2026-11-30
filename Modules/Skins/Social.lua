@@ -24,14 +24,9 @@ local QUEST_BUTTONS = { "QuestFrameAcceptButton", "QuestFrameDeclineButton", "Qu
 local QUEST_PANELS = { "QuestFrameDetailPanel", "QuestFrameProgressPanel", "QuestFrameRewardPanel", "QuestFrameGreetingPanel" }
 local QUEST_SCROLLS = { "QuestDetailScrollFrame", "QuestProgressScrollFrame", "QuestRewardScrollFrame", "QuestGreetingScrollFrame",
     "QuestDetailScrollChildFrame", "QuestRewardScrollChildFrame" }
--- the texts of the quest window the client colours for the parchment (the quest info frames are shared with the map: lifted only
--- where they sit inside the quest window)
-local QUEST_TEXTS = { "QuestInfoTitleHeader", "QuestInfoDescriptionHeader", "QuestInfoObjectivesHeader", "QuestInfoDescriptionText",
-    "QuestInfoObjectivesText", "QuestInfoGroupSize", "QuestInfoRewardText", "QuestInfoQuestType", "GreetingText",
-    "CurrentQuestsText", "AvailableQuestsText", "QuestProgressTitleText", "QuestProgressText", "QuestProgressRequiredItemsText",
-    "QuestProgressRequiredMoneyText", "QuestFrameNpcNameText" }
-local QUEST_FRAMES = { "QuestInfoRewardsFrame", "QuestInfoObjectivesFrame", "QuestInfoSpellObjectiveFrame",
-    "QuestInfoRequiredMoneyFrame" }
+-- the texts and frames of the quest info the client colours for the parchment: SK.QUEST_TEXTS / SK.QUEST_FRAMES (Defaults.lua; the
+-- quest info frames are shared with the map: lifted only where they sit inside the quest window)
+local QUEST_TEXTS, QUEST_FRAMES = SK.QUEST_TEXTS, SK.QUEST_FRAMES
 local BLACK = "|[cC][fF][fF]000000"                              -- the colour code the client writes into quest titles (any case)
 
 local S
@@ -158,6 +153,15 @@ end
 
 -- Gossip (the greeting and the options keep the client's font: the rows are measured by it) ------------------------------------
 
+-- the colour code of the design text colour (|cffRRGGBB, from the token)
+local function lightColorCode()
+    local r, g, b = ns.D.color("text")
+    local function hex(v)
+        return math.floor(math.min(math.max(C.plain(v) or 1, 0), 1) * 255 + 0.5)
+    end
+    return ("|cff%02x%02x%02x"):format(hex(r), hex(g), hex(b))
+end
+
 -- A quest title carries a black colour code that no text colour overrides: written out light, the original given back when the area
 -- is switched off (only while the text still is the rewritten one). A secret text is left alone.
 local function lightCode(text)
@@ -166,7 +170,7 @@ local function lightCode(text)
     end
     local value = C.plain(text:GetText())
     if type(value) == "string" and value:find(BLACK) then
-        local now = value:gsub(BLACK, "|cffffffff")
+        local now = value:gsub(BLACK, lightColorCode())
         replaced[text] = { was = value, now = now }
         text:SetText(now)
     end

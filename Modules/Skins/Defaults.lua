@@ -19,6 +19,15 @@ local SK = {
 }
 ns.Skins = SK
 
+-- The texts and frames of the quest info the client colours for the parchment (shared by the quest window in Social.lua and the
+-- quest details of the world map in Map.lua; lifted only where they sit inside the window of the area).
+SK.QUEST_TEXTS = { "QuestInfoTitleHeader", "QuestInfoDescriptionHeader", "QuestInfoObjectivesHeader", "QuestInfoDescriptionText",
+    "QuestInfoObjectivesText", "QuestInfoGroupSize", "QuestInfoRewardText", "QuestInfoQuestType", "GreetingText",
+    "CurrentQuestsText", "AvailableQuestsText", "QuestProgressTitleText", "QuestProgressText", "QuestProgressRequiredItemsText",
+    "QuestProgressRequiredMoneyText", "QuestFrameNpcNameText" }
+SK.QUEST_FRAMES = { "QuestInfoRewardsFrame", "QuestInfoObjectivesFrame", "QuestInfoSpellObjectiveFrame",
+    "QuestInfoRequiredMoneyFrame" }
+
 SK.defaults = {
     tracker = true,
     trackerBackground = false,
@@ -724,12 +733,25 @@ do
         return C.guard("skins.window." .. key, fn, ...)
     end
 
+    -- A running hook is guarded per object (and per method): a failing window switches off its own hook, not the hooks of all others.
+    local ids = setmetatable({}, weak)
+    local function idOf(object)
+        local id = ids[object]
+        if not id then
+            serial = serial + 1
+            id = serial
+            ids[object] = id
+        end
+        return id
+    end
+
     -- The hooks run under the engine's breaker; the callbacks decide whether they still have work (the record's `on`).
     local function hookMethod(object, name, fn)
         if type(object) == "table" and type(object[name]) == "function" and once(object, "method." .. name) then
             guarded("hook." .. name, function()
+                local runKey = "run." .. name .. "." .. idOf(object)
                 _G.hooksecurefunc(object, name, function(...)
-                    guarded("run." .. name, fn, ...)
+                    guarded(runKey, fn, ...)
                 end)
                 return true
             end)
@@ -751,8 +773,9 @@ do
     local function hookScript(frame, name, fn)
         if isFrame(frame) and type(frame.HookScript) == "function" and once(frame, "script." .. name) then
             guarded("hook." .. name, function()
+                local runKey = "run." .. name .. "." .. idOf(frame)
                 frame:HookScript(name, function(...)
-                    guarded("run." .. name, fn, ...)
+                    guarded(runKey, fn, ...)
                 end)
                 return true
             end)
@@ -934,7 +957,7 @@ do
     local function later(r, what, fn)
         E.AfterCombat("zui_window_" .. r.id .. ":" .. what, function()
             if r.on then
-                guarded("later", fn)
+                guarded("later." .. r.id .. "." .. what, fn)
             end
         end)
     end
@@ -1114,7 +1137,7 @@ do
         for _, key in ipairs(opts.art or {}) do
             fade(r, host[key], true)
         end
-        local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level or 0 })
+        local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level })
         if not face then
             later(r, "pane", function()
                 Window.Pane(host, opts)
@@ -1165,6 +1188,8 @@ do
             end
         end
     end
+
+    local hover   -- defined with the flat controls below; the tabs use it too
 
     local function tabList(source)
         if isFrame(source) and type(source.GetChildren) == "function" then
@@ -1219,6 +1244,7 @@ do
                 end
                 if own then
                     own.host:Show()
+                    hover(r, tab, own)
                     hookMethod(tab, "SetTabSelected", repaintTabs)
                     paintTab(tab)
                 end
@@ -1264,7 +1290,7 @@ do
         return r, own
     end
 
-    local function hover(r, object, own)
+    hover = function(r, object, own)
         hookScript(object, "OnEnter", function()
             if r.on then
                 paintHover(own, true)
@@ -1444,7 +1470,7 @@ do
         local own = behind(r, "slot", slot, { surface = "bg", pad = Kit.Px(slot, 1) })
         if not own then
             later(r, "slot", function()
-                Window.Slot(slot, read)
+                Window.Slot(slot, read, opts)
             end)
             return false
         end

@@ -21,7 +21,7 @@ SK.Map = Map
 local NAV_ART = { "InsetBorderBottomLeft", "InsetBorderBottomRight", "InsetBorderBottom", "InsetBorderLeft", "InsetBorderRight",
     "InsetBorderTop", "InsetBorderTopLeft", "InsetBorderTopRight" }
 local CRUMB_KEEP = { "homeIcon", "HomeIcon", "Icon", "icon" }              -- a symbol on a crumb is content, not art
-local STATE_GETTERS = { "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }
+local STATE_GETTERS = { "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture" }   -- the highlight stays the client's (kept)
 local SIDE_TABS = { "QuestsTab", "EventsTab", "MapLegendTab" }
 local DETAIL_BUTTONS = { "AbandonButton", "ShareButton", "TrackButton" }
 local TAB_PAD = 4                                                           -- the side tab square around its symbol
@@ -82,6 +82,12 @@ local function styleCrumb(button, frame)
     for _, key in ipairs(CRUMB_KEEP) do
         if type(button[key]) == "table" then
             keep[button[key]] = true
+        end
+    end
+    if type(button.GetHighlightTexture) == "function" then
+        local highlight = button:GetHighlightTexture()
+        if highlight then
+            keep[highlight] = true
         end
     end
     if type(button.GetRegions) == "function" then
@@ -188,6 +194,52 @@ local function scrollOf(owner)
     end
 end
 
+-- The quest info texts the client colours for the parchment sit on the dark pane of the details here: lifted only while they are
+-- inside the quest map frame; the client fills them late, so a second pass runs next frame.
+local function within(node, frame)
+    for _ = 1, 40 do
+        if node == frame then
+            return true
+        end
+        node = type(node) == "table" and type(node.GetParent) == "function" and node:GetParent() or nil
+        if not node then
+            return false
+        end
+    end
+    return false
+end
+
+local function liftDetails()
+    local qm = _G.QuestMapFrame
+    if not isFrame(qm) then
+        return
+    end
+    for _, name in ipairs(SK.QUEST_TEXTS) do
+        local text = _G[name]
+        if type(text) == "table" and type(text.GetParent) == "function" and within(text:GetParent(), qm) then
+            Window.Lift(text, AREA)
+        end
+    end
+    for _, name in ipairs(SK.QUEST_FRAMES) do
+        local box = _G[name]
+        if isFrame(box) and within(box, qm) then
+            Window.LiftIn(box, AREA, 4)
+        end
+    end
+end
+
+local function onQuestInfo()
+    if not SK.Active(AREA) then
+        return
+    end
+    liftDetails()
+    E.NextFrame("zui_skins_map_quest", function()
+        if SK.Active(AREA) then
+            SK.Run(AREA, liftDetails)
+        end
+    end)
+end
+
 local function styleDetails(details, frame)
     if not isFrame(details) then
         return
@@ -225,6 +277,8 @@ local function styleQuests(S, frame)
     end
     local details = qm.DetailsFrame or (type(qm.QuestsFrame) == "table" and qm.QuestsFrame.DetailsFrame) or nil
     C.guard(key .. "details", styleDetails, details, frame)
+    S.hookGlobal("QuestInfo_Display", onQuestInfo)
+    liftDetails()
     local scroll = _G.QuestMapDetailsScrollFrame
     if isFrame(scroll) then
         Window.Fade(scroll, false, frame)
@@ -315,4 +369,5 @@ function Map.Restore()
         Kit.RestoreFont(text)
     end
     state.texts = setmetatable({}, { __mode = "k" })
+    Window.Unlift(AREA)
 end
