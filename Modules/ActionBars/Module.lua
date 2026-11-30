@@ -38,6 +38,12 @@ local function onFull()
     E.NextFrame("zui_ab_full", AB.RefreshAll)
 end
 
+-- entering the world: the bindings may have changed meanwhile, so the cached key texts are read again
+local function onWorld()
+    AB.UpdateHotkeys()
+    onFull()
+end
+
 local function onSlot(_, slot)
     AB.SlotChanged(slot)
 end
@@ -208,7 +214,7 @@ local function register(self)
     self:On("ACTIONBAR_SHOWGRID", onGridShow)
     self:On("ACTIONBAR_HIDEGRID", onGridHide)
     self:On("UPDATE_BINDINGS", onBindings)
-    self:On("PLAYER_ENTERING_WORLD", onFull)
+    self:On("PLAYER_ENTERING_WORLD", onWorld)
     self:On("UPDATE_SHAPESHIFT_FORM", onFull)
     self:On("UPDATE_BONUS_ACTIONBAR", onBonus)
     self:On("UNIT_EXITED_VEHICLE", onVehicle)

@@ -312,7 +312,10 @@ function AB.RefreshButton(b)
         b.zuiTex:Hide()
     end
     keySpell(b)
-    b.zuiKeyText = AB.KeyText(b)
+    if b.zuiKeyText == nil then
+        -- the key text only changes with the bindings (AB.UpdateHotkeys), not with every refresh
+        b.zuiKeyText = AB.KeyText(b)
+    end
     if has then
         AB.UpdateUsable(b)
         AB.UpdateState(b)
