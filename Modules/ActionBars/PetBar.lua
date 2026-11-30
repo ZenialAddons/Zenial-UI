@@ -41,8 +41,9 @@ function spec.secure(button, index)
     button:SetAttribute("*type1", "pet")
     button:SetAttribute("action", index)
     -- key presses reach the button through its override bindings; useOnKeyDown stays unset and follows the
-    -- ActionButtonUseKeyDown setting (SecureActionButton_ShouldUseOnKeyDown)
-    button:RegisterForClicks("AnyUp", "LeftButtonDown")
+    -- ActionButtonUseKeyDown setting (SecureActionButton_ShouldUseOnKeyDown). The right press is registered as well:
+    -- with that setting on, the autocast macro of the right click only acts on the press.
+    button:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown")
 end
 
 function spec.secureOk(button, index)
