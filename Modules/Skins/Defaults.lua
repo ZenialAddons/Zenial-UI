@@ -546,7 +546,8 @@ function SK.Windows(area, windows, opts)
         for _, def in ipairs(windows) do
             local frame = S.frame(def.name)
             if frame then
-                def.style(S, frame)
+                -- one window's error does not stop the others (its own breaker key)
+                C.guard(SK.Key(area) .. "." .. def.name, def.style, S, frame)
             end
         end
         S.repaint()

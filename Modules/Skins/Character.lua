@@ -380,15 +380,17 @@ function SK.CharacterApply()
     if not frame then
         return
     end
-    stylePanel(frame)
+    -- every part under its own breaker key: an error in one part leaves the others styled
+    local key = SK.Key(AREA)
+    C.guard(key .. ".panel", stylePanel, frame)
     for _, name in ipairs(SLOTS) do
-        styleSlot(_G[name])
+        C.guard(key .. "." .. name, styleSlot, _G[name])
     end
     for _, tab in ipairs(tabList()) do
-        styleTab(tab)
+        C.guard(key .. ".tabs", styleTab, tab)
     end
     for _, name in ipairs(STAT_BOXES) do
-        styleBox(_G[name])
+        C.guard(key .. "." .. name, styleBox, _G[name])
     end
     listen(true)
 end

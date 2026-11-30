@@ -421,7 +421,7 @@ function SK.ProfessionsApply()
     for _, def in ipairs(WINDOWS) do
         local frame = window(def.name)
         if frame then
-            def.style(frame)
+            C.guard(SK.Key(AREA) .. "." .. def.name, def.style, frame)
         end
     end
 end
