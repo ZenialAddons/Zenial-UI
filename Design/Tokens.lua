@@ -247,6 +247,14 @@ D.tex = {
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 
+-- Proc effect arcs (_dev/tools/zui_proc_art.py), drawn with blend mode ADD, colour fixed in the texture.
+-- side 128 x 256: arc for the left place, mirrored for the right; top 256 x 128: arc for the top place, mirrored for the bottom.
+local PROCS = "Interface\\AddOns\\ZenialUI\\Media\\Procs\\"
+D.tex.Proc = {}
+for _, theme in ipairs({ "thunder", "earth", "water", "arcane", "fire", "frost", "neutral" }) do
+    D.tex.Proc[theme] = { side = PROCS .. theme .. "\\side.tga", top = PROCS .. theme .. "\\top.tga" }
+end
+
 -- Cell order of Icons.tga (ARCHITECTURE section 10): index = position - 1, row = index / 8, row 0 on top.
 local ICON_NAMES = {
     "tank", "healer", "damage", "leader", "assist", "dead", "offline", "resurrect",
