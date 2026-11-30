@@ -139,6 +139,8 @@ Modules\Radial\Actions.lua
 Modules\Radial\Secure.lua
 Modules\Radial\View.lua
 Modules\Radial\KeyField.lua
+Modules\Radial\Page.lua
+Modules\Radial\Module.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
 Modules\Castbars\Art.lua
