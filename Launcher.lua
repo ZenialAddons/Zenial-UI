@@ -92,8 +92,9 @@ launcher.OpenSettings, launcher.OpenWizard = openSettings, openWizard
 --   minimapPrimary = true,         -- left click opens this addon, right click the menu
 --   minimapStatus = function() end,-- extra tooltip line, or nil
 --   minimapIcon = "path",          -- when Media\Icon.tga is not the ZENIAL mark
+--   minimapBadge = function() return count, toneKey end -- number on the icon ("danger", "warning" or anything else for gold)
 ----------------------------------------------------------------------
-local HUB_VERSION = 2 -- 2: icons on the edge of a square minimap
+local HUB_VERSION = 3 -- 2: icons on the edge of a square minimap; 3: error count badge (minimapBadge)
 local hub = _G.ZenialMinimapHub
 if type(hub) ~= "table" then
     hub = {entries = {}}
@@ -134,13 +135,66 @@ if (tonumber(hub.version) or 0) < HUB_VERSION then
         return list
     end
 
+    -- Badge: the sum of every entry's count above 0 (100 and more reads "99+"), in the tone of the worst entry.
+    local TONE_RANK = {danger = 3, warning = 2}
+    local TONE_COLOR = {danger = {.95, .25, .25}, warning = {.96, .65, .14}}
+    local function readBadge(spec)
+        if type(spec.minimapBadge) ~= "function" then return 0, nil end
+        local ok, count, tone = pcall(spec.minimapBadge)
+        if not ok or type(count) ~= "number" or count ~= count or count <= 0 then return 0, nil end
+        return math.floor(count), tone
+    end
+    local function badgeText(count) return count >= 100 and "99+" or tostring(count) end
+
+    function hub.BadgeState(list)
+        local total, tone, rank = 0, nil, 0
+        for _, item in ipairs(list or hub.List()) do
+            local count, itemTone = readBadge(item.spec)
+            if count > 0 then
+                total = total + count
+                local itemRank = TONE_RANK[itemTone] or 1
+                if itemRank > rank then rank, tone = itemRank, itemTone end
+            end
+        end
+        return total, tone
+    end
+
+    -- Reads every entry again and updates the number on the icon; safe to call at any time.
+    function hub.RefreshBadge()
+        local button = hub.button
+        if not button then return end
+        local badge = button.zenialBadge
+        if not badge then
+            badge = _G.CreateFrame("Frame", nil, button)
+            badge:SetSize(16, 14)
+            badge:SetPoint("TOPRIGHT", button, "TOPRIGHT", 4, 4)
+            badge:SetFrameLevel(button:GetFrameLevel() + 3)
+            badge.back = badge:CreateTexture(nil, "BACKGROUND")
+            badge.back:SetAllPoints()
+            badge.text = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            badge.text:SetPoint("CENTER", 0, 0)
+            badge:Hide()
+            button.zenialBadge = badge
+        end
+        local total, tone = hub.BadgeState()
+        if total <= 0 then badge:Hide(); return end
+        local color = TONE_COLOR[tone] or {1, .82, 0}
+        badge.back:SetColorTexture(color[1] * .55, color[2] * .55, color[3] * .55, .95)
+        badge.text:SetText(badgeText(total))
+        badge:SetWidth(total >= 100 and 24 or total >= 10 and 20 or 16)
+        badge:Show()
+    end
+    hub.Refresh = hub.RefreshBadge
+
     function hub.OpenMenu(owner, list)
         local api = _G.MenuUtil
         if type(api) ~= "table" or type(api.CreateContextMenu) ~= "function" then return false end
         return (pcall(api.CreateContextMenu, owner, function(_, root)
             root:CreateTitle("ZENIAL")
             for _, item in ipairs(list) do
-                root:CreateButton(item.entry.label, function() item.entry.open() end)
+                local count = readBadge(item.spec)
+                local label = count > 0 and (item.entry.label .. " (" .. badgeText(count) .. ")") or item.entry.label
+                root:CreateButton(label, function() item.entry.open() end)
             end
         end))
     end
@@ -160,6 +214,7 @@ if (tonumber(hub.version) or 0) < HUB_VERSION then
 
     function hub.Tooltip(tip)
         local list = hub.List()
+        hub.RefreshBadge()
         local first = list[1]
         tip:AddLine("ZENIAL")
         for _, item in ipairs(list) do
@@ -315,7 +370,7 @@ if (tonumber(hub.version) or 0) < HUB_VERSION then
 
     -- Creates the ZENIAL icon once and returns it; nil while there is no minimap or no addon.
     function hub.Ensure()
-        if hub.button then return hub.button end
+        if hub.button then hub.RefreshBadge(); return hub.button end
         local first = hub.List()[1]
         if not _G.Minimap or not first then return nil end
         hub.button = hub.CreateButton({
@@ -328,6 +383,7 @@ if (tonumber(hub.version) or 0) < HUB_VERSION then
             tooltip = function(tip) hub.Tooltip(tip) end,
         })
         hub.button:SetShown(hub.DB().hidden ~= true)
+        hub.RefreshBadge()
         return hub.button
     end
 
