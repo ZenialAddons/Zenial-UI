@@ -443,6 +443,7 @@ function M:OnDisable()
     local pet = CBar.byId.happiness
     if pet.frame then
         pet.frame:Hide()
+        pet.shownNow = nil -- the cached visibility is stale now; the next setState shows the marker again
     end
 end
 
