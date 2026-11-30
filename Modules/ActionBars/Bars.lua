@@ -263,6 +263,7 @@ function AB.ApplyBar(n, what)
             activate(bar, false)
             AB.SetVisibility(bar.header, "hide")
             AB.ClearBindings(bar)
+            E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard) -- Blizzard's bar gets the keys and the place back
         end
         return
     end
@@ -284,6 +285,9 @@ function AB.ApplyBar(n, what)
     if fresh or what == nil or not wasActive then
         AB.MirrorBar(bar)
     end
+    if not wasActive then
+        E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard) -- switched on later: Blizzard's bar goes
+    end
     if fresh then
         AB.ApplyLock() -- a bar created later needs the bar lock in its header, too (zuilocked)
     end
@@ -300,6 +304,7 @@ function AB.Teardown()
             AB.ClearBindings(bar)
         end
     end
+    AB.barsChecked = false
     AB.TeardownSpecial()
     AB.TeardownExtras()
 end

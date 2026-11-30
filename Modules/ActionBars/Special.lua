@@ -322,6 +322,7 @@ function AB.ApplySpecialBar(key, what)
             activate(bar, false)
             AB.SetVisibility(bar.header, "hide")
             AB.ClearBindings(bar)
+            E.AfterCombat("zui_ab_blizzard_special", AB.HideBlizzardSpecial) -- Blizzard's bar comes back
         end
         return
     end
@@ -341,6 +342,9 @@ function AB.ApplySpecialBar(key, what)
     AB.ApplyAlpha(bar)
     if fresh or what == nil or not wasActive or relayout then
         AB.MirrorBar(bar)
+    end
+    if not wasActive and bar.checked then
+        E.AfterCombat("zui_ab_blizzard_special", AB.HideBlizzardSpecial) -- switched on again: Blizzard's bar goes again
     end
     if spec.activated then
         spec.activated(bar)
@@ -463,7 +467,8 @@ function AB.SpecialSelfCheck(only)
 end
 
 -- Silences Blizzard's PetActionBar and StanceBar, each only when its own bar exists, is enabled and passed the
--- self-check. ns.Blizz.Silence is the only way (HideBase, never Hide). Returns the number silenced now.
+-- self-check; gives it back (ns.Blizz.Unsilence) once its own bar is off. ns.Blizz.Silence is the only way to silence
+-- (HideBase, never Hide). Returns the number silenced now.
 function AB.HideBlizzardSpecial()
     if C.inCombat() or not AB.specialsChecked then
         return 0
@@ -479,6 +484,12 @@ function AB.HideBlizzardSpecial()
                 AB.blizzardSpecial[key] = true
                 count = count + 1
             end
+        elseif AB.blizzardSpecial[key] and not (bar and bar.active) then
+            local frame = _G[spec.blizzard]
+            if type(frame) == "table" then
+                ns.Blizz.Unsilence(frame)
+            end
+            AB.blizzardSpecial[key] = nil
         end
     end
     return count

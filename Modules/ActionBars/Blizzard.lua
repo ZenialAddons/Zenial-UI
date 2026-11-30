@@ -99,18 +99,36 @@ local function silence(name)
     return ns.Blizz.Silence(frame, "actionbars.blizzard", { name = name })
 end
 
--- Returns the number of bars that were silenced. Never in combat: callers use AB.Defer.
+AB.blizzardBars = {} -- n -> true while Blizzard's bar n is silenced
+
+-- Matches Blizzard's bars to the replacements: a bar is silenced while its own bar stands (enabled, built, passed the
+-- self-check, not passive) and is given back when that stops (bar off, gamepad interface). Returns the number of bars
+-- silenced now. Never in combat: callers use E.AfterCombat.
 function AB.HideBlizzard()
-    if C.inCombat() or AB.blizzardHidden then
+    if C.inCombat() or not AB.barsChecked then
         return 0
     end
-    AB.FreeVehicleButton() -- first: while the main bar is still its visible parent
     local count = 0
     for n = 1, AB.NUM_BARS do
-        if silence(AB.BARS[n].blizzard) then
-            count = count + 1
+        local bar = AB.bars[n]
+        local frame = _G[AB.BARS[n].blizzard]
+        if bar and bar.active and not AB.passive then
+            if not AB.blizzardBars[n] then
+                if not AB.blizzardHidden then
+                    AB.FreeVehicleButton() -- first: while the main bar is still its visible parent
+                end
+                if silence(AB.BARS[n].blizzard) then
+                    AB.blizzardBars[n] = true
+                    AB.blizzardHidden = true
+                    count = count + 1
+                end
+            end
+        elseif AB.blizzardBars[n] then
+            if type(frame) == "table" then
+                ns.Blizz.Unsilence(frame)
+            end
+            AB.blizzardBars[n] = nil
         end
     end
-    AB.blizzardHidden = true
     return count
 end

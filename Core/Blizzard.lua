@@ -111,6 +111,14 @@ function Blizz.Silence(frame, key, opts)
         silenced[frame] = { key = key, tail = tail }
         return true
     end
+    -- what Blizz.Unsilence gives back: the parent and whether the frame was shown before (kept from the first call)
+    local before = silenced[frame]
+    local oldParent = before and before.parent
+    local wasShown = before and before.wasShown
+    if not before then
+        oldParent = type(frame.GetParent) == "function" and frame:GetParent() or nil
+        wasShown = shown(frame)
+    end
     if not opts.keepEvents and type(frame.UnregisterAllEvents) == "function" then
         C.guard(key .. ".events" .. tail, frame.UnregisterAllEvents, frame)
     end
@@ -128,7 +136,34 @@ function Blizz.Silence(frame, key, opts)
         -- no Edit Mode override and still visible through its parent: the plain widget method
         C.guard(key .. ".hide" .. tail, frame.Hide, frame)
     end
-    silenced[frame] = { key = key, tail = tail }
+    silenced[frame] = { key = key, tail = tail, parent = oldParent, wasShown = wasShown, hard = reparented or nil }
+    return true
+end
+
+-- Gives a completely silenced frame back (the replacement was switched off): the old parent again, shown again when it
+-- was shown before. Its events stay off (only Blizzard's own code can register them again). A softly silenced frame
+-- and one that was never silenced are left alone. Out of combat only. Returns true when the frame was given back.
+function Blizz.Unsilence(frame)
+    local rec = type(frame) == "table" and silenced[frame]
+    if not rec or not rec.hard or soft[frame] or C.inCombat() then
+        return false
+    end
+    silenced[frame] = nil
+    if moved[frame] then
+        moved[frame] = nil
+        for i = #moved, 1, -1 do
+            if moved[i] == frame then
+                table.remove(moved, i)
+                break
+            end
+        end
+    end
+    if type(rec.parent) == "table" and type(frame.SetParent) == "function" then
+        C.guard(rec.key .. ".unparent" .. rec.tail, frame.SetParent, frame, rec.parent)
+    end
+    if rec.wasShown and type(frame.Show) == "function" then
+        C.guard(rec.key .. ".unhide" .. rec.tail, frame.Show, frame)
+    end
     return true
 end
 

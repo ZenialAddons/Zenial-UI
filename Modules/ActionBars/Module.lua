@@ -237,9 +237,8 @@ local function build()
         AB.Teardown()
         return false, why
     end
-    if enabled > 0 then
-        E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard)
-    end
+    AB.barsChecked = true
+    E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard)
     -- the pet and stance bars passed the same check (AB.SelfCheck): Blizzard's own go, each when its replacement exists
     AB.specialsChecked = true
     E.AfterCombat("zui_ab_blizzard_special", AB.HideBlizzardSpecial)
