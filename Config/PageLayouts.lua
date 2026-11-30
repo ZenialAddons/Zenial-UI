@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local DB, L, Config, Schema = ns.DB, ns.L, ns.Config, ns.Schema
+local DB, L, Config, Schema, Controls = ns.DB, ns.L, ns.Config, ns.Schema, ns.Controls
 local Kit = Config.Kit
 
 -- Layouts of the active profile: list, activate, duplicate, rename, delete, create from a preset and the
@@ -100,6 +100,13 @@ local function build(content)
     local copyLayoutRow = Kit.Setting(child)
     local copyBar = Kit.Bar(child)
     local autoRows = Kit.Pool(function() return Kit.Setting(child) end)
+    local links = Kit.Pool(function()
+        return Controls.Link(child, function(link)
+            if link.run then
+                link.run()
+            end
+        end)
+    end)
     local bar = Kit.Bar(child)
     local form = Kit.Form(child)
 
@@ -187,6 +194,7 @@ local function build(content)
         notes:Reset()
         rows:Reset()
         autoRows:Reset()
+        links:Reset()
         local Layout = ns.Layout
         local manual = DB.Get("activeLayout")
         local active = Layout.active or manual
@@ -336,16 +344,18 @@ local function build(content)
         note(L("Das Layout wechselt erst nach dem Kampf.",
             "The layout changes only after combat."),
             "muted")
-        local row = autoRows:Next()
-        row:Set({ title = L("Automatisch wechseln", "Switch automatically"),
-            sub = L("Wählt je nach Situation das Layout aus der Liste unten.",
-                "Picks the layout from the list below according to the situation."),
-            switch = { on = auto, onChange = function(value)
-                DB.Set("auto.enabled", value)
-            end } })
-        flow:Row(row.frame, Kit.ROW_H)
+        -- "Switch automatically" is set on the page "Roles and situations"
+        local toggle = links:Next()
+        toggle:Set(L("Automatisch umstellen unter „Rollen und Situationen“ schalten",
+            "Switch automatically: set under Roles and situations"))
+        toggle.run = function()
+            Config.Select("roles")
+        end
+        flow:Row(toggle.frame, 26)
+        toggle.frame:ClearAllPoints()
+        toggle.frame:SetPoint("TOPLEFT", child, "TOPLEFT", flow.edge, -toggle.frame.zuiY)
         local scope = S.scope or "all"
-        row = autoRows:Next()
+        local row = autoRows:Next()
         row:Set({ title = L("Zuordnung für", "Mapping for"),
             sub = string.format(L("Aktuelle Rolle: %s", "Current role: %s"), Kit.RoleName(ns.Situation.role)),
             select = { values = scopeValues(), current = scope, onPick = function(value)
@@ -385,7 +395,7 @@ local function build(content)
     page.onHide = function()
         S.message, S.scope, S.copyMessage = nil, "all", nil
     end
-    page.ui = { rows = rows, autoRows = autoRows, copyRow = copyRow, copyLayoutRow = copyLayoutRow, copyBar = copyBar, notes = notes, bar = bar, form = form, state = S }
+    page.ui = { rows = rows, autoRows = autoRows, copyRow = copyRow, copyLayoutRow = copyLayoutRow, copyBar = copyBar, notes = notes, links = links, bar = bar, form = form, state = S }
     return page
 end
 

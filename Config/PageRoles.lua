@@ -80,6 +80,7 @@ local function build(content)
         end)
     end)
     local roleRow = Kit.Setting(child)
+    local autoRow = Kit.Setting(child)
 
     local function header(text)
         local h = headers:Next()
@@ -177,6 +178,11 @@ local function build(content)
                 p:Refresh()
             end } })
         flow:Row(roleRow.frame, Kit.ROW_H)
+        autoRow:Set({ title = L("Automatisch umstellen", "Switch automatically"),
+            switch = { on = DB.Base("auto.enabled") == true, onChange = function(value)
+                DB.Set("auto.enabled", value)
+            end } })
+        flow:Row(autoRow.frame, Kit.ROW_H)
         note(L("Umgestellt wird nach dem Kampf. Du bekommst eine kurze Meldung.",
             "Changes apply after combat. You get a short message."), "muted")
         flow:Gap(10)
@@ -206,9 +212,14 @@ local function build(content)
             p:Refresh()
         end
         p:Listen({ "ZUI_ADJUST_CHANGED", "ZUI_ROLE_CHANGED", "ZUI_SITUATION_CHANGED", "ZUI_PROFILE_CHANGED" }, refresh)
+        p:Listen({ "ZUI_SETTING_CHANGED" }, function(path)
+            if type(path) ~= "string" or string.sub(path, 1, 5) == "auto." then
+                p:Refresh()
+            end
+        end)
     end
     page.ui = { headers = headers, notes = notes, cards = cards, titles = titles, lines = lines, links = links,
-        roleRow = roleRow }
+        roleRow = roleRow, autoRow = autoRow }
     return page
 end
 
