@@ -65,7 +65,7 @@ local function newBanner(parent)
     b.frame = f
     b.button = Kit.Button(f)
     b.button.frame:SetPoint("RIGHT", f, "RIGHT", 0, 0)
-    b.button:Configure({ label = L("Modul einschalten", "Switch the module on"), run = function()
+    b.button:Configure({ label = L("Zum Modul", "Go to the module"), run = function()
         -- the switch stands in the header of the module's page
         local page = b.id and Kit.ModulePage(b.id)
         if page then

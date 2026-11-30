@@ -561,7 +561,7 @@ function Schema.Modified()
                 local ctl = ns.Config.ModuleDef(mod)
                 if ns.Controls.IsModified(ctl) then
                     seenModule[page.module] = true
-                    out[#out + 1] = { pageId = Schema.Root(page.id) or page.id, control = ctl }
+                    out[#out + 1] = { pageId = Schema.Root(page.id) or page.id, control = ctl, section = L("Modulschalter", "Module switch") }
                 end
             end
             local list = Schema.Controls(page.id)
