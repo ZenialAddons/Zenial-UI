@@ -5,7 +5,7 @@ local SK = ns.Skins
 
 -- Settings page of the skins module. Every default under modules.skins has exactly one control.
 Schema.Page({ id = "skins", order = 340, icon = "windows", module = "skins",
-    title = L("Oberflächen-Stile", "Interface skins"),
+    title = L("Fenster-Stile", "Window styles"),
     desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen, Charakterfenster, Zauberbuch, Talente, Berufe und Lehrer im ZENIAL-Stil.",
         "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags, character window, spellbook, talents, professions and trainers in the ZENIAL style.") })
 

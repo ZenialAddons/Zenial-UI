@@ -9,7 +9,7 @@ local Kit, SK = ns.Kit, ns.Skins
 -- switching the module off takes a reload; switching an area off takes back what can be taken back (art, fonts, own
 -- frames) and stops its hooks.
 local M = ns.Modules.New("skins", {
-    title = L("Oberflächen-Stile", "Interface skins"),
+    title = L("Fenster-Stile", "Window styles"),
     desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser, Taschen, Charakterfenster, Zauberbuch, Talente, Berufe und Lehrer im ZENIAL-Stil. "
         .. "Der Schadensmesser muss in den Spieloptionen eingeschaltet sein, die Taschen sind die von Blizzard.",
         "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags, character window, spellbook, talents, professions and trainers in the ZENIAL style. "
