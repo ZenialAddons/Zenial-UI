@@ -298,6 +298,7 @@ Modules\Skins\Mirror.lua
 Modules\Skins\DamageMeter.lua
 Modules\Skins\Bags.lua
 Modules\Skins\BagBar.lua
+Modules\Skins\Character.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
 Modules\DamageText\Defaults.lua
