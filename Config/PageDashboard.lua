@@ -3,10 +3,11 @@ local ADDON, ns = ...
 local C, D, DB, L, Config, Schema, Controls = ns.C, ns.D, ns.DB, ns.L, ns.Config, ns.Schema, ns.Controls
 local Kit = Config.Kit
 
--- Start: the first page. It answers "how should my interface look?" instead of "what state is the addon in?": the style, the
--- density, the role and situation, a small picture of the layout that applies and the actions that come next. Version,
--- profile and performance level live on the diagnostics page. The page is built on its first display and listens only while
--- it is visible. The density picker (Kit.Density) is shared with the HUD page.
+-- Start: the first page. It shows where the interface stands and where each part is set: one row each for the style, the
+-- density, the role and situation and the layout, every one with a button to the page that sets it (nothing is set here), a
+-- small picture of the layout that applies and the actions that come next. Version, profile and performance level live on
+-- the diagnostics page. The page is built on its first display and listens only while it is visible. The density picker
+-- (Kit.Density) is shared with the HUD page.
 
 Schema.Page({ id = "dashboard", order = 1, group = "start", icon = "dashboard",
     title = L("Start", "Start"),
@@ -16,7 +17,6 @@ local MAX_ATTENTION = 6
 local SITUATIONS = { "solo", "party", "raid", "pvp" } -- the switches of the preview
 local ADJUST_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
-local TILE_H, TILE_MIN = 172, 128
 local PREVIEW_W, PREVIEW_H = 320, 180
 
 -- Same effect as /zui start.
@@ -44,23 +44,6 @@ local function roleSource()
     return L("Standardannahme", "Default assumption")
 end
 Kit.RoleSource = roleSource -- the page "Roles and situations" says the same
-
--- "Automatic" and the roles the class can play (plus a pinned role the class cannot play); the same list as on the page
--- "Roles and situations".
-function Kit.RoleValues()
-    local char = DB.Char()
-    local possible = ns.Situation.PossibleRoles()
-    local values = { { "AUTO", L("Automatisch", "Automatic") } }
-    local listed = {}
-    for i = 1, #possible do
-        values[#values + 1] = { possible[i], Kit.RoleName(possible[i]) }
-        listed[possible[i]] = true
-    end
-    if char.role and not listed[char.role] then
-        values[#values + 1] = { char.role, Kit.RoleName(char.role) }
-    end
-    return values
-end
 
 -- A frame over the whole scroll child that carries the plain texts of a page (notes, marks): the cards are frames of the same
 -- level as the child, texts that belong to the child itself would be drawn under them.
@@ -312,38 +295,6 @@ local function screenOptions()
         labels = false }
 end
 
--- Style tiles ----------------------------------------------------------------------------------------------------------------------------
-
-local function tileTitle(title)
-    return (string.gsub(title, "^ZENIAL ", ""))
-end
-
--- The five styles as cards of the setup assistant (the look of each in a small drawing), built once.
-local function styleTiles(state, child)
-    if state.tiles then
-        return state.tiles
-    end
-    local Cards = ns.SetupCards
-    if not (Cards and ns.SetupPreview and ns.Themes) then
-        return nil
-    end
-    local tiles = {}
-    local list = ns.Themes.List()
-    for i = 1, #list do
-        local def = list[i]
-        local card = Cards.New(child, { id = def.id, w = TILE_MIN, h = TILE_H, preview = { w = 124, h = 118, sample = true },
-            onClick = function()
-                Kit.Batch(ns.Themes.Apply, def.id)
-                state.page:Refresh()
-            end })
-        card:SetText(tileTitle(def.title), "")
-        card.preview:Set(def.id)
-        tiles[i] = card
-    end
-    state.tiles = tiles
-    return tiles
-end
-
 -- The banner before the interface is switched on ---------------------------------------------------------------------------------
 
 local function newBanner(parent, page)
@@ -396,7 +347,7 @@ local function build(content)
     local top = Kit.TextLayer(child)
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(top) end)
-    local settings = Kit.Pool(function() return Kit.Setting(child) end)
+    local states = Kit.Pool(function() return Kit.ListRow(child) end)
     local actions = Kit.Pool(function() return Kit.Button(child) end)
     local chips = Kit.Pool(function() return Kit.Button(child) end)
     local hints = Kit.Pool(function() return newHint(child) end)
@@ -407,7 +358,6 @@ local function build(content)
             end
         end)
     end)
-    local density = Kit.Density(child, page, top)
     local banner, preview
 
     local function header(text)
@@ -422,12 +372,6 @@ local function build(content)
         page.flow:Row(n.frame, height + 4)
     end
 
-    local function setting(def)
-        local row = settings:Next()
-        row:Set(def)
-        page.flow:Row(row.frame, Kit.ROW_H)
-    end
-
     local function link(text, run)
         local l = links:Next()
         l:Set(text)
@@ -438,48 +382,67 @@ local function build(content)
         return l
     end
 
-    local function styleCard(flow)
-        header(L("Stil", "Style"))
-        local tiles = styleTiles(S, child)
-        local current = DB.Base("theme.preset")
-        if tiles then
-            local frames = {}
-            for i = 1, #tiles do
-                tiles[i]:SetSelected(tiles[i].id == current)
-                tiles[i].frame:Show()
-                frames[i] = tiles[i].frame
-            end
-            flow:Cols(frames, TILE_H, TILE_MIN)
-            return
-        end
-        local values = {}
-        local list = ns.Themes.List()
-        for i = 1, #list do
-            values[i] = { list[i].id, list[i].title }
-        end
-        setting({ title = L("Stil", "Style"), select = { values = values, current = current, onPick = function(id)
-            Kit.Batch(ns.Themes.Apply, id)
-            page:Refresh()
-        end } })
+    local function tileTitle(title)
+        return (string.gsub(title, "^ZENIAL ", ""))
     end
 
-    local function roleCard(flow)
-        local char = DB.Char()
-        local situation = ns.Situation.current
-        header(L("Rolle und Situation", "Role and situation"))
-        setting({ title = L("Rolle", "Role"), sub = roleSource(), select = { values = Kit.RoleValues(),
-            current = char.role or "AUTO", onPick = function(value)
-                ns.Situation.SetRole(value ~= "AUTO" and value or nil)
-                page:Refresh()
-            end } })
-        setting({ title = L("Situation", "Situation"),
-            sub = C.fighting() and L("Im Kampf", "In combat") or L("Außerhalb des Kampfes", "Out of combat"),
-            select = { values = { { situation, Kit.SituationName(situation) } }, current = situation, enabled = false } })
-        setting({ title = L("Automatisch umstellen", "Switch automatically"), switch = { on = DB.Base("auto.enabled") == true,
-            onChange = function(value)
-                DB.Set("auto.enabled", value)
-                page:Refresh()
-            end } })
+    -- One row of the state: what is set now and the button to the page that sets it.
+    local function stateRow(flow, def, pageId)
+        local row = states:Next()
+        def.buttons = { { label = L("Ändern", "Change"), run = function()
+            Config.Select(pageId)
+        end } }
+        row:Set(def)
+        flow:Row(row.frame, Kit.ROW_H)
+        flow:Gap(6)
+    end
+
+    local function styleTag()
+        local current = DB.Base("theme.preset")
+        local list = ns.Themes and ns.Themes.List and ns.Themes.List() or {}
+        for i = 1, #list do
+            if list[i].id == current then
+                return tileTitle(list[i].title)
+            end
+        end
+        return tostring(current or "")
+    end
+
+    local function densityRow()
+        local Presets = ns.Presets
+        local list = Presets and Presets.DENSITIES
+        if not (list and DB.profile) then
+            return nil
+        end
+        local current = Presets.DensityOf()
+        for i = 1, #list do
+            if list[i].key == current then
+                return list[i].title, list[i].desc
+            end
+        end
+        return L("Individuell", "Custom"),
+            L("Einzelne Bausteine weichen von den drei Dichten ab.", "Some elements differ from the three densities.")
+    end
+
+    local function stateCard(flow)
+        header(L("Stand", "State"))
+        local modified = ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
+        stateRow(flow, { title = L("Stil", "Style"), tag = styleTag(), sub = modified
+            and L("Einzelne Werte weichen vom gewählten Stil ab.", "Some values differ from the chosen style.") or "" },
+            "appearance")
+        local densityTag, densityText = densityRow()
+        if densityTag then
+            stateRow(flow, { title = L("Dichte", "Density"), tag = densityTag, sub = densityText }, "hud")
+        end
+        stateRow(flow, { title = L("Rolle und Situation", "Role and situation"),
+            tag = Kit.RoleName(ns.Situation.role) .. " · " .. Kit.SituationName(ns.Situation.current),
+            sub = roleSource() .. " · " .. L("Automatisch umstellen: ", "Switch automatically: ")
+                .. (DB.Base("auto.enabled") == true and L("an", "on") or L("aus", "off")) }, "roles")
+        local profile = DB.profile
+        local active = ns.Layout and ns.Layout.active or profile.activeLayout
+        local automatic = DB.Base("auto.enabled") == true and active ~= profile.activeLayout
+        stateRow(flow, { title = L("Layout", "Layout"), tag = tostring(active or ""),
+            sub = automatic and L("Automatisch gewählt", "Chosen automatically") or "" }, "layouts")
         flow:Gap(4)
         for i = 1, #ROLES do
             local n = DB.Adjust.Count("roles", ROLES[i])
@@ -569,17 +532,12 @@ local function build(content)
         local flow = p.flow
         headers:Reset()
         notes:Reset()
-        settings:Reset()
+        states:Reset()
         actions:Reset()
         chips:Reset()
         hints:Reset()
         links:Reset()
         local char = DB.Char()
-        if S.tiles then
-            for i = 1, #S.tiles do
-                S.tiles[i].frame:Hide()
-            end
-        end
         if preview then
             preview.frame:Hide()
         end
@@ -594,12 +552,7 @@ local function build(content)
             banner.frame:Hide()
         end
 
-        styleCard(flow)
-        flow:Gap(12)
-        header(L("Dichte", "Density"))
-        density:Layout(flow)
-        flow:Gap(12)
-        roleCard(flow)
+        stateCard(flow)
         flow:Gap(12)
         previewCard(flow)
         flow:Gap(12)
@@ -621,7 +574,7 @@ local function build(content)
         if Kit.batching then
             return
         end
-        if type(path) ~= "string" or path == "activeLayout" or path == "layouts" or path == "theme.preset"
+        if type(path) ~= "string" or path == "activeLayout" or path == "layouts" or string.sub(path, 1, 6) == "theme."
             or string.sub(path, 1, 5) == "auto." or string.sub(path, 1, 8) == "modules." or string.sub(path, 1, 8) == "general." then
             page:Refresh()
             if string.sub(path, 1, 8) == "modules." then
@@ -646,8 +599,8 @@ local function build(content)
             "ZUI_PROFILE_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ZUI_EDITOR" }, refresh)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
     end
-    page.ui = { headers = headers, notes = notes, settings = settings, actions = actions, chips = chips, hints = hints,
-        links = links, density = density, state = S,
+    page.ui = { headers = headers, notes = notes, states = states, actions = actions, chips = chips, hints = hints,
+        links = links, state = S,
         banner = function()
             return banner
         end,
