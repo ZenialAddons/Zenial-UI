@@ -8,6 +8,7 @@ local Kit = Config.Kit
 
 Schema.Page({ id = "layouts", order = 700, icon = "layout",
     title = L("Layouts", "Layouts"),
+    tabs = { { "_root", L("Layouts", "Layouts") }, { "smartlayout", L("Smart Layout", "Smart Layout") } },
     desc = L("Positionen und Größen der Oberfläche.",
         "Positions and sizes of the interface."),
 })

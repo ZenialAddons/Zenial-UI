@@ -10,6 +10,7 @@ local DB = ns.DB
 
 Schema.Page({ id = "auras", order = 140, icon = "auras", module = "auras",
     title = L("Auren", "Auras"),
+    tabs = { { "_root", L("Übersicht", "Overview") }, { "displays", L("Anzeigen", "Displays") } },
     desc = L("Wo Buffs und Debuffs erscheinen.", "Where buffs and debuffs show.") })
 
 -- One row of the overview: the setting at `path`, shown again with a link to the page of its own row. A setting of another
@@ -196,10 +197,16 @@ local PAGES = {
         L("Deine eigenen Debuffs an den Bossframes, klein.", "Your own debuffs on the boss frames, small.") },
 }
 
+-- short labels for the pill row (the titles are too long for six chips side by side)
+local PILL = {
+    buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"), target = L("Ziel", "Target"),
+    targetBuffs = L("Ziel-Buffs", "Target buffs"), focus = L("Fokus", "Focus"), boss = L("Bosse", "Bosses"),
+}
+
 for i = 1, #PAGES do
     local def = PAGES[i]
     Schema.Page({ id = "auras." .. def[1], parent = "auras", order = def[2], icon = "auras", module = "auras",
-        title = def[3], desc = def[4] })
+        title = def[3], desc = def[4], tab = "displays", pill = PILL[def[1]], pillState = "modules.auras." .. def[1] .. ".enabled" })
     Schema.Add("auras." .. def[1], controls(def[1], def[5]))
 end
 

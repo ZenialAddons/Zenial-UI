@@ -16,6 +16,8 @@ local unpack = unpack or table.unpack
 
 Schema.Page({ id = "nameplates", order = 80, icon = "nameplate", module = "nameplates",
     title = L("Namensplaketten", "Nameplates"),
+    tabs = { { "_root", L("Aussehen", "Look") }, { "nameplates.rules", L("Situationen", "Situations") },
+        { "nameplates.behavior", L("Verhalten", "Behaviour") } },
     desc = L("Aussehen der Plaketten gestalten.", "Shape the look of the plates.") })
 
 local Designer = {}

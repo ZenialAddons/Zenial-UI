@@ -14,6 +14,8 @@ local CARD_H = 64
 
 Schema.Page({ id = "notify", order = 55, icon = "cooldowns",
     title = L("Benachrichtigungen", "Notifications"),
+    tabs = { { "_root", L("Allgemein", "General") }, { "notify.cooldowns", L("Abklingzeiten & Resets", "Cooldowns & resets") },
+        { "notify.procs", L("Procs", "Procs") }, { "notify.auras", L("Stärkungen & Schwächungen", "Buffs & debuffs") } },
     desc = L("Hinweise bei zurückgesetzten Abklingzeiten und ablaufenden Stärkungen.",
         "Alerts for reset cooldowns and expiring buffs.") })
 Schema.Page({ id = "notify.cooldowns", parent = "notify", order = 10, icon = "cooldowns",

@@ -6,6 +6,7 @@ local L, Schema, CB = ns.L, ns.Schema, ns.CB
 
 Schema.Page({ id = "castbars", order = 40, icon = "castbar", module = "castbars",
     title = L("Castbars", "Cast bars"),
+    tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") } },
     desc = L("Für Spieler, Ziel, Fokus, Begleiter und Bosse.",
         "For player, target, focus, pet and bosses.") })
 
@@ -124,6 +125,6 @@ end
 for i, key in ipairs(CB.KEYS) do
     local id = "castbars." .. key
     Schema.Page({ id = id, parent = "castbars", order = i * 10, icon = "castbar", module = "castbars",
-        title = TITLE[key] })
+        title = TITLE[key], tab = "bars", pillState = "modules.castbars." .. key .. ".enabled" })
     Schema.Add(id, controls(key))
 end

@@ -7,6 +7,9 @@ local L, Schema, AB = ns.L, ns.Schema, ns.AB
 
 Schema.Page({ id = "actionbars", order = 40, icon = "actionbars", module = "actionbars",
     title = L("Aktionsleisten", "Action bars"),
+    tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") },
+        { "petstance", L("Begleiter und Haltung", "Pet and stance") }, { "menu", L("Menü und Taschen", "Menu and bags") },
+        { "more", L("Weitere", "More") } },
     desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel und Abklingzeiten.",
         "Up to eight own action bars with paging and cooldowns.") })
 
@@ -69,7 +72,7 @@ end
 
 for n = 1, AB.NUM_BARS do
     Schema.Page({ id = "actionbars.bar" .. n, parent = "actionbars", order = n * 10, module = "actionbars",
-        title = AB.Title(n) })
+        title = AB.Title(n), tab = "bars", pill = tostring(n), pillState = "modules.actionbars.bar" .. n .. ".enabled" })
     Schema.Add("actionbars.bar" .. n, barControls(n))
 end
 
@@ -109,7 +112,8 @@ local SPECIAL_ORDER = { petbar = 90, stancebar = 100 }
 
 for _, key in ipairs(AB.SPECIAL_KEYS) do
     Schema.Page({ id = "actionbars." .. key, parent = "actionbars", order = SPECIAL_ORDER[key], module = "actionbars",
-        title = AB.SpecialTitle(key) })
+        title = AB.SpecialTitle(key), tab = "petstance", pill = key == "petbar" and L("Begleiter", "Pet") or L("Haltung", "Stance"),
+        pillState = "modules.actionbars." .. key .. ".enabled" })
     Schema.Add("actionbars." .. key, specialControls(key))
 end
 
@@ -214,20 +218,20 @@ local function totemControls()
 end
 
 local EXTRA_PAGES = {
-    { key = "micromenu", order = 110, controls = microControls },
-    { key = "bagbar", order = 120, controls = bagControls },
-    { key = "totembar", order = 130, controls = totemControls },
+    { key = "micromenu", order = 110, controls = microControls, tab = "menu" },
+    { key = "bagbar", order = 120, controls = bagControls, tab = "menu" },
+    { key = "totembar", order = 130, controls = totemControls, tab = "more" },
 }
 
 for _, page in ipairs(EXTRA_PAGES) do
     Schema.Page({ id = "actionbars." .. page.key, parent = "actionbars", order = page.order, module = "actionbars",
-        title = AB.ExtraTitle(page.key) })
+        title = AB.ExtraTitle(page.key), tab = page.tab, pillState = "modules.actionbars." .. page.key .. ".enabled" })
     Schema.Add("actionbars." .. page.key, page.controls())
 end
 
 -- The leave-vehicle button is a child page as well (modules.actionbars.vehicleleave), but no "extra" of the module.
 Schema.Page({ id = "actionbars.vehicleleave", parent = "actionbars", order = 140, module = "actionbars",
-    title = AB.VehicleTitle() })
+    title = AB.VehicleTitle(), tab = "more", pillState = "modules.actionbars.vehicleleave.enabled" })
 Schema.Add("actionbars.vehicleleave", {
     { type = "header", label = L("Fahrzeug verlassen", "Leave vehicle") },
     { type = "toggle", path = "modules.actionbars.vehicleleave.enabled", protected = true,

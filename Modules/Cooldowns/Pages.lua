@@ -8,6 +8,8 @@ local L, Schema, CD = ns.L, ns.Schema, ns.CD
 
 Schema.Page({ id = "cooldowns", order = 50, icon = "cooldowns", module = "cooldowns",
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
+    tabs = { { "_root", L("Allgemein", "General") }, { "cooldowns.procs", L("Hinweisreihe", "Alert row") },
+        { "groups", L("Gruppen", "Groups") }, { "lists", L("Zauberlisten", "Spell lists") } },
     desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe.",
         "Up to four cooldown groups with spell icons, class templates and an alert row.") })
 
@@ -102,10 +104,11 @@ end
 
 for n = 1, CD.GROUPS do
     Schema.Page({ id = "cooldowns.group" .. n, parent = "cooldowns", order = 20 + n * 10, icon = "cooldowns",
-        module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n) })
+        module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n), tab = "groups", pill = tostring(n),
+        pillState = "modules.cooldowns.groups." .. CD.KEY[n] .. ".enabled" })
     Schema.Add("cooldowns.group" .. n, groupControls(n))
     Schema.Page({ id = "cooldowns.list" .. n, parent = "cooldowns", order = 25 + n * 10, icon = "cooldowns",
-        module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n) })
+        module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n), tab = "lists", pill = tostring(n) })
 end
 
 -- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua).

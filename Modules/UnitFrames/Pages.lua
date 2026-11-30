@@ -13,6 +13,7 @@ end
 
 Schema.Page({ id = "unitframes", order = 30, icon = "units", module = "unitframes",
     title = L("Einheitenframes", "Unit frames"),
+    tabs = { { "_root", L("Allgemein", "General") }, { "frames", L("Frames", "Frames") } },
     desc = L("Frames für Spieler, Ziel, Fokus, Begleiter und Bosse.",
         "Frames for player, target, focus, pet and bosses.") })
 
@@ -272,7 +273,7 @@ for i, def in ipairs(UNITS) do
     local unit = def[1]
     local id = "unitframes." .. unit
     Schema.Page({ id = id, parent = "unitframes", order = i * 10, icon = "units", module = "unitframes",
-        title = def[2] })
+        title = def[2], tab = "frames", pillState = ROOT .. unit .. ".enabled" })
     Schema.Add(id, controls(unit))
 end
 

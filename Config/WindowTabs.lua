@@ -40,6 +40,7 @@ function Config.PillRow(parent)
     end
 
     function row:Set(items)
+        row.items = items
         local widths, total = {}, 0
         for i = 1, #items do
             local item, chip = items[i], chipAt(i)
@@ -80,6 +81,13 @@ function Config.PillRow(parent)
     function row:Width()
         return row.width
     end
+
+    -- a new width of the row changes how much room the chips have
+    row.frame:SetScript("OnSizeChanged", function()
+        if row.items then
+            row:Set(row.items)
+        end
+    end)
 
     return row
 end
@@ -295,9 +303,10 @@ function Config.ApplyTabs()
                 T.pillPaths[state] = true
             end
         end
+        -- shown before Set: the row measures its room there
+        T.pillsFrame:Show()
         T.pills:Set(pillItems(T))
         W.pillsH = PILLS_H
-        T.pillsFrame:Show()
     else
         W.pillsH = 0
         T.pillsFrame:Hide()
