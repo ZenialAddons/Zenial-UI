@@ -127,12 +127,22 @@ local function start()
     local frame = probe.frame
     if not frame then
         frame = try("procfx.probe", CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
-        if type(frame) ~= "table" or type(frame.AddAuraGroup) ~= "function" or type(frame.SetUnit) ~= "function"
-            or type(frame.SetEnabled) ~= "function" or type(frame.SetFlowLayoutAnchorPoint) ~= "function" then
+        if type(frame) ~= "table" then
             ns.Print(L("Die Probe konnte nicht angelegt werden.", "The probe could not be created."))
             return
         end
         probe.frame = frame
+    end
+    if type(frame.AddAuraGroup) ~= "function" or type(frame.SetUnit) ~= "function"
+        or type(frame.SetEnabled) ~= "function" or type(frame.SetFlowLayoutAnchorPoint) ~= "function" then
+        if type(frame.SetEnabled) == "function" then
+            pcall(frame.SetEnabled, frame, false)
+        end
+        if type(frame.Hide) == "function" then
+            pcall(frame.Hide, frame)
+        end
+        ns.Print(L("Die Probe konnte nicht angelegt werden.", "The probe could not be created."))
+        return
     end
     local ok = try("procfx.probe", function()
         if not probe.grouped then
@@ -168,8 +178,10 @@ local function start()
         return
     end
     probe.on = true
+    probe.generation = (probe.generation or 0) + 1
+    local generation = probe.generation
     C_Timer.After(MEASURE_DELAY, function()
-        if probe.on then
+        if probe.on and probe.generation == generation then
             report(entry.name)
         end
     end)
@@ -180,13 +192,14 @@ local function stop()
         ns.Print(L("Die Probe läuft nicht.", "The probe is not running."))
         return
     end
-    if C.inCombat() then
+    if C.inCombat() or restricted() then
         ns.Print(L("Die Probe lässt sich nur außerhalb des Kampfes beenden.", "The probe can only be ended out of combat."))
         return
     end
-    probe.frame:SetEnabled(false)
-    probe.frame:Hide()
     probe.on = false
+    probe.generation = (probe.generation or 0) + 1
+    pcall(probe.frame.SetEnabled, probe.frame, false)
+    pcall(probe.frame.Hide, probe.frame)
     ns.Print(L("Probe beendet.", "Probe ended."))
 end
 
