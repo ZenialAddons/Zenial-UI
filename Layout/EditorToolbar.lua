@@ -19,6 +19,7 @@ local bar, status, hint, layoutName, tip
 local buttons = {}
 Toolbar.buttons = buttons
 local confirmArmed = false
+local armGeneration = 0
 
 -- Tooltip -----------------------------------------------------------------------------------------------------------------------
 
@@ -126,7 +127,10 @@ local function cycle(list, value)
     return list[1]
 end
 
-local function disarm()
+local function disarm(generation)
+    if generation ~= armGeneration then
+        return
+    end
     confirmArmed = false
     if bar and buttons.resetAll then
         Toolbar.Refresh()
@@ -136,8 +140,12 @@ end
 local function resetAll()
     if not confirmArmed then
         confirmArmed = true
+        armGeneration = armGeneration + 1
+        local generation = armGeneration
         if C_Timer and C_Timer.After then
-            C_Timer.After(CONFIRM_SECONDS, disarm)
+            C_Timer.After(CONFIRM_SECONDS, function()
+                disarm(generation)
+            end)
         end
         Toolbar.Refresh()
         return
