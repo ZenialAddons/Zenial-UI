@@ -672,14 +672,6 @@ local function deferPass(W, pageId, run)
     end)
 end
 
-local function firstShownRow(W)
-    for i = 1, #W.rows do
-        if not W.rows[i].hiddenNow then
-            return W.rows[i].frame
-        end
-    end
-end
-
 -- Render ----------------------------------------------------------------------------------------------------------------------------
 
 -- Shows the selected page (or the search results). keepScroll keeps the scroll position.
@@ -711,15 +703,11 @@ function Config.Render(keepScroll)
         showCustom(W, pageId, custom)
         local entry = W.active
         local obj = entry and entry.obj
-        local first = obj and obj.scroll and Config.MeasureScroll(obj.scroll, pageId, obj.flow and obj.flow.first)
         deferPass(W, pageId, function()
             if W.active ~= entry or not obj.Refresh then
                 return
             end
             obj:Refresh()
-            if first then
-                Config.RecordScrollPasses(first, Config.MeasureScroll(obj.scroll, pageId, obj.flow and obj.flow.first))
-            end
         end)
         return
     end
@@ -740,11 +728,9 @@ function Config.Render(keepScroll)
     W.scroll:SetScroll(offset)
     W.resetConfirming = false
     Config.UpdateFooter()
-    local first = Config.MeasureScroll(W.scroll, pageId, firstShownRow(W))
     deferPass(W, pageId, function()
         Config.Layout()
         W.scroll:SetScroll(W.scroll:GetScroll())
-        Config.RecordScrollPasses(first, Config.MeasureScroll(W.scroll, pageId, firstShownRow(W)))
     end)
 end
 
