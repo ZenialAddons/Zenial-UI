@@ -16,6 +16,7 @@ local Config = ns.Config
 
 local normalize = Schema.Normalize
 local entries
+local skipped = {} -- pages that were not built for the index because their module was off
 
 local function text(value)
     return Controls.Resolve(value)
@@ -29,6 +30,10 @@ local function built(W, pageId)
     end
     local custom = Config.custom[pageId]
     if not custom or custom.static or not W.host then
+        return nil
+    end
+    if Schema.ModuleOff(pageId) then -- no frames for a disabled module
+        skipped[pageId] = true
         return nil
     end
     local frame = CreateFrame("Frame", nil, W.host)
@@ -52,7 +57,8 @@ local function collect(W, page, list)
     if Config.custom[page.id] and Schema.IsVisible(page.id) then
         local title = text(page.title)
         list[#list + 1] = { pageId = page.id, control = { type = "page", label = title, desc = page.desc },
-            label = normalize(title), desc = normalize(text(page.desc)), page = normalize(title), section = "" }
+            label = normalize(title), desc = normalize(text(page.desc)), page = normalize(title), section = "",
+            root = page.module ~= nil and not page.parent }
         local obj = built(W, page.id)
         local items = obj and obj.items
         if type(items) == "table" then
@@ -72,6 +78,12 @@ local function collect(W, page, list)
             end
         end
     end
+    if not Config.custom[page.id] and page.module and not page.parent and Schema.IsVisible(page.id) then
+        -- a schema main page of a module is found by its title as well (its settings are in the schema index)
+        local title = text(page.title)
+        list[#list + 1] = { pageId = page.id, control = { type = "page", label = title, desc = page.desc },
+            label = normalize(title), desc = normalize(text(page.desc)), page = normalize(title), section = "", root = true }
+    end
     for i = 1, #page.children do
         collect(W, page.children[i], list)
     end
@@ -80,6 +92,13 @@ end
 -- The extra entries for Schema.Search, collected once and kept until ResetSearchIndex.
 Schema.SetExtraIndex(function()
     local W = Config.W
+    for pageId in pairs(skipped) do
+        if not Schema.ModuleOff(pageId) then -- a module was switched on: its page can be searched now
+            entries = nil
+            skipped = {}
+            break
+        end
+    end
     if entries or not W then
         return entries
     end
@@ -98,6 +117,7 @@ end)
 -- Drops the entries (the built pages stay); the next search collects them again.
 function Config.ResetSearchIndex()
     entries = nil
+    skipped = {}
 end
 
 -- A result on a built page: opens the collapsed section that holds the setting, scrolls to its row and flashes it.

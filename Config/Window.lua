@@ -534,7 +534,9 @@ function Config.HighlightControl(pageId, def)
     end
     selected = pageId
     Config.Open(pageId)
-    Config.ScrollToControl(def)
+    if not (def and def.type == "page") then -- a page result opens the page, there is no row to scroll to
+        Config.ScrollToControl(def)
+    end
     return true
 end
 

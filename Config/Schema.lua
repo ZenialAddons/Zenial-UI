@@ -118,6 +118,14 @@ function Schema.IsVisible(pageId)
     return true
 end
 
+-- True while the main page of this page belongs to a module that is switched off in the profile (the switch decides, not
+-- the activation). Pages without a module are never off.
+function Schema.ModuleOff(pageId)
+    local page = pages[Schema.Root(pageId) or pageId]
+    local id = page and page.module
+    return id ~= nil and ns.Modules and ns.Modules.Get(id) ~= nil and DB.Get("modules." .. id .. ".enabled") ~= true or false
+end
+
 local function byOrder(a, b)
     if a.order ~= b.order then
         return a.order < b.order
@@ -584,7 +592,9 @@ function Schema.Search(text)
         local list = pass == 1 and index or extra
         for i = 1, #(list or {}) do
             local entry = list[i]
-            if Schema.IsVisible(entry.pageId) and not hiddenControl(entry.control) then
+            -- a page entry (the title of a main page) stays findable while its module is off; its settings do not
+            if Schema.IsVisible(entry.pageId) and not hiddenControl(entry.control)
+                and (entry.control.type == "page" and entry.root or not Schema.ModuleOff(entry.pageId)) then
                 local value = score(entry, terms)
                 if value then
                     results[#results + 1] = { pageId = entry.pageId, control = entry.control, score = value,

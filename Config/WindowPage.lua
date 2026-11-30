@@ -655,7 +655,7 @@ end
 -- True while the shown page belongs to a module that is switched off in the profile (the switch decides, not the activation).
 function Config.HeadModuleOff()
     local id = Config.HeadModule()
-    return id ~= nil and DB.Get("modules." .. id .. ".enabled") ~= true
+    return id ~= nil and Schema.ModuleOff(Config.GetPage())
 end
 
 local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE, HEAD_MIN_STATE = 14, 360, 120, 12, 40
