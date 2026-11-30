@@ -39,6 +39,19 @@ local function currentSlot(n, ring)
     return slot
 end
 
+-- A ring is pale while it does nothing: no entry in its visible slots, or no key bound.
+local function ringIdle(n)
+    local ring = RS.Ring(n)
+    local filled = false
+    for i = 1, ring.slots do
+        if ring.entries[i] then
+            filled = true
+            break
+        end
+    end
+    return not filled or not (GetBindingKey and GetBindingKey(RX.COMMAND .. n))
+end
+
 local function paintIcon(tex, info)
     tex:SetTexture(info.icon)
     if info.coords then
@@ -54,7 +67,7 @@ local function build(content)
     local child = page.scroll.child
     local groups -- the picker list, read again each time the page opens
 
-    local tabs = Kit.Bar(child)
+    local tabs = Config.PillRow(child)
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local titles = Kit.Pool(function() return { frame = Kit.Text(child, "strong", "label", "text") } end)
@@ -207,7 +220,7 @@ local function build(content)
 
         local list = {}
         for n = 1, MAX_RINGS do
-            list[n] = { label = L("Ring ", "Ring ") .. n, primary = n == selected, run = function()
+            list[n] = { label = L("Ring ", "Ring ") .. n, selected = n == selected, dim = ringIdle(n), run = function()
                 selected = n
                 notice = nil
                 refresh()
@@ -300,7 +313,7 @@ local function build(content)
 
     page.onShow = function(p)
         groups = nil
-        p:Listen({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }, function()
+        p:Listen({ "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UPDATE_BINDINGS" }, function()
             E.NextFrame("zui_radial_page", function()
                 if p.shown then
                     p:Refresh()
