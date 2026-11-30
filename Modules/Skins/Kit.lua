@@ -109,7 +109,12 @@ function Kit.SetFont(object, role, size, flags)
         fonts[object] = { file = file, size = current, flags = currentFlags }
     end
     -- remembered so a change of the font face (theme.fontFace) restyles the object; the size stays the one it has
-    roles[object] = { role = role, size = size, flags = flags }
+    local rec = roles[object]
+    if rec then
+        rec.role, rec.size, rec.flags = role, size, flags -- the table stays (this runs in hooks, often)
+    else
+        roles[object] = { role = role, size = size, flags = flags }
+    end
     if type(size) ~= "number" or size <= 0 then
         size = type(current) == "number" and current > 0 and current or D.type.body
     end
