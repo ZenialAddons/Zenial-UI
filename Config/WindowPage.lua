@@ -658,7 +658,7 @@ function Config.HeadModuleOff()
     return id ~= nil and DB.Get("modules." .. id .. ".enabled") ~= true
 end
 
-local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE = 14, 360, 120, 12
+local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE, HEAD_MIN_STATE = 14, 360, 120, 12, 40
 
 function Config.BuildHeadModule(W, header)
     local frame = CreateFrame("Frame", nil, header)
@@ -712,6 +712,7 @@ function Config.LayoutHeadModule()
     end
     local id = Config.HeadModule()
     W.headModule = id
+    W.headStateCut = false
     local right = W.headRight or W.editor.frame
     W.title:ClearAllPoints()
     W.title:SetPoint("TOPLEFT", W.header, "TOPLEFT", Config.SIDE_W + 24, -10)
@@ -721,23 +722,43 @@ function Config.LayoutHeadModule()
         return
     end
     local x0 = Config.SIDE_W + 24
-    W.headMod:ClearAllPoints()
-    W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0, -16) -- x is set below, once the state text is known
-    W.headModule = id
-    Config.RefreshHeadModule()
+    Config.RefreshHeadModule() -- the state text uncut
     local editor = W.editor and W.editor.frame
     local laneBox = W.laneSelect and W.laneSelect.frame
     local lane = laneBox and laneBox:IsShown() and ((laneBox:GetWidth() or 0) + 10) or 0
-    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14 + lane
+    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + lane
     local headW = W.header:GetWidth() or 0
-    local avail = headW > 0 and (headW - x0 - zone - HEAD_SPACE) or math.huge
+    local avail = headW > 0 and math.max(0, headW - x0 - zone - HEAD_SPACE) or math.huge
     local fixed = Controls.Switch.W + 8
-    local full = W.headStateFull and W.headState:GetStringWidth() or 0
-    local stateW = math.max(0, math.min(full, avail - HEAD_MIN_TITLE - HEAD_GAP - fixed))
-    local titleW = math.max(0, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE, avail - HEAD_GAP - fixed - math.max(stateW, 1)))
-    W.headState:SetWidth(math.max(stateW, 1))
-    W.headStateCut = stateW < full - 0.5
-    W.headMod:SetWidth(fixed + math.max(stateW, 1))
+    local text = W.headStateFull or ""
+    local full = W.headState:GetStringWidth() or 0
+    -- the state text gives way first, down to a small room of its own; the title keeps its minimum while there is room
+    local room = math.max(0, math.min(full, math.max(avail - HEAD_MIN_TITLE - HEAD_GAP - fixed, HEAD_MIN_STATE)))
+    W.headStateCut = room < full - 0.5
+    if W.headStateCut then
+        local starts = {}
+        for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
+            starts[#starts + 1] = pos
+        end
+        local function prefix(n)
+            return string.sub(text, 1, (starts[n + 1] or (#text + 1)) - 1) .. "…"
+        end
+        local lo, hi = 0, #starts
+        while lo < hi do
+            local mid = math.ceil((lo + hi) / 2)
+            W.headState:SetText(prefix(mid))
+            if (W.headState:GetStringWidth() or 0) <= room then
+                lo = mid
+            else
+                hi = mid - 1
+            end
+        end
+        W.headState:SetText(prefix(lo))
+    end
+    local stateW = math.max(1, math.min(W.headState:GetStringWidth() or 0, math.max(room, 1)))
+    local titleW = math.max(0, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE, avail - HEAD_GAP - fixed - stateW))
+    W.headState:SetWidth(stateW + 2) -- a little slack, so the client does not cut the text it was measured for
+    W.headMod:SetWidth(fixed + stateW)
     W.headMod:ClearAllPoints()
     W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0 + titleW + HEAD_GAP, -16)
     W.title:SetPoint("TOPRIGHT", W.headMod, "TOPLEFT", -HEAD_GAP + 2, 6)
