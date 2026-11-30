@@ -10,7 +10,7 @@ local GF = ns.GroupFrames
 local MARGIN = 6
 local RAID_COUNT = 10 -- two groups
 local DISPELS = { "Magic", "Curse", "Disease", "Poison" }
-local ICONS = "Interface\Icons\\"
+local ICONS = "Interface\\Icons\\"
 local DISPEL_ICON = { Magic = "Spell_Shadow_ShadowWordPain", Curse = "Spell_Shadow_CurseOfTounges",
     Disease = "Spell_Shadow_CallofBone", Poison = "Spell_Nature_CorrosiveBreath" }
 -- health per member in the state "damage"

@@ -105,7 +105,7 @@ function TT.ApplyFonts()
         if type(font) == "table" and type(font.SetFont) == "function" then
             local size = floor(def[3] * scale + 0.5)
             if not C.guard("tooltip.font", setFont, font, D.fonts[def[2]] or D.fonts.body, size) then
-                C.guard("tooltip.font.fallback", setFont, font, STANDARD_TEXT_FONT or "Fonts\FRIZQT__.TTF", size)
+                C.guard("tooltip.font.fallback", setFont, font, STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size)
             end
         end
     end
