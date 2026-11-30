@@ -60,7 +60,9 @@ local function style(row)
     if not rec then
         if C.inCombat() then
             return E.AfterCombat("zui_skins_loot", function()
-                SK.Run(AREA, SK.LootApplyRows)
+                if SK.Switch(AREA) then
+                    SK.Run(AREA, SK.LootApplyRows)
+                end
             end)
         end
         rec = {}
@@ -127,6 +129,9 @@ end
 
 local function apply()
     E.AfterCombat("zui_skins_loot_panel", function()
+        if not SK.Switch(AREA) then
+            return
+        end
         SK.Run(AREA, function()
             panel()
             eachRow(style)

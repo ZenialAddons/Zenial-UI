@@ -45,7 +45,7 @@ local function style(frame, timer)
     local rec = state.frames[frame]
     if not rec then
         if C.inCombat() then
-            return E.AfterCombat("zui_skins_mirror", SK.MirrorApply)
+            return E.AfterCombat("zui_skins_mirror", SK.MirrorLater)
         end
         rec = {}
         rec.host = Kit.Host(frame, { relative = bar, pad = Kit.Px(frame, 1), surface = "bg", level = bar:GetFrameLevel() - frame:GetFrameLevel() - 1 })
@@ -73,6 +73,13 @@ end
 
 function SK.MirrorApply()
     SK.Run(AREA, styleAll)
+end
+
+-- The deferred form: nothing when the area was switched off while it waited.
+function SK.MirrorLater()
+    if SK.Switch(AREA) then
+        SK.MirrorApply()
+    end
 end
 
 local function install()
@@ -103,7 +110,7 @@ end
 SK.Register(AREA, {
     Install = install,
     Apply = function()
-        E.AfterCombat("zui_skins_mirror", SK.MirrorApply)
+        E.AfterCombat("zui_skins_mirror", SK.MirrorLater)
     end,
     Restore = restore,
 })

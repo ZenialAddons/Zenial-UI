@@ -233,7 +233,9 @@ local own = {}
 local apply
 local function defer()
     E.AfterCombat("zui_skins_tracker", function()
-        SK.Run(AREA, apply)
+        if SK.Switch(AREA) then -- the area may have been switched off while the window waited
+            SK.Run(AREA, apply)
+        end
     end)
 end
 

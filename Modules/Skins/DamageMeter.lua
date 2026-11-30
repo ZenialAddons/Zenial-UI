@@ -46,7 +46,9 @@ local apply
 -- Own frames are made out of combat; what is missing in combat is made after it.
 local function defer()
     E.AfterCombat("zui_skins_damagemeter", function()
-        SK.Run(AREA, apply)
+        if SK.Switch(AREA) then -- the area may have been switched off while the window waited
+            SK.Run(AREA, apply)
+        end
     end)
 end
 

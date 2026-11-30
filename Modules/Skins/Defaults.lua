@@ -231,7 +231,9 @@ function SK.Windows(area, windows, opts)
 
     function S.defer()
         E.AfterCombat("zui_skins_" .. area, function()
-            SK.Run(area, S.apply)
+            if SK.Switch(area) then -- switched off while it waited
+                SK.Run(area, S.apply)
+            end
         end)
     end
 

@@ -56,7 +56,9 @@ end
 
 local function defer()
     E.AfterCombat("zui_skins_character", function()
-        SK.Run(AREA, SK.CharacterApply)
+        if SK.Switch(AREA) then -- the area may have been switched off while the window waited
+            SK.Run(AREA, SK.CharacterApply)
+        end
     end)
 end
 
