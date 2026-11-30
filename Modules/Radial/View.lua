@@ -107,9 +107,78 @@ local function entryFrame(ring, i)
     return f
 end
 
+-- Free inner space between the icons on the left and right (icon edges at RADIUS - ICON / 2), minus a small margin.
+local LABEL_WIDTH = 2 * RADIUS - ICON - 8
+
+-- Greedy word wrap to at most two lines of LABEL_WIDTH; the second line ends in "…" when the rest does not fit.
+-- Measured with an unwrapped helper string, so the result does not depend on the label's own wrapping.
+local function wrapLabel(ring, text)
+    local m = ring.measure
+    local function fits(s)
+        m:SetText(s)
+        return m:GetStringWidth() <= LABEL_WIDTH
+    end
+    if fits(text) then
+        return text
+    end
+    local lines, cur, rest = {}, "", {}
+    for word in text:gmatch("%S+") do
+        rest[#rest + 1] = word
+    end
+    local i = 1
+    while i <= #rest and #lines < 2 do
+        local word = rest[i]
+        local try = cur == "" and word or (cur .. " " .. word)
+        if fits(try) then
+            cur = try
+            i = i + 1
+        elseif cur ~= "" then
+            lines[#lines + 1] = cur
+            cur = ""
+        else
+            -- a single word wider than the line: cut it by characters
+            local n = #word
+            while n > 1 and not fits(word:sub(1, n)) do
+                n = n - 1
+                while n > 1 and word:byte(n + 1) and word:byte(n + 1) >= 128 and word:byte(n + 1) < 192 do
+                    n = n - 1 -- do not cut inside a UTF-8 character
+                end
+            end
+            lines[#lines + 1] = word:sub(1, n)
+            rest[i] = word:sub(n + 1)
+            if rest[i] == "" then
+                i = i + 1
+            end
+        end
+    end
+    if #lines < 2 and cur ~= "" then
+        lines[#lines + 1] = cur
+        cur = ""
+    end
+    if i <= #rest or cur ~= "" then
+        -- text is left over: the second line gets the rest and is cut with "…"
+        local tail = lines[2] or ""
+        local more = { tail }
+        if cur ~= "" then more[#more + 1] = cur end
+        for k = i, #rest do more[#more + 1] = rest[k] end
+        tail = table.concat(more, " "):gsub("^%s+", "")
+        while #tail > 0 and not fits(tail .. "…") do
+            -- drop the last character (UTF-8 safe)
+            tail = tail:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+        end
+        lines[2] = tail .. "…"
+    end
+    return table.concat(lines, "\n")
+end
+
 local function setLabel(ring, idx)
     local info = idx and ring.infos[idx]
-    ring.label:SetText(info and info.label or "")
+    local text = info and info.label or ""
+    if type(text) ~= "string" or text == "" then
+        ring.label:SetText("")
+        return
+    end
+    ring.label:SetText(wrapLabel(ring, text))
 end
 
 local function highlight(ring, idx)
@@ -143,7 +212,14 @@ local function buildRing()
     ring:SetSize(RADIUS * 2 + ICON, RADIUS * 2 + ICON)
     ring.entries, ring.infos, ring.list, ring.slots = {}, {}, {}, 0
     ring.label = D.text(ring, "strong", "small")
+    ring.label:SetWidth(LABEL_WIDTH)
+    ring.label:SetWordWrap(true)
+    if ring.label.SetMaxLines then ring.label:SetMaxLines(2) end
+    ring.label:SetJustifyH("CENTER")
+    ring.label:SetJustifyV("MIDDLE")
     ring.label:SetPoint("CENTER", ring, "CENTER", 0, 0)
+    ring.measure = D.text(ring, "strong", "small") -- unwrapped, invisible: only measures the text width
+    ring.measure:SetAlpha(0)
     ring:SetScript("OnUpdate", onUpdate)
     ring:Hide()
     return ring
