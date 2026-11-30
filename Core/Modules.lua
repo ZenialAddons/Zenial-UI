@@ -133,6 +133,8 @@ local function enableNow(m)
         m.active = true
         return
     end
+    -- A half-started module is taken down like a disabled one, so frames it hid or hooked are given back.
+    hook(m, "OnDisable")
     E.OffAll(m.id)
     m.failed, m.reason = true, tostring(err)
     C.LogFailure("module:" .. m.id, err)
