@@ -34,7 +34,15 @@ local function now()
     return GetTime()
 end
 
+-- True while the probe listeners run in this session (the saved flag is used up at the login, see below).
+local sessionOn = false
+
 local function autoOn()
+    local db = ZenialUIDB
+    return sessionOn or (type(db) == "table" and type(db.global) == "table" and db.global.probeAuto == true)
+end
+
+local function flagOn()
     local db = ZenialUIDB
     return type(db) == "table" and type(db.global) == "table" and db.global.probeAuto == true
 end
@@ -413,6 +421,7 @@ local function dotHook(on)
 end
 
 local function start()
+    sessionOn = true
     dotHook(true)
     E.On("PLAYER_REGEN_DISABLED", onCombatStart, OWNER)
     E.On("PLAYER_ENTERING_WORLD", onWorldOrGroup, OWNER)
@@ -451,6 +460,7 @@ local function start()
 end
 
 local function stop()
+    sessionOn = false
     dotHook(false)
     E.OffAll(OWNER)
     startupRun = nil
@@ -487,11 +497,16 @@ function Probe.SetAuto(on)
     end
 end
 
+-- The automatic probe lasts for one login (UI-A-09): the saved flag is used up here. This session probes (it captures
+-- the login, which needs the flag from the session before), the next one starts without the probe listeners.
 E.On("PLAYER_LOGIN", function()
-    if autoOn() then
+    if flagOn() then
+        ZenialUIDB.global.probeAuto = false
         startupRun = { login = startupSample() }
         E.On("PLAYER_ENTERING_WORLD", onStartupWorld, OWNER)
         start()
+        Print(L("Die automatische Probe läuft nur in dieser Sitzung. Mit /zui probe on schaltest du sie wieder ein.",
+            "Automatic probing runs in this session only. Switch it on again with /zui probe on."))
     end
 end, "probeBoot")
 
