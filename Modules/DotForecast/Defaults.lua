@@ -15,6 +15,7 @@ DB.RegisterDefaults("modules.dots", {
     target = true, focus = true, plates = true, mode = "total", skull = true, highlight = true, number = false,
     plateNumber = "right", -- where the number stands on nameplates: right | inside | above
     color = { 1, 1, 1, 0.55 }, killSize = 16, caution = "careful",
+    refresh = false, -- marks the action button of a dot whose renewal no longer wastes time
 })
 
 -- Counters for the probe (numbers only). Declared here because every file of the service counts into them.

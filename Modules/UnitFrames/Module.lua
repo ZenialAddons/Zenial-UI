@@ -21,7 +21,7 @@ local KNOWN = {}
 for _, unit in ipairs(ORDER) do
     KNOWN[unit] = true
 end
-local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "raidtarget", "role", "healprediction",
+local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "threattext", "raidtarget", "role", "healprediction",
     "dotforecast", "lowhealth", "highlight", "manaregen" }
 
 local TITLE = {

@@ -16,6 +16,7 @@ AB.preview = false -- the layout editor is open: empty slots show
 
 local list = AB.list
 local secret = C.secret
+local px = ns.Pixel.px
 
 -- Colours --------------------------------------------------------------------------------------------------------------
 
@@ -191,6 +192,46 @@ local function keySpell(b)
     end
 end
 
+-- The renew mark: a small square in the top left corner (the key text stands at the top right, the count at the bottom right).
+function AB.PaintRefresh(b)
+    local host = b.zuiRefreshHost
+    if not host then
+        return
+    end
+    if b.zuiRefresh then
+        local mark = host.mark
+        if not mark then
+            mark = host:CreateTexture(nil, "OVERLAY")
+            mark:SetPoint("TOPLEFT", host, "TOPLEFT", px(3), -px(3))
+            mark:SetSize(px(7), px(7))
+            host.mark = mark
+        end
+        mark:SetColorTexture(D.color("info"))
+        mark:Show()
+        host:Show()
+    else
+        host:Hide()
+    end
+end
+
+function AB.UpdateRefresh(b)
+    local R = ns.Dots and ns.Dots.Refresh
+    local on = false
+    if R and b.zuiSpell and b.zuiHas and R.Any() then
+        on = R.Matches(b.zuiSpell) == true
+    end
+    if b.zuiRefresh ~= on and (on or b.zuiRefresh) then
+        b.zuiRefresh = on
+        AB.PaintRefresh(b)
+    end
+end
+
+function AB.UpdateRefreshAll()
+    for i = 1, #list do
+        AB.UpdateRefresh(list[i])
+    end
+end
+
 function AB.UpdateProc(b)
     local id = b.zuiSpell
     local on = false
@@ -285,6 +326,7 @@ function AB.RefreshButton(b)
     end
     AB.PaintIcon(b)
     AB.UpdateProc(b)
+    AB.UpdateRefresh(b)
     AB.PaintState(b)
     AB.UpdateTexts(b)
     AB.UpdateEmpty(b)

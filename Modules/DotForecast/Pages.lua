@@ -301,6 +301,11 @@ local function build(content)
         desc = L("Vorsichtig zeigt den Totenkopf erst, wenn die Prognose das Leben um ein Zehntel übertrifft.",
             "Careful shows the skull only once the forecast exceeds the health by a tenth."), hidden = skullOff })
 
+    local renew = section(L("Erneuern", "Renewing"))
+    toggle(renew, "refresh", L("Erneuern anzeigen", "Show when to renew"),
+        L("Markiert den Zauber auf deiner Aktionsleiste, sobald ein neuer Wurf keine Restzeit mehr verschenkt.",
+            "Marks the spell on your action bar once a new cast no longer wastes remaining time."))
+
     -- which controls are hidden right now; a change lays the page out again
     function page.HiddenKey()
         local key = {}

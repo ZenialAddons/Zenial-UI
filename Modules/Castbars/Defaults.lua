@@ -28,10 +28,11 @@ end
 
 CB.defaults = {
     emphasizeEnemy = false,
-    player = bar({ art = "auto" }),
+    -- extras of Extras.lua, all off: rank for player and pet, latency and ticks for the player only
+    player = bar({ art = "auto", showRank = false, showLatency = false, showTicks = false }),
     target = bar({ width = 240, height = 16 }),
     focus = bar({ width = 180, height = 16 }),
-    pet = bar({ enabled = false, width = 120, height = 10, icon = "none", showTime = false }),
+    pet = bar({ enabled = false, width = 120, height = 10, icon = "none", showTime = false, showRank = false }),
     -- bosses: the bar sits at the bottom edge of every boss frame and takes its width, so there is no width setting
     boss = bar({ height = 12, icon = "none", showTime = false }),
 }

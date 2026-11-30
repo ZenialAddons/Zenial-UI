@@ -10,7 +10,7 @@ local type = type
 -- this module. The same functions style the buttons of the secure header and the plain preview frames.
 
 GF.ELEMENTS = { "groupbody", "health", "grouppower", "healprediction", "lowhealth", "groupstatus", "grouptext", "role",
-    "raidtarget", "groupmarks", "groupthreat", "grouptarget", "highlight", "grouprange", "groupauras" }
+    "raidtarget", "groupmarks", "groupthreat", "grouptarget", "highlight", "grouprange", "groupauras", "groupmissing" }
 
 local function report(err)
     local handler = geterrorhandler and geterrorhandler()

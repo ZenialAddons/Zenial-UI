@@ -8,7 +8,7 @@ local M = ns.UnitFrames
 
 local ROOT = "modules.unitframes."
 -- the elements of the real frames (Module.lua)
-local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "raidtarget", "role", "healprediction",
+local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "threattext", "raidtarget", "role", "healprediction",
     "dotforecast", "lowhealth", "highlight" }
 local PREVIEW_KEY = { player = "player", target = "target", targettarget = "targettarget", focus = "focus",
     focustarget = "focustarget", pet = "pet", boss = "boss1" }

@@ -435,6 +435,7 @@ local function ownCastCfg(P, inst, shared)
     local o = inst.options
     own.icon = o.icon == "off" and "none" or o.icon
     own.showName = o.showName
+    own.targetsYou = o.targetsYou == true -- a frame around the bar while the spell is aimed at you (Castbars/Extras.lua)
     own.showTime = o.showTime and P.detail >= 3 -- (the time of the cast only at the performance level "Visual", as ever)
     own.height = castHeight(inst, inst.height or own.height)
     -- not interruptible: the place of the shield, what the bar does, a shield a little taller than the bar
@@ -452,6 +453,7 @@ Widgets.Register("castbar", {
     schema = {
         target = { type = "boolean", default = false },
         large = { type = "boolean", default = false },
+        targetsYou = { type = "boolean", default = false },
         icon = { type = "string", default = "left", values = { "left", "right", "off" } },
         showName = { type = "boolean", default = true },
         showTime = { type = "boolean", default = true },

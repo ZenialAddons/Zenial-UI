@@ -69,14 +69,14 @@ UF.defaults = {
         power = { fiveSecond = false },
     }),
     target = unit({
-        mirror = true, threat = true, healPrediction = true,
+        mirror = true, threat = true, healPrediction = true, threatText = false,
         status = { leader = true, assist = true },
     }),
     targettarget = compact({ mirror = true }),
     pet = compact({ powerHeight = 4, power = { enabled = true, text = "none" }, name = { color = "white" } }),
     focus = unit({
         width = 180, height = 40, powerHeight = 8,
-        health = { text = "percent" }, power = { text = "none" }, healPrediction = true,
+        health = { text = "percent" }, power = { text = "none" }, healPrediction = true, threatText = false,
     }),
     focustarget = compact({}),
     boss = unit({

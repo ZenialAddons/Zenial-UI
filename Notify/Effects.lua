@@ -34,6 +34,7 @@ local RECIPES = {
     proc = { { "pop", "glow" }, { "pop", "glow" }, { "pop", "glow" } },
     expire = { { "pulse" }, { "pulse" }, { "pulse" } },
     missing = { { "fade" }, { "fade" }, { "fade" } },
+    threat = { { "flash" }, { "flash" }, { "flash" } },
 }
 local EMPTY = {}
 

@@ -367,6 +367,18 @@ function CD.ProcsReconcile()
         end
     end
     CD.ProcsAlpha()
+    -- the click surface of the reminders (Auras/WarnClick.lua) follows the icons
+    ns.E.Fire("ZUI_HINT_ICONS_CHANGED")
+end
+
+-- The visible icon of the alert row that shows a spell; nil when there is none. Read only: the caller must not anchor
+-- a protected frame to it.
+function CD.HintIcon(spellID)
+    local icon = P.on and P.byId[spellID] or nil
+    if icon and icon.zuiId == spellID and icon:IsVisible() then
+        return icon
+    end
+    return nil
 end
 
 function CD.ProcsAlpha()
@@ -647,6 +659,7 @@ function CD.ProcsStop()
             release(icon)
         end
     end
+    ns.E.Fire("ZUI_HINT_ICONS_CHANGED")
 end
 
 function CD.SetProcPreview(on)

@@ -268,6 +268,9 @@ local function hardHide(bar, silent)
     stopTime(bar)
     bar.zuiState, bar.castID = nil, nil
     shieldOff(bar) -- a reused bar (a nameplate for another unit) starts without them
+    if bar.zuiExtra and Cast.Extras then
+        Cast.Extras.Clear(bar)
+    end
     if bar.zuiDim then
         bar.zuiDim = false
         Anim.fade(bar, 1, 0) -- stops a running fade and puts the alpha back for the next cast
@@ -284,6 +287,7 @@ local function present(bar, kind, duration)
         bar.zuiDim = false
         Anim.fade(bar, 1, 0)
     end
+    local isNew = bar.zuiState ~= kind -- not a delay or an update of the cast that already shows
     bar.zuiState = kind
     if duration then
         local keys = keysFor(unit)
@@ -326,6 +330,11 @@ local function present(bar, kind, duration)
         stopTime(bar)
     end
     bar:Show()
+    local extras = Cast.Extras
+    if extras and (bar.zuiExtra or extras.Wants(bar.zuiCfg)) then
+        extras.Present(bar, kind, isNew)
+        bar.zuiExtra = extras.Wants(bar.zuiCfg)
+    end
 end
 
 -- Reads the unit's current cast again and shows it. Nothing running: the bar hides (an ending animation is only
@@ -404,6 +413,9 @@ end
 local function finish(bar, how)
     local sb = bar.zuiBar
     stopTime(bar)
+    if bar.zuiExtra and Cast.Extras then
+        Cast.Extras.Ended(bar)
+    end
     if how == "fade" then
         beginEnd(bar, 0)
         return
@@ -489,6 +501,21 @@ HANDLERS.UNIT_SPELLCAST_NOT_INTERRUPTIBLE = function(bar)
     end
 end
 
+-- Only registered when the settings ask for them (Cast.Extras).
+HANDLERS.UNIT_SPELLCAST_SENT = function(bar)
+    local extras = Cast.Extras
+    if extras then
+        extras.OnSent(bar)
+    end
+end
+
+HANDLERS.UNIT_TARGET = function(bar)
+    local extras = Cast.Extras
+    if extras then
+        extras.OnTarget(bar)
+    end
+end
+
 local function onEvent(bar, event, _, a2, a3, a4)
     local fn = HANDLERS[event]
     if fn then
@@ -497,14 +524,38 @@ local function onEvent(bar, event, _, a2, a3, a4)
 end
 
 -- Binds the bar to a unit (nil releases it) and shows whatever that unit is casting now.
+-- The events of the bar: the common ones, plus those the extras of its settings need (none with every extra off).
+local function registerEvents(bar)
+    local extras = Cast.Extras
+    local extra = extras and extras.Wants(bar.zuiCfg) and extras.ExtraEvents(bar) or nil
+    local key = extra and table.concat(extra, ",") or ""
+    if bar.zuiEventKey == key then
+        return
+    end
+    bar.zuiEventKey = key
+    local list = EVENTS
+    if extra then
+        list = {}
+        for i = 1, #EVENTS do
+            list[i] = EVENTS[i]
+        end
+        for i = 1, #extra do
+            list[#list + 1] = extra[i]
+        end
+    end
+    E.UnitEvents(bar, bar.zuiOwner, bar.unit, list, onEvent)
+end
+
 function Cast.SetUnit(bar, unit)
     bar.unit = unit
     if not unit then
+        bar.zuiEventKey = nil
         E.ReleaseUnitFrame(bar)
         hardHide(bar, true)
         return
     end
-    E.UnitEvents(bar, bar.zuiOwner, unit, EVENTS, onEvent)
+    bar.zuiEventKey = nil
+    registerEvents(bar)
     if bar.zuiCfg and bar.zuiCfg.art == "auto" then
         Cast.Style(bar) -- "auto" depends on whether this is the player's bar
     end
@@ -722,6 +773,9 @@ end
 -- Applies the settings table `cfg` (and the current theme). Cheap enough for a settings change; never a hot path.
 function Cast.Style(bar, cfg)
     bar.zuiCfg = cfg or bar.zuiCfg
+    if bar.unit and bar.zuiEventKey ~= nil then
+        registerEvents(bar) -- an extra was switched on or off
+    end
     refreshColors(bar)
     layout(bar)
     styleText(bar)

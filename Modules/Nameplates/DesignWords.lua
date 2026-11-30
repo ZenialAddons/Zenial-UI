@@ -78,6 +78,7 @@ local OPTIONS = {
     castbar = {
         target = p("Ziel des Zaubers", "Cast target"),
         large = p("Bei Gegnern hervorheben", "Emphasise on enemies"),
+        targetsYou = p("Rahmen, wenn der Zauber dich trifft", "Frame when the spell targets you"),
         icon = p("Symbol", "Icon"),
         showName = p("Zaubername", "Spell name"),
         showTime = p("Restzeit", "Time left"),

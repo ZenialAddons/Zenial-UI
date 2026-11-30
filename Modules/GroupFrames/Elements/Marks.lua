@@ -233,6 +233,20 @@ function GF.IconSlots(frame)
     return slot
 end
 
+-- The room the symbols of one corner take, from the frame edge: the far edge of the outermost symbol that is on, 0 when the
+-- corner is empty. Reads what the last GF.IconSlots call filled in. Computed with the layout of a frame, never per event.
+function GF.CornerReach(frame, corner)
+    local slot, reach = frame.zuiSlot, 0
+    if slot then
+        for id, it in pairs(ITEM) do
+            if it.on and it.corner == corner and slot[id] and slot[id].x then
+                reach = math.max(reach, slot[id].x + it.w)
+            end
+        end
+    end
+    return reach
+end
+
 -- How many icons of the debuff row fit between its start and the nearest obstacle of its edge: the symbols of the opposite
 -- corner of the same top or bottom edge (icons: the own effects row is not counted, a symbol standing behind it is),
 -- else the edge of the frame. Reads what the last GF.IconSlots call filled in; nil when the row has no corner.

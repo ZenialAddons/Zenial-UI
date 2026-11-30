@@ -158,10 +158,12 @@ function M:OnEnable()
     if not C.fighting() then
         Learn.RefreshPower()
     end
+    Dots.Refresh.Apply(true)
     E.NextFrame(KEY_RESTYLE, restyle)
 end
 
 function M:OnDisable()
+    Dots.Refresh.Apply(false)
     E.Cancel(KEY_TICK)
     state.ticking = false
     Learn.Cancel()
@@ -181,5 +183,6 @@ function M:OnSettings()
     Tracker.RefreshSettings()
     Tracker.Recompute(GetTime())
     E.NextFrame(KEY_FIRE, fire)
+    Dots.Refresh.Apply()
     restyle()
 end

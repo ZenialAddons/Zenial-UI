@@ -235,6 +235,14 @@ function AB.BuildLook(b)
     gf:SetAllPoints(b)
     gf:SetFrameLevel(base + 5)
     b.zuiGlowHost = gf
+
+    -- the mark of "renewing the dot pays off" (DotForecast/Refresh.lua): below the state border and the glow, so it covers neither;
+    -- its texture is made on first use
+    local rf = CreateFrame("Frame", nil, b)
+    rf:SetAllPoints(b)
+    rf:SetFrameLevel(base + 3)
+    rf:Hide()
+    b.zuiRefreshHost = rf
 end
 
 -- Out of combat only. `bar` is the bar record (header, n).

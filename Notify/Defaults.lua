@@ -6,11 +6,12 @@ local C, DB = ns.C, ns.DB
 local Notify = {}
 ns.Notify = Notify
 
-Notify.KINDS = { "reset", "ready", "proc", "expire", "missing" }
+Notify.KINDS = { "reset", "ready", "proc", "expire", "missing", "threat" }
 Notify.CATEGORY = {
     reset = "cooldowns", ready = "cooldowns",
     proc = "procs",
     expire = "auras", missing = "auras",
+    threat = "threat",
 }
 
 local IS_CATEGORY = { cooldowns = true, procs = true, auras = true }
@@ -23,13 +24,16 @@ DB.RegisterDefaults("notify", {
     cooldowns = { mode = "both" },
     procs = { mode = "both" },
     auras = { mode = "visual" },
+    threat = { mode = "both" }, -- the threat warning (Modules/Threat); it has its own switch there
     kinds = {
         reset = { sound = "chime", text = false },
         proc = { sound = "bell" },
         missing = { sound = "none" },
+        threat = { sound = "bell" },
     },
     expireAt = 5,
     iconStates = true,
+    fixClick = false, -- missing buffs and weapon spells: a click on the reminder casts the spell (Modules/Auras/WarnClick.lua)
 })
 
 -- notify.spells.<CLASS>.<spellID> = { off = { cooldowns = true, procs = true, auras = true } }: only the areas that

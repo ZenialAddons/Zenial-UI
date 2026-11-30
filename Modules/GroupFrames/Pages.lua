@@ -352,6 +352,10 @@ local function auras(kind)
                 "The performance level can limit the maximum further.") },
         { type = "slider", more = true, path = base .. "ownBuffs.size", min = 8, max = 32, step = 1, unit = "px",
             label = L("Größe der eigenen Effekte", "Size of the own effects") },
+        { type = "toggle", more = true, path = base .. "missingBuffs",
+            label = L("Fehlende Buffs anzeigen", "Show missing buffs"),
+            desc = L("Zeigt unten rechts, welchen deiner Buffs ein Mitglied außerhalb des Kampfes nicht hat.",
+                "Shows at the bottom right which of your buffs a member lacks out of combat.") },
     }
 end
 

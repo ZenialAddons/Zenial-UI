@@ -49,6 +49,8 @@ local function kind(over)
         debuffs = { enabled = true, max = 3, size = 14, position = "bottomleft" },
         ownBuffs = { enabled = true, max = 3, size = 12 },
         healPrediction = true, lowHealth = true,
+        -- a small icon for each buff the player can cast and the member lacks (Elements/MissingBuffs.lua)
+        missingBuffs = false,
     }, over or {})
 end
 

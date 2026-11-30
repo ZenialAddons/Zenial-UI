@@ -557,6 +557,9 @@ local CHILDREN = {
                     desc = L("Restzeit, ab der die Zeit einer Stärkung oder Schwächung die Farbe wechselt.",
                         "Remaining time at which the time of a buff or debuff changes colour.") }),
                 soundItem(page, "notify.kinds.missing.sound", L("Ton bei fehlender Stärkung", "Missing buff sound")),
+                toggleItem(page, "notify.fixClick", L("Erinnerungen per Klick beheben", "Fix reminders by click"),
+                    L("Linksklick auf die Erinnerung wirkt den Zauber, Rechtsklick ignoriert ihn.",
+                        "Left click on a reminder casts the spell, right click ignores it.")),
             }
         end },
 }

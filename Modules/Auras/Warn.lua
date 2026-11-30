@@ -656,6 +656,23 @@ function Warn.Buffs()
     return out
 end
 
+-- The reminders the alert row holds now, for the click surface (WarnClick.lua): { { id (the rank to cast), ids (every rank
+-- of the entry), name, weapon }, ... } in the order of Warn.Buffs().
+function Warn.Held()
+    local out = {}
+    local entries = Warn.Buffs()
+    for i = 1, #entries do
+        local entry = entries[i]
+        for j = 1, #entry.ids do
+            local id = entry.ids[j]
+            if held[id] then
+                out[#out + 1] = { id = id, ids = entry.ids, name = entry.name, weapon = entry.weapon }
+            end
+        end
+    end
+    return out
+end
+
 -- Alert row (cooldown module) ------------------------------------------------------------------------------------------
 
 -- ns.CD.HintHold / HintRelease are looked up at call time; true when the call went through.
@@ -677,13 +694,19 @@ local function release(id)
     if held[id] then
         held[id] = nil
         hint("HintRelease", id)
+        E.Fire("ZUI_WARN_HELD_CHANGED")
     end
 end
 
 local function releaseAll()
+    local any = false
     for id in pairs(held) do
         held[id] = nil
         hint("HintRelease", id)
+        any = true
+    end
+    if any then
+        E.Fire("ZUI_WARN_HELD_CHANGED")
     end
     for id in pairs(fired) do
         fired[id] = nil
@@ -717,6 +740,7 @@ local function sayMissing(id)
         return
     end
     held[id] = true
+    E.Fire("ZUI_WARN_HELD_CHANGED")
     if not fired[id] then
         fired[id] = true
         local Notify = ns.Notify
@@ -1024,6 +1048,9 @@ function Warn.Enable(m)
     m:On("ZUI_PROFILE_CHANGED", onProfile)
     running = false
     Warn.Sync()
+    if Auras.WarnClick then
+        Auras.WarnClick.Enable(m)
+    end
 end
 
 -- Stops everything the missing-buff reminder started: nothing stays in the alert row.
@@ -1043,5 +1070,8 @@ function Warn.Disable()
     timerOn = false
     if frame then
         E.ReleaseUnitFrame(frame)
+    end
+    if Auras.WarnClick then
+        Auras.WarnClick.Disable()
     end
 end

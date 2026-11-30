@@ -97,6 +97,27 @@ local function controls(key)
     for i = 1, #more do
         out[#out + 1] = more[i]
     end
+    -- extras, all off: the rank for the player and the pet, latency and channel ticks for the player
+    local extras = {}
+    if key == "player" or key == "pet" then
+        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showRank",
+            label = L("Zauberrang im Namen", "Spell rank in the name") }
+    end
+    if key == "player" then
+        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showLatency",
+            label = L("Latenz-Streifen", "Latency strip"),
+            desc = L("Ein Streifen am Ende der Leiste zeigt die Wartezeit zum Server.",
+                "A strip at the end of the bar shows the wait for the server.") }
+        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showTicks",
+            label = L("Ticks bei Kanalzaubern", "Channel ticks"),
+            desc = L("Marken für jeden Schadenstick.", "Marks for every damage tick.") }
+    end
+    if #extras > 0 then
+        out[#out + 1] = { type = "header", label = L("Extras", "Extras") }
+        for i = 1, #extras do
+            out[#out + 1] = extras[i]
+        end
+    end
     return out
 end
 
