@@ -25,6 +25,29 @@ local function pack(...)
     return { n = select("#", ...), ... }
 end
 
+local PIN_NAMES = { "GatherMate", "HandyNotes", "Pin%d*$", "POI" }
+local PIN_MIN_SIZE = 16 -- smaller buttons are map pins, not buttons
+local LIB_PREFIX = "LibDBIcon10_"
+
+-- True for a map pin of another addon (not a button): by its frame name or by its size. The Buttons of LibDBIcon are never pins.
+-- Shared with the collector (Collector.lua), so that both treat the same children.
+function MM.IsMapPin(button)
+    local name = type(button.GetName) == "function" and C.plain(button:GetName()) or nil
+    if type(name) == "string" and string.find(name, "^" .. LIB_PREFIX) then
+        return false
+    end
+    if type(name) == "string" then
+        for _, pattern in ipairs(PIN_NAMES) do
+            if string.find(name, pattern) then
+                return true
+            end
+        end
+    end
+    local w = type(button.GetWidth) == "function" and C.plain(button:GetWidth()) or nil
+    local h = type(button.GetHeight) == "function" and C.plain(button:GetHeight()) or nil
+    return type(w) == "number" and w < PIN_MIN_SIZE or type(h) == "number" and h < PIN_MIN_SIZE
+end
+
 -- The buttons to treat: Button children of the map that neither belong to the module nor to Blizzard's part.
 local function list()
     local map, found = _G.Minimap, {}
@@ -32,11 +55,13 @@ local function list()
         return found
     end
     local children = pack(map:GetChildren())
+    local parts = MM.BlizzardParts()
     for i = 1, children.n do
         local child = children[i]
         if type(child) == "table" and child ~= MM.frames.back and child ~= MM.frames.zone
             and type(child.IsObjectType) == "function" and type(child.SetAlpha) == "function"
-            and child:IsObjectType("Button") and not MM.IsBlizzardPart(child) and child ~= MM.frames.collector then
+            and child:IsObjectType("Button") and not MM.IsBlizzardPart(child, parts) and child ~= MM.frames.collector
+            and not MM.IsMapPin(child) then
             found[#found + 1] = child
         end
     end

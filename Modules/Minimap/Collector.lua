@@ -23,8 +23,6 @@ local ROW_H = 22
 local ROW_W = 190
 local GAP = 4
 local PREFIX = "LibDBIcon10_"
-local MIN_SIZE = 16      -- smaller buttons are map pins, not buttons
-local PIN_NAMES = { "GatherMate", "HandyNotes", "Pin%d*$", "POI" }
 
 local active = {}                                     -- button -> { alpha, mouse } while it is collected
 local hooked = setmetatable({}, { __mode = "k" })
@@ -68,22 +66,13 @@ local function titleOf(button, name)
     return (gsub(name, "^" .. PREFIX, ""))
 end
 
-local function eligible(button, name)
+local function eligible(button, name, parts)
     if type(button) ~= "table" or type(button.SetAlpha) ~= "function" or type(button.EnableMouse) ~= "function"
-        or button == MM.frames.collector or MM.IsBlizzardPart(button) then
+        or button == MM.frames.collector or MM.IsBlizzardPart(button, parts) then
         return false
     end
-    for _, pattern in ipairs(PIN_NAMES) do
-        if find(name, pattern) then
-            return false
-        end
-    end
-    local w = type(button.GetWidth) == "function" and C.plain(button:GetWidth()) or nil
-    local h = type(button.GetHeight) == "function" and C.plain(button:GetHeight()) or nil
-    if type(w) == "number" and w < MIN_SIZE or type(h) == "number" and h < MIN_SIZE then
-        return false
-    end
-    return true
+    -- pins by name or size (the Buttons of LibDBIcon are no pins), the same rule as the mouse-over setting (Buttons.lua)
+    return not MM.IsMapPin(button)
 end
 
 local function libDBIcon()
@@ -98,10 +87,11 @@ end
 -- All buttons to treat: Button children of the map and LibDBIcon's buttons, once each, named and not a pin.
 local function candidates()
     local found, seen = {}, {}
+    local parts = MM.BlizzardParts()
     local function add(button)
         if type(button) == "table" and not seen[button] then
             local name = nameOf(button)
-            if name and eligible(button, name) then
+            if name and eligible(button, name, parts) then
                 seen[button] = true
                 found[#found + 1] = { button = button, name = name, title = titleOf(button, name) }
             end
@@ -216,10 +206,12 @@ end
 
 -- The list --------------------------------------------------------------------------------------------------------------
 
+-- The tooltip a button's own OnEnter showed: GameTooltip, or the tooltip LibDBIcon keeps for its buttons.
 local function tooltipOwned(button)
-    local tip = _G.GameTooltip
-    if type(tip) == "table" and type(tip.GetOwner) == "function" and tip:GetOwner() == button then
-        return tip
+    for _, tip in ipairs({ _G.GameTooltip, _G.LibDBIconTooltip }) do
+        if type(tip) == "table" and type(tip.GetOwner) == "function" and tip:GetOwner() == button then
+            return tip
+        end
     end
 end
 
@@ -244,7 +236,7 @@ local function leaveRow(row)
     if type(script) == "function" then
         C.guard("minimap.collector.tooltipleave", script, real)
     elseif type(_G.GameTooltip) == "table" and tooltipOwned(real) then
-        _G.GameTooltip:Hide()
+        tooltipOwned(real):Hide()
     end
 end
 

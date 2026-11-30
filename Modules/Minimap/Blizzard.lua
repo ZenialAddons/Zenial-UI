@@ -114,14 +114,19 @@ local function frames()
     }
 end
 
--- True for a frame of Blizzard's part named above (the zoom buttons among them): buttons of other addons are the rest.
-function MM.IsBlizzardPart(object)
+-- The frames of Blizzard's part as a set (frame -> true), built once per scan by callers that test many children.
+function MM.BlizzardParts()
+    local set = {}
     for _, part in pairs(frames()) do
-        if part == object then
-            return true
-        end
+        set[part] = true
     end
-    return false
+    return set
+end
+
+-- True for a frame of Blizzard's part named above (the zoom buttons among them): buttons of other addons are the rest.
+-- `parts` is an optional set from MM.BlizzardParts().
+function MM.IsBlizzardPart(object, parts)
+    return (parts or MM.BlizzardParts())[object] == true
 end
 
 -- Mask --------------------------------------------------------------------------------------------------------------
