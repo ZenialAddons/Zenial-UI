@@ -13,12 +13,6 @@ Schema.Page({ id = "cooldowns", order = 50, icon = "cooldowns", module = "cooldo
     desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe.",
         "Up to four cooldown groups with spell icons, class templates and an alert row.") })
 
-Schema.Add("cooldowns", {
-    { type = "text",
-        text = L("Die Gruppen und die Hinweisreihe haben eigene Unterseiten.",
-            "The groups and the alert row have pages of their own.") },
-})
-
 Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "cooldowns", module = "cooldowns",
     title = L("Hinweisreihe", "Alert row"),
     desc = L("Zeigt Procs und zurückgesetzte Abklingzeiten als Symbole in der Bildmitte.",
