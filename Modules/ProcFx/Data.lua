@@ -116,7 +116,30 @@ local function read()
                     local id = plainId(info.spellID) or plainId(info.overrideSpellID)
                     if id and not seen[id] and not isLong(id) then
                         seen[id] = true
-                        out[#out + 1] = { id = id, name = nameOf(id), icon = iconOf(id), stacks = stacksOf(id) }
+                        -- every id the entry answers to (own, override, linked): the aura may carry any of them
+                        local ids, have, stacks = {}, {}, nil
+                        local function take(value)
+                            value = plainId(value)
+                            if value and not have[value] then
+                                have[value] = true
+                                ids[#ids + 1] = value
+                                local max = stacksOf(value)
+                                if max and (not stacks or max > stacks) then
+                                    stacks = max
+                                end
+                            end
+                        end
+                        take(id)
+                        take(info.spellID)
+                        take(info.overrideSpellID)
+                        local linked = info.linkedSpellIDs
+                        if type(linked) == "table" and not C.secret(linked) then
+                            for j = 1, #linked do
+                                take(linked[j])
+                            end
+                        end
+                        table.sort(ids)
+                        out[#out + 1] = { id = id, ids = ids, name = nameOf(id), icon = iconOf(id), stacks = stacks }
                     end
                 end
             end
@@ -213,7 +236,11 @@ function PF.Set(id, field, value)
         entry.place = PF.isPlace[value] and value or nil
     end
     map[class][key] = entry
-    return DB.Set(PATH, map)
+    local done = DB.Set(PATH, map)
+    if type(PF.Invalidate) == "function" then
+        PF.Invalidate()
+    end
+    return done
 end
 
 -- The procs with a theme and a place, in the order of the list: { { id, theme, place, full, stacks }, ... }.
@@ -227,7 +254,7 @@ function PF.Assigned()
     for _, cand in ipairs(PF.Candidates()) do
         local entry = list[tostring(cand.id)]
         if type(entry) == "table" and entry.theme and entry.place then
-            out[#out + 1] = { id = cand.id, theme = entry.theme, place = entry.place, full = entry.full == true,
+            out[#out + 1] = { id = cand.id, ids = cand.ids, theme = entry.theme, place = entry.place, full = entry.full == true,
                 stacks = cand.stacks }
         end
     end

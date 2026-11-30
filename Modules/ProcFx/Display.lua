@@ -15,8 +15,8 @@ ns.ProcFx = PF
 -- The pulse (alpha 0.75 to 1, size 0.97 to 1.03, bouncing) waits for the in-game probe (/zui procfx probe): until it is
 -- confirmed that a looping animation keeps running each time the client shows the button, the effect is a steady glow.
 local ANIMATE = false
--- The theme textures wait for the owner's release; until then every effect uses the neutral arc.
-local THEME_TEXTURES = false
+-- The theme textures are released by the owner; false would show the neutral arc for every theme.
+local THEME_TEXTURES = true
 
 local GROUP = "fx"
 local MAX_TOTAL, MAX_SIDE = 8, 3
@@ -28,7 +28,7 @@ local SIDES = { left = { "left" }, right = { "right" }, top = { "top" }, bottom 
     sides = { "left", "right" }, topbottom = { "top", "bottom" } }
 
 local running = false
-local slots = {}                       -- one slot (container) per effect, by position in the plan
+local slots = {}                       -- one slot (container) per effect, by key "id:side"; it stays with its proc
 local appliedSig = ""
 PF.pending = false
 
@@ -85,28 +85,47 @@ local function setting(name, fallback, low, high)
 end
 
 -- The effects to build: one item per side. Procs go in the order of the list; a proc that does not fit (three on a side, eight
--- in all, a double place counting two) gets nothing. count holds the effects per side, total all of them.
-local function plan()
-    local items, count, total = {}, { left = 0, right = 0, top = 0, bottom = 0 }, 0
+-- in all, a double place counting two) gets nothing. count holds the effects per side, total all of them, status per spell
+-- id "shown", "full" (a side already holds three) or "limit" (the cap of eight).
+local function compute()
+    local items, count, total, status = {}, { left = 0, right = 0, top = 0, bottom = 0 }, 0, {}
     for _, e in ipairs(PF.Assigned()) do
         local sides = SIDES[e.place]
         if sides then
-            local fits = total + #sides <= MAX_TOTAL
+            local full = false
             for _, side in ipairs(sides) do
                 if count[side] >= MAX_SIDE then
-                    fits = false
+                    full = true
                 end
             end
-            if fits then
+            if not full and total + #sides <= MAX_TOTAL then
                 for _, side in ipairs(sides) do
                     count[side] = count[side] + 1
                     total = total + 1
                     items[#items + 1] = { entry = e, side = side, index = count[side] - 1 }
                 end
+                status[e.id] = "shown"
+            else
+                status[e.id] = full and "full" or "limit"
             end
         end
     end
-    return items, count, total
+    return { items = items, count = count, total = total, status = status }
+end
+
+-- The plan is computed once and kept until the assignments or the list change (Sync, the events, PF.Set; a page that shows
+-- the hints calls PF.Invalidate() when it opens), so asking Full, AtLimit or Status never reads the viewer again.
+local cached
+
+function PF.Invalidate()
+    cached = nil
+end
+
+local function plan()
+    if not cached then
+        cached = compute()
+    end
+    return cached
 end
 
 -- Everything a button needs: size, centre relative to the layout item, texture and its mirroring, the stacks of "full".
@@ -118,7 +137,9 @@ local function specOf(item, step, distance)
     if not sideArt then
         w, h = h, w
     end
-    local offset = distance + item.index * (sideArt and w or h)
+    local extent = sideArt and w or h
+    -- the distance is measured from the centre to the inner edge, so the centre stays free
+    local offset = distance + extent / 2 + item.index * extent
     local dx, dy = 0, 0
     if side == "left" then
         dx = -offset
@@ -131,11 +152,11 @@ local function specOf(item, step, distance)
     end
     local theme = THEME_TEXTURES and e.theme or "neutral"
     local art = D.tex.Proc and D.tex.Proc[theme] or nil
-    local spec = { id = e.id, side = side, w = w, h = h, dx = dx, dy = dy,
+    local spec = { id = e.id, ids = e.ids or { e.id }, side = side, w = w, h = h, dx = dx, dy = dy,
         path = art and (sideArt and art.side or art.top) or nil,
         mirrorH = side == "right", mirrorV = side == "bottom",
         threshold = e.full and type(e.stacks) == "number" and e.stacks > 1 and e.stacks or nil }
-    spec.sig = table.concat({ spec.id, side, w, h, dx, dy, theme, spec.threshold or 0 }, ":")
+    spec.sig = table.concat({ spec.id, side, w, h, dx, dy, theme, spec.threshold or 0, table.concat(spec.ids, ",") }, ":")
     return spec
 end
 
@@ -147,7 +168,7 @@ function PF.Full(place)
     if not sides then
         return false
     end
-    local _, count = plan()
+    local count = plan().count
     for _, side in ipairs(sides) do
         if count[side] >= MAX_SIDE then
             return true
@@ -158,8 +179,13 @@ end
 
 -- No room left for another effect (eight in all).
 function PF.AtLimit()
-    local _, _, total = plan()
-    return total >= MAX_TOTAL
+    return plan().total >= MAX_TOTAL
+end
+
+-- What became of the proc with this spell id: "shown" (it has its containers), "full" (a side of its place already holds
+-- three procs), "limit" (the cap of eight is reached, a double place needing two); nil: not assigned.
+function PF.Status(id)
+    return plan().status[id]
 end
 
 -- Buttons ------------------------------------------------------------------------------------------------------------------
@@ -264,6 +290,11 @@ local function build(slot, btn)
     local parts = { btn = btn }
     slot.parts[#slot.parts + 1] = parts
     local spec = slot.spec
+    -- the button takes no mouse input and cancels nothing
+    try(keyOf(spec), btn.EnableMouse, btn, false)
+    if type(btn.SetCancelAuraButtons) == "function" then
+        try(keyOf(spec), btn.SetCancelAuraButtons, btn, nil)
+    end
     style(parts, spec)
     if animated() then
         parts.pulse = pulse(keyOf(spec), btn)
@@ -278,7 +309,11 @@ local function layoutOptions(spec)
 end
 
 local function filterOf(spec)
-    return { includeSpellIDs = { [spec.id] = true } }
+    local set = {}
+    for _, id in ipairs(spec.ids) do
+        set[id] = true
+    end
+    return { includeSpellIDs = set }
 end
 
 local function holderFrame()
@@ -384,7 +419,8 @@ local function place(slot, spec, holder)
     if good then
         slot.sig, slot.on = spec.sig, true
     else
-        slot.sig = nil
+        -- no stale proc stays at the new place; the next sync tries again
+        switchOff(slot)
     end
     return good
 end
@@ -392,7 +428,7 @@ end
 -- Sync ---------------------------------------------------------------------------------------------------------------------
 
 local function desired()
-    local items = plan()
+    local items = plan().items
     local step, distance = setting("size", 2, 1, 3), setting("distance", 110, 50, 300)
     step = math.floor(step + 0.5)
     local specs, sigs = {}, {}
@@ -408,6 +444,7 @@ function PF.Sync()
     if not running then
         return
     end
+    cached = nil
     local specs, sig = desired()
     if restricted() then
         PF.pending = sig ~= appliedSig
@@ -417,12 +454,17 @@ function PF.Sync()
     if not holder then
         return
     end
-    for i, spec in ipairs(specs) do
-        slots[i] = slots[i] or {}
-        try(keyOf(spec), place, slots[i], spec, holder)
+    local used = {}
+    for _, spec in ipairs(specs) do
+        local key = spec.id .. ":" .. spec.side
+        used[key] = true
+        slots[key] = slots[key] or {}
+        try(keyOf(spec), place, slots[key], spec, holder)
     end
-    for i = #specs + 1, #slots do
-        switchOff(slots[i])
+    for key, slot in pairs(slots) do
+        if not used[key] then
+            switchOff(slot)
+        end
     end
     appliedSig = sig
     PF.pending = false
@@ -431,6 +473,7 @@ end
 local scheduled = false
 -- The cooldown viewer follows a change of talents a moment later.
 local function later()
+    cached = nil
     if scheduled then
         return
     end
@@ -459,6 +502,8 @@ function PF.Start(m)
     m:On("ADDON_RESTRICTION_STATE_CHANGED", syncIfPending)
     m:On("SPELLS_CHANGED", later)
     m:On("PLAYER_TALENT_UPDATE", later)
+    m:On("ACTIVE_TALENT_GROUP_CHANGED", later)
+    m:On("TRAIT_CONFIG_UPDATED", later)
     m:On("COOLDOWN_VIEWER_DATA_LOADED", later)
     PF.Sync()
 end
@@ -468,7 +513,7 @@ function PF.Stop()
     running = false
     PF.pending = false
     appliedSig = ""
-    for _, slot in ipairs(slots) do
+    for _, slot in pairs(slots) do
         switchOff(slot)
     end
 end
