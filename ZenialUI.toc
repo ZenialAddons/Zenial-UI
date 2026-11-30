@@ -134,6 +134,7 @@ Modules\ActionBars\Blizzard.lua
 Modules\ActionBars\Pages.lua
 Modules\ActionBars\PagePreview.lua
 Modules\ActionBars\Module.lua
+Modules\Radial\Probe.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
 Modules\Castbars\Art.lua
