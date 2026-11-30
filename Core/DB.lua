@@ -6,6 +6,9 @@ ns.DB = DB
 
 local DEFAULT_PROFILE = "Default"
 local MAX_NAME = 32
+-- The profile of the "measure without modules" comparison (Core/Perf.lua): every module switch off, never listed.
+local HIDDEN_PROFILE = "~Messung ohne Module"
+DB.hiddenProfile = HIDDEN_PROFILE
 local MAX_RUNS = 6
 local ROLES = { TANK = true, HEALER = true, DAMAGER = true }
 local RUN_FIELDS = { label = "string", time = "number", seconds = "number", fpsAvg = "number", fpsMin = "number",
@@ -290,6 +293,15 @@ local function validName(name)
     return name
 end
 
+-- A name the player may type: the reserved name of the hidden profile is not available.
+local function userName(name)
+    local clean, err = validName(name)
+    if clean == HIDDEN_PROFILE then
+        return nil, ns.L("Ungültiger Profilname.", "Invalid profile name.")
+    end
+    return clean, err
+end
+
 -- Load-time validation --------------------------------------------------------------------
 
 -- What a character stores for the notifications (Modules/Cooldowns/Watch.lua): the measured cooldown durations per
@@ -374,6 +386,13 @@ function DB.Validate()
         db.global = {}
     end
     db.global.perfRuns = cleanRuns(db.global.perfRuns)
+    local without = db.global.perfWithout
+    if type(without) == "table" and type(without.profile) == "string" then
+        db.global.perfWithout = { profile = without.profile, pending = without.pending == true, done = without.done == true,
+            started = type(without.started) == "number" and without.started or 0 }
+    else
+        db.global.perfWithout = nil
+    end
     if type(db.probe) ~= "table" then
         db.probe = {}
     end
@@ -911,7 +930,9 @@ end
 function DB.Profiles()
     local names = {}
     for name in pairs(ZenialUIDB.profiles) do
-        names[#names + 1] = name
+        if name ~= HIDDEN_PROFILE then
+            names[#names + 1] = name
+        end
     end
     table.sort(names)
     return names
@@ -934,7 +955,8 @@ function DB.SetUpProfiles()
     local seen, names = {}, {}
     for key, char in pairs(ZenialUIDB.chars) do
         local name = char.profile
-        if key ~= DB.charKey and char.setupDone == true and not seen[name] and ZenialUIDB.profiles[name] then
+        if key ~= DB.charKey and char.setupDone == true and not seen[name] and ZenialUIDB.profiles[name]
+            and name ~= HIDDEN_PROFILE then
             seen[name] = true
             names[#names + 1] = name
         end
@@ -952,6 +974,17 @@ function DB.SetUpProfiles()
     return names
 end
 
+-- The hidden profile of the comparison measurement, built anew: every module switch off, all else at the defaults.
+-- `ids` are the module ids. It is not listed and cannot be renamed, deleted, exported or imported.
+function DB.PrepareHiddenProfile(ids)
+    local modules = {}
+    for _, id in ipairs(ids) do
+        modules[id] = { enabled = false }
+    end
+    ZenialUIDB.profiles[HIDDEN_PROFILE] = { modules = modules }
+    return HIDDEN_PROFILE
+end
+
 function DB.SetProfile(name)
     if not ZenialUIDB.profiles[name] then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
@@ -963,14 +996,14 @@ function DB.SetProfile(name)
 end
 
 function DB.NewProfile(name, copyFrom)
-    local clean, err = validName(name)
+    local clean, err = userName(name)
     if not clean then
         return false, err
     end
     if ZenialUIDB.profiles[clean] then
         return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
     end
-    if copyFrom ~= nil and not ZenialUIDB.profiles[copyFrom] then
+    if copyFrom ~= nil and (copyFrom == HIDDEN_PROFILE or not ZenialUIDB.profiles[copyFrom]) then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
     ZenialUIDB.profiles[clean] = copyFrom and deepCopy(ZenialUIDB.profiles[copyFrom]) or {}
@@ -981,7 +1014,7 @@ function DB.DeleteProfile(name)
     if name == DEFAULT_PROFILE then
         return false, ns.L("Das Standardprofil kann nicht gelöscht werden.", "The default profile cannot be deleted.")
     end
-    if not ZenialUIDB.profiles[name] then
+    if name == HIDDEN_PROFILE or not ZenialUIDB.profiles[name] then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
     for _, char in pairs(ZenialUIDB.chars) do
@@ -1007,10 +1040,10 @@ function DB.RenameProfile(old, new)
     if old == DEFAULT_PROFILE then
         return false, ns.L("Das Standardprofil kann nicht umbenannt werden.", "The default profile cannot be renamed.")
     end
-    if not ZenialUIDB.profiles[old] then
+    if old == HIDDEN_PROFILE or not ZenialUIDB.profiles[old] then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
-    local clean, err = validName(new)
+    local clean, err = userName(new)
     if not clean then
         return false, err
     end
@@ -1039,7 +1072,7 @@ local EXPORT_TAG = 1
 
 function DB.Export(name)
     name = name or DB.profileName
-    local saved = ZenialUIDB.profiles[name]
+    local saved = name ~= HIDDEN_PROFILE and ZenialUIDB.profiles[name]
     if not saved then
         return nil, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
@@ -1055,7 +1088,7 @@ function DB.Import(text, name, overwrite)
     if data.zui ~= EXPORT_TAG or type(data.profile) ~= "table" then
         return false, ns.L("Das ist kein ZENIAL-UI-Profil.", "This is not a ZENIAL UI profile.")
     end
-    local clean, nameErr = validName(name or data.name)
+    local clean, nameErr = userName(name or data.name)
     if not clean then
         return false, nameErr
     end

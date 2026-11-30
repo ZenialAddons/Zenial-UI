@@ -12,11 +12,11 @@ Schema.Page({ id = "performance", order = 720, icon = "performance",
         "Performance level, measurements and stress test."),
 })
 
-local RECORD_SECONDS = 60
+local RECORD_SECONDS = Perf.RECORD_SECONDS
 local MAX_OWNERS = 12
 local GROWTH_AFTER = 10 -- seconds before the memory change per minute is shown
 local TICK_KEY = "config.page.performance"
-local LABEL_WITH, LABEL_WITHOUT = "with", "without"
+local LABEL_WITH, LABEL_WITHOUT = "with", Perf.LABEL_WITHOUT
 local STRESS_SECONDS = 10
 local LIMITS = { cpuSolo = 0.30, cpuRaid = 0.80, peak = 3, memory = 8 * 1024, growth = 100, fpsLoss = 2 }
 
@@ -102,6 +102,7 @@ local function build(content)
     local targetTable = Kit.Table(child, { {}, { width = 190, align = "LEFT" }, { width = 110 }, { width = 80 } })
     local recordRow = Kit.Setting(child)
     local recordBar = Kit.Bar(child)
+    local withoutBar = Kit.Bar(child)
     local runTable = Kit.Table(child, { {}, { width = 78 }, { width = 52 }, { width = 52 }, { width = 62 },
         { width = 62 }, { width = 66 } })
     local stressRow = Kit.Setting(child)
@@ -265,8 +266,8 @@ local function build(content)
     end
 
     local function recordSection(flow, compare)
-        note(L("Schalte alle Module aus (der Schalter steht auf der Seite des Moduls neben dem Namen), gib /reload ein und starte „Ohne ZenialUI-Module“ an derselben Stelle.",
-            "Switch all modules off (the switch sits on the module's page next to its name), type /reload and start \"Without ZenialUI modules\" in the same place."),
+        note(L("„Ohne Module messen“ wechselt zu einem versteckten Profil ohne Module und lädt die Oberfläche neu. Deine Einstellungen bleiben unberührt. Die Messung startet danach von selbst.",
+            "\"Measure without modules\" switches to a hidden profile without modules and reloads the interface. Your settings stay untouched. The measurement starts by itself afterwards."),
             "muted")
         recordRow:Set({ title = L("Beschriftung der Messung", "Label of the measurement"),
             sub = L("Ordnet den Lauf der Vergleichstabelle zu.", "Assigns the run to the comparison."),
@@ -284,6 +285,42 @@ local function build(content)
             primary = true, enabled = not Perf.recording and not Perf.Stress.running, run = startRecording } })
         flow:Row(recordBar.frame, Kit.BUTTON_H)
         flow:Gap(6)
+        local rec = Perf.WithoutRecord()
+        local inCombat = C.inCombat()
+        local busy = Perf.recording or Perf.Stress.running
+        withoutBar:Set({
+            { label = L("Ohne Module messen", "Measure without modules"), enabled = not rec and not inCombat and not busy,
+                run = function()
+                    S.label = LABEL_WITHOUT
+                    Perf.StartWithout()
+                    page:Refresh()
+                end },
+            { label = L("Zurück zu meinem Profil", "Back to my profile"), enabled = rec ~= nil and not inCombat,
+                run = function()
+                    Perf.RestoreWithout()
+                    page:Refresh()
+                end },
+        })
+        flow:Row(withoutBar.frame, Kit.BUTTON_H)
+        flow:Gap(6)
+        if inCombat then
+            note(L("Im Kampf nicht möglich.", "Not possible in combat."), "warning")
+        end
+        if rec then
+            if rec.done then
+                note(L("Die Messung ohne Module ist abgeschlossen. „Zurück zu meinem Profil“ schaltet deine Module wieder ein.",
+                    "The measurement without modules is finished. \"Back to my profile\" switches your modules back on."), "success")
+            elseif rec.pending and Perf.recording then
+                note(L("Die Messung ohne Module läuft. Bleib an derselben Stelle.",
+                    "The measurement without modules is running. Stay in the same place."), "warning")
+            elseif rec.pending then
+                note(L("Die Messung ohne Module startet nach dem Neuladen in wenigen Sekunden.",
+                    "The measurement without modules starts a few seconds after the reload."), "warning")
+            else
+                note(L("Du verwendest gerade das Messprofil ohne Module. „Zurück zu meinem Profil“ stellt dein Profil wieder her.",
+                    "You are using the measuring profile without modules. \"Back to my profile\" restores your profile."), "warning")
+            end
+        end
         if Perf.recording then
             local elapsed = S.recordStart and math.min(RECORD_SECONDS, math.floor(GetTime() - S.recordStart)) or nil
             note(elapsed and string.format(L("Messung läuft: %d von %d Sekunden. Bleib an derselben Stelle.",
@@ -465,6 +502,9 @@ local function build(content)
 
     page.onShow = function(p)
         S.baseMem, S.baseTime = Perf.Memory(), GetTime()
+        if Perf.WithoutRecord() and DB.profileName == DB.hiddenProfile then
+            S.label = LABEL_WITHOUT
+        end
         read()
         E.Every(TICK_KEY, 1, tick)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
@@ -476,7 +516,7 @@ local function build(content)
         S.baseMem = nil
     end
     page.ui = { settings = settings, headers = headers, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
-        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, runTable = runTable,
+        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, withoutBar = withoutBar, runTable = runTable,
         stressRow = stressRow, stressBar = stressBar, stressTable = stressTable, state = S }
     return page
 end
