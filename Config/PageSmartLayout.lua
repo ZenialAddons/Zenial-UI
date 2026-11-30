@@ -9,11 +9,23 @@ Schema.Page({ id = "smartlayout", parent = "layouts", order = 10, icon = "layout
         "Minimap, quest tracker and damage meter as one column."),
 })
 
+-- The three switches "Position über ZENIAL UI" (minimap, quest tracker, damage meter) are rows of this page under "More
+-- options"; their pages (minimap, window styles) link here.
+local POSITION_DESC = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
+    "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.")
+local POSITION_LABEL = {
+    minimap = L("Minimap: Position über ZENIAL UI", "Minimap: position through ZENIAL UI"),
+    tracker = L("Questtracker: Position über ZENIAL UI", "Quest tracker: position through ZENIAL UI"),
+    damagemeter = L("Schadensmesser: Position über ZENIAL UI", "Damage meter: position through ZENIAL UI"),
+}
+
 -- The check box of an element is locked while the element cannot be placed by ZENIAL UI: its layout switch (the row
--- "Position über ZENIAL UI" on the page of its module) is off, or its module does not run. Returns the reason or nil.
-local function lockReason(switchPath, moduleId)
+-- "Position über ZENIAL UI" of the element, under "More options" on this page) is off, or its module does not run. Returns
+-- the reason or nil.
+local function lockReason(switchPath, moduleId, key)
     if ns.DB.Get(switchPath) ~= true then
-        return L("„Position über ZENIAL UI“ ist aus.", "\"Position through ZENIAL UI\" is off.")
+        return string.format(L("„%s“ ist aus. Unter „Mehr Optionen“ einschalten.",
+            "\"%s\" is off. Switch it on under \"More options\"."), POSITION_LABEL[key])
     end
     if not ns.Modules.IsActive(moduleId) then
         local module = ns.Modules.Get(moduleId)
@@ -26,10 +38,10 @@ end
 local function memberRow(key, label, switchPath, moduleId)
     return { type = "toggle", path = "smart.members." .. key, label = label,
         disabled = function()
-            return lockReason(switchPath, moduleId) ~= nil
+            return lockReason(switchPath, moduleId, key) ~= nil
         end,
         desc = function()
-            return lockReason(switchPath, moduleId)
+            return lockReason(switchPath, moduleId, key)
         end }
 end
 
@@ -114,6 +126,12 @@ Schema.Add("smartlayout", {
         label = L("Aktionsleisten ausweichen", "Keep clear of action bars") },
     { type = "toggle", more = true, path = "smart.meterBottom", protected = true,
         label = L("Schadensmesser unten halten", "Keep the damage meter at the bottom") },
+    { type = "toggle", more = true, path = "modules.minimap.moveInLayout", protected = true,
+        label = POSITION_LABEL.minimap, desc = POSITION_DESC },
+    { type = "toggle", more = true, path = "modules.skins.trackerLayout", protected = true,
+        label = POSITION_LABEL.tracker, desc = POSITION_DESC },
+    { type = "toggle", more = true, path = "modules.skins.damagemeterLayout", protected = true,
+        label = POSITION_LABEL.damagemeter, desc = POSITION_DESC },
     { type = "action", more = true, button = L("Öffnen", "Open"),
         label = L("Form, Zonentext und Schaltflächen der Minimap", "Shape, zone text and buttons of the minimap"),
         run = openPage("minimap") },

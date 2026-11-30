@@ -60,10 +60,7 @@ Schema.Add("minimap", {
             return L("Die Position der Minimap stellst du im Layout-Editor von ZENIAL UI ein.",
                 "Set the position of the minimap in ZENIAL UI's layout editor.")
         end },
-    { type = "toggle", path = "modules.minimap.moveInLayout", protected = true,
-        label = L("Position über ZENIAL UI", "Position through ZENIAL UI"),
-        desc = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
-            "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.") },
+    Schema.LinkRow(L("Position und Smart Layout", "Position and Smart Layout"), "smartlayout"),
     { type = "select", protected = true, values = MM.SIZES, label = L("Größe", "Size"),
         desc = function()
             if columnSizes() then
