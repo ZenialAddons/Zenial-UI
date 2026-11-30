@@ -476,6 +476,26 @@ local function mergeRecord(db, from, to)
     chars[from] = nil
 end
 
+-- A record of an earlier version under the plain name (the old fallback key) that no other character claims: this
+-- character without a remembered key keeps it. A "Name-Realm" record is never adopted without a realm.
+local function unclaimed(db, keys, guid, ...)
+    for i = 1, select("#", ...) do
+        local candidate = select(i, ...)
+        if type(candidate) == "string" and realmless(candidate) and type(db.chars[candidate]) == "table" then
+            local claimed = false
+            for other, key in pairs(keys) do
+                if key == candidate and other ~= guid then
+                    claimed = true
+                end
+            end
+            if not claimed then
+                return candidate
+            end
+        end
+    end
+    return nil
+end
+
 -- The key of the saved record. With a realm it is "Name-Realm" as always. While the game gives no realm, the realm comes
 -- from the key last used by this character (by its GUID) when that has a realm, else from ZENIAL Community (same GUID),
 -- else from the game mode (learned at an earlier login), and nothing is guessed: a character whose realm stays unknown
@@ -511,7 +531,7 @@ local function charKey(remember)
         if realm then
             key = name .. "-" .. realm
         else
-            key = remembered or (guid and ("guid:" .. guid)) or full
+            key = remembered or unclaimed(db, keys, guid, full, name) or (guid and ("guid:" .. guid)) or full
         end
     end
     if remember then
