@@ -58,6 +58,7 @@ end
 
 -- What the player has equipped in a slot now: item id, link, quality (never from an old state: an event that arrives late
 -- reads the slot again).
+-- The character window always shows the item level (owner priority), independent of the bags' "show item level" switch.
 local function equipped(slot)
     local slotID = slot:GetID()
     local itemID = inventory("GetInventoryItemID", slotID)
@@ -144,9 +145,19 @@ end
 
 -- With the arrow gone a column that was collapsed in an earlier session could never be opened again: it is opened here (and put
 -- back when the area is switched off).
-local function openRightPane(frame)
+local openRightPane, closeRightPane
+function openRightPane(frame)
     if type(frame.IsRightPaneCollapsed) == "function" and type(frame.SetRightPaneCollapsed) == "function"
-        and frame:IsRightPaneCollapsed() == true and not C.inCombat() then
+        and frame:IsRightPaneCollapsed() == true then
+        if C.inCombat() then
+            E.AfterCombat("zui_skins_character_pane", function()
+                local window = characterFrame()
+                if window and SK.Active(AREA) then
+                    openRightPane(window)
+                end
+            end)
+            return
+        end
         state.forcedOpen = true
         frame:SetRightPaneCollapsed(false)
     end
@@ -281,17 +292,33 @@ local function install()
     end
 end
 
+-- Puts the column back as found (collapsed) when the area opened it; in combat after the fight.
+function closeRightPane()
+    local frame = characterFrame()
+    if not state.forcedOpen or not frame or type(frame.SetRightPaneCollapsed) ~= "function" then
+        state.forcedOpen = nil
+        return
+    end
+    if C.inCombat() then
+        E.AfterCombat("zui_skins_character_pane_close", function()
+            if not SK.Active(AREA) then
+                closeRightPane()
+            end
+        end)
+        return
+    end
+    state.forcedOpen = nil
+    frame:SetRightPaneCollapsed(true)
+end
+
 local function restore()
     listen(false)
     state.rehooked = nil
     local frame = characterFrame()
     if frame then
         Window.Restore(frame)
-        if state.forcedOpen and type(frame.SetRightPaneCollapsed) == "function" and not C.inCombat() then
-            frame:SetRightPaneCollapsed(true)
-        end
+        closeRightPane()
     end
-    state.forcedOpen = nil
     Kit.RestoreFont(_G.CharacterLevelText)
     Kit.RestoreFont(_G.PetCharacterLevelText)
     for row in pairs(state.rows) do

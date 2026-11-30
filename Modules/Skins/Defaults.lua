@@ -1044,8 +1044,20 @@ do
         for _, name in ipairs(opts.globals or {}) do
             fade(r, _G[name], true)
         end
+        -- only Blizzard's own regions of the window: named after the frame, or reachable through a key of the frame; a loose
+        -- texture of another addon placed on the window stays
+        local frameName = type(frame.GetName) == "function" and frame:GetName() or nil
+        local keyed = {}
+        for _, value in pairs(frame) do
+            if isTexture(value) then
+                keyed[value] = true
+            end
+        end
         textureRegions(frame, function(region)
-            track(r, region)
+            local name = type(region.GetName) == "function" and region:GetName() or nil
+            if keyed[region] or (frameName and type(name) == "string" and name:sub(1, #frameName) == frameName) then
+                track(r, region)
+            end
         end)
         local border = isFrame(frame.BorderFrame) and frame.BorderFrame or nil
         if border then
