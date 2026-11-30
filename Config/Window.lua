@@ -77,20 +77,31 @@ end
 
 -- Events while open -----------------------------------------------------------------------------------------------------
 
+-- The sidebar follows the module state while the window is shown (otherwise it is built on the next show).
+local function refreshNav()
+    if W and W.frame and W.frame:IsShown() and W.nav and not W.releasing then
+        Config.RefreshNav()
+    end
+end
+
 local listeners = {
     ZUI_MODULE_STATE = function(event, id)
         Config.OnModuleState(id)
+        refreshNav()
     end,
     ZUI_SETTING_CHANGED = function(event, path)
         if type(path) == "string" and string.match(path, "^modules%.[^%.]+%.enabled$") then
             Config.LayoutHeadModule()
+            refreshNav()
         end
         Config.PreviewSoon()
         Config.TabsOnSetting(path)
         return Config.OnSetting(path)
     end,
     ZUI_PROFILE_CHANGED = function()
-        return Config.OnProfile()
+        local result = Config.OnProfile()
+        refreshNav()
+        return result
     end,
     ZUI_ADJUST_CHANGED = function(event, kind, key, path)
         Config.PreviewSoon()

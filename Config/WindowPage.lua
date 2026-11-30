@@ -64,7 +64,7 @@ end
 
 function Config.UpdateFooter()
     local W = window()
-    if not W or W.searching or W.active then
+    if not W or W.searching or W.active or W.offShown then
         return
     end
     if Controls.lane then

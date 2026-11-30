@@ -2,6 +2,7 @@ local ADDON, ns = ...
 
 local D, L, Schema, Controls = ns.D, ns.L, ns.Schema, ns.Controls
 local Config = ns.Config
+local DB = ns.DB
 
 -- Sidebar navigation, the search field and the search results page.
 
@@ -23,6 +24,29 @@ local function paintItem(item)
     item.title.zuiColor = selected and "text" or "muted"
     Controls.Paint(item.title)
     item.icon:SetVertexColor(D.color(selected and "accent" or "muted"))
+    -- module switched off: pale title and icon
+    local alpha = item.dim and 0.45 or 1
+    item.title:SetAlpha(alpha)
+    item.icon:SetAlpha(alpha)
+    if item.dotColor then
+        item.dot:SetColorTexture(D.color(item.dotColor))
+        item.dot:Show()
+    else
+        item.dot:Hide()
+    end
+end
+
+-- Dot colour for the state of a module page (failed: danger; reload needed or skipped: warning), else nil.
+local function dotColor(id)
+    local m = id and ns.Modules and ns.Modules.Get(id)
+    if not m then
+        return nil
+    end
+    local _, color = Config.ModuleState(m)
+    if color == "danger" or color == "warning" then
+        return color
+    end
+    return nil
 end
 
 local function getItem(W, i)
@@ -41,6 +65,10 @@ local function getItem(W, i)
     item.edge:SetWidth(ns.Pixel.px(3))
     item.icon = item:CreateTexture(nil, "OVERLAY")
     item.icon:SetSize(16, 16)
+    item.dot = item:CreateTexture(nil, "OVERLAY")
+    item.dot:SetSize(8, 8)
+    item.dot:SetPoint("RIGHT", item, "RIGHT", -14, 0)
+    item.dot:Hide()
     item.title = D.text(item, "strong", "body")
     item.title:SetJustifyH("LEFT")
     item.title:SetWordWrap(false)
@@ -165,7 +193,9 @@ function Config.RefreshNav()
             item.icon:SetPoint("LEFT", item, "LEFT", 16, 0)
             item.icon:Show()
             item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
-            item.title:SetPoint("RIGHT", item, "RIGHT", -16, 0)
+            item.dim = page.module ~= nil and DB.Get("modules." .. page.module .. ".enabled") ~= true
+            item.dotColor = dotColor(page.module)
+            item.title:SetPoint("RIGHT", item, "RIGHT", item.dotColor and -30 or -16, 0)
             item.title:SetText(page.title or page.id)
             paintItem(item)
             item:Show()
