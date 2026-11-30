@@ -817,7 +817,7 @@ do
         if owner then
             return owner
         end
-        if type(target) == "table" and type(target.GetParent) == "function" then
+        if isTexture(target) and type(target.GetParent) == "function" then
             return target:GetParent() or target
         end
         return target
@@ -918,8 +918,8 @@ do
         return own
     end
 
-    local function later(r, fn)
-        E.AfterCombat("zui_window_" .. r.id, function()
+    local function later(r, what, fn)
+        E.AfterCombat("zui_window_" .. r.id .. ":" .. what, function()
             if r.on then
                 guarded("later", fn)
             end
@@ -950,7 +950,8 @@ do
 
     -- The flat close button of the design system: the client's art gone, an own symbol over the button that follows it, tinted by
     -- hovering (the button's scripts are not replaced, only hooked).
-    local function skinClose(r, button)
+    local skinClose
+    function skinClose(r, button)
         if not isFrame(button) then
             return
         end
@@ -961,6 +962,9 @@ do
         local own = r.own.close
         if not own then
             if C.inCombat() then
+                later(r, "close", function()
+                    skinClose(r, button)
+                end)
                 return
             end
             local over = CreateFrame("Frame", nil, button)
@@ -1036,7 +1040,7 @@ do
         end)
         local border = isFrame(frame.BorderFrame) and frame.BorderFrame or nil
         if border then
-            fade(r, border, true)
+            fade(r, border, false) -- its own regions, NineSlice and Bg; its other children (foreign buttons) stay
         end
         local titleOwner = (isFrame(frame.TitleContainer) and frame.TitleContainer) or (border and border.TitleContainer) or nil
         local title = opts.title or (titleOwner and titleOwner.TitleText) or frame.TitleText
@@ -1045,7 +1049,7 @@ do
         end)
         local face = behind(r, "shell", frame, { surface = "panel" })
         if not face then
-            later(r, function()
+            later(r, "shell", function()
                 Window.Shell(frame, opts)
             end)
             return false
@@ -1081,7 +1085,7 @@ do
         end
         local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level or 0 })
         if not face then
-            later(r, function()
+            later(r, "pane", function()
                 Window.Pane(host, opts)
             end)
             return false
@@ -1099,7 +1103,9 @@ do
         if type(system) == "table" and system.selectedTabID ~= nil and system.selectedTabID == tab.tabID then
             return true
         end
-        return type(tab.IsEnabled) == "function" and tab:IsEnabled() == false
+        -- the disabled tab marks the shown page only on the client's PanelTemplates frames (they carry selectedTab)
+        return type(system) == "table" and system.selectedTab ~= nil and type(tab.IsEnabled) == "function"
+            and tab:IsEnabled() == false
     end
 
     local function paintTab(tab)
@@ -1115,9 +1121,17 @@ do
         own.line:SetShown(on)
     end
 
-    local function repaintTabs()
-        for tab in pairs(tabsOf) do
-            paintTab(tab)
+    -- The tabs of one window (the argument of the client's call: the window, or one tab); all of them without an argument.
+    local function repaintTabs(subject)
+        if type(subject) ~= "table" then
+            subject = nil
+        end
+        local only = subject and tabsOf[subject]
+        for tab, r in pairs(tabsOf) do
+            if not subject or tab == subject or (only and r == only) or r.frame == subject
+                or (type(tab.GetParent) == "function" and tab:GetParent() == subject) then
+                paintTab(tab)
+            end
         end
     end
 
@@ -1156,7 +1170,7 @@ do
                 local own = r.own[key]
                 if not own then
                     if C.inCombat() then
-                        later(r, function()
+                        later(r, "tabs", function()
                             Window.Tabs(source, owner)
                         end)
                     else
@@ -1212,7 +1226,7 @@ do
         art(r)
         local own = behind(r, key, object, o)
         if not own then
-            later(r, function()
+            later(r, "control:" .. key, function()
                 control(object, key, o, art)
             end)
             return nil
@@ -1318,6 +1332,9 @@ do
             return false
         end
         if isFrame(thumb) and not behind(r, "thumb", thumb, { surface = "raised", level = 0 }) then
+            later(r, "thumb", function()
+                Window.Scroll(bar)
+            end)
             return false
         end
         return true
@@ -1387,7 +1404,8 @@ do
             return false
         end
         local r = rec(frame)
-        r.rehook, r.restored = fn, nil
+        turnOn(r)
+        r.rehook = fn
         local function schedule()
             if r.rehook and not r.restored then
                 E.NextFrame("zui_window_rehook_" .. r.id, function()
