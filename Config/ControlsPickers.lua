@@ -356,6 +356,24 @@ local function watchPicker(c, token)
     end)
 end
 
+-- The row whose session the picker holds now. Opening another row replaces the callbacks of the picker, so the session of
+-- the previous row is over (as if cancelled): its owner is told, and its watcher stops.
+local sessionOwner
+
+local function endReplacedSession(c)
+    local old = sessionOwner
+    sessionOwner = c
+    if old and old ~= c and old.picking then
+        old.picking = false
+        old.pendingColor = nil
+        old.pickerToken = (old.pickerToken or 0) + 1
+        local oldDef = old.def
+        if oldDef and oldDef.pickerDone then
+            oldDef.pickerDone(false)
+        end
+    end
+end
+
 local function openPicker(c)
     local def = c.def
     if not def or c.disabled then
@@ -397,6 +415,9 @@ local function openPicker(c)
         done = true
     end)
     c.pickerOpening = false
+    if done then
+        endReplacedSession(c)
+    end
     if done and def.pickerDone then
         c.picking = true
         watchPicker(c, token)

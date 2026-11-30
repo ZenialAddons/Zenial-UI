@@ -154,13 +154,11 @@ local function buildFooter(W, frame)
     footer:SetScript("OnSizeChanged", function()
         layoutFooter(W)
     end)
-    D.register(count, function()
-        if not Controls.suspended then
-            Controls.Paint(count)
-            Controls.Paint(label)
-            Controls.Switch.Paint(box)
-        end
-    end)
+    D.register(count, Controls.Deferred(count, function()
+        Controls.Paint(count)
+        Controls.Paint(label)
+        Controls.Switch.Paint(box)
+    end))
     layoutFooter(W)
     btn:SetScript("OnEnter", function()
         if W.resetEnabled and not W.resetConfirming then
@@ -223,8 +221,17 @@ end
 -- Rows --------------------------------------------------------------------------------------------------------------
 
 local function releaseRows(W)
-    for i = #W.rows, 1, -1 do
-        W.rows[i]:Release()
+    -- Releasing takes the focus from an edit box, which writes its text (DB.Set, ZUI_SETTING_CHANGED): the window must
+    -- not lay out the rows that are being released then (Config.OnSetting).
+    W.releasing = true
+    local ok, err = pcall(function()
+        for i = #W.rows, 1, -1 do
+            W.rows[i]:Release()
+        end
+    end)
+    W.releasing = false
+    if not ok then
+        error(err, 0)
     end
     for i = #W.rows, 1, -1 do
         W.rows[i] = nil
@@ -276,11 +283,9 @@ local function getLink(W, k)
         W.focusSec = link.sec
         Config.ToggleMore(link.sec)
     end)
-    D.register(link, function()
-        if not Controls.suspended then
-            paintLink(link)
-        end
-    end)
+    D.register(link, Controls.Deferred(link, function()
+        paintLink(link)
+    end))
     list[k] = link
     return link
 end
@@ -780,6 +785,9 @@ function Config.OnSetting(path)
         return
     end
     Config.stats.setting = Config.stats.setting + 1
+    if W.releasing then
+        return
+    end
     if W.searching or W.active or type(path) ~= "string" then
         return
     end

@@ -186,7 +186,12 @@ end
 
 local function commitSlider(c)
     local def = c.def
-    if not def or c.disabled then
+    if not def then
+        return
+    end
+    if c.disabled then
+        -- nothing is written, and the text typed into the greyed-out row is taken back
+        c:Refresh()
         return
     end
     local text = string.gsub(c.edit:GetText(), ",", ".")
@@ -297,7 +302,12 @@ Controls.Class("slider", {
 
 local function commitInput(c)
     local def = c.def
-    if not def or c.disabled then
+    if not def then
+        return
+    end
+    if c.disabled then
+        -- nothing is written, and the text typed into the greyed-out row is taken back
+        c:Refresh()
         return
     end
     local text = c.edit:GetText()
