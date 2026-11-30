@@ -275,6 +275,7 @@ Modules\Cooldowns\Pages.lua
 Modules\Cooldowns\PagePreview.lua
 Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
+Modules\ProcFx\Probe.lua
 Modules\DotForecast\Defaults.lua
 Modules\DotForecast\SpellText.lua
 Modules\DotForecast\SpellData.lua
