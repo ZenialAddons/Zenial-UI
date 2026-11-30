@@ -335,6 +335,7 @@ function M:OnEnable()
     MM.system.Enable()
     MM.state.started = true
     MM.SyncButtons()
+    MM.WatchLateButtons()
 end
 
 -- The zone text mode only moves the zone bar; every other setting goes through the Blizzard part, which touches only the
@@ -343,8 +344,14 @@ function M:OnSettings(path)
     local ok, err
     if path == "modules.minimap.moveInLayout" then
         return -- the layout system follows it (Layout/Systems.lua)
-    elseif path == "modules.minimap.buttonsOnHover" then
-        ok, err = pcall(MM.SyncButtons)
+    elseif path == "modules.minimap.buttonsOnHover" or path == "modules.minimap.collectButtons"
+        or path == "modules.minimap.collectKeep" then
+        ok, err = pcall(function()
+            MM.SyncButtons()
+            if path == "modules.minimap.collectButtons" then
+                MM.WatchLateButtons()
+            end
+        end)
     elseif path == "modules.minimap.zoneText" then
         ok, err = pcall(function()
             MM.LayoutZone()

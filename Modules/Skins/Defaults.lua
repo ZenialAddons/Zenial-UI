@@ -24,6 +24,15 @@ SK.defaults = {
     trackerHeader = true,
     trackerLayout = true,
     trackerZoneFirst = true,
+    trackerColors = false,
+    trackerSoundObjective = false,
+    trackerSoundObjectiveKey = "chime",
+    trackerSoundQuest = false,
+    trackerSoundQuestKey = "bell",
+    trackerAuto = false,
+    trackerAutoSkipDone = false,
+    trackerAutoSkipLow = false,
+    trackerAutoSkipRepeat = false,
     damagemeterLayout = true,
     micromenu = true,
     micromenuPanel = true,
@@ -43,7 +52,10 @@ DB.RegisterDefaults("modules.skins", SK.defaults)
 -- Which area a setting below modules.skins belongs to.
 SK.SETTING_AREA = {
     tracker = "tracker", trackerBackground = "tracker", trackerHeader = "tracker",
-    trackerZoneFirst = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
+    trackerZoneFirst = "tracker", trackerColors = "tracker", trackerSoundObjective = "tracker",
+    trackerSoundObjectiveKey = "tracker", trackerSoundQuest = "tracker", trackerSoundQuestKey = "tracker",
+    trackerAuto = "tracker", trackerAutoSkipDone = "tracker", trackerAutoSkipLow = "tracker",
+    trackerAutoSkipRepeat = "tracker", micromenu = "micromenu", micromenuPanel = "micromenu",
     micromenuButtons = "micromenu", loot = "loot", alerts = "alerts", mirror = "mirror", damagemeter = "damagemeter", damagemeterBars = "damagemeter",
     damagemeterPanel = "damagemeter", bags = "bags", bagbarButtons = "bags",
 }

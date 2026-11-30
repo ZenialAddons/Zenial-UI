@@ -31,6 +31,20 @@ local GUARD = "skins." .. AREA .. ".sort"
 local Sort = {}
 SK.Sort = Sort
 
+-- The mark of the module's own edits of the watch list (shared with TrackerAuto.lua): between BeginOwnEdit and EndOwnEdit every
+-- watch change and every watch event is the module's own, never the player's. A pass of one part never starts a pass of the other
+-- from its own edits: the order only moves quests, the automatic tracking only reads which quests are tracked.
+local ownDepth = 0
+function SK.BeginOwnEdit()
+    ownDepth = ownDepth + 1
+end
+function SK.EndOwnEdit()
+    ownDepth = ownDepth > 0 and ownDepth - 1 or 0
+end
+function SK.OwnEditing()
+    return ownDepth > 0
+end
+
 local mode = "off"       -- "reorder", "off"
 local lastMap = nil      -- the map of the last finished pass
 local owed = false       -- a pass is owed (a zone event, the setting on, a wait that ended)
@@ -270,6 +284,17 @@ local function restricted()
     return type(api) == "table" and type(api.IsPlayerNPERestricted) == "function" and C.call(api.IsPlayerNPERestricted) == true
 end
 
+-- Why the watch list is not edited now (shared with TrackerAuto.lua): "encounter", "map" (the world map is open) or "restricted".
+function SK.WatchBlocked()
+    if encounter() then
+        return "encounter"
+    elseif mapOpen() then
+        return "map"
+    elseif restricted() then
+        return "restricted"
+    end
+end
+
 local function hookMap()
     if mapHooked then
         return
@@ -352,9 +377,11 @@ local function pass()
     end
     local super = superTracked()
     busy = true
+    SK.BeginOwnEdit()
     local ok, err = pcall(reorder, QL, ids, want)
     local kept, keptErr = pcall(keepSet, QL, ids)
     local tracked, trackErr = pcall(keepSuperTrack, QL, super)
+    SK.EndOwnEdit()
     busy = false
     if not ok then
         insertAt = "unknown"

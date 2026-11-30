@@ -258,10 +258,93 @@ local function paint(fontString, r, g, b)
     fontString:SetTextColor(r, g, b)
 end
 
-local function paintLine(line)
+-- Progress in colour (setting trackerColors, off): an objective with a counter goes from danger over warning to success with its
+-- share, a finished one is dimmed (muted). The objectives come from C_QuestLog.GetQuestObjectives (readable in combat too); a line
+-- belongs to the objective with the key the client gave it (the quest module keys its lines by the objective index), never by its
+-- text. A value that is secret, a block that is no quest and a line the client coloured as failed or timed keep the client's colour.
+local function colorsOn()
+    local cfg = SK.Cfg()
+    return cfg ~= nil and cfg.trackerColors == true
+end
+
+local QUEST_MODULES = { "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }
+
+local function isQuestBlock(block)
+    local module = block.parentModule
+    if type(module) ~= "table" or not plain(block.id) then
+        return false
+    end
+    for _, name in ipairs(QUEST_MODULES) do
+        if module == _G[name] then
+            return true
+        end
+    end
+    return false
+end
+
+-- The objectives of a quest block as a list (nil when they cannot be read).
+local function objectivesOf(block)
+    local QL = _G.C_QuestLog
+    if not colorsOn() or type(QL) ~= "table" or type(QL.GetQuestObjectives) ~= "function" or not isQuestBlock(block) then
+        return nil
+    end
+    local list = C.call(QL.GetQuestObjectives, block.id)
+    if type(list) == "table" and not C.secret(list) then
+        return list
+    end
+end
+
+local function mix(a, b, t)
+    local ar, ag, ab = D.color(a)
+    local br, bg, bb = D.color(b)
+    return ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t
+end
+
+-- The colour of an objective's progress; nil when it cannot be told (then the client's colour stays).
+local function progressColor(objective)
+    if type(objective) ~= "table" then
+        return nil
+    end
+    local done, have, need = objective.finished, objective.numFulfilled, objective.numRequired
+    if C.secret(done) or C.secret(have) or C.secret(need) then
+        return nil
+    end
+    if done == true then
+        return D.color("muted")
+    end
+    if type(have) ~= "number" or type(need) ~= "number" or need <= 0 then
+        return nil
+    end
+    local share = have / need
+    if share < 0 then
+        share = 0
+    elseif share > 1 then
+        share = 1
+    end
+    if share < 0.5 then
+        return mix("danger", "warning", share * 2)
+    end
+    return mix("warning", "success", (share - 0.5) * 2)
+end
+
+local function failedStyle(style)
+    local colors = _G.OBJECTIVE_TRACKER_COLOR
+    return type(colors) == "table" and type(style) == "table" and (style == colors.Failed or style == colors.FailedHighlight
+        or style == colors.TimeLeft or style == colors.TimeLeftHighlight)
+end
+
+local function paintLine(line, objective)
     local text = line.Text
     if type(text) == "table" then
-        paint(text, lineColor(text.colorStyle))
+        local r, g, b
+        if objective ~= nil and not failedStyle(text.colorStyle) then
+            r, g, b = progressColor(objective)
+        end
+        if r then
+            paint(text, r, g, b)
+        else
+            paint(text, lineColor(text.colorStyle))
+        end
     end
     if type(line.Dash) == "table" then
         paint(line.Dash, D.color("muted"))
@@ -276,9 +359,10 @@ local function paintBlock(block)
         paint(title, D.color(block.isHighlighted == true and "text" or "accent"))
     end
     if type(block.usedLines) == "table" then
-        for _, line in pairs(block.usedLines) do
+        local objectives = objectivesOf(block)
+        for key, line in pairs(block.usedLines) do
             if type(line) == "table" then
-                paintLine(line)
+                paintLine(line, objectives and plain(key) and objectives[key] or nil)
             end
         end
     end
@@ -689,6 +773,12 @@ function apply()
     if SK.Sort then
         SK.Sort.Sync()
     end
+    if SK.Sounds then
+        SK.Sounds.Sync()
+    end
+    if SK.Auto then
+        SK.Auto.Sync()
+    end
 end
 
 local function restore()
@@ -702,6 +792,12 @@ local function restore()
         end
         if SK.Sort then
             SK.Sort.Restore()
+        end
+        if SK.Sounds then
+            SK.Sounds.Restore()
+        end
+        if SK.Auto then
+            SK.Auto.Restore()
         end
         for header in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do

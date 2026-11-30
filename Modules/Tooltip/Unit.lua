@@ -69,7 +69,20 @@ local function dimGuild(tooltip, unit)
     end
 end
 
+-- ZenialUtility adds its own "Ziel" line to the world tooltip while its tooltip module, its unit lines and its target
+-- switch are all on (ZenialUtilityDB is its live profile and exists only while the addon is loaded).
+local function utilityShowsTarget(tooltip)
+    local db = _G.ZenialUtilityDB
+    if tooltip ~= _G.GameTooltip or type(db) ~= "table" then
+        return false
+    end
+    return db.modTooltip == true and db.ttUnit == true and db.ttTarget == true
+end
+
 local function targetLine(tooltip, unit)
+    if utilityShowsTarget(tooltip) then
+        return
+    end
     local target = unit .. "target"
     if UnitExists(target) ~= true then
         return

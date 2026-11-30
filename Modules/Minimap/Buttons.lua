@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local C = ns.C
 local MM = ns.MM
 
-local type, pairs, select = type, pairs, select
+local type, pairs, ipairs, select = type, pairs, ipairs, select
 
 -- "Buttons on mouse-over only": the buttons other addons hang on the minimap (Button children of Minimap) are fully
 -- transparent until the mouse is over the map or over one of them. Only the alpha changes: nothing is hidden, moved or
@@ -36,12 +36,16 @@ local function list()
         local child = children[i]
         if type(child) == "table" and child ~= MM.frames.back and child ~= MM.frames.zone
             and type(child.IsObjectType) == "function" and type(child.SetAlpha) == "function"
-            and child:IsObjectType("Button") and not MM.IsBlizzardPart(child) then
+            and child:IsObjectType("Button") and not MM.IsBlizzardPart(child) and child ~= MM.frames.collector then
             found[#found + 1] = child
         end
     end
     return found
 end
+
+-- The collector (Collector.lua) reads the same list of children; buttons it collects are skipped in sync below, so this
+-- setting then applies to the buttons left at the map only.
+MM.ListMapButtons = list
 
 local function isOver(frame)
     return type(frame) == "table" and type(frame.IsMouseOver) == "function" and frame:IsMouseOver() == true
@@ -99,7 +103,12 @@ end
 
 -- Every button gets its remembered alpha (shown) or 0. `shown` nil: asks where the mouse is.
 function sync(shown)
-    local buttons = list()
+    local buttons = {}
+    for _, button in ipairs(list()) do
+        if not (MM.IsCollected and MM.IsCollected(button)) then
+            buttons[#buttons + 1] = button
+        end
+    end
     if shown == nil then
         shown = pointerOn(buttons)
     end
@@ -122,8 +131,19 @@ local function release()
     end
 end
 
--- Brings the buttons in line with the setting (MM.Apply, the setting itself).
+-- The collector takes over a button that was transparent through this setting: returns the alpha it had before.
+function MM.TakeOverButton(button)
+    local alpha = touched[button]
+    touched[button] = nil
+    return alpha
+end
+
+-- Brings the buttons in line with the setting (MM.Apply, the setting itself). The collector goes first: what it collects
+-- is no longer handled here, what it gives back is handled again.
 function MM.SyncButtons()
+    if MM.SyncCollector then
+        MM.SyncCollector()
+    end
     if wanted() then
         run(nil)
     else

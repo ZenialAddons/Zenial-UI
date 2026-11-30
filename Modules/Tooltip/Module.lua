@@ -32,6 +32,7 @@ local function install()
     C.guard("tooltip.hook.calls", function()
         processor.AddTooltipPostCall(kinds.Unit, TT.OnUnit)
         processor.AddTooltipPostCall(kinds.Item, TT.OnItem)
+        processor.AddTooltipPostCall(kinds.Item, TT.OnStock)
         return true
     end)
     if type(_G.hooksecurefunc) ~= "function" then

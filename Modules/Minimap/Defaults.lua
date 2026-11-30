@@ -25,9 +25,25 @@ MM.defaults = {
     hideTracking = false,
     moveInLayout = true,
     buttonsOnHover = false,
+    collectButtons = false,
 }
 
 DB.RegisterDefaults("modules.minimap", MM.defaults)
+
+-- Buttons of other addons that stay at the map although the collector is on: frame name -> true (set in the collector's
+-- list with Shift + right-click, so it has no control on the settings page).
+DB.RegisterOpen("modules.minimap.collectKeep", function(map)
+    local out = {}
+    if type(map) ~= "table" then
+        return out
+    end
+    for name, flag in pairs(map) do
+        if type(name) == "string" and name ~= "" and flag == true then
+            out[name] = true
+        end
+    end
+    return out
+end)
 
 MM.SHAPES = { { "square", L("Quadratisch", "Square") }, { "round", L("Rund", "Round") } }
 MM.ZONE_MODES = {

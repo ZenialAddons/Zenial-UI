@@ -32,6 +32,8 @@ TT.defaults = {
     combatModifier = "shift",
     showTarget = true,
     qualityBorder = true,
+    -- item tooltips: count of the item on every own character (needs ZENIAL Community)
+    showStock = false,
 }
 
 DB.RegisterDefaults("modules.tooltip", TT.defaults)

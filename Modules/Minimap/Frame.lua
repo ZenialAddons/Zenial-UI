@@ -28,6 +28,9 @@ function MM.Rescale()
     local scale = root / own
     back:SetScale(scale)
     zone:SetScale(scale)
+    if MM.RescaleCollector then
+        MM.RescaleCollector(scale)
+    end
 end
 
 -- The height the zone bar takes outside the panel, in root units: above, below (the bar and its gap). The visible box of

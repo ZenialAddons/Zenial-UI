@@ -9,6 +9,29 @@ Schema.Page({ id = "skins", order = 130, icon = "quest", module = "skins",
     desc = L("Questtracker, Mikromenü, Beutefenster, Meldungen, Spiegel-Timer, Schadensmesser und Taschen im ZENIAL-Stil.",
         "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter and bags in the ZENIAL style.") })
 
+local function soundValues()
+    local list = ns.Sound and ns.Sound.LIST or {}
+    local out = {}
+    for i = 1, #list do
+        out[i] = { list[i].key, list[i].label }
+    end
+    return out
+end
+
+-- Sets a sound choice and lets the player hear it.
+local function setSound(path)
+    return function(value)
+        ns.DB.Set(path, value)
+        if ns.Sound and ns.Sound.Test then
+            ns.Sound.Test(value)
+        end
+    end
+end
+
+local function autoOff()
+    return ns.DB.Get("modules.skins.trackerAuto") ~= true
+end
+
 local function utilityLoaded()
     local _, loaded = C_AddOns.IsAddOnLoaded("ZenialUtility")
     return loaded == true
@@ -59,6 +82,32 @@ Schema.Add("skins", {
         label = L("Quests im Gebiet zuerst", "Quests in this zone first"),
         desc = L("Ändert nur die Reihenfolge, nicht welche Quests verfolgt werden.",
             "Changes only the order, not which quests are tracked.") },
+    { type = "toggle", more = true, path = "modules.skins.trackerColors",
+        label = L("Fortschritt in Farbe", "Progress in colour"),
+        desc = L("Ziele mit Zähler färben sich von Rot über Gelb nach Grün, erledigte werden abgedunkelt.",
+            "Objectives with a counter go from red through yellow to green, finished ones are dimmed.") },
+    { type = "toggle", more = true, path = "modules.skins.trackerSoundObjective",
+        label = L("Ton bei erledigtem Ziel", "Sound for a finished objective") },
+    { type = "select", more = true, path = "modules.skins.trackerSoundObjectiveKey", values = soundValues,
+        set = setSound("modules.skins.trackerSoundObjectiveKey"),
+        label = L("Ton für Ziel", "Objective sound"),
+        disabled = function() return ns.DB.Get("modules.skins.trackerSoundObjective") ~= true end },
+    { type = "toggle", more = true, path = "modules.skins.trackerSoundQuest",
+        label = L("Ton bei erledigter Quest", "Sound for a finished quest") },
+    { type = "select", more = true, path = "modules.skins.trackerSoundQuestKey", values = soundValues,
+        set = setSound("modules.skins.trackerSoundQuestKey"),
+        label = L("Ton für Quest", "Quest sound"),
+        disabled = function() return ns.DB.Get("modules.skins.trackerSoundQuest") ~= true end },
+    { type = "toggle", more = true, path = "modules.skins.trackerAuto",
+        label = L("Quests des Gebiets automatisch verfolgen", "Track the quests of the area automatically"),
+        desc = L("Beim Verlassen des Gebiets werden sie wieder gelöst, was du selbst verfolgst, bleibt unberührt.",
+            "They are untracked when you leave the area, what you track yourself is left alone.") },
+    { type = "toggle", more = true, path = "modules.skins.trackerAutoSkipDone", disabled = autoOff,
+        label = L("Erledigte Quests auslassen", "Skip finished quests") },
+    { type = "toggle", more = true, path = "modules.skins.trackerAutoSkipLow", disabled = autoOff,
+        label = L("Zu niedrige Quests auslassen", "Skip quests that are too low") },
+    { type = "toggle", more = true, path = "modules.skins.trackerAutoSkipRepeat", disabled = autoOff,
+        label = L("Wiederholbare Quests auslassen", "Skip repeatable quests") },
     { type = "header", label = SK.TITLES.micromenu },
     { type = "toggle", path = "modules.skins.micromenu",
         label = L("Mikromenü gestalten", "Restyle the micro menu"),
