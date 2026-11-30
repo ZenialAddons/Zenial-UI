@@ -394,6 +394,7 @@ end
 function UF.Adopt(frame, key, unit, cfg, elementNames, owner)
     assert(type(key) == "string" and frame and type(cfg) == "table", "UF.Adopt arguments")
     frame.zuiOwner = owner
+    frame.zuiAdopted = true
     init(frame, key, unit, cfg)
     build(frame, cfg, elementNames)
     return frame
@@ -556,9 +557,10 @@ function UF.Resume(frame)
     end
 end
 
+-- Only the real frames made by UF.Spawn: adopted frames (settings page previews, group buttons) share keys with them.
 function UF.Frame(key)
     for i = 1, #UF.frames do
-        if UF.frames[i].zuiKey == key then
+        if UF.frames[i].zuiKey == key and not UF.frames[i].zuiAdopted then
             return UF.frames[i]
         end
     end
