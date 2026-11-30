@@ -419,6 +419,15 @@ function Schema.Add(pageId, controls)
     index = nil
 end
 
+-- A row that points to the page that holds a setting: the label, the button "Open" and nothing else (no second control for the
+-- setting). `target` is the page: a search result for the row opens it directly. `more` puts the row among the more options.
+function Schema.LinkRow(label, pageId, more)
+    return { type = "action", button = L("Öffnen", "Open"), label = label, more = more, target = pageId,
+        run = function()
+            ns.Config.Select(pageId)
+        end }
+end
+
 -- A row that repeats a setting of another page: `path` is that setting, `noSearch = true` keeps it out of the search, of the
 -- list of changes and of Schema.Find, `like = path` takes what the own row of the setting says (the values of a choice, the
 -- locks protected and reload, own get and set) when the rows of the page are asked for, so that both rows react alike. The own

@@ -9,6 +9,12 @@ Schema.Page({ id = "general", order = 10, icon = "settings",
     desc = L("Größe, Bewegung und Barrierefreiheit der Oberfläche.",
         "Size, motion and accessibility of the interface.") })
 
+-- The performance level is set on the page "Performance"; this row says which one is in use and goes there.
+local perfLink = Schema.LinkRow(L("Leistungsstufe", "Performance level"), "performance")
+perfLink.desc = function()
+    return Config.PerfLevelName(ns.DB.Base("general.perfProfile"))
+end
+
 Schema.Add("general", {
     { type = "header", label = L("Größe und Bildschirm", "Size and screen") },
     { type = "select", path = "general.sizeStep",
@@ -29,17 +35,7 @@ Schema.Add("general", {
         } },
 
     { type = "header", label = L("Leistung und Bewegung", "Performance and motion") },
-    { type = "select", path = "general.perfProfile",
-        label = L("Leistungsstufe", "Performance level"),
-        values = {
-            { "performance", "Performance",
-                L("Keine Animationen, Schatten oder gerundete Ecken.", "No animations, shadows or rounded corners.") },
-            { "balanced", "Balanced",
-                L("Bewegte Balken an Spieler und Ziel, Schatten an.", "Moving bars on player and target, shadows on.") },
-            { "visual", "Visual",
-                L("Zusätzlich Leuchteffekte und Schadensspur an allen Frames.",
-                    "Adds glow effects and damage trails on all frames.") },
-        } },
+    perfLink,
     { type = "select", path = "general.animLevel",
         label = L("Animationsstufe", "Animation level"),
         values = {

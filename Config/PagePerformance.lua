@@ -29,6 +29,26 @@ local function labelName(label)
     return tostring(label or "")
 end
 
+-- The performance levels with their descriptions (the choice on this page, the name on "General" and "Diagnostics").
+Config.PerfLevels = {
+    { "performance", "Performance",
+        L("Keine Animationen, Schatten oder gerundete Ecken.", "No animations, shadows or rounded corners.") },
+    { "balanced", "Balanced",
+        L("Bewegte Balken an Spieler und Ziel, Schatten an.", "Moving bars on player and target, shadows on.") },
+    { "visual", "Visual",
+        L("Zusätzlich Leuchteffekte und Schadensspur an allen Frames.",
+            "Adds glow effects and damage trails on all frames.") },
+}
+
+function Config.PerfLevelName(key)
+    for i = 1, #Config.PerfLevels do
+        if Config.PerfLevels[i][1] == key then
+            return Config.PerfLevels[i][2]
+        end
+    end
+    return tostring(key)
+end
+
 local function settingValues(path)
     local _, def = Schema.Find(path)
     return def and def.values or {}
@@ -457,7 +477,7 @@ local function build(content)
         local row = settings:Next()
         local perf = DB.Base("general.perfProfile")
         row:Set({ title = L("Leistungsstufe", "Performance level"),
-            select = { values = settingValues("general.perfProfile"), current = perf, onPick = function(value)
+            select = { values = Config.PerfLevels, current = perf, onPick = function(value)
                 DB.Set("general.perfProfile", value)
             end } })
         flow:Row(row.frame, Kit.ROW_H)

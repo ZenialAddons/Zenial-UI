@@ -529,6 +529,11 @@ function Config.Highlight(path)
 end
 
 function Config.HighlightControl(pageId, def)
+    if def and def.target and usable(def.target) then -- a link row (Schema.LinkRow): the result opens the page it points to
+        selected = def.target
+        Config.Open(def.target)
+        return true
+    end
     if not usable(pageId) then
         return false
     end

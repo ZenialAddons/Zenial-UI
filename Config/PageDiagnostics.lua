@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, DB, L, Config, Schema = ns.C, ns.DB, ns.L, ns.Config, ns.Schema
+local C, DB, L, Config, Schema, Controls = ns.C, ns.DB, ns.L, ns.Config, ns.Schema, ns.Controls
 local Kit = Config.Kit
 
 -- Diagnostics: the status (version, profile, layout, performance level), client capabilities, switched-off checks, the
@@ -61,20 +61,6 @@ local function capabilityRows()
     return rows
 end
 
-local function settingValues(path)
-    local _, def = Schema.Find(path)
-    return def and def.values or {}
-end
-
-local function valueLabel(values, current)
-    for i = 1, #values do
-        if values[i][1] == current then
-            return values[i][2]
-        end
-    end
-    return tostring(current)
-end
-
 local function brokenKeys()
     local keys = {}
     for key in pairs(C.broken) do
@@ -124,6 +110,13 @@ local function build(content)
     local failBar = Kit.Bar(child)
     local probeBar = Kit.Bar(child)
     local autoRow = Kit.Setting(child)
+    local links = Kit.Pool(function()
+        return Controls.Link(child, function(link)
+            if link.run then
+                link.run()
+            end
+        end)
+    end)
 
     local function header(text)
         local h = headers:Next()
@@ -151,6 +144,7 @@ local function build(content)
         notes:Reset()
         guards:Reset()
         cards:Reset()
+        links:Reset()
 
         header(L("Stand", "Status"))
         local char = DB.Char()
@@ -178,16 +172,18 @@ local function build(content)
         card:Set(L("Aktives Layout", "Active layout"), tostring(activeLayout), sub)
         info[#info + 1] = card.frame
         card = cards:Next()
-        local perfSelect = card:Select(150)
-        local perfValues = settingValues("general.perfProfile")
-        local perf = DB.Base("general.perfProfile")
-        card:Set(L("Leistungsstufe", "Performance level"), valueLabel(perfValues, perf), L("Effekte und Details", "Effects and details"))
-        perfSelect:Configure({ values = perfValues, current = perf, onPick = function(value)
-            DB.Set("general.perfProfile", value)
-        end })
+        card:HideSelect()
+        card:Set(L("Leistungsstufe", "Performance level"), Config.PerfLevelName(DB.Base("general.perfProfile")),
+            L("Effekte und Details", "Effects and details"))
         info[#info + 1] = card.frame
-        local cw = flow:Cols(info, 110, 150)
-        perfSelect:SetWidth(math.max(80, cw - 28))
+        flow:Cols(info, 78, 150)
+        flow:Gap(6)
+        local perfLink = links:Next()
+        perfLink:Set(L("Leistungsstufe ändern", "Change performance level"))
+        perfLink.run = function()
+            Config.Select("performance")
+        end
+        flow:Row(perfLink.frame, 26)
         flow:Gap(12)
 
         header(L("Fähigkeiten des Spiels", "Game capabilities"))
@@ -306,7 +302,7 @@ local function build(content)
         end)
     end
     page.ui = { headers = headers, cards = cards, guards = guards, notes = notes, capTable = capTable, failTable = failTable,
-        conflictTable = conflictTable, failBar = failBar, probeBar = probeBar, autoRow = autoRow, state = S }
+        conflictTable = conflictTable, failBar = failBar, probeBar = probeBar, autoRow = autoRow, links = links, state = S }
     return page
 end
 
