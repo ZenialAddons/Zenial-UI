@@ -47,14 +47,16 @@ end
 
 -- Comparisons with "player" and "target" stay readable where a third token's identity is restricted: a frame token
 -- that is one of them is read through that token.
+local OTHERS = { "player", "target" }
+
 local function source(unit)
     if unit == "player" or unit == "target" then
         return unit
     end
-    for _, other in ipairs({ "player", "target" }) do
-        local same = UnitIsUnit(unit, other)
+    for i = 1, #OTHERS do
+        local same = UnitIsUnit(unit, OTHERS[i])
         if not secret(same) and same == true then
-            return other
+            return OTHERS[i]
         end
     end
     return unit
@@ -127,17 +129,19 @@ local function identity(unit)
     return guid
 end
 
--- Whether the unit is "player" / "target" as a two-character string, nil while one answer is secret.
+-- Whether the unit is "player" / "target" as a number (bit 1: player, bit 2: target), nil while one answer is secret.
 local function signature(unit)
-    local parts = ""
-    for _, other in ipairs({ "player", "target" }) do
-        local same = UnitIsUnit(unit, other)
+    local bits = 0
+    for i = 1, #OTHERS do
+        local same = UnitIsUnit(unit, OTHERS[i])
         if secret(same) then
             return nil
         end
-        parts = parts .. (same == true and "1" or "0")
+        if same == true then
+            bits = bits + i
+        end
     end
-    return parts
+    return bits
 end
 
 -- tryModel false: the 3D model is not set again (only the 2D portrait is refreshed).
