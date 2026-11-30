@@ -359,10 +359,11 @@ function Setup.Finish()
     end
     local combat = C.inCombat()
     DB.Char().setupDone = true
-    -- modules that run already and now stay off (a later run with the cautious start) are switched off like on the dashboard
-    for _, id in ipairs(report.modulesOff) do
-        if ns.Modules.IsActive(id) then
-            ns.Modules.SetEnabled(id, false)
+    -- every module follows its switch: running modules whose switch is off (also one the player turned off earlier) are
+    -- switched off like on the dashboard
+    for _, m in ipairs(ns.Modules.List()) do
+        if m.active and DB.Get("modules." .. m.id .. ".enabled") == false then
+            ns.Modules.SetEnabled(m.id, false)
         end
     end
     ns.Modules.EnableAll()

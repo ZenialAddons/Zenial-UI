@@ -332,8 +332,9 @@ local function newProfile(report, c)
 end
 
 -- The enabled flags of the registered modules: the modules of CAUTIOUS_OFF off when `cautious`, every other one (and
--- all of them without cautious) at its default. Only the flags are written; running modules are left to the caller.
--- Returns the ids that stay off, in the order of CAUTIOUS_OFF.
+-- all of them without cautious) at its default. A flag the player changed from its default stays untouched, so a later
+-- run does not undo own choices. Only the flags are written; running modules are left to the caller.
+-- Returns the ids of CAUTIOUS_OFF whose flag is off afterwards, in the order of CAUTIOUS_OFF.
 local function applyModules(report, cautious)
     local isOff = {}
     local off = cautious and Presets.CautiousModules() or {}
@@ -341,9 +342,19 @@ local function applyModules(report, cautious)
         isOff[id] = true
     end
     for _, m in ipairs(ns.Modules.List()) do
-        write(report, "modules." .. m.id .. ".enabled", not isOff[m.id] and m.default)
+        local path = "modules." .. m.id .. ".enabled"
+        local current = DB.Get(path)
+        if current == nil or current == m.default then
+            write(report, path, not isOff[m.id] and m.default)
+        end
     end
-    return off
+    local left = {}
+    for _, id in ipairs(off) do
+        if DB.Get("modules." .. id .. ".enabled") == false then
+            left[#left + 1] = id
+        end
+    end
+    return left
 end
 
 -- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
@@ -351,7 +362,7 @@ end
 -- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
 -- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
 -- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
--- `choice.cautious` (boolean) also sets the enabled flags of the modules; without it they are not touched.
+-- `choice.cautious` (boolean) also sets the enabled flags of the modules that still have their default; without it they are not touched.
 function Presets.Apply(choice)
     local report = { ok = true, set = {}, skipped = {} }
     local valid, why = validate(choice)
