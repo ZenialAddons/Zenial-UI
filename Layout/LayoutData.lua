@@ -387,7 +387,17 @@ function Layout.CopyFrom(profile, name)
     while layouts[new] do
         n = n + 1
         local suffix = " " .. n
-        new = string.sub(name, 1, MAX_NAME - #suffix) .. suffix
+        -- Cut on a character boundary: step back while the first dropped byte is a UTF-8 continuation byte.
+        local keep = MAX_NAME - #suffix
+        while keep > 0 do
+            local nextByte = string.byte(name, keep + 1)
+            if nextByte and nextByte >= 0x80 and nextByte <= 0xBF then
+                keep = keep - 1
+            else
+                break
+            end
+        end
+        new = string.sub(name, 1, keep) .. suffix
     end
     local ok, err = Layout.Commit(new, validate({ [new] = deepCopy(source) })[new])
     if not ok then
@@ -399,9 +409,12 @@ end
 -- Runs fn with the activation logic paused, then re-evaluates once.
 local function paused(fn)
     Layout.suspended = Layout.suspended + 1
-    fn()
+    local ok, err = pcall(fn)
     Layout.suspended = Layout.suspended - 1
     Layout.Reevaluate()
+    if not ok then
+        error(err, 0)
+    end
 end
 
 -- Points every automatic-switching entry (per situation and per role) that names `old` to `new`.
