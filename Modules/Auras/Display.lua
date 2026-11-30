@@ -22,6 +22,10 @@ local EVENTS = { "UNIT_AURA" }
 -- how many auras the client is asked for per group when the spec has lists (a blocked aura leaves no hole)
 local LIST_ASK = 40
 local seq = 0
+-- Owner of the unit events of every display. Not the id of the auras module: displays are also made by the nameplates and the
+-- group frames, and switching the module off (E.OffAll("auras")) must not cut their events.
+local UNIT_OWNER = "auras.display"
+
 -- Every display ever attached (weak): a setting that all displays share restyles them without their owners knowing.
 local everyDisplay = setmetatable({}, { __mode = "k" })
 
@@ -241,7 +245,7 @@ function Auras.Attach(parent, unit, spec)
         d.engine = "container"
     elseif Auras.IconsAvailable() then
         d.engine = "icons"
-        E.UnitEvents(d.frame, "auras", unit, EVENTS, onUnitAura)
+        E.UnitEvents(d.frame, UNIT_OWNER, unit, EVENTS, onUnitAura)
     end
     applySize(d)
     return d
@@ -294,7 +298,7 @@ local function bind(d, unit)
     end
     clearAll(d)
     if d.engine == "icons" then
-        E.UnitEvents(d.frame, "auras", unit, EVENTS, onUnitAura)
+        E.UnitEvents(d.frame, UNIT_OWNER, unit, EVENTS, onUnitAura)
         local groups = d.spec.groups
         for g = 1, #groups do
             local icons = groups[g].icons
