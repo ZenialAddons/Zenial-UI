@@ -313,6 +313,15 @@ local function build(content)
         end)
     end
 
+    -- A hidden page lets go of the key fields' events (the next build shows the one of the selected ring again).
+    page.onHide = function()
+        for n = 1, MAX_RINGS do
+            if fields[n] then
+                fields[n].frame:Hide()
+            end
+        end
+    end
+
     page.ui = { tabs = tabs, headers = headers, notes = notes, slotsRow = slotsRow, cells = cells, rows = rows,
         fields = fields, keyRow = keyRow,
         selected = function() return selected end,

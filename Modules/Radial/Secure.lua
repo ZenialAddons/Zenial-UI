@@ -294,6 +294,7 @@ function RX.SyncAll()
     for n = 1, MAX_RINGS do
         RX.Sync(n)
     end
+    RX.UpdateEvents()
 end
 
 -- Keys -----------------------------------------------------------------------------------------------------------------
@@ -347,6 +348,7 @@ end
 local function onChange(n)
     RX.Sync(n)
     RX.MirrorKeys()
+    RX.UpdateEvents()
 end
 
 -- RS.OnChange listeners are not protected; the guard keeps an error from reaching the store's caller.
@@ -357,7 +359,28 @@ end)
 local function refresh()
     C.guard("radial.sync", RX.SyncAll)
     RX.MirrorKeys()
+    RX.UpdateEvents()
+end
+
+-- UPDATE_BINDINGS is only listened to while the module is on and a ring is active; without an entry nothing listens.
+-- Called after every change of the store, of the module switch and at login (registering an event is not protected).
+local listening = false
+function RX.UpdateEvents()
+    local want = false
+    if RX.enabled then
+        for n = 1, MAX_RINGS do
+            if RS.Active(n) then
+                want = true
+                break
+            end
+        end
+    end
+    if want and not listening then
+        listening = E.On("UPDATE_BINDINGS", RX.MirrorKeys, "radial") == true
+    elseif not want and listening then
+        E.Off("UPDATE_BINDINGS", RX.MirrorKeys)
+        listening = false
+    end
 end
 
 E.On("PLAYER_LOGIN", refresh, "radial")
-E.On("UPDATE_BINDINGS", RX.MirrorKeys, "radial")

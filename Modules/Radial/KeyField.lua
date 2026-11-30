@@ -280,17 +280,40 @@ function RK.Create(parent, n)
         refresh(self)
     end
     fields[#fields + 1] = field
+    frame:HookScript("OnShow", function() RK.fieldShown(field) end)
+    frame:HookScript("OnHide", function() RK.fieldHidden(field) end)
     refresh(field)
+    if frame:IsVisible() then
+        RK.fieldShown(field)
+    end
     return field
 end
 
--- The text follows the binding window and the fight.
+-- The text follows the binding window and the fight, but only while a field is shown: the events are registered with the
+-- first shown field and given back with the last one hidden.
 local function refreshAll()
     for _, field in ipairs(fields) do
         C.guard("radial.keyfield.refresh", refresh, field)
     end
 end
 
-E.On("UPDATE_BINDINGS", refreshAll, "radialkeyfield")
-E.On("PLAYER_REGEN_DISABLED", refreshAll, "radialkeyfield")
-E.On("PLAYER_REGEN_ENABLED", refreshAll, "radialkeyfield")
+local shown = {}
+
+local function fieldShown(field)
+    local first = next(shown) == nil
+    shown[field] = true
+    if first then
+        E.On("UPDATE_BINDINGS", refreshAll, "radialkeyfield")
+        E.On("PLAYER_REGEN_DISABLED", refreshAll, "radialkeyfield")
+        E.On("PLAYER_REGEN_ENABLED", refreshAll, "radialkeyfield")
+    end
+    C.guard("radial.keyfield.refresh", refresh, field)
+end
+
+local function fieldHidden(field)
+    shown[field] = nil
+    if next(shown) == nil then
+        E.OffAll("radialkeyfield")
+    end
+end
+RK.fieldShown, RK.fieldHidden = fieldShown, fieldHidden
