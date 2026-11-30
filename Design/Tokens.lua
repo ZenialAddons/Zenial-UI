@@ -241,6 +241,7 @@ D.tex = {
     RoundBorder3 = TEXTURES .. "RoundBorder3.tga",
     RoundBorder6 = TEXTURES .. "RoundBorder6.tga",
     Icons = TEXTURES .. "Icons.tga",
+    NavIcons = TEXTURES .. "NavIcons.tga", -- second icon atlas (Icons.tga is full): glyphs of the settings sidebar
     MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
     BagIcons = TEXTURES .. "BagIcons.tga", -- the pictograms of the bag bar buttons (skins area "bags")
     Stripes = TEXTURES .. "Stripes.tga", -- 16 x 16 diagonal stripes, tiles both ways (the hatched cast bar of "not interruptible")
@@ -267,6 +268,14 @@ local ICON_NAMES = {
     "grid", "magnet", "undo", "redo", "copy", "export", "import", "zenial",
 }
 
+-- Cell order of NavIcons.tga (_dev/tools/generate_zenialui_media.py, NAV_GLYPHS): the glyphs of the settings sidebar that no
+-- longer fit into Icons.tga. 4 x 4 cells, index = position - 1, row 0 on top. No name is in both atlases.
+local NAV_ICON_NAMES = {
+    "roles", "radial", "notify", "classbar",
+    "swing", "threat", "procfx", "statusbars",
+    "windows", "dice",
+}
+
 D.icons = {}
 local iconCoords = {}
 for i = 1, #ICON_NAMES do
@@ -276,13 +285,26 @@ for i = 1, #ICON_NAMES do
     iconCoords[ICON_NAMES[i]] = { col / 8, (col + 1) / 8, row / 8, (row + 1) / 8 }
 end
 
--- Returns false for an unknown icon name.
+D.navIcons = {}
+local navCoords = {}
+for i = 1, #NAV_ICON_NAMES do
+    local index = i - 1
+    local col, row = index % 4, floor(index / 4)
+    D.navIcons[NAV_ICON_NAMES[i]] = index
+    navCoords[NAV_ICON_NAMES[i]] = { col / 4, (col + 1) / 4, row / 4, (row + 1) / 4 }
+end
+
+-- Looks in Icons.tga first, then in NavIcons.tga. Returns false for an unknown icon name.
 function D.setIcon(texture, name)
     local coords = iconCoords[name]
+    local atlas = D.tex.Icons
     if not coords then
-        return false
+        coords, atlas = navCoords[name], D.tex.NavIcons
+        if not coords then
+            return false
+        end
     end
-    texture:SetTexture(D.tex.Icons)
+    texture:SetTexture(atlas)
     texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
     return true
 end
