@@ -558,7 +558,12 @@ local function short(text)
 end
 
 local function moduleState(m)
-    if m.failed then
+    -- failed and skipped count only while the switch is on; a reload note stays (the module is not fully off before it)
+    local on = DB.Get("modules." .. m.id .. ".enabled") == true
+    if not on and not m.needsReload then
+        return L("Aus", "Off"), "muted"
+    end
+    if m.failed and on then
         return string.format(L("Fehlgeschlagen: %s", "Failed: %s"), short(m.reason)), "danger"
     end
     if m.needsReload then
@@ -567,17 +572,17 @@ local function moduleState(m)
     if m.active then
         return L("Aktiv", "Active"), "success"
     end
-    if m.enabled and m.reason then
+    if on and m.reason then
         return string.format(L("Übersprungen: %s", "Skipped: %s"), short(m.reason)), "warning"
     end
-    if m.enabled then
+    if on then
         return L("Wartet auf Aktivierung", "Waiting to activate"), "muted"
     end
     return L("Aus", "Off"), "muted"
 end
 Config.ModuleState = moduleState
 
--- A toggle definition for a registered module (status strip of module pages and the Modules page).
+-- A toggle definition for a registered module (its entry in "My changes").
 function Config.ModuleDef(m)
     local id = m.id
     return {
@@ -664,12 +669,34 @@ function Config.BuildHeadModule(W, header)
     local frame = CreateFrame("Frame", nil, header)
     frame:SetHeight(Controls.Switch.H)
     local box = {}
-    Controls.Switch.Build(box, frame, function()
+    local function toggle()
         local id = W.headModule
         if id then
             ns.Modules.SetEnabled(id, DB.Get("modules." .. id .. ".enabled") ~= true)
         end
+    end
+    local function showTip(owner)
+        local tip = _G.GameTooltip
+        if tip and (W.headStateCut or W.headStateHidden) then
+            tip:SetOwner(owner, "ANCHOR_BOTTOM")
+            tip:SetText(W.headStateFull, 1, 1, 1, 1, true)
+            tip:Show()
+        end
+    end
+    local function hideTip()
+        local tip = _G.GameTooltip
+        if tip and tip.Hide then
+            tip:Hide()
+        end
+    end
+    Controls.Switch.Build(box, frame, toggle)
+    -- with the state text hidden (narrow header) the switch carries it as its tooltip
+    box.input:HookScript("OnEnter", function(self)
+        if W.headStateHidden then
+            showTip(self)
+        end
     end)
+    box.input:HookScript("OnLeave", hideTip)
     box.input:SetPoint("LEFT", frame, "LEFT", 0, 0)
     local state = D.text(frame, "body", "small")
     state:SetPoint("LEFT", box.input, "RIGHT", 8, 0)
@@ -685,22 +712,12 @@ function Config.BuildHeadModule(W, header)
     hit:SetPoint("TOPLEFT", state, "TOPLEFT", 0, 2)
     hit:SetPoint("BOTTOMRIGHT", state, "BOTTOMRIGHT", 0, -2)
     hit:EnableMouse(true)
-    hit:SetScript("OnEnter", function(self)
-        local tip = _G.GameTooltip
-        if tip and W.headStateCut then
-            tip:SetOwner(self, "ANCHOR_BOTTOM")
-            tip:SetText(W.headStateFull, 1, 1, 1, 1, true)
-            tip:Show()
-        end
-    end)
-    hit:SetScript("OnLeave", function()
-        local tip = _G.GameTooltip
-        if tip and tip.Hide then
-            tip:Hide()
-        end
-    end)
+    hit:SetScript("OnEnter", showTip)
+    hit:SetScript("OnLeave", hideTip)
+    -- a click on the state text works like a click on the box
+    hit:SetScript("OnMouseUp", toggle)
     frame:Hide()
-    W.headMod, W.headSwitch, W.headState = frame, box, state
+    W.headMod, W.headSwitch, W.headState, W.headStateHit = frame, box, state, hit
 end
 
 -- Shows or hides the switch, sets its state and text, and anchors title and switch: the switch stands right of the title,
@@ -712,7 +729,7 @@ function Config.LayoutHeadModule()
     end
     local id = Config.HeadModule()
     W.headModule = id
-    W.headStateCut = false
+    W.headStateCut, W.headStateHidden = false, false
     local right = W.headRight or W.editor.frame
     W.title:ClearAllPoints()
     W.title:SetPoint("TOPLEFT", W.header, "TOPLEFT", Config.SIDE_W + 24, -10)
@@ -732,6 +749,14 @@ function Config.LayoutHeadModule()
     local fixed = Controls.Switch.W + 8
     local text = W.headStateFull or ""
     local full = W.headState:GetStringWidth() or 0
+    -- no room even for the title minimum and a small state text: the state text goes, the switch carries it as a tooltip
+    if avail < HEAD_MIN_TITLE + fixed + HEAD_MIN_STATE + HEAD_GAP then
+        W.headStateHidden = true
+        fixed = Controls.Switch.W
+        full = 0
+    end
+    W.headState:SetShown(not W.headStateHidden)
+    W.headStateHit:SetShown(not W.headStateHidden)
     -- the state text gives way first, down to a small room of its own; the title keeps its minimum while there is room
     local room = math.max(0, math.min(full, math.max(avail - HEAD_MIN_TITLE - HEAD_GAP - fixed, HEAD_MIN_STATE)))
     W.headStateCut = room < full - 0.5
@@ -755,7 +780,7 @@ function Config.LayoutHeadModule()
         end
         W.headState:SetText(prefix(lo))
     end
-    local stateW = math.max(1, math.min(W.headState:GetStringWidth() or 0, math.max(room, 1)))
+    local stateW = W.headStateHidden and 0 or math.max(1, math.min(W.headState:GetStringWidth() or 0, math.max(room, 1)))
     local titleW = math.max(0, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE, avail - HEAD_GAP - fixed - stateW))
     W.headState:SetWidth(stateW + 2) -- a little slack, so the client does not cut the text it was measured for
     W.headMod:SetWidth(fixed + stateW)
