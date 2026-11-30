@@ -31,6 +31,7 @@ ns.RadialSecure = RX
 
 RX.COMMAND = "ZENIALUI_RADIAL"
 RX.enabled = true -- the module switch of the radial menu; false behaves like "no ring has an entry"
+RX.shown = {}     -- [n] = { slots, entries } copy of what the vault holds (what the ring draws); nil when the vault is empty
 RX.pending = {}   -- [n] = true while a change of ring n waits for the end of the fight
 RX.onPress = function(n) end                -- insecure side, drawing only: the key went down
 RX.onRelease = function(n, idx, why) end    -- the key went up: idx = entry picked (nil when nothing), why = "fire", "deadzone", ...
@@ -257,6 +258,15 @@ end
 local function writeVault(button, n)
     local ring = active(n) and RS.Ring(n) or nil
     button:SetAttribute("zuiN", ring and ring.slots or 0)
+    if ring then
+        local copy = {}
+        for i = 1, ring.slots do
+            copy[i] = ring.entries[i]
+        end
+        RX.shown[n] = { slots = ring.slots, entries = copy }
+    else
+        RX.shown[n] = nil
+    end
     for i = 1, MAX_SLOTS do
         local kind, k1, v1, k2, v2
         if ring and i <= ring.slots then
@@ -276,11 +286,13 @@ function RX.Sync(n)
         return
     end
     if C.inCombat() then
-        RX.pending[n] = true
-        E.AfterCombat("radial.sync" .. n, function()
-            RX.pending[n] = nil
-            RX.Sync(n)
-        end)
+        if rings[n] or active(n) then
+            RX.pending[n] = true
+            E.AfterCombat("radial.sync" .. n, function()
+                RX.pending[n] = nil
+                RX.Sync(n)
+            end)
+        end
         return
     end
     RX.pending[n] = nil
@@ -336,6 +348,7 @@ function RX.ClearAll()
         if r then
             ClearOverrideBindings(r.header)
             r.button:SetAttribute("zuiN", 0)
+            RX.shown[n] = nil
             for i = 1, MAX_SLOTS do
                 r.button:SetAttribute("zuiT" .. i, nil)
             end

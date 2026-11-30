@@ -197,11 +197,11 @@ end
 
 -- Plain frames, so this is allowed in combat. A ring without an entry in its visible slots draws nothing.
 function RV.Show(n)
-    if not RS.Active(n) then
+    local data = RX.shown[n] -- the copy the vault holds: the ring shows what the button fires, also after a change in combat
+    if not data or not data.slots or data.slots < 1 then
         RV.Hide()
         return
     end
-    local data = RS.Ring(n)
     local slots = data.slots
     local ring = RV.frame
     if not ring then
@@ -239,5 +239,5 @@ function RV.Refresh(n)
 end
 
 RX.onPress = function(n) RV.Show(n) end
-RX.onRelease = function() RV.Hide() end
-RX.onCancel = function() RV.Hide() end
+RX.onRelease = function(n) if n == state.n then RV.Hide() end end
+RX.onCancel = function(n) if n == state.n then RV.Hide() end end

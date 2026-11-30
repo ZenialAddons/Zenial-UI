@@ -20,10 +20,6 @@ local selected = 1 -- the ring of the tab
 local slotOf = {}  -- [ring] = selected slot
 local notice       -- one line under the cells (a drag that does not work), gone with the next action
 
-local function hasEntries(ring)
-    return next(ring.entries) ~= nil
-end
-
 -- The first free visible slot, or `fallback` when all are taken.
 local function firstFree(ring, fallback)
     for i = 1, ring.slots do
@@ -276,7 +272,7 @@ local function build(content)
         else
             note(L("Platz leer. Unten wählen oder etwas hierher ziehen.", "Slot empty. Pick below or drag something here."), "muted")
         end
-        if RX.pending[selected] and hasEntries(ring) then
+        if RX.pending[selected] then
             note(L("Wird nach dem Kampf übernommen", "Applied after combat"), "muted")
         end
         flow:Gap(10)

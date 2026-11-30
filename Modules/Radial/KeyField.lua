@@ -112,6 +112,12 @@ end
 -- Text ----------------------------------------------------------------------------------------------------------------------
 
 local function shortKey(key)
+    if type(GetBindingText) == "function" then
+        local ok, text = pcall(GetBindingText, key)
+        if ok and type(text) == "string" and text ~= "" then
+            return text
+        end
+    end
     local AB = ns.AB
     if AB and type(AB.ShortKey) == "function" then
         local text = AB.ShortKey(key)
@@ -145,18 +151,25 @@ end
 
 local fields = {}
 
+-- Combat for this field: the lock (C.inCombat) or the fight flag, which is already set at PLAYER_REGEN_DISABLED while
+-- the protected calls are still allowed.
+local function inFight()
+    return C.inCombat() or (C.fighting and C.fighting()) or false
+end
+
 local function stopCapture(field)
+    local was = field.capturing
     field.capturing = false
     local b = field.button
     b:EnableKeyboard(false)
-    if b.SetPropagateKeyboardInput then
+    if was and b.SetPropagateKeyboardInput and not C.inCombat() then
         b:SetPropagateKeyboardInput(true)
     end
 end
 
 local function refresh(field)
     local b = field.button
-    if C.inCombat() then
+    if inFight() then
         stopCapture(field)
         field.conflict = nil
         b:Disable()
@@ -207,7 +220,7 @@ local function mouseDown(field, button)
 end
 
 local function click(field, button)
-    if C.inCombat() then
+    if inFight() then
         return
     end
     if button == "RightButton" then
