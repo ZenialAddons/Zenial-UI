@@ -87,9 +87,19 @@ end
 -- Learned buffs -----------------------------------------------------------------------------------------------------
 
 -- DB.global.totemBuffs[totem spell id] = { spell = buff spell id, slot = totem slot }: independent of the profile and
--- of the game language. Entries keyed by a localized totem name (older versions) are dropped once; they are learned
--- again with the next totem.
+-- of the game language. The spell id is the 7th value of GetTotemInfo; it is not documented for every client. While it
+-- has never been read (global.totemIdRead), the totem name is the key as before (localized, but nothing else is
+-- there). Once a spell id was read the ID path is proven on this client and the old name-keyed entries are dropped;
+-- they are learned again with the next totem.
 local checkedTable -- the saved table that was cleaned of name keys
+
+local function dropNameKeys(t)
+    for key in pairs(t) do
+        if type(key) ~= "number" then
+            t[key] = nil
+        end
+    end
+end
 
 local function learned()
     local g = DB.global
@@ -101,17 +111,26 @@ local function learned()
     end
     if checkedTable ~= g.totemBuffs then
         checkedTable = g.totemBuffs
-        for key in pairs(g.totemBuffs) do
-            if type(key) ~= "number" then
-                g.totemBuffs[key] = nil
-            end
+        if g.totemIdRead == true then
+            dropNameKeys(g.totemBuffs)
         end
     end
     return g.totemBuffs
 end
 
+-- A spell id was read from GetTotemInfo: remember it (the ID path works here) and drop the entries keyed by a name.
+local function idWasRead()
+    local g = DB.global
+    if type(g) == "table" and g.totemIdRead ~= true then
+        g.totemIdRead = true
+        dropNameKeys(learned())
+        run.sets = {}
+    end
+end
+
+-- totem: the totem's spell id, or its name while no spell id is delivered
 local function learnedBuff(totem)
-    if not plainNumber(totem) or totem <= 0 then
+    if not (plainNumber(totem) and totem > 0) and not (plainString(totem) and totem ~= "") then
         return nil
     end
     local e = learned()[totem]
@@ -140,18 +159,27 @@ function TR.Spells(slot)
     return cached.set, cached.sig
 end
 
--- Does a helpful aura on the player belong to the totem? By spell id or by icon, never by name. Pure: the arguments
--- are plain values.
-function TR.Matches(totemIcon, totemSpell, aura)
+-- Does a helpful aura on the player belong to the totem? By spell id, by icon, and by name where the totem is known by
+-- its name only (totemName nil when the totem has a spell id: then names play no part). Pure: the arguments are plain
+-- values.
+function TR.Matches(totemName, totemIcon, totemSpell, aura)
     if type(aura) ~= "table" then
         return false
     end
-    local id, icon = aura.spellId, aura.icon
-    if secret(id) or secret(icon) then
+    local id, name, icon = aura.spellId, aura.name, aura.icon
+    if secret(id) or secret(name) or secret(icon) then
         return false
     end
     if plainNumber(id) and id > 0 and totemSpell == id then
         return true
+    end
+    if plainString(name) and name ~= "" and plainString(totemName) then
+        if name == totemName then
+            return true
+        end
+        if #name >= 4 and totemName:sub(1, #name + 1) == name .. " " then
+            return true
+        end
     end
     return plainNumber(icon) and icon ~= 0 and plainNumber(totemIcon) and icon == totemIcon
 end
@@ -241,22 +269,24 @@ end
 
 -- Totem slots --------------------------------------------------------------------------------------------------------
 
--- GetTotemInfo without the name and in the order the guard can pass on (it returns six values): the totem's spell id
--- is the 7th value of the client's call.
+-- GetTotemInfo in the order the guard can pass on (it returns six values): the totem's spell id is the 7th value of the
+-- client's call.
 local function totemInfo(slot)
-    local have, _, _, duration, icon, _, spell = _G.GetTotemInfo(slot)
-    return have, duration, icon, spell
+    local have, name, _, duration, icon, _, spell = _G.GetTotemInfo(slot)
+    return have, duration, icon, spell, name
 end
 
--- true (a totem stands, plain values), false (no totem) or "secret".
+-- true (a totem stands, plain values), false (no totem) or "secret". The second value identifies the totem: its spell
+-- id when the client delivers one, else its name (nil when neither is plain).
 local function readSlot(slot)
-    local have, duration, icon, spell = guard("classbar.totemrange.info", totemInfo, slot)
+    local have, duration, icon, spell, name = guard("classbar.totemrange.info", totemInfo, slot)
     local stands = CBar.TotemStands(have, duration)
     if stands == nil then
         return "secret"
     end
     if stands then
-        return true, spell, icon
+        local ident = (plainNumber(spell) and spell > 0) and spell or (plainString(name) and name ~= "" and name) or nil
+        return true, ident, icon
     end
     return false
 end
@@ -265,8 +295,11 @@ local function forget(slot)
     run.standing[slot], run.pos[slot], run.totem[slot], run.buff[slot], run.tries[slot] = nil, nil, nil, nil, nil
 end
 
-local function identify(slot, spell)
-    run.totem[slot] = (plainNumber(spell) and spell > 0) and spell or nil
+local function identify(slot, ident)
+    run.totem[slot] = ident
+    if type(ident) == "number" then
+        idWasRead()
+    end
     run.buff[slot] = learnedBuff(run.totem[slot])
     run.tries[slot] = (run.buff[slot] == nil and run.totem[slot] ~= nil) and LEARN_TRIES or 0
 end
@@ -274,7 +307,7 @@ end
 -- Reads one slot. event: the slot changed just now (a totem placed, replaced or gone); otherwise it is a catch-up,
 -- which keeps the place a totem was seen to be placed at and forgets it for a totem it did not see being placed.
 local function sync(slot, event)
-    local have, spell = readSlot(slot) -- spell: the totem's spell id
+    local have, spell = readSlot(slot) -- spell: the totem's identity (spell id or name)
     if have == "secret" then
         if event then
             if not run.standing[slot] then
@@ -285,7 +318,7 @@ local function sync(slot, event)
         end
     elseif have then
         local before = run.standing[slot]
-        local replaced = before == true and run.totem[slot] ~= nil and plainNumber(spell) and run.totem[slot] ~= spell
+        local replaced = before == true and run.totem[slot] ~= nil and spell ~= nil and run.totem[slot] ~= spell
         if event then
             run.pos[slot] = here()
             identify(slot, spell)
@@ -337,14 +370,14 @@ local function learnOnce(slot)
     end
     run.tries[slot] = run.tries[slot] - 1
     local totem = run.totem[slot]
-    local have, current, icon = readSlot(slot) -- current: the totem's spell id
+    local have, current, icon = readSlot(slot) -- current: the totem's identity (spell id or name)
     -- a totem slot can be secret on its own (the documentation allows "always secret" slots): test before comparing
-    if secret(have) or have ~= true or not plainNumber(current) or current ~= totem then
+    if secret(have) or have ~= true or current == nil or current ~= totem then
         return
     end
     for i = 1, #auras do
         local aura = auras[i]
-        if TR.Matches(icon, totem, aura) and plainNumber(aura.spellId) and aura.spellId > 0 then
+        if (type(totem) == "number" and TR.Matches(nil, icon, totem, aura) or type(totem) == "string" and TR.Matches(totem, icon, nil, aura)) and plainNumber(aura.spellId) and aura.spellId > 0 then
             learned()[totem] = { spell = aura.spellId, slot = slot }
             run.sets = {}
             run.buff[slot] = aura.spellId
