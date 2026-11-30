@@ -648,3 +648,759 @@ function SK.Windows(area, windows, opts)
     SK.Register(area, { Install = install, Apply = S.defer, Restore = restore })
     return S
 end
+
+-- Window skin engine (SK.Window) --------------------------------------------------------------------------------------------
+-- The shared tools of the window skins: Shell (surface and slim title bar behind a window), Pane (surface behind an area host),
+-- Fade / Discard / Texel / Move (take Blizzard's art away and remember it), Tabs, Button, Search, Dropdown, Scroll (flat
+-- controls) and Restore (everything back as found). The register of every decorated frame is external (weak keys), nothing is
+-- written onto a Blizzard frame. Blizzard's frames are only touched through SetAlpha, SetTexCoord and hooks (HookScript,
+-- hooksecurefunc); own frames are children of the frame they decorate, made once per frame (pooled) and only out of combat.
+-- Restore does not remove them, it hides them; a second pass shows the same ones again. The engine changes no window by itself:
+-- the window files call it.
+local Window = {}
+SK.Window = Window
+
+do
+    local Kit, D, E = ns.Kit, ns.D, ns.E
+    local type, pairs, ipairs, unpack, tostring, select = type, pairs, ipairs, unpack, tostring, select
+    local TAB_KEYS = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive", "ActiveLeft", "ActiveMiddle",
+        "ActiveRight", "LeftHighlight", "MiddleHighlight", "RightHighlight", "LeftDisabled", "MiddleDisabled", "RightDisabled",
+        "HighlightLeft", "HighlightMiddle", "HighlightRight", "Background", "Highlight", "Selected" }
+    local SHELL_KEYS = { "NineSlice", "Bg", "Background", "Inset", "InsetBg", "PortraitContainer", "portrait", "Portrait",
+        "PortraitFrame", "TitleBg", "TopTileStreaks", "TitleBgFrame" }
+    local CLOSE_KEYS = { "CloseButton", "ClosePanelButton" }
+    local STATE_GETTERS = { "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }
+    local TITLE_H = 28
+    local TEXEL = { 0, 0.001, 0, 0.001 }
+
+    local weak = { __mode = "k" }
+    local state = setmetatable({}, weak)   -- frame -> record (see rec)
+    local tabsOf = setmetatable({}, weak)  -- tab -> record of the window it belongs to
+    local hooked = setmetatable({}, weak)  -- object -> { name = true }
+    local globals = {}
+    local serial = 0
+
+    local function isFrame(object)
+        return type(object) == "table" and type(object.SetAlpha) == "function"
+    end
+
+    local function isTexture(object)
+        return isFrame(object) and type(object.GetObjectType) == "function" and object:GetObjectType() == "Texture"
+    end
+
+    -- The record of a frame: `own` (own frames, pooled, they stay), `on` (the skin is applied), the undo lists (Restore empties them).
+    local function rec(frame)
+        local r = state[frame]
+        if not r then
+            serial = serial + 1
+            r = { frame = frame, id = serial, own = {}, on = false, arts = {}, coords = {}, points = {}, fonts = {}, discarded = {} }
+            state[frame] = r
+        end
+        return r
+    end
+
+    local function turnOn(r)
+        r.on = true
+        r.restored = nil
+    end
+
+    local function once(object, name)
+        local set = hooked[object]
+        if not set then
+            set = {}
+            hooked[object] = set
+        end
+        if set[name] then
+            return false
+        end
+        set[name] = true
+        return true
+    end
+
+    local function guarded(key, fn, ...)
+        return C.guard("skins.window." .. key, fn, ...)
+    end
+
+    -- The hooks run under the engine's breaker; the callbacks decide whether they still have work (the record's `on`).
+    local function hookMethod(object, name, fn)
+        if type(object) == "table" and type(object[name]) == "function" and once(object, "method." .. name) then
+            guarded("hook." .. name, function()
+                _G.hooksecurefunc(object, name, function(...)
+                    guarded("run." .. name, fn, ...)
+                end)
+                return true
+            end)
+        end
+    end
+
+    local function hookGlobal(name, fn)
+        if not globals[name] and type(_G[name]) == "function" then
+            globals[name] = true
+            guarded("hook." .. name, function()
+                _G.hooksecurefunc(name, function(...)
+                    guarded("run." .. name, fn, ...)
+                end)
+                return true
+            end)
+        end
+    end
+
+    local function hookScript(frame, name, fn)
+        if isFrame(frame) and type(frame.HookScript) == "function" and once(frame, "script." .. name) then
+            guarded("hook." .. name, function()
+                frame:HookScript(name, function(...)
+                    guarded("run." .. name, fn, ...)
+                end)
+                return true
+            end)
+        end
+    end
+
+    -- Art ---------------------------------------------------------------------------------------------------------------------
+
+    local function track(r, region, strong)
+        if Kit.HideArt(region, strong) then
+            r.arts[region] = true
+            return true
+        end
+        return false
+    end
+
+    local function textureRegions(frame, fn)
+        if type(frame) == "table" and type(frame.GetRegions) == "function" then
+            for _, region in ipairs({ frame:GetRegions() }) do
+                if isTexture(region) then
+                    fn(region)
+                end
+            end
+        end
+    end
+
+    local function childrenOf(frame)
+        if type(frame) == "table" and type(frame.GetChildren) == "function" then
+            return { frame:GetChildren() }
+        end
+        return {}
+    end
+
+    -- A texture goes by alpha; a frame gives up its texture regions and the art frames inside it (NineSlice, Bg), `deep` also
+    -- those of its child frames. The frame's own alpha stays: its children are content.
+    local function fade(r, target, deep, seen)
+        if not isFrame(target) then
+            return
+        end
+        if isTexture(target) then
+            track(r, target)
+            return
+        end
+        seen = seen or {}
+        if seen[target] then
+            return
+        end
+        seen[target] = true
+        textureRegions(target, function(region)
+            track(r, region)
+        end)
+        for _, key in ipairs({ "NineSlice", "Bg" }) do
+            if isFrame(target[key]) then
+                fade(r, target[key], true, seen)
+            end
+        end
+        if deep then
+            for _, child in ipairs(childrenOf(target)) do
+                fade(r, child, true, seen)
+            end
+        end
+    end
+
+    local function ownerOf(target, owner)
+        if owner then
+            return owner
+        end
+        if type(target) == "table" and type(target.GetParent) == "function" then
+            return target:GetParent() or target
+        end
+        return target
+    end
+
+    -- Takes the art of a texture region, or the texture regions of a frame (`deep`: of its child frames too), away by alpha. The
+    -- alpha it had is remembered; Restore(owner) gives it back. `owner` is the window the art belongs to (the parent by default).
+    function Window.Fade(target, deep, owner)
+        if not isFrame(target) then
+            return false
+        end
+        local frame = ownerOf(target, owner)
+        if not isFrame(frame) then
+            return false
+        end
+        local r = rec(frame)
+        turnOn(r)
+        fade(r, target, deep)
+        return true
+    end
+
+    -- Takes a region away for good: the vertex colour alpha goes too, and a later SetAlpha of the client is answered by alpha 0.
+    function Window.Discard(region, owner)
+        if not isTexture(region) then
+            return false
+        end
+        local r = rec(ownerOf(region, owner))
+        turnOn(r)
+        track(r, region, true)
+        r.discarded[region] = true
+        hookMethod(region, "SetAlpha", function(self, alpha)
+            if r.discarded[self] and alpha ~= 0 then
+                self:SetAlpha(0)
+            end
+        end)
+        return true
+    end
+
+    -- Folds the texture coordinates of a region to one texel (the quality ring of a slot: the client shows it again, a texel shows
+    -- nothing). The coordinates it had come back with Restore.
+    function Window.Texel(region, owner)
+        if not isTexture(region) or type(region.SetTexCoord) ~= "function" then
+            return false
+        end
+        local r = rec(ownerOf(region, owner))
+        turnOn(r)
+        if not r.coords[region] then
+            if type(region.GetTexCoord) == "function" then
+                r.coords[region] = { n = select("#", region:GetTexCoord()), region:GetTexCoord() }
+            else
+                r.coords[region] = { n = 4, 0, 1, 0, 1 }
+            end
+        end
+        region:SetTexCoord(TEXEL[1], TEXEL[2], TEXEL[3], TEXEL[4])
+        return true
+    end
+
+    -- Moves a region (art, never a protected frame): place(region) sets the new anchors, Restore gives the old ones back.
+    function Window.Move(region, owner, place)
+        if not isFrame(region) or type(region.SetPoint) ~= "function" or type(region.GetNumPoints) ~= "function"
+            or (type(region.IsProtected) == "function" and region:IsProtected()) then
+            return false
+        end
+        local r = rec(ownerOf(region, owner))
+        turnOn(r)
+        if not r.points[region] then
+            local list = {}
+            for i = 1, region:GetNumPoints() do
+                local point, relative, relPoint, x, y = region:GetPoint(i)
+                list[i] = { point, relative, relPoint, x, y }
+            end
+            r.points[region] = list
+        end
+        place(region)
+        return true
+    end
+
+    local function font(r, object, role, size)
+        if type(object) == "table" and Kit.SetFont(object, role, size) then
+            r.fonts[object] = true
+        end
+    end
+
+    -- Own frames ----------------------------------------------------------------------------------------------------------------
+
+    -- A pooled own frame behind `frame`, made once and only out of combat; nil while it cannot be made.
+    local function behind(r, key, frame, o)
+        local own = r.own[key]
+        if not own then
+            if C.inCombat() then
+                return nil
+            end
+            own = {}
+            own.host, own.panel = Kit.Host(frame, o)
+            r.own[key] = own
+        end
+        own.host:Show()
+        return own
+    end
+
+    local function later(r, fn)
+        E.AfterCombat("zui_window_" .. r.id, function()
+            if r.on then
+                guarded("later", fn)
+            end
+        end)
+    end
+
+    -- The art of a button: its state textures and three-part pieces.
+    local function flat(r, button)
+        for _, key in ipairs({ "Left", "Middle", "Right", "Background", "Bg", "Border", "NormalTexture" }) do
+            if isTexture(button[key]) then
+                track(r, button[key])
+            end
+        end
+        for _, getter in ipairs(STATE_GETTERS) do
+            if type(button[getter]) == "function" then
+                track(r, button[getter](button))
+            end
+        end
+    end
+
+    -- The shell ----------------------------------------------------------------------------------------------------------------
+
+    local function paintClose(c, hot)
+        c.icon:SetVertexColor(D.color(hot and "text" or "muted"))
+        c.bg:SetColorTexture(D.color("raised"))
+        c.bg:SetShown(hot == true)
+    end
+
+    -- The flat close button of the design system: the client's art gone, an own symbol over the button that follows it, tinted by
+    -- hovering (the button's scripts are not replaced, only hooked).
+    local function skinClose(r, button)
+        if not isFrame(button) then
+            return
+        end
+        flat(r, button)
+        textureRegions(button, function(region)
+            track(r, region)
+        end)
+        local own = r.own.close
+        if not own then
+            if C.inCombat() then
+                return
+            end
+            local over = CreateFrame("Frame", nil, button)
+            over:EnableMouse(false)
+            over:SetAllPoints(button)
+            over:SetFrameLevel(button:GetFrameLevel() + 1)
+            own = { frame = over }
+            own.bg = over:CreateTexture(nil, "BACKGROUND")
+            own.bg:SetAllPoints(over)
+            own.icon = over:CreateTexture(nil, "OVERLAY")
+            D.setIcon(own.icon, "close")
+            own.icon:SetSize(14, 14)
+            own.icon:SetPoint("CENTER", over, "CENTER", 0, 0)
+            D.register(over, function()
+                paintClose(own, own.hot)
+            end)
+            r.own.close = own
+        end
+        own.frame:Show()
+        paintClose(own, own.hot)
+        hookScript(button, "OnEnter", function()
+            if r.on and r.own.close then
+                r.own.close.hot = true
+                paintClose(r.own.close, true)
+            end
+        end)
+        hookScript(button, "OnLeave", function()
+            if r.on and r.own.close then
+                r.own.close.hot = false
+                paintClose(r.own.close, false)
+            end
+        end)
+    end
+
+    local function closeButtonOf(frame)
+        for _, owner in ipairs({ frame, frame.BorderFrame }) do
+            if type(owner) == "table" then
+                for _, key in ipairs(CLOSE_KEYS) do
+                    if isFrame(owner[key]) then
+                        return owner[key]
+                    end
+                end
+            end
+        end
+        local name = type(frame.GetName) == "function" and frame:GetName() or nil
+        if name and isFrame(_G[name .. "CloseButton"]) then
+            return _G[name .. "CloseButton"]
+        end
+    end
+
+    -- The skin of a window: the frame art gone (NineSlice, Bg, Inset, portrait, title art and every texture region of the frame), a
+    -- ZENIAL surface behind it, a slim title bar, the title in the design font, the close button flat.
+    -- opts: art (more keys of the frame), globals (global names of more art), titleHeight, title (font string), close (button),
+    -- noClose.
+    function Window.Shell(frame, opts)
+        if not isFrame(frame) then
+            return false
+        end
+        opts = opts or {}
+        local r = rec(frame)
+        turnOn(r)
+        for _, key in ipairs(SHELL_KEYS) do
+            fade(r, frame[key], true)
+        end
+        for _, key in ipairs(opts.art or {}) do
+            fade(r, frame[key], true)
+        end
+        for _, name in ipairs(opts.globals or {}) do
+            fade(r, _G[name], true)
+        end
+        textureRegions(frame, function(region)
+            track(r, region)
+        end)
+        local border = isFrame(frame.BorderFrame) and frame.BorderFrame or nil
+        if border then
+            fade(r, border, true)
+        end
+        local titleOwner = (isFrame(frame.TitleContainer) and frame.TitleContainer) or (border and border.TitleContainer) or nil
+        local title = opts.title or (titleOwner and titleOwner.TitleText) or frame.TitleText
+        textureRegions(titleOwner, function(region)
+            track(r, region)
+        end)
+        local face = behind(r, "shell", frame, { surface = "panel" })
+        if not face then
+            later(r, function()
+                Window.Shell(frame, opts)
+            end)
+            return false
+        end
+        if not r.own.bar then
+            local bar = CreateFrame("Frame", nil, face.host)
+            bar:EnableMouse(false)
+            bar:SetPoint("TOPLEFT", face.host, "TOPLEFT", 0, 0)
+            bar:SetPoint("TOPRIGHT", face.host, "TOPRIGHT", 0, 0)
+            bar:SetHeight(opts.titleHeight or TITLE_H)
+            r.own.bar = { host = bar, panel = D.panel(bar, { surface = "raised", border = false, shadow = false }) }
+        end
+        r.own.bar.host:Show()
+        font(r, title, "strong")
+        if not opts.noClose then
+            skinClose(r, opts.close or closeButtonOf(frame))
+        end
+        return true
+    end
+
+    -- An area host of a window: its art gone, an own surface on it (`inset` units inside its edges, `surface` "bg" by default).
+    -- opts: inset, surface, deep (the art of its child frames too), art (more keys), level.
+    function Window.Pane(host, opts)
+        if not isFrame(host) then
+            return false
+        end
+        opts = opts or {}
+        local r = rec(host)
+        turnOn(r)
+        fade(r, host, opts.deep)
+        for _, key in ipairs(opts.art or {}) do
+            fade(r, host[key], true)
+        end
+        local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level or 0 })
+        if not face then
+            later(r, function()
+                Window.Pane(host, opts)
+            end)
+            return false
+        end
+        return true
+    end
+
+    -- Tabs ----------------------------------------------------------------------------------------------------------------------
+
+    local function selected(tab)
+        if tab.isSelected == true then
+            return true
+        end
+        local system = type(tab.GetParent) == "function" and tab:GetParent() or nil
+        if type(system) == "table" and system.selectedTabID ~= nil and system.selectedTabID == tab.tabID then
+            return true
+        end
+        return type(tab.IsEnabled) == "function" and tab:IsEnabled() == false
+    end
+
+    local function paintTab(tab)
+        local r = tabsOf[tab]
+        local own = r and r.on and r.own["tab" .. tostring(tab)]
+        if not own then
+            return
+        end
+        font(r, type(tab.GetFontString) == "function" and tab:GetFontString() or tab.Text, "strong")
+        local on = selected(tab)
+        local ar, ag, ab = D.color("accent")
+        own.line:SetColorTexture(ar, ag, ab, 1)
+        own.line:SetShown(on)
+    end
+
+    local function repaintTabs()
+        for tab in pairs(tabsOf) do
+            paintTab(tab)
+        end
+    end
+
+    local function tabList(source)
+        if isFrame(source) and type(source.GetChildren) == "function" then
+            local list = {}
+            for _, child in ipairs(childrenOf(source)) do
+                if type(child.GetObjectType) == "function" and child:GetObjectType() == "Button" then
+                    list[#list + 1] = child
+                end
+            end
+            return list
+        end
+        return type(source) == "table" and source or {}
+    end
+
+    -- Flat tabs: the client's tab art gone, a flat block, the label Blizzard's own, the accent line under the selected one. `source`
+    -- is a list of tab buttons or a TabSystem frame (its tabs are looked up again when the client sets or adds a tab); the
+    -- selection is followed through PanelTemplates_SetTab / SelectTab / DeselectTab, TabSystem:SetTab / SetTabVisuallySelected and
+    -- the tab's SetTabSelected. `owner` is the window the tabs belong to (the parent of the first tab by default).
+    function Window.Tabs(source, owner)
+        for _, tab in ipairs(tabList(source)) do
+            if isFrame(tab) then
+                local frame = owner or (isFrame(source) and source) or tab:GetParent() or tab
+                local r = rec(frame)
+                turnOn(r)
+                tabsOf[tab] = r
+                flat(r, tab)
+                for _, key in ipairs(TAB_KEYS) do
+                    track(r, tab[key])
+                end
+                textureRegions(tab, function(region)
+                    track(r, region)
+                end)
+                local key = "tab" .. tostring(tab)
+                local own = r.own[key]
+                if not own then
+                    if C.inCombat() then
+                        later(r, function()
+                            Window.Tabs(source, owner)
+                        end)
+                    else
+                        own = { frame = tab }
+                        own.host, own.panel = Kit.Host(tab, { surface = "bg" })
+                        own.line = own.host:CreateTexture(nil, "OVERLAY")
+                        own.line:SetPoint("BOTTOMLEFT", own.host, "BOTTOMLEFT", 0, 0)
+                        own.line:SetPoint("BOTTOMRIGHT", own.host, "BOTTOMRIGHT", 0, 0)
+                        own.line:SetHeight(Kit.Px(own.host, 2))
+                        D.register(own.line, function()
+                            paintTab(tab)
+                        end)
+                        r.own[key] = own
+                    end
+                end
+                if own then
+                    own.host:Show()
+                    hookMethod(tab, "SetTabSelected", repaintTabs)
+                    paintTab(tab)
+                end
+            end
+        end
+        if isFrame(source) then
+            local r = rec(owner or source)
+            for _, name in ipairs({ "SetTab", "SetTabVisuallySelected", "AddTab" }) do
+                hookMethod(source, name, function()
+                    if r.on then
+                        Window.Tabs(source, owner)
+                    end
+                end)
+            end
+        end
+        hookGlobal("PanelTemplates_SetTab", repaintTabs)
+        hookGlobal("PanelTemplates_SelectTab", repaintTabs)
+        hookGlobal("PanelTemplates_DeselectTab", repaintTabs)
+        return true
+    end
+
+    -- Flat controls -------------------------------------------------------------------------------------------------------------
+
+    local function paintHover(own, hot)
+        if hot then
+            own.panel:SetBorderColor(D.color("accent"))
+        else
+            own.panel:SetBorderColor(nil)
+        end
+    end
+
+    -- A control: its art gone (art(r)), an own flat surface behind it. nil while the surface cannot be made (combat).
+    local function control(object, key, o, art)
+        local r = rec(object)
+        turnOn(r)
+        art(r)
+        local own = behind(r, key, object, o)
+        if not own then
+            later(r, function()
+                control(object, key, o, art)
+            end)
+            return nil
+        end
+        return r, own
+    end
+
+    local function hover(r, object, own)
+        hookScript(object, "OnEnter", function()
+            if r.on then
+                paintHover(own, true)
+            end
+        end)
+        hookScript(object, "OnLeave", function()
+            if r.on then
+                paintHover(own, false)
+            end
+        end)
+    end
+
+    -- A push button: the three-part art gone, a flat field, the label in the design font, the edge in the accent while hovered.
+    function Window.Button(button)
+        if not isFrame(button) then
+            return false
+        end
+        local r, own = control(button, "button", { surface = "bg" }, function(rr)
+            flat(rr, button)
+        end)
+        if not r then
+            return false
+        end
+        font(r, type(button.GetFontString) == "function" and button:GetFontString() or button.Text, "strong")
+        hover(r, button, own)
+        return true
+    end
+
+    -- A search box: its frame art gone, a flat field, the typed text and the hint in the design font.
+    function Window.Search(box)
+        if not isFrame(box) then
+            return false
+        end
+        local r = control(box, "search", { surface = "bg" }, function(rr)
+            flat(rr, box)
+            textureRegions(box, function(region)
+                track(rr, region)
+            end)
+        end)
+        if not r then
+            return false
+        end
+        font(r, box, "body")
+        font(r, box.Instructions, "body")
+        return true
+    end
+
+    -- A drop-down: the frame and name art gone (its arrow stays), a flat field, the text in the design font.
+    function Window.Dropdown(dd)
+        if not isFrame(dd) then
+            return false
+        end
+        local r, own = control(dd, "dropdown", { surface = "bg" }, function(rr)
+            flat(rr, dd)
+            local name = type(dd.GetName) == "function" and dd:GetName() or nil
+            if name then
+                for _, suffix in ipairs({ "Left", "Middle", "Right" }) do
+                    track(rr, _G[name .. suffix])
+                end
+            end
+            textureRegions(dd, function(region)
+                if region ~= dd.Arrow and region ~= dd.Icon then
+                    track(rr, region)
+                end
+            end)
+        end)
+        if not r then
+            return false
+        end
+        font(r, dd.Text or (type(dd.GetFontString) == "function" and dd:GetFontString()), "strong")
+        hover(r, dd, own)
+        return true
+    end
+
+    -- A scroll bar: the track and thumb art gone, a thin track and a flat thumb that follow the client's frames. The arrow buttons
+    -- keep working, only their art goes.
+    function Window.Scroll(bar)
+        if not isFrame(bar) then
+            return false
+        end
+        local trackFrame = bar.Track
+        local thumb = isFrame(trackFrame) and trackFrame.Thumb or bar.Thumb
+        local r = control(bar, "scroll", { surface = "bg", alpha = 0.5, level = 0 }, function(rr)
+            fade(rr, bar, false)
+            fade(rr, trackFrame, false)
+            fade(rr, thumb, true)
+            for _, key in ipairs({ "Back", "Forward" }) do
+                if isFrame(bar[key]) then
+                    flat(rr, bar[key])
+                    fade(rr, bar[key], true)
+                end
+            end
+        end)
+        if not r then
+            return false
+        end
+        if isFrame(thumb) and not behind(r, "thumb", thumb, { surface = "raised", level = 0 }) then
+            return false
+        end
+        return true
+    end
+
+    -- Restore, rehook -----------------------------------------------------------------------------------------------------------
+
+    local function within(r, frame)
+        local node = r.frame
+        for _ = 1, 40 do
+            if node == frame then
+                return true
+            end
+            node = type(node) == "table" and type(node.GetParent) == "function" and node:GetParent() or nil
+            if not node then
+                return false
+            end
+        end
+        return false
+    end
+
+    local function undo(r)
+        r.on, r.restored = false, true
+        r.discarded = {} -- first: the guard of Discard must not answer the restored alpha
+        for region in pairs(r.arts) do
+            Kit.RestoreArt(region)
+        end
+        for region, c in pairs(r.coords) do
+            region:SetTexCoord(unpack(c, 1, c.n))
+        end
+        for region, list in pairs(r.points) do
+            region:ClearAllPoints()
+            for _, p in ipairs(list) do
+                region:SetPoint(p[1], p[2], p[3], p[4], p[5])
+            end
+        end
+        for object in pairs(r.fonts) do
+            Kit.RestoreFont(object)
+        end
+        for _, own in pairs(r.own) do
+            local shown = own.host or own.frame
+            if own.host or own.icon then
+                shown:Hide()
+            end
+            if own.panel then
+                own.panel:SetBorderColor(nil)
+            end
+        end
+        r.arts, r.coords, r.points, r.fonts, r.discarded = {}, {}, {}, {}, {}
+    end
+
+    -- Gives back everything the engine did to the frame and to the frames below it (alpha, texture coordinates, anchors, fonts)
+    -- and hides its own frames; they stay for the next pass.
+    function Window.Restore(frame)
+        for _, r in pairs(state) do
+            if r.on and within(r, frame) then
+                undo(r)
+            end
+        end
+        return true
+    end
+
+    -- Runs fn when the window shows (OnShow, hooked once) and one frame later, one run per frame however often it is asked. A second
+    -- call replaces fn. The pass stops with Restore.
+    function Window.Rehook(frame, fn)
+        if not isFrame(frame) or type(fn) ~= "function" then
+            return false
+        end
+        local r = rec(frame)
+        r.rehook, r.restored = fn, nil
+        local function schedule()
+            if r.rehook and not r.restored then
+                E.NextFrame("zui_window_rehook_" .. r.id, function()
+                    if r.rehook and not r.restored then
+                        guarded("rehook", r.rehook, frame)
+                    end
+                end)
+            end
+        end
+        hookScript(frame, "OnShow", schedule)
+        if type(frame.IsShown) == "function" and frame:IsShown() then
+            schedule()
+        end
+        return true
+    end
+end
