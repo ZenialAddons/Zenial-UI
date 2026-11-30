@@ -258,6 +258,10 @@ local function build(content)
     local search = Kit.Edit(child, 300, L("Zauber im Zauberbuch suchen", "Search your spell book"))
     local area = Kit.TextArea(child)
     area.edit:SetMaxLetters(GF.MAX_MACRO)
+    -- the limit of the macro is in bytes (the check in Clicks.lua counts bytes), the field above counts characters
+    if type(area.edit.SetMaxBytes) == "function" then
+        area.edit:SetMaxBytes(GF.MAX_MACRO)
+    end
     local formBar = Kit.Bar(child)
     local restoreBar = Kit.Bar(child)
     local counter
@@ -553,7 +557,17 @@ local function build(content)
 
     area.onChange = function(text)
         if #text > GF.MAX_MACRO then
-            text = string.sub(text, 1, GF.MAX_MACRO)
+            -- cut at the last complete UTF-8 character and show the stored text in the field
+            local cut = GF.MAX_MACRO
+            while cut > 0 do
+                local b = string.byte(text, cut + 1)
+                if not b or b < 0x80 or b >= 0xC0 then
+                    break
+                end
+                cut = cut - 1
+            end
+            text = string.sub(text, 1, cut)
+            area:SetText(text)
         end
         S.macro = text
         if counter and counter.frame:IsVisible() then
