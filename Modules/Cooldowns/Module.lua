@@ -65,7 +65,8 @@ local function refreshSpells()
     initClass()
     for n = 1, CD.GROUPS do
         local g = CD.groups[n]
-        if g and g.on then
+        -- a spell book event that left the known spells of the list as they were (stance and form changes) rebinds nothing
+        if g and g.on and (g.sig == nil or g.sig ~= CD.GroupSig(g)) then
             CD.RebuildGroup(g)
         end
     end

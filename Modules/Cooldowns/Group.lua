@@ -130,6 +130,23 @@ end
 
 -- Rebuild ---------------------------------------------------------------------------------------------------------------
 
+-- The known ids of the stored list of a group, in order, as one string: what RebuildGroup would bind.
+local sigParts = {}
+function CD.GroupSig(g)
+    local list = CD.List(g.n) or {}
+    local n = 0
+    for i = 1, #list do
+        if CD.Known(list[i]) then
+            n = n + 1
+            sigParts[n] = list[i]
+        end
+    end
+    for i = n + 1, #sigParts do
+        sigParts[i] = nil
+    end
+    return table.concat(sigParts, ",")
+end
+
 -- Assigns icons to the known spells of the stored list, styles them and places them. Called when the list, the
 -- spell book, the options or the preview change.
 function CD.RebuildGroup(g)
@@ -138,6 +155,7 @@ function CD.RebuildGroup(g)
         return
     end
     local list = CD.List(g.n) or {}
+    g.sig = CD.GroupSig(g)
     local icons, count = g.icons, 0
     for i = 1, #list do
         local id = list[i]
