@@ -161,8 +161,12 @@ function Blizz.Unsilence(frame)
     if type(rec.parent) == "table" and type(frame.SetParent) == "function" then
         C.guard(rec.key .. ".unparent" .. rec.tail, frame.SetParent, frame, rec.parent)
     end
-    if rec.wasShown and type(frame.Show) == "function" then
-        C.guard(rec.key .. ".unhide" .. rec.tail, frame.Show, frame)
+    if rec.wasShown then
+        -- ShowBase first: on Edit Mode frames Show is Blizzard's ShowOverride (taint, API_CAPABILITIES rule 11)
+        local show = type(frame.ShowBase) == "function" and frame.ShowBase or type(frame.Show) == "function" and frame.Show
+        if show then
+            C.guard(rec.key .. ".unhide" .. rec.tail, show, frame)
+        end
     end
     return true
 end
