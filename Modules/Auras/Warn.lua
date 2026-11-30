@@ -256,7 +256,7 @@ local snap = {} -- weapon slot -> { id, expires }: the enchantment seen last
 local applied = {} -- weapon slot -> time a new enchantment of at least ENCHANT_MIN showed up
 local wanted = {} -- spellID -> true: missing in this check (reused)
 local names = {} -- name -> true: aura names of this check (reused)
-local wantedName = {} -- name -> spellID: the rank of a missing buff this check reminds of (reused)
+local wantedName = {} -- family key or name -> spellID: the rank of a missing buff this check reminds of (reused)
 
 local function classToken()
     local ok, _, class = pcall(UnitClass, "player")
@@ -297,6 +297,61 @@ local function learned(class, create)
         all[class] = list
     end
     return list
+end
+
+-- Rank families (UI-I-03, UI-I-05) ----------------------------------------------------------------------------------------------
+-- The ranks of a spell come from the shared buff data (ns.BuffData, `ranks`: chains of spell ids in learning order; every chain
+-- is one family). An id the data does not know is no member of a family: it stands for itself (and, for the display and the
+-- check of buffs only, for the spells of its own name, as before).
+local familyIndex = {} -- class -> { [spellID] = { fam = "key:chain", rank = position in the chain } }
+
+local function indexOf(class)
+    local index = familyIndex[class]
+    if index then
+        return index
+    end
+    index = {}
+    local data = type(ns.BuffData) == "table" and ns.BuffData.classes
+    local entries = type(data) == "table" and data[class]
+    if type(entries) == "table" then
+        for _, entry in ipairs(entries) do
+            if type(entry) == "table" and type(entry.ranks) == "table" then
+                for c, chain in ipairs(entry.ranks) do
+                    for position, id in ipairs(chain) do
+                        if index[id] == nil then
+                            index[id] = { fam = tostring(entry.key) .. ":" .. c, rank = position }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    familyIndex[class] = index
+    return index
+end
+
+-- The family key of a spell id and its position in the family; nil when the data does not know the id.
+local function familyOf(class, id)
+    local rec = class and indexOf(class)[id]
+    if rec then
+        return rec.fam, rec.rank
+    end
+end
+Warn.FamilyOf = familyOf
+
+-- The next number of the learning order of a list ({ [id] = number }; an old `true` counts as 0, the oldest).
+local function nextStamp(list)
+    local top = 0
+    for _, v in pairs(list) do
+        if type(v) == "number" and v > top then
+            top = v
+        end
+    end
+    return top + 1
+end
+
+local function stampOf(v)
+    return type(v) == "number" and v or 0
 end
 
 -- Is it fine to read and judge the player's auras: out of combat, auras not secret.
@@ -475,19 +530,80 @@ local function weaponIn(slot)
 end
 
 -- Learning: an own cast whose aura (same spell id, cast by the player) lasts at least five minutes or forever.
+-- Only the highest rank of a spell stays in the list: lower ranks of the same family are removed. Returns true when something
+-- was removed.
+local function pruneRanks(class, list)
+    local best = {}
+    for id in pairs(list) do
+        local fam, rank = familyOf(class, id)
+        if fam and (not best[fam] or rank > best[fam]) then
+            best[fam] = rank
+        end
+    end
+    local removed = false
+    for id in pairs(list) do
+        local fam, rank = familyOf(class, id)
+        if fam and rank < best[fam] then
+            list[id] = nil
+            fired[id] = nil
+            removed = true
+        end
+    end
+    return removed
+end
+
+-- The oldest entry of `list` ({ [id] = number | true }); `keep` (id -> true) is never taken.
+local function oldest(list, keep)
+    local pick, pickStamp
+    for id, v in pairs(list) do
+        if not (keep and keep[id]) then
+            local s = stampOf(v)
+            if not pick or s < pickStamp or (s == pickStamp and id < pick) then
+                pick, pickStamp = id, s
+            end
+        end
+    end
+    return pick
+end
+
 local function learn(class, id)
     local list = learned(class, true)
-    if not list or list[id] then
+    if not list then
         return
+    end
+    local fam, rank = familyOf(class, id)
+    if list[id] then
+        list[id] = nextStamp(list) -- cast again: the youngest entry
+        return
+    end
+    if fam then
+        for other in pairs(list) do
+            local f2, r2 = familyOf(class, other)
+            if f2 == fam and r2 > rank then
+                return -- a higher rank of the spell is known: the lower one is not kept
+            end
+        end
+    end
+    if fam then
+        for other in pairs(list) do
+            if familyOf(class, other) == fam then
+                list[other] = nil
+                fired[other] = nil
+            end
+        end
     end
     local n = 0
     for _ in pairs(list) do
         n = n + 1
     end
     if n >= MAX_LEARNED then
-        return
+        local old = oldest(list)
+        if old then
+            list[old] = nil
+            fired[old] = nil
+        end
     end
-    list[id] = true
+    list[id] = nextStamp(list)
     E.Fire("ZUI_WARN_BUFFS_CHANGED")
 end
 
@@ -501,18 +617,41 @@ local function learnImbue(class, id, slot)
     if not store then
         return
     end
-    if store.spells[id] == nil then
+    -- the learning order (additive field; spells learned before have none and count as the oldest)
+    if type(store.stamp) ~= "table" then
+        store.stamp = {}
+    end
+    local isNew = store.spells[id] == nil
+    if isNew then
         local n = 0
         for _ in pairs(store.spells) do
             n = n + 1
         end
         if n >= MAX_IMBUES then
-            return
+            -- full: the oldest spell that is not the current one of a slot makes room
+            local inUse = {}
+            for _, current in pairs(store.current) do
+                inUse[current] = true
+            end
+            local pick, pickStamp
+            for spell in pairs(store.spells) do
+                if not inUse[spell] then
+                    local s = stampOf(store.stamp[spell])
+                    if not pick or s < pickStamp or (s == pickStamp and spell < pick) then
+                        pick, pickStamp = spell, s
+                    end
+                end
+            end
+            if not pick then
+                return
+            end
+            store.spells[pick], store.stamp[pick], fired[pick] = nil, nil, nil
         end
-        store.spells[id], store.current[slot] = slot, id
+    end
+    store.spells[id], store.current[slot] = slot, id
+    store.stamp[id] = nextStamp(store.stamp)
+    if isNew then
         E.Fire("ZUI_WARN_BUFFS_CHANGED")
-    else
-        store.spells[id], store.current[slot] = slot, id
     end
 end
 
@@ -611,24 +750,27 @@ local function spellIcon(id)
     end
 end
 
--- The learned buffs and weapon spells of the player's class, sorted by name, one entry per name (the ranks of a spell
--- have their own ids): { { spellID (the highest rank), ids (all ranks, ascending), name, icon[, weapon] }, ... }.
+-- The learned buffs and weapon spells of the player's class, sorted by name, one entry per spell (the ranks of a spell
+-- have their own ids; the data of the ranks decides, an id it does not know is grouped by its name):
+-- { { spellID (the highest rank), ids (all ranks, ascending), name, icon[, weapon] }, ... }.
 function Warn.Buffs()
-    local out, seen, byName = {}, {}, {}
+    local out, seen, byKey, rankOf = {}, {}, {}, {}
+    local class = classToken()
     local function add(id, weapon)
-        local name = spellName(id)
-        local key = (weapon and "w:" or "b:") .. name
-        local entry = byName[key]
+        local fam, rank = familyOf(class, id)
+        local key = (weapon and "w:" or "b:") .. (fam or ("n:" .. spellName(id)))
+        local entry = byKey[key]
         if not entry then
-            entry = { spellID = id, ids = {}, name = name, icon = spellIcon(id), weapon = weapon or nil }
-            byName[key] = entry
+            entry = { spellID = id, ids = {}, name = spellName(id), icon = spellIcon(id), weapon = weapon or nil }
+            byKey[key] = entry
             out[#out + 1] = entry
-        elseif id > entry.spellID then
-            entry.spellID, entry.icon = id, spellIcon(id)
+            rankOf[entry] = rank or id
+        elseif (rank or id) > rankOf[entry] then
+            entry.spellID, entry.icon, entry.name = id, spellIcon(id), spellName(id)
+            rankOf[entry] = rank or id
         end
         entry.ids[#entry.ids + 1] = id
     end
-    local class = classToken()
     local list = learned(class, false)
     if list then
         for id in pairs(list) do
@@ -730,6 +872,7 @@ local function playerFine()
 end
 
 local present = {}
+local presentFam = {} -- family key -> true: a rank of the family is up in this check (reused)
 
 local function sayMissing(id)
     if held[id] then
@@ -753,6 +896,7 @@ end
 -- Buffs: the spell ids that are missing go into `wanted`. Returns false when the auras cannot be judged (unreadable, or
 -- an aura whose spell id is secret may be any learned buff); nothing is then wanted from the buffs.
 local function checkBuffs(list, Notify)
+    local class = classToken()
     local auras = helpful("HELPFUL")
     if type(auras) ~= "table" then
         return false
@@ -764,14 +908,21 @@ local function checkBuffs(list, Notify)
     for name in pairs(names) do
         names[name] = nil
     end
-    for name in pairs(wantedName) do
-        wantedName[name] = nil
+    for key in pairs(wantedName) do
+        wantedName[key] = nil
+    end
+    for fam in pairs(presentFam) do
+        presentFam[fam] = nil
     end
     for i = 1, #auras do
         local record = auras[i]
         local id = numberField(record, "spellId")
         if id then
             present[id] = numberField(record, "duration") or true
+            local fam = familyOf(class, id)
+            if fam then
+                presentFam[fam] = true
+            end
             local name = stringField(record, "name")
             if name then
                 names[name] = true
@@ -790,18 +941,22 @@ local function checkBuffs(list, Notify)
             fired[id] = nil
             release(id)
             E.Fire("ZUI_WARN_BUFFS_CHANGED")
-        elseif present[id] or names[spellName(id)] then
-            -- a higher rank of the same spell has another id but the same name
-            fired[id] = nil
-        elseif known(id) and Notify.On(KIND, id) then
-            -- one reminder per name: of several learned ranks the highest
-            local name = spellName(id)
-            local other = wantedName[name]
-            if not other or id > other then
-                if other then
-                    wanted[other] = nil
+        else
+            local fam, rank = familyOf(class, id)
+            if present[id] or (fam and presentFam[fam]) or (not fam and names[spellName(id)]) then
+                -- another rank of the same spell is up (the family of the buff data; an id without family: the same name)
+                fired[id] = nil
+            elseif known(id) and Notify.On(KIND, id) then
+                -- one reminder per spell: of several learned ranks the highest
+                local key = fam or ("n:" .. spellName(id))
+                local other = wantedName[key]
+                local otherRank = other and (select(2, familyOf(class, other)) or other)
+                if not other or (rank or id) > otherRank then
+                    if other then
+                        wanted[other] = nil
+                    end
+                    wanted[id], wantedName[key] = true, id
                 end
-                wanted[id], wantedName[name] = true, id
             end
         end
     end
@@ -987,6 +1142,11 @@ function Warn.Sync()
     end
     running = on
     if on then
+        local class = classToken()
+        local list = class and learned(class, false)
+        if list and pruneRanks(class, list) then
+            E.Fire("ZUI_WARN_BUFFS_CHANGED")
+        end
         readSlots(false)
         request()
     else
