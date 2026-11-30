@@ -243,11 +243,13 @@ Modules\Minimap\Defaults.lua
 Modules\Minimap\Frame.lua
 Modules\Minimap\Blizzard.lua
 Modules\Minimap\Buttons.lua
+Modules\Minimap\Collector.lua
 Modules\Minimap\Pages.lua
 Modules\Minimap\Module.lua
 Modules\Tooltip\Defaults.lua
 Modules\Tooltip\Style.lua
 Modules\Tooltip\Unit.lua
+Modules\Tooltip\Stock.lua
 Modules\Tooltip\Anchor.lua
 Modules\Tooltip\Pages.lua
 Modules\Tooltip\Module.lua
@@ -286,6 +288,8 @@ Modules\Skins\Defaults.lua
 Modules\Skins\Tracker.lua
 Modules\Skins\TrackerHint.lua
 Modules\Skins\TrackerSort.lua
+Modules\Skins\TrackerAuto.lua
+Modules\Skins\TrackerSounds.lua
 Modules\Skins\MicroMenu.lua
 Modules\Skins\Loot.lua
 Modules\Skins\Alerts.lua
