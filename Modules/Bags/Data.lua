@@ -352,7 +352,7 @@ function Data.View(slots, view, filter, sortKey)
     local firstFree, freeCount, special = nil, 0, 0
     for i = 1, #slots do
         local s = slots[i]
-        if s.itemID == nil then
+        if s.itemID == nil and (BAGINDEX.Keyring == nil or s.bag ~= BAGINDEX.Keyring) then -- the key ring is no bag space
             if (s.family or 0) == 0 then
                 freeCount = freeCount + 1
                 firstFree = firstFree or s

@@ -307,14 +307,17 @@ function Bar.FreeCounts(win)
     local general, special = 0, 0
     local getFree = C_Container and C_Container.GetContainerNumFreeSlots
     if getFree then
+        local keyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
         for bag in pairs(win.sizes) do
-            local n, family = getFree(bag)
-            n, family = plain(n), plain(family)
-            if type(n) == "number" then
-                if type(family) == "number" and family ~= 0 then
-                    special = special + n
-                else
-                    general = general + n
+            if bag ~= keyring then -- the key ring is no bag space, whatever family the client reports
+                local n, family = getFree(bag)
+                n, family = plain(n), plain(family)
+                if type(n) == "number" then
+                    if type(family) == "number" and family ~= 0 then
+                        special = special + n
+                    else
+                        general = general + n
+                    end
                 end
             end
         end
