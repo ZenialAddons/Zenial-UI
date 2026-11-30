@@ -307,9 +307,13 @@ end
 
 -- Sets one button of a card: label, size, state and look. Configure only when something changed.
 local function paintButton(button, text, width, height, enabled, primary, small)
-    local key = table.concat({text, width, height, tostring(enabled), tostring(primary), tostring(small)}, "|")
-    if button.paintKey == key then return end
-    button.paintKey = key
+    -- No key string per call (the tick repaints every button ten times a second): the values themselves are compared.
+    if button.paintText == text and button.paintW == width and button.paintH == height and button.paintEnabled == enabled
+        and button.paintPrimary == primary and button.paintSmall == small then
+        return
+    end
+    button.paintText, button.paintW, button.paintH = text, width, height
+    button.paintEnabled, button.paintPrimary, button.paintSmall = enabled, primary, small
     button:Configure({label = text, run = button.pick, enabled = enabled, primary = primary, width = width})
     button.frame:SetSize(width, height)
     button.text:ClearAllPoints()
@@ -338,7 +342,7 @@ local function applyMode(card, large)
         for index, button in ipairs(card.buttons) do
             button.frame:ClearAllPoints()
             button.frame:SetPoint("TOPLEFT", 8 + (index - 1) * 110, -66)
-            button.paintKey = nil
+            button.paintText = nil
         end
     else
         card.close:SetPoint("TOPRIGHT", -3, -4)
@@ -350,7 +354,7 @@ local function applyMode(card, large)
         for index, button in ipairs(card.buttons) do
             button.frame:ClearAllPoints()
             button.frame:SetPoint("TOPLEFT", 156 + (index - 1) * 53, -2)
-            button.paintKey = nil
+            button.paintText = nil
         end
     end
     card.sub:SetShown(large)
