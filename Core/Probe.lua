@@ -375,9 +375,9 @@ local function recordDotText(text)
     if type(text) ~= "string" then
         return
     end
-    local plain = string.lower(text)
-    if not (string.find(plain, "sec", 1, true) or string.find(plain, "sek", 1, true) or string.find(plain, "min", 1, true))
-        or not (string.find(plain, "damage", 1, true) or string.find(plain, "schaden", 1, true)) then
+    -- Language independent: the hook only reports texts that could not be read; a description of a damage over time
+    -- always carries numbers, so a text without any digit is skipped.
+    if not string.find(text, "%d") then
         return
     end
     text = string.gsub(text, "|c%x%x%x%x%x%x%x%x", "")
