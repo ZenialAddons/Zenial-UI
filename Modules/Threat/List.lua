@@ -18,22 +18,40 @@ local EXAMPLE_CLASS = { "WARRIOR", "SHAMAN", "MAGE", "HUNTER", "ROGUE", "PRIEST"
 
 -- Data -------------------------------------------------------------------------------------------------------------------
 
+-- Tables of the run are reused (a run is up to four times per second): the returned lists are valid until the next call.
+local unitsBuf, unitsN = { "player" }, 1
+local entriesBuf, entriesN, entryPool = {}, 0, {}
+local TOKENS = { party = {}, raid = {} } -- "party1", "raid12", ... made once
+for i = 1, 40 do
+    TOKENS.party[i] = "party" .. i
+    TOKENS.raid[i] = "raid" .. i
+end
+
+local function cut(list, from, to)
+    for i = from, to do
+        list[i] = nil
+    end
+end
+
 -- The tokens of the group in a fixed order: the player first, then the members.
 function List.Units()
-    local units = { "player" }
-    if not IsInGroup() then
-        return units
-    end
-    local raid = IsInRaid() == true
-    local prefix = raid and "raid" or "party"
-    local count = raid and GetNumGroupMembers() or (GetNumGroupMembers() - 1)
-    for i = 1, count do
-        local unit = prefix .. i
-        if UnitExists(unit) and not UnitIsUnit(unit, "player") then
-            units[#units + 1] = unit
+    local n = 1
+    unitsBuf[1] = "player"
+    if IsInGroup() then
+        local raid = IsInRaid() == true
+        local tokens = raid and TOKENS.raid or TOKENS.party
+        local count = raid and GetNumGroupMembers() or (GetNumGroupMembers() - 1)
+        for i = 1, count do
+            local unit = tokens[i] or ((raid and "raid" or "party") .. i)
+            if UnitExists(unit) and not UnitIsUnit(unit, "player") then
+                n = n + 1
+                unitsBuf[n] = unit
+            end
         end
     end
-    return units
+    cut(unitsBuf, n + 1, unitsN)
+    unitsN = n
+    return unitsBuf
 end
 
 local function readOne(unit)
@@ -43,31 +61,44 @@ end
 
 -- The entries { unit =, scaled =, order = } of the units that are on the threat list of the target. `sorted` is true when
 -- every share was readable (the entries are then sorted); `scaled` of an entry may be a secret value otherwise.
+local function byShare(a, b)
+    if a.scaled ~= b.scaled then
+        return a.scaled > b.scaled
+    end
+    return a.order < b.order
+end
+
 function List.Collect(max)
-    local entries, plain = {}, true
+    local plain, n = true, 0
     local units = List.Units()
-    for i = 1, #units do
+    for i = 1, unitsN do
         local unit = units[i]
         local _, _, scaled = C.guard(KEY, readOne, unit)
-        if secret(scaled) then
-            plain = false
-            entries[#entries + 1] = { unit = unit, scaled = scaled, order = i }
-        elseif type(scaled) == "number" then
-            entries[#entries + 1] = { unit = unit, scaled = scaled, order = i }
+        local isSecret = secret(scaled)
+        if isSecret or type(scaled) == "number" then
+            if isSecret then
+                plain = false
+            end
+            n = n + 1
+            local entry = entryPool[n]
+            if not entry then
+                entry = {}
+                entryPool[n] = entry
+            end
+            entry.unit, entry.scaled, entry.order = unit, scaled, i
+            entriesBuf[n] = entry
         end
     end
+    cut(entriesBuf, n + 1, entriesN)
+    entriesN = n
     if plain then
-        table.sort(entries, function(a, b)
-            if a.scaled ~= b.scaled then
-                return a.scaled > b.scaled
-            end
-            return a.order < b.order
-        end)
+        table.sort(entriesBuf, byShare)
     end
-    for i = #entries, max + 1, -1 do
-        entries[i] = nil
+    if n > max then
+        cut(entriesBuf, max + 1, n)
+        entriesN = max
     end
-    return entries, plain
+    return entriesBuf, plain
 end
 
 -- View -------------------------------------------------------------------------------------------------------------------

@@ -167,6 +167,13 @@ local function run()
     checkWarning(cfg)
 end
 
+local function onPending()
+    pending = false
+    if on then
+        run()
+    end
+end
+
 -- At most one run per 0.25 s; a run that is too early waits for the rest of the interval. No timer without an event.
 local function request()
     if not on or pending then
@@ -178,12 +185,7 @@ local function request()
         return
     end
     pending = true
-    C_Timer.After(wait, function()
-        pending = false
-        if on then
-            run()
-        end
-    end)
+    C_Timer.After(wait, onPending)
 end
 
 -- Events -------------------------------------------------------------------------------------------------------------------
@@ -194,6 +196,17 @@ local function onThreat(_, unit)
         return
     end
     request()
+end
+
+-- UNIT_THREAT_SITUATION_UPDATE names the unit whose state changed (the player or a member) or the mob, depending on the client:
+-- both count here; the run itself is throttled.
+local function onSituation(event, unit)
+    if type(unit) == "string" and not C.secret(unit)
+        and (unit == "player" or unit:find("^party%d+$") or unit:find("^raid%d+$")) then
+        request()
+        return
+    end
+    onThreat(event, unit)
 end
 
 local function onTarget()
@@ -220,7 +233,7 @@ function M:OnEnable()
     create()
     on = true
     List.SetHidden(view, false)
-    self:On("UNIT_THREAT_SITUATION_UPDATE", onThreat)
+    self:On("UNIT_THREAT_SITUATION_UPDATE", onSituation)
     self:On("PLAYER_TARGET_CHANGED", onTarget)
     self:On("PLAYER_REGEN_DISABLED", onChange)
     self:On("PLAYER_REGEN_ENABLED", onChange)
