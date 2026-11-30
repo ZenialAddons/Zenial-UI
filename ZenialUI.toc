@@ -137,6 +137,7 @@ Modules\ActionBars\Module.lua
 Modules\Radial\Store.lua
 Modules\Radial\Actions.lua
 Modules\Radial\Secure.lua
+Modules\Radial\View.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
 Modules\Castbars\Art.lua
