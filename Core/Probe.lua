@@ -70,8 +70,8 @@ local function store()
     end
     if p.v ~= VERSION or type(p.contexts) ~= "table" then
         for key in pairs(p) do
-            if key ~= "ui" and key ~= "failures" and key ~= "broken" and key ~= "dotTexts" then
-                -- kept: measurements of the settings window (Config/WindowScroll.lua) and the saved failure log
+            if key ~= "ui" and key ~= "failures" and key ~= "broken" and key ~= "dotTexts" and key ~= "frames" then
+                -- kept: the window dump (ProbeFrames.lua), measurements of the settings window (Config/WindowScroll.lua) and the saved failure log
                 p[key] = nil
             end
         end
@@ -536,13 +536,15 @@ local function handle(arg)
     elseif arg == "off" then
         Probe.SetAuto(false)
         Print(L("Automatische Probe ausgeschaltet.", "Automatic probing is off."))
+    elseif match(arg, "^frames") and ns.ProbeFrames then
+        ns.ProbeFrames.Handle(match(arg, "^frames%s*(.-)%s*$"))
     elseif arg == "clear" then
         Probe.Clear()
         Print(L("Die gespeicherten Probe-Ergebnisse wurden gelöscht.", "The stored probe results were cleared."))
     else
-        Print(L("Verwendung: /zui probe [on|off|clear]", "Usage: /zui probe [on|off|clear]"))
+        Print(L("Verwendung: /zui probe [on|off|clear|frames [clear]]", "Usage: /zui probe [on|off|clear|frames [clear]]"))
     end
 end
 
-ns.Slash.Register("probe", handle, "Diagnoseprobe im Spiel: probe [on|off|clear]",
-    "In-game diagnostics probe: probe [on|off|clear]")
+ns.Slash.Register("probe", handle, "Diagnoseprobe im Spiel: probe [on|off|clear|frames]",
+    "In-game diagnostics probe: probe [on|off|clear|frames]")
