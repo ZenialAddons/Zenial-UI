@@ -271,6 +271,9 @@ function AB.ApplyBar(n, what)
     if fresh or what == nil or not wasActive then
         AB.MirrorBar(bar)
     end
+    if fresh then
+        AB.ApplyLock() -- a bar created later needs the bar lock in its header, too (zuilocked)
+    end
 end
 
 -- The self-check failed: leave the bars the way the client had them. Out of combat only.
