@@ -259,6 +259,35 @@ function Presets.Overwrites(choice)
     return out
 end
 
+-- Layout.Create refuses from this many layouts on (Layout/LayoutData.lua, MAX_LAYOUTS; the default layout counts).
+local LAYOUT_LIMIT = 50
+
+-- How many layouts applyLayouts would create, played through on a copy of the names (a reusable layout costs nothing).
+local function newLayoutCount(c)
+    local names = layoutNames()
+    local known = {}
+    for name, layout in pairs(DB.profile.layouts) do
+        known[name] = { base = layout.base, items = layout.items }
+    end
+    local roles = layoutRoles(c)
+    local count = 0
+    for _, role in ipairs(roles) do
+        for _, situation in ipairs(Presets.SITUATIONS) do
+            local base = Presets.Key(c.style, situation, role, c.density)
+            local plain = names[situation]
+            if #roles > 1 then
+                plain = plain .. " (" .. ns.Config.Kit.RoleName(role) .. ")"
+            end
+            local name, reuse = pickName(known, plain, base)
+            if not reuse then
+                known[name] = { base = base, items = { used = true } }
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
 -- One layout per situation and possible role, mapped through auto.roles; auto.<situation> and the activated layout
 -- follow the chosen role. With several roles the names carry the role ("Solo (Tank)"), with one they stay plain.
 local function applyLayouts(report, c)
@@ -357,42 +386,8 @@ local function applyModules(report, cautious)
     return left
 end
 
--- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
--- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
--- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
--- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
--- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
--- `choice.cautious` (boolean) also sets the enabled flags of the modules that still have their default; without it they are not touched.
-function Presets.Apply(choice)
-    local report = { ok = true, set = {}, skipped = {} }
-    local valid, why = validate(choice)
-    if not valid then
-        report.ok, report.error = false, why
-        return report
-    end
-    if choice.target == "newProfile" and not newProfile(report, choice) then
-        report.ok, report.error = false, "profile"
-        return report
-    end
-    report.profile = DB.profileName
-
-    ns.Themes.Apply(choice.style)
-    report.theme = choice.style
-    write(report, "general.sizeStep", choice.sizeStep)
-    write(report, "general.hudAspect", choice.hudAspect)
-    write(report, "general.perfProfile", choice.perfProfile)
-    -- the setup puts minimap, quest tracker and damage meter in one column; profiles that existed before stay as they are
-    write(report, "smart.enabled", true)
-
-    -- the automatic switch waits until everything is written, then the layout of the chosen mode is activated
-    local Layout = ns.Layout
-    Layout.suspended = Layout.suspended + 1
-    if not applyLayouts(report, choice) then
-        Layout.suspended = Layout.suspended - 1
-        Layout.Reevaluate()
-        return report
-    end
-
+-- The settings of the choice after the layouts exist: density, role, class, PvP emphasis, module flags, pinned role.
+local function writeSettings(report, choice)
     -- the density owns its paths: role, class and PvP entries on them are skipped (except entries with keep = true)
     report.density = choice.density
     if choice.density then
@@ -432,7 +427,60 @@ function Presets.Apply(choice)
     if choice.role ~= (choice.detectedRole or ns.Situation.role) then
         report.rolePinned = ns.Situation.SetRole(choice.role) == true
     end
+end
+
+-- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
+-- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
+-- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
+-- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
+-- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
+-- `choice.cautious` (boolean) also sets the enabled flags of the modules that still have their default; without it they are not touched.
+function Presets.Apply(choice)
+    local report = { ok = true, set = {}, skipped = {} }
+    local valid, why = validate(choice)
+    if not valid then
+        report.ok, report.error = false, why
+        return report
+    end
+    if choice.target == "newProfile" and not newProfile(report, choice) then
+        report.ok, report.error = false, "profile"
+        return report
+    end
+    report.profile = DB.profileName
+
+    -- nothing is written when the layouts would not fit: Layout.Create fails late, after the settings were written
+    if #ns.Layout.Names() + newLayoutCount(choice) > LAYOUT_LIMIT then
+        report.ok, report.error = false, "layoutlimit"
+        return report
+    end
+
+    ns.Themes.Apply(choice.style)
+    report.theme = choice.style
+    write(report, "general.sizeStep", choice.sizeStep)
+    write(report, "general.hudAspect", choice.hudAspect)
+    write(report, "general.perfProfile", choice.perfProfile)
+    -- the setup puts minimap, quest tracker and damage meter in one column; profiles that existed before stay as they are
+    write(report, "smart.enabled", true)
+
+    -- the automatic switch waits until everything is written, then the layout of the chosen mode is activated; the
+    -- counter is lowered even when one of the calls in between fails
+    local Layout = ns.Layout
+    Layout.suspended = Layout.suspended + 1
+    local ran, written = pcall(function()
+        if not applyLayouts(report, choice) then
+            return false
+        end
+        writeSettings(report, choice)
+        return true
+    end)
     Layout.suspended = Layout.suspended - 1
+    if not ran then
+        error(written, 0)
+    end
+    if not written then
+        Layout.Reevaluate()
+        return report
+    end
     Layout.Activate(report.activeLayout)
     return report
 end

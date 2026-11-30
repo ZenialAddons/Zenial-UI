@@ -355,6 +355,10 @@ function Setup.Finish()
     local report = Presets.Apply(choice)
     if not report.ok then
         ns.Print(L("Die Einrichtung konnte nicht angewendet werden.", "The setup could not be applied."))
+        if report.error == "layoutlimit" then
+            ns.Print(L("Es sind höchstens 50 Layouts möglich. Lösche auf der Seite „Layouts“ nicht benötigte Layouts.",
+                "At most 50 layouts are possible. Delete layouts you do not need on the Layouts page."))
+        end
         return false
     end
     local combat = C.inCombat()

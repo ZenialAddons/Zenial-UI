@@ -129,10 +129,16 @@ local function switchLayouts(key)
     end)
     local Layout = ns.Layout
     Layout.suspended = Layout.suspended + 1
-    for i = 1, #todo do
-        Layout.SetBase(todo[i][1], todo[i][2])
-    end
+    -- the counter is lowered even when SetBase fails; the error is thrown again afterwards
+    local ok, err = pcall(function()
+        for i = 1, #todo do
+            Layout.SetBase(todo[i][1], todo[i][2])
+        end
+    end)
     Layout.suspended = Layout.suspended - 1
+    if not ok then
+        error(err, 0)
+    end
     Layout.Reevaluate()
 end
 
