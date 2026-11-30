@@ -99,12 +99,12 @@ local function read()
     local viewer = C_CooldownViewer
     if type(viewer) ~= "table" or type(viewer.GetCooldownViewerCategorySet) ~= "function"
         or type(viewer.GetCooldownViewerCooldownInfo) ~= "function" then
-        return out
+        return nil
     end
     if type(viewer.IsCooldownViewerAvailable) == "function" then
         local ok, available = pcall(viewer.IsCooldownViewerAvailable)
         if not ok or available == false then
-            return out
+            return nil
         end
     end
     for _, name in ipairs(CATEGORIES) do
@@ -127,11 +127,14 @@ local function read()
 end
 
 -- The procs the client tracks for the player: { { id, name, icon, stacks }, ... } sorted by name (stacks: the maximum when
--- the aura stacks, otherwise nil). Renewed on every call out of combat, the last result in combat.
+-- the aura stacks, otherwise nil). Renewed on every call out of combat, the last result in combat
+-- (and when the viewer is missing or not ready).
 function PF.Candidates()
     if not C.inCombat() and not restricted() then
         local ok, list = pcall(read)
-        if ok then
+        if ok and list == nil then
+            -- the viewer is missing or not ready: the last good list stands instead of an empty one
+        elseif ok then
             cache = list
         else
             C.LogFailure("procfx.candidates", list)

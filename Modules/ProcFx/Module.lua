@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L = ns.L
 
 -- The proc effects module: arcs of light at the sides, above or below the figure while a tracked boost is up. This file holds
--- the module and its layout item (the centre the effects are placed around); the effects themselves come in a later file.
+-- the module and its layout item (the centre the effects are placed around); the effects themselves are in Display.lua.
 -- Switched off, the layout item is hidden and the module registers no event.
 local M = ns.Modules.New("procfx", {
     title = L("Proc-Effekte", "Proc effects"),
@@ -37,10 +37,17 @@ end
 function M:OnEnable()
     create()
     holder:Show()
+    ns.ProcFx.Start(M)
 end
 
 function M:OnDisable()
+    ns.ProcFx.Stop()
     if holder then
         holder:Hide()
     end
+end
+
+-- A setting of the module (size, distance, assignments) changed.
+function M:OnSettings()
+    ns.ProcFx.Sync()
 end
