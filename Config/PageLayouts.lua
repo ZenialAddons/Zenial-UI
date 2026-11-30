@@ -7,8 +7,8 @@ local Kit = Config.Kit
 -- automatic switch per situation. Switching only ever selects a layout; it never changes one.
 
 Schema.Page({ id = "layouts", order = 30, icon = "layout",
-    title = L("Layouts", "Layouts"),
-    tabs = { { "_root", L("Layouts", "Layouts") }, { "smartlayout", L("Smart Layout", "Smart Layout") } },
+    title = L("Layout", "Layout"),
+    tabs = { { "_root", L("Layouts", "Layouts") }, { "smartlayout", L("Smart Layout", "Smart Layout") }, { "hud", L("HUD", "HUD") } },
     desc = L("Positionen und Größen der Oberfläche.",
         "Positions and sizes of the interface."),
 })

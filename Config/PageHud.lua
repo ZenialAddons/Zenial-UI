@@ -8,7 +8,7 @@ local Kit = Config.Kit
 -- of the profile (DB.Base) and write the same paths as the module pages; a switch that is locked in combat or needs a
 -- reload says so like on its own page (it takes the flags from the settings row of the module page). Nothing is stored here.
 
-Schema.Page({ id = "hud", order = 22, icon = "layout",
+Schema.Page({ id = "hud", parent = "layouts", order = 20, icon = "layout",
     title = L("HUD", "HUD"),
     desc = L("Was im Kampf in der Mitte steht.", "What sits in the middle during combat.") })
 
