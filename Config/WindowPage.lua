@@ -28,7 +28,7 @@ local function paintReset(W)
     local confirming = W.resetConfirming
     local modified = W.resetEnabled
     local lane = Controls.lane ~= nil
-    W.resetButton:SetWidth(lane and RESET_LANE_W or RESET_W)
+    local width = lane and RESET_LANE_W or RESET_W
     if lane then
         W.resetText:SetText(confirming and L("Wirklich entfernen?", "Really remove?")
             or L("Anpassungen der Seite entfernen", "Remove adjustments of this page"))
@@ -41,11 +41,17 @@ local function paintReset(W)
             W.resetText:SetText(text)
             local w = W.resetText:GetStringWidth()
             if type(w) == "number" and w > RESET_W - 16 then
-                text = plain -- the long form does not fit the button
+                if w <= RESET_LANE_W - 16 then
+                    width = w + 16 -- the button grows with its text, up to the lane width
+                else
+                    text = plain -- the long form does not fit even the widest button
+                end
             end
         end
         W.resetText:SetText(confirming and L("Wirklich zurücksetzen?", "Really reset?") or text)
     end
+    W.resetW = width
+    W.resetButton:SetWidth(width)
     W.resetText.zuiColor = confirming and "danger" or "text"
     Controls.Paint(W.resetText)
     W.resetButton:SetAlpha(modified and 1 or 0.45)
@@ -81,7 +87,7 @@ local function layoutFooter(W)
     local box, count = W.detailsBox.input, W.countText
     local width = W.footer:GetWidth()
     local need = 24 + (count:GetStringWidth() or 0) + 24 + Controls.CHECK + 8 + (W.detailsLabel:GetStringWidth() or 0)
-        + 24 + (Controls.lane and RESET_LANE_W or RESET_W) + 24
+        + 24 + (W.resetW or (Controls.lane and RESET_LANE_W or RESET_W)) + 24
     local showCount = count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need)
     count:SetShown(showCount)
     box:ClearAllPoints()

@@ -229,7 +229,14 @@ function Config.EntryName()
     if not W or (W.pillsH or 0) <= 0 or not T or not T.pages then
         return nil
     end
-    return labelOf(T, Config.GetPage())
+    local id = Config.GetPage()
+    if id ~= T.rootId then
+        local page = Schema.GetPage(id)
+        if page and page.title and page.title ~= "" then
+            return page.title -- the title of the sub page, not its short pill label
+        end
+    end
+    return labelOf(T, id)
 end
 
 local function pillItems(T)
@@ -279,6 +286,12 @@ function Config.ApplyTabs()
         local btn = T.buttons[i] or newTab(T, i)
         local entry = shownTabs[i]
         btn.target = entry.pages[1]
+        local lastId = W.lastPill and W.lastPill[rootId .. "|" .. entry.tab.key]
+        for k = 1, #entry.pages do
+            if entry.pages[k] == lastId then
+                btn.target = lastId
+            end
+        end
         btn.text:SetText(entry.tab.title or entry.tab.key)
         btn.selected = entry.tab == tabs[current or 1]
         if btn.selected then

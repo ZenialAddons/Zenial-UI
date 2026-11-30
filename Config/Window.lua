@@ -130,7 +130,7 @@ local function build()
         return W
     end
     local frame = CreateFrame("Frame", "ZenialUIConfig", ns.Root)
-    W = { frame = frame, rows = {}, byPath = {}, watchers = {}, conditional = {}, lastTab = {} }
+    W = { frame = frame, rows = {}, byPath = {}, watchers = {}, conditional = {}, lastTab = {}, lastPill = {} }
     Config.W = W
     frame:SetFrameStrata("DIALOG")
     frame:SetToplevel(true)
@@ -434,6 +434,11 @@ local function remember(pageId)
     local root = W and pageId and Schema.Root(pageId)
     if root then
         W.lastTab[root] = pageId
+        local ti = Schema.TabOf(pageId)
+        local tab = ti and Schema.Tabs(root)[ti]
+        if tab then
+            W.lastPill[root .. "|" .. tab.key] = pageId -- a click on the tab returns to this pill
+        end
     end
 end
 
