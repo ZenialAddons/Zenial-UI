@@ -6,7 +6,7 @@ local Kit = Config.Kit
 -- Performance: profile and animation level, live readout (once per second while the page is visible), the
 -- profiler per owner, the targets of KONZEPT section 11 and the 60-second comparison measurement.
 
-Schema.Page({ id = "performance", order = 720, icon = "performance",
+Schema.Page({ id = "performance", order = 720, group = "system", icon = "performance",
     title = L("Leistung", "Performance"),
     desc = L("Leistungsstufe, Messungen und Belastungstest.",
         "Performance level, measurements and stress test."),

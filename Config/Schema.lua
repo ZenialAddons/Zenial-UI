@@ -8,7 +8,14 @@ local Schema = {}
 ns.Schema = Schema
 
 local pages, byPath, seq = {}, {}, 0
-local tree, index, tabCache
+local tree, index, tabCache, groupCache
+
+-- Sidebar groups in their fixed order. "start" is internal: its pages stand first, without a heading.
+local GROUP_ORDER = { "start", "setup", "combat", "interface", "system" }
+local GROUP_KNOWN = {}
+for i = 1, #GROUP_ORDER do
+    GROUP_KNOWN[GROUP_ORDER[i]] = true
+end
 
 local MAX_RESULTS = 40
 
@@ -89,16 +96,17 @@ end
 
 -- Pages -----------------------------------------------------------------------------------------------------------
 
--- def: id, parent, order, title, icon, module, desc, build (optional: function returning more controls at
+-- def: id, parent, order, group, title, icon, module, desc, build (optional: function returning more controls at
 -- the time the page is shown, for content that depends on what is registered then).
 function Schema.Page(def)
     assert(type(def) == "table" and type(def.id) == "string" and def.id ~= "", "schema page needs an id")
     assert(not pages[def.id], "schema page registered twice: " .. def.id)
+    assert(def.group == nil or GROUP_KNOWN[def.group], "schema page " .. def.id .. ": unknown group " .. tostring(def.group))
     seq = seq + 1
     def.seq, def.order = seq, def.order or 100
     def.controls = {}
     pages[def.id] = def
-    tree, index, tabCache = nil, nil, nil
+    tree, index, tabCache, groupCache = nil, nil, nil, nil
     return def
 end
 
@@ -156,6 +164,73 @@ function Schema.Pages()
     end
     tree = roots
     return tree
+end
+
+-- Sidebar group of a page (a sub page: the group of its main page): its own `group`, else the group of its module, else "setup".
+function Schema.GroupOf(pageId)
+    local page = pages[Schema.Root(pageId) or pageId]
+    if not page then
+        return nil
+    end
+    if page.group then
+        return page.group
+    end
+    local module = page.module and ns.Modules and ns.Modules.Get(page.module)
+    return module and module.group or "setup"
+end
+
+-- { { id, pages = { page, ... } }, ... } for the sidebar: groups in fixed order, the visible main pages of each by order,
+-- empty groups left out. A page whose module group is unknown stands in "setup" (CheckGroups reports it).
+function Schema.Groups()
+    if groupCache then
+        return groupCache
+    end
+    local by = {}
+    local roots = Schema.Pages()
+    for i = 1, #roots do
+        local root = roots[i]
+        if Schema.IsVisible(root.id) then
+            local id = Schema.GroupOf(root.id)
+            if not GROUP_KNOWN[id] then
+                id = "setup"
+            end
+            by[id] = by[id] or {}
+            by[id][#by[id] + 1] = root
+        end
+    end
+    local out = {}
+    for i = 1, #GROUP_ORDER do
+        local list = by[GROUP_ORDER[i]]
+        if list then
+            table.sort(list, byOrder)
+            out[#out + 1] = { id = GROUP_ORDER[i], pages = list }
+        end
+    end
+    groupCache = out
+    return out
+end
+
+-- Problems of the groups: two main pages of one group with the same order, a main page whose module group is unknown.
+function Schema.CheckGroups()
+    local problems = {}
+    local seen = {}
+    local roots = Schema.Pages()
+    for i = 1, #roots do
+        local root = roots[i]
+        local id = Schema.GroupOf(root.id)
+        if not GROUP_KNOWN[id] then
+            problems[#problems + 1] = root.id .. ": unknown group " .. tostring(id)
+        else
+            local key = id .. ":" .. root.order
+            if seen[key] then
+                problems[#problems + 1] = root.id .. ": same order " .. root.order .. " as " .. seen[key] .. " in group " .. id
+            else
+                seen[key] = root.id
+            end
+        end
+    end
+    table.sort(problems)
+    return problems
 end
 
 -- Page followed by its ancestors, root first.

@@ -8,7 +8,7 @@ local Kit = Config.Kit
 -- profile and performance level live on the diagnostics page. The page is built on its first display and listens only while
 -- it is visible. The density picker (Kit.Density) is shared with the HUD page.
 
-Schema.Page({ id = "dashboard", order = 1, icon = "dashboard",
+Schema.Page({ id = "dashboard", order = 1, group = "start", icon = "dashboard",
     title = L("Start", "Start"),
     desc = L("Dein Interface auf einen Blick.", "Your interface at a glance.") })
 
