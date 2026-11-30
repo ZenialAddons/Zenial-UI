@@ -113,8 +113,14 @@ local FEED_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER
 local feedFrame
 local bound, boundCount = {}, 0
 
-local function onFeed()
+-- The power events of one change come in pairs (UNIT_POWER_UPDATE and UNIT_POWER_FREQUENT, and several per frame while
+-- regenerating): one message per frame is enough, the part reads the current values.
+local function fireCombo()
     E.Fire("ZUI_COMBO")
+end
+
+local function onFeed()
+    E.NextFrame("zui_plates_combo_feed", fireCombo)
 end
 
 local function feedOn(el)
