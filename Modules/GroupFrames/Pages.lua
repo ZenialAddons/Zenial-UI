@@ -361,6 +361,21 @@ local function auras(kind)
     }
 end
 
+-- No choice row at the top of these two pages (each is a tab of its own): the copy to the other kind stands at the end.
+local function extras(kind)
+    local id = "groupframes." .. kind
+    return {
+        { type = "header", label = L("Extras", "Extras") },
+        { type = "action", more = true, button = L("Übertragen", "Copy"), label = L("Auf andere übertragen", "Copy to others"),
+            disabled = function()
+                return ns.C.inCombat()
+            end,
+            run = function()
+                ns.Config.OpenCopy(id)
+            end },
+    }
+end
+
 local PAGES = {
     { "party", 10, L("Gruppe", "Party") },
     { "raid", 20, L("Raid", "Raid") },
@@ -371,7 +386,7 @@ for _, def in ipairs(PAGES) do
     Schema.Page({ id = id, parent = "groupframes", order = def[2], icon = "group", module = "groupframes",
         title = def[3], desc = def[4], copyGroup = "kinds", copyBase = "modules.groupframes." .. def[1] .. "." })
     local controls = {}
-    for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]) }) do
+    for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]), extras(def[1]) }) do
         for i = 1, #part do
             controls[#controls + 1] = part[i]
         end

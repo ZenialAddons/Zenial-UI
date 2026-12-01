@@ -157,6 +157,14 @@ function Config.BuildTabs(W, frame)
     pills.frame:SetPoint("BOTTOMRIGHT", pillsFrame, "BOTTOMRIGHT", -EDGE, 0)
 
     local T = { frame = bar, pillsFrame = pillsFrame, pills = pills, buttons = {}, widths = {}, count = 0, pillPaths = {} }
+    -- "Copy to others" at the right end of the pill row (Config/WindowCopy.lua)
+    T.copyLink = Controls.Link(pillsFrame, function()
+        if not ns.C.inCombat() then
+            Config.OpenCopy(Config.GetPage())
+        end
+    end)
+    T.copyLink.frame:SetPoint("RIGHT", pillsFrame, "RIGHT", -EDGE, 0)
+    T.copyLink.frame:Hide()
     W.tabs = T
     W.tabsH, W.pillsH = 0, 0
     -- a new window width changes how much room the tabs have
@@ -254,8 +262,40 @@ local function pillItems(T)
     return items
 end
 
+-- The link "Copy to others" shows while the pill row does and the shown page has pages to copy to; the pills end before it. Pale in
+-- combat (a click does nothing then).
+function Config.RefreshCopyLink()
+    local W = window()
+    local T = W and W.tabs
+    local link = T and T.copyLink
+    if not link then
+        return
+    end
+    local pageId = Config.GetPage()
+    local on = pageId ~= nil and T.pillsFrame:IsShown() and #Schema.CopySiblings(pageId) > 0
+    link.frame:SetShown(on)
+    local right = EDGE
+    if on then
+        link:Set(L("Auf andere übertragen", "Copy to others"))
+        link.frame:SetAlpha(ns.C.inCombat() and 0.5 or 1)
+        right = EDGE + link.frame:GetWidth() + 12
+    end
+    T.pills.frame:ClearAllPoints()
+    T.pills.frame:SetPoint("TOPLEFT", T.pillsFrame, "TOPLEFT", EDGE, 0)
+    T.pills.frame:SetPoint("BOTTOMRIGHT", T.pillsFrame, "BOTTOMRIGHT", -right, 0)
+end
+
 -- Called on every render, before the lane and the preview are placed.
 function Config.ApplyTabs()
+    Config.ApplyTabsRows()
+    -- the dialog belongs to one page
+    if Config.CopyOpen() and Config.CopyFrom() ~= Config.GetPage() then
+        Config.CloseCopy()
+    end
+    Config.RefreshCopyLink()
+end
+
+function Config.ApplyTabsRows()
     local W = window()
     local T = W and W.tabs
     if not T then
@@ -318,6 +358,7 @@ function Config.ApplyTabs()
         end
         -- shown before Set: the row measures its room there
         T.pillsFrame:Show()
+        Config.RefreshCopyLink()
         T.pills:Set(pillItems(T))
         W.pillsH = PILLS_H
     else

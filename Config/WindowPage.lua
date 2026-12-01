@@ -1070,12 +1070,26 @@ function Config.OnProfile()
 end
 
 function Config.OnCombat()
+    Config.CloseCopy() -- nothing is copied in combat
     local W = window()
     if not W or not W.frame:IsShown() then
         return
     end
     Config.stats.combat = Config.stats.combat + 1
     Config.UpdateEditorButton()
+    Config.RefreshCopyLink()
+    local relayout = false
+    for i = 1, #W.conditional do
+        local c = W.conditional[i]
+        if c.def and c.def.disabled then
+            local was = c.hiddenNow
+            c:Refresh()
+            relayout = relayout or c.hiddenNow ~= was
+        end
+    end
+    if relayout then
+        Config.Layout()
+    end
     for i = 1, #W.rows do
         local c = W.rows[i]
         if c.def and (c.def.protected or c.def.reload) then
@@ -1194,6 +1208,10 @@ end
 -- Keys of the window itself (no edit field has the focus): Tab enters the stops, Enter and Space open or fold the card of the
 -- link that has the focus. Returns true when the key was used.
 function Config.OnKey(key)
+    if key == "ESCAPE" and Config.CopyOpen() then
+        Config.CloseCopy() -- the first Escape closes the dialog, not the window
+        return true
+    end
     local W = window()
     if not W or W.searching or W.active or not W.frame:IsShown() then
         return false

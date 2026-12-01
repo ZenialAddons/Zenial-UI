@@ -418,6 +418,7 @@ function Config.OnShow()
 end
 
 function Config.OnHide()
+    Config.CloseCopy()
     W.focusSec = nil
     Config.ResetLane() -- the next opening edits the default again
     listen(false)
