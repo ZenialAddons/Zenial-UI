@@ -181,12 +181,35 @@ local function gossipRow(row)
     if type(row) ~= "table" then
         return
     end
-    Window.LiftIn(row, AREA, 1)
+    Window.LiftIn(row, AREA, 2)
     if type(row.GetFontString) == "function" then
         local text = row:GetFontString()
         Window.Lift(text, AREA)
         lightCode(text)
     end
+end
+
+local function liftGossip()
+    local frame = S.frame("GossipFrame")
+    local greeting = frame and frame.GreetingPanel
+    local box = type(greeting) == "table" and greeting.ScrollBox or nil
+    if type(box) == "table" and type(box.ForEachFrame) == "function" then
+        box:ForEachFrame(gossipRow)
+    end
+end
+
+-- The client may colour a row for the parchment after it is initialised: a second pass once it has finished.
+local function onGossip()
+    E.NextFrame("zui_skins_social_gossip", function()
+        if SK.Active(AREA) then
+            SK.Run(AREA, liftGossip)
+        end
+    end)
+end
+
+local function gossipRowNow(row)
+    gossipRow(row)
+    onGossip()
 end
 
 local function styleGossip(_, frame)
@@ -199,8 +222,10 @@ local function styleGossip(_, frame)
         end
         Window.Button(greeting.GoodbyeButton)
         scrollOf(greeting)
-        S.list(greeting.ScrollBox, gossipRow)
+        S.list(greeting.ScrollBox, gossipRowNow)
     end
+    S.hookMethod(frame, "Update", onGossip)
+    onGossip()
 end
 
 -- Quests ------------------------------------------------------------------------------------------------------------------------
