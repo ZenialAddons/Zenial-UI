@@ -94,8 +94,10 @@ function Setup.ProfileHasChanges()
     return type(saved) == "table" and next(saved) ~= nil
 end
 
--- The fields of "More options": the assistant determines them itself (Presets.Suggest) unless they are opened.
-local MORE_FIELDS = { "sizeStep", "hudAspect", "perfProfile" }
+-- The field of "More options" (the size): the assistant determines it itself (Presets.Suggest) unless it is opened.
+local MORE_FIELDS = { "sizeStep" }
+-- What the summary compares against: the field above plus the choices of the screen and module steps.
+local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules" }
 
 -- Lowers the size step until the four layouts of the choice are valid at the screen.
 function Setup.Fit()
@@ -162,7 +164,7 @@ local function newChoice()
     end
     Setup.choice = c
     Setup.base = {}
-    for _, field in ipairs(MORE_FIELDS) do
+    for _, field in ipairs(BASE_FIELDS) do
         Setup.base[field] = c[field]
     end
     Setup.moreOpen, Setup.stash, Setup.previewMode = false, nil, c.mode

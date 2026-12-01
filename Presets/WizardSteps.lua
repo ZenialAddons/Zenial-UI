@@ -3,7 +3,8 @@ local ADDON, ns = ...
 local D, L, Presets, Setup = ns.D, ns.L, ns.Presets, ns.Setup
 local Kit, Cards, Preview = ns.Config.Kit, ns.SetupCards, ns.SetupPreview
 
--- The steps of the setup wizard: style and density, role and play (with the folded "More options"), done.
+-- The steps of the setup wizard: style and density, role and play (with the folded "More options": the size), done.
+-- The screen step (WizardScreen.lua) and the module step (WizardModules.lua) register themselves between them.
 -- Every step is built on its first visit and returns { frame, Refresh }. A step reads and changes only Setup.choice
 -- (through Setup.Choose); nothing here writes the database.
 
@@ -162,24 +163,19 @@ local HUD_TEXT = {
 }
 local HUD_IDS = { "16:9", "21:9", "full" }
 
--- The sentence under the closed "More options": the values that apply then.
-local function moreSentence(c)
-    local text = string.format(L("Größe %s, Leistungsstufe %s.", "Size %s, performance level %s."),
-        SIZE_TEXT[c.sizeStep][1], PERF_TEXT[c.perfProfile][1])
-    if Setup.IsWide(c.width, c.height) then
-        text = string.format(L("Größe %s, HUD-Breite %s, Leistungsstufe %s.", "Size %s, HUD width %s, performance level %s."),
-            SIZE_TEXT[c.sizeStep][1], HUD_TEXT[c.hudAspect][1], PERF_TEXT[c.perfProfile][1])
-    end
-    return text
-end
+-- the texts of the choices that moved to the screen step (WizardScreen.lua) and the summary: one place
+Setup.SIZE_TEXT, Setup.PERF, Setup.PERF_TEXT, Setup.HUD_TEXT, Setup.HUD_IDS = SIZE_TEXT, PERF, PERF_TEXT, HUD_TEXT, HUD_IDS
 
-local EXTRA = 100 -- the window grows by this much while "More options" is open
+-- The sentence under the closed "More options": the size that applies then.
+local function moreSentence(c)
+    return string.format(L("Größe %s.", "Size %s."), SIZE_TEXT[c.sizeStep][1])
+end
 
 local function roleStep(parent)
     Cards.Heading(parent, L("Rolle und Spielweise", "Role and play"),
         L("Rolle und Situation bestimmen, welches Layout zuerst aktiv ist.",
             "Role and situation decide which layout is active first."))
-    local step = { frame = parent, cards = {}, modes = {}, extra = 0 }
+    local step = { frame = parent, cards = {}, modes = {}, extra = 0 } -- the open part fits the window: no growth
     for i, id in ipairs(Presets.ROLES) do
         local card = Cards.New(parent, { id = id, w = 260, h = 140, icon = ROLE_TEXT[id][2], iconColor = id,
             onClick = pick("role", id) })
@@ -204,7 +200,7 @@ local function roleStep(parent)
     step.more = Kit.Button(parent)
     step.more.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -410)
     step.moreSentence = Cards.Line(parent, 150, -416, 660, "body", "small", "muted")
-    -- the folded part: size, performance level, HUD width
+    -- the folded part: the size
     local open = {}
     step.open = open
     open.sizeTitle = Cards.Line(parent, 0, -450, 400, "strong", "label", "text")
@@ -212,19 +208,6 @@ local function roleStep(parent)
     open.sizes = buttonRow(parent, 4)
     for i, button in ipairs(open.sizes) do
         button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 102, -472)
-    end
-    open.perfTitle = Cards.Line(parent, 430, -450, 380, "strong", "label", "text")
-    open.perfTitle:SetText(L("Leistungsstufe", "Performance level"))
-    open.perf = buttonRow(parent, 3)
-    for i, button in ipairs(open.perf) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 430 + (i - 1) * 104, -472)
-    end
-    open.perfDesc = Cards.Line(parent, 430, -508, 380, "body", "small", "muted")
-    open.hudTitle = Cards.Line(parent, 0, -508, 400, "strong", "label", "text")
-    open.hudTitle:SetText(L("HUD-Breite", "HUD width"))
-    open.huds = buttonRow(parent, 3)
-    for i, button in ipairs(open.huds) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 126, -530)
     end
     function step:Refresh()
         local c = choice()
@@ -244,38 +227,18 @@ local function roleStep(parent)
             self.modes[id]:SetSelected(c.mode == id)
         end
         local isOpen = Setup.moreOpen == true
-        self.extra = isOpen and EXTRA or 0
         self.more:Configure({ label = isOpen and L("Weniger Optionen", "Fewer options") or L("Mehr Optionen", "More options"),
             run = function()
                 Setup.SetMore(not Setup.moreOpen)
             end })
         self.moreSentence:SetShown(not isOpen)
         self.moreSentence:SetText(moreSentence(c))
-        local wide = Setup.IsWide(c.width, c.height)
-        for _, w in ipairs({ open.sizeTitle, open.perfTitle, open.perfDesc }) do
-            w:SetShown(isOpen)
-        end
-        open.hudTitle:SetShown(isOpen and wide)
+        open.sizeTitle:SetShown(isOpen)
         for i = 1, 4 do
             open.sizes[i].frame:SetShown(isOpen)
             if isOpen then
                 open.sizes[i]:Configure({ label = SIZE_TEXT[i][1], width = 98, primary = c.sizeStep == i,
                     enabled = Presets.CheckChoice(c, i), run = pick("sizeStep", i) })
-            end
-        end
-        for i, id in ipairs(PERF) do
-            open.perf[i].frame:SetShown(isOpen)
-            if isOpen then
-                open.perf[i]:Configure({ label = PERF_TEXT[id][1], width = 100, primary = c.perfProfile == id,
-                    run = pick("perfProfile", id) })
-            end
-        end
-        open.perfDesc:SetText(PERF_TEXT[c.perfProfile][2])
-        for i, id in ipairs(HUD_IDS) do
-            open.huds[i].frame:SetShown(isOpen and wide)
-            if isOpen and wide then
-                open.huds[i]:Configure({ label = HUD_TEXT[id][1], width = 120, primary = c.hudAspect == id,
-                    run = pick("hudAspect", id) })
             end
         end
     end
