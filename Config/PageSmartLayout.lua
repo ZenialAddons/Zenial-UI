@@ -87,6 +87,12 @@ Schema.Add("smartlayout", {
             return string.format(L("Das Modul „%s“ ist aus.", "The module \"%s\" is off."),
                 module and module.title or "actionbars")
         end },
+    -- the bars of the lane one under the other: the quest tracker and the damage meter get the width that frees
+    { type = "toggle", path = "smart.barsStacked", protected = true,
+        label = L("Rechte Leisten untereinander", "Right bars stacked"),
+        disabled = function()
+            return not ns.Modules.IsActive("actionbars") or ns.Controls.Value("smart.members.bars") ~= true
+        end },
     -- micro menu and bag bar as one pair at the end of the column; locked while the action bar module does not run, the
     -- reason when the two rows cannot form the block
     { type = "toggle", path = "smart.members.menuBlock", label = L("Mikromenü und Taschenleiste", "Micro menu and bag bar"),

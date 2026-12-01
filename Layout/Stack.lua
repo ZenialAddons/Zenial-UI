@@ -17,6 +17,9 @@ local Layout, Avoid = ns.Layout, ns.Avoid
 -- COOLDOWNS-LAYOUT-SKINS-PLAN.md). The pair is one member of the plan (PAIR) that becomes two states at the end; with
 -- matchWidth both rows are scaled together to the column's width, never below MIN_BUTTON root units per button. When the
 -- whole column does not find room with the pair, it is planned again without it and the two bars are obstacles as before.
+-- On the right the pair stands at the bottom of the screen (on what stands under it), whatever height the members above
+-- have; in a free column it hangs under the last member. With smart.barsStacked the bars of the lane stand one under the
+-- other and the left lane is wider by what that frees (Stack.LeftWidth), so the minimap keeps its width.
 local Stack = {}
 ns.Stack = Stack
 
@@ -30,6 +33,7 @@ DB.RegisterDefaults("smart", {
     opacity = 100, -- opacity of the panels in percent
     avoidBars = true, -- keep clear of the action bars
     meterBottom = false, -- the damage meter at the bottom end of the column (E11)
+    barsStacked = false, -- the bars of the lane one under the other; the left lane gets the width that frees
     members = { minimap = true, tracker = true, damagemeter = true, bars = false, menuBlock = false },
 })
 -- `*` is exactly one segment, so the members need a pattern of their own
@@ -146,9 +150,39 @@ end
 -- never flips with the visibility of the meter or of the quest tracker.
 function Stack.WidthOf(id)
     if id == "damagemeter" and Stack.Chosen(id) and Stack.MatchWidth() then
-        return Stack.Width()
+        return Stack.LeftWidth()
     end
     return nil
+end
+
+-- The width of the left lane: the column's, and with the bars one under the other (smart.barsStacked) also what that frees
+-- (the bars side by side minus the widest), read from the layout sizes of the bars. Like Stack.WidthOf independent of
+-- whether the lane finds room, so the widths never flip with the plan.
+function Stack.LeftWidth(env)
+    local width = Stack.Width()
+    local cfg = Stack.Cfg()
+    if not (type(cfg) == "table" and cfg.barsStacked == true and Stack.BarsChosen()) then
+        return width
+    end
+    local widest, total, n = 0, 0, 0
+    for k = 1, #BARS do
+        local id = BARS[k]
+        if Stack.IsBarMember(id) then
+            local item = Layout.Item(id)
+            local point, anchor, x, y, w, h, scale = Layout.Get(id)
+            local _, _, _, _, _, _, rw, _, rs = Layout.Resolve(item, point, anchor, x, y, w, h, scale, env or Layout.Env())
+            local ew = (rw or 0) * (rs or 1)
+            n = n + 1
+            total = total + ew
+            if ew > widest then
+                widest = ew
+            end
+        end
+    end
+    if n < 2 then
+        return width
+    end
+    return width + total + (n - 1) * Stack.Gap() - widest
 end
 
 local function wipe(t)
@@ -184,7 +218,7 @@ local function fill(id, env, target)
     local item = Layout.Item(id)
     _, _, _, _, _, _, state.w, state.h, state.scale = Layout.Resolve(item, point, anchor, x, y, w, h, scale, env)
     if SIZED[id] and item.scalable and state.w > 0 and Stack.MatchWidth() then
-        state.scale = math.max(0.5, math.min(2, (target or Stack.Width()) / state.w))
+        state.scale = math.max(0.5, math.min(2, (target or Stack.LeftWidth(env)) / state.w))
     end
     local _, extentH = Layout.Extent(id)
     local high = extentH or state.h
@@ -205,7 +239,7 @@ local pairState = {}
 local pairMicro, pairBags = {}, {}
 
 local function fillPair(env, full)
-    full = full or Stack.Width() -- the width the pair takes with matchWidth: the column, or the column with the lane
+    full = full or Stack.LeftWidth(env) -- the width the pair takes with matchWidth: the column, or the column with the lane
     local b = block()
     local micro, bags
     micro = fill("micromenu", env)
@@ -408,7 +442,7 @@ end
 local lane = { n = 0, w = 0, h = 0, head = 0 }
 local pairOn = false -- the pair is part of the plan being made: its two bars are no obstacles then
 local wideAt = nil -- the index of the pair while it spans the whole column under the left lane and the bars, else nil
-local laneIds, laneSts, laneEws, inLane = {}, {}, {}, {}
+local laneIds, laneSts, laneEws, laneOcc, inLane = {}, {}, {}, {}, {}
 
 -- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
 -- visibility than "hidden" (the ones that show only in combat or on mouseover count as occupied), except the bars of the
@@ -507,14 +541,21 @@ local function laneDrop(gap)
     return drop
 end
 
--- The bars of the lane at the shift `dx`, their top `top` under the top of the screen; bar 4 at the edge.
+-- The bars of the lane at the shift `dx`, their top `top` under the top of the screen; bar 4 at the edge, or with
+-- smart.barsStacked bar 4 on top and both flush with the edge.
 local function placeBars(env, dx, top, gap)
     local offset = 0
     for k = 1, lane.n do
         local state = laneSts[k]
-        state.anchor, state.point, state.x, state.y = "screen", "TOPRIGHT", -(dx + offset), -top
+        state.anchor, state.point = "screen", "TOPRIGHT"
+        if lane.stacked then
+            state.x, state.y = -dx, -(top + offset)
+            offset = offset + laneOcc[k] + gap
+        else
+            state.x, state.y = -(dx + offset), -top
+            offset = offset + laneEws[k] + gap
+        end
         plan.states[laneIds[k]] = state
-        offset = offset + laneEws[k] + gap
     end
     if env.W - dx - lane.w < box.l then
         box.l = env.W - dx - lane.w
@@ -818,17 +859,51 @@ local function setLane(env, gap)
     if not Stack.BarsChosen() then
         return
     end
+    lane.stacked = Stack.Cfg().barsStacked == true
     for k = 1, #BARS do
         local id = BARS[k]
         if Stack.IsBarMember(id) then
             local state, occupied = fill(id, env)
             lane.n = lane.n + 1
-            laneIds[lane.n], laneSts[lane.n], laneEws[lane.n] = id, state, state.w * state.scale
-            lane.w = lane.w + laneEws[lane.n] + (lane.n > 1 and gap or 0)
-            if occupied > lane.h then
-                lane.h = occupied
+            laneIds[lane.n], laneSts[lane.n], laneEws[lane.n], laneOcc[lane.n] = id, state, state.w * state.scale, occupied
+            if lane.stacked then
+                -- one under the other: as wide as the widest, as high as all of them with the gaps
+                lane.w = math.max(lane.w, laneEws[lane.n])
+                lane.h = lane.h + occupied + (lane.n > 1 and gap or 0)
+            else
+                lane.w = lane.w + laneEws[lane.n] + (lane.n > 1 and gap or 0)
+                if occupied > lane.h then
+                    lane.h = occupied
+                end
             end
             inLane[id] = true
+        end
+    end
+end
+
+-- The pair (the last of n) from under the last member down to the bottom of the screen: on the highest obstacle under it
+-- that it would meet, else on the edge. Only lower, never higher than commit put it.
+local function pairToBottom(ids, env, n, gap)
+    local state = plan.states[ids[n]]
+    if not state then
+        return
+    end
+    local H = env.H
+    local r = env.W - plan.shift - insetOf(n, gap)
+    local l = r - ews[n]
+    local top = H + state.y
+    local under = top - occ[n]
+    local bottom = 0
+    for k = 1, obstacleN do
+        local o = obstacles[k]
+        if o.r > l + EPS and o.l < r - EPS and o.t <= under + EPS and o.t + gap > bottom then
+            bottom = o.t + gap
+        end
+    end
+    if bottom + occ[n] < top - EPS then
+        state.y = bottom + occ[n] - H
+        if bottom < box.b then
+            box.b = bottom
         end
     end
 end
@@ -840,12 +915,13 @@ local function arrange(ids, env, ov, gap)
     local withLane = lane.n > 0
     lane.head = (withLane and ids[1] == "minimap") and 1 or 0
     local t
-    -- with the lane the pair closes the column under the left lane and the bars, as wide as the minimap
-    wideAt = (withLane and ids[n] == PAIR) and n or nil
+    -- with the lane the pair closes the column under the left lane and the bars, as wide as the minimap; with the bars one
+    -- under the other they reach far down, so the pair stays in the left lane
+    wideAt = (withLane and ids[n] == PAIR and not lane.stacked) and n or nil
     for i = 1, n do
-        local target = (withLane and i <= lane.head) and (Stack.Width() + gap + lane.w) or nil
+        local target = (withLane and i <= lane.head) and (Stack.LeftWidth(env) + gap + lane.w) or nil
         if ids[i] == PAIR then
-            local state, occupied, width = fillPair(env, wideAt and (Stack.Width() + gap + lane.w) or nil)
+            local state, occupied, width = fillPair(env, wideAt and (Stack.LeftWidth(env) + gap + lane.w) or nil)
             sts[i], occ[i], ews[i] = state, occupied, width
         else
             local state, occupied = fill(ids[i], env, target)
@@ -878,6 +954,9 @@ local function arrange(ids, env, ov, gap)
     end
     if dx then
         commit(ids, env, n, t, cap, dx, gap)
+        if withPair then
+            pairToBottom(ids, env, n, gap)
+        end
         placeCompanions(env, ov, gap)
         return true
     end
