@@ -1057,6 +1057,49 @@ do
         end
     end
 
+    -- How far the title row reaches below the top of the window: the controls the client puts beside the title (close and
+    -- maximise buttons, a search box) sit lower or are taller in some windows than TITLE_H. A shown frame counts when its top is
+    -- within ROW_REACH of the window's top and it is no taller than ROW_MAX_H (a pane below the title is not); 0 while the window
+    -- has no position yet. In the window's units.
+    local ROW_REACH, ROW_MAX_H, ROW_PAD = 24, 44, 4
+
+    local function num(object, method)
+        local fn = type(object) == "table" and object[method]
+        if type(fn) ~= "function" then
+            return nil
+        end
+        local ok, v = pcall(fn, object)
+        v = ok and C.plain(v) or nil
+        return type(v) == "number" and v or nil
+    end
+
+    local function titleReach(frame)
+        local top, scale = num(frame, "GetTop"), num(frame, "GetEffectiveScale") or 1
+        if not top or scale <= 0 then
+            return 0
+        end
+        local reach = 0
+        local function look(object)
+            if not isFrame(object) or type(object.IsShown) ~= "function" or not object:IsShown() then
+                return
+            end
+            local f = (num(object, "GetEffectiveScale") or scale) / scale
+            local t, b = num(object, "GetTop"), num(object, "GetBottom")
+            if t and b then
+                t, b = t * f, b * f
+                if top - t <= ROW_REACH and t - b <= ROW_MAX_H and b < top then
+                    reach = math.max(reach, top - b + ROW_PAD)
+                end
+            end
+        end
+        for _, holder in ipairs({ frame, frame.BorderFrame, frame.TitleContainer }) do
+            for _, child in ipairs(childrenOf(holder)) do
+                look(child)
+            end
+        end
+        return reach
+    end
+
     -- The skin of a window: the frame art gone (NineSlice, Bg, Inset, portrait, title art and every texture region of the frame), a
     -- ZENIAL surface behind it, a slim title bar, the title in the design font, the close button flat.
     -- opts: art (more keys of the frame), globals (global names of more art), titleHeight, title (font string), close (button),
@@ -1113,9 +1156,10 @@ do
             bar:EnableMouse(false)
             bar:SetPoint("TOPLEFT", face.host, "TOPLEFT", 0, 0)
             bar:SetPoint("TOPRIGHT", face.host, "TOPRIGHT", 0, 0)
-            bar:SetHeight(opts.titleHeight or TITLE_H)
             r.own.bar = { host = bar, panel = D.panel(bar, { surface = "raised", border = false, shadow = false }) }
         end
+        -- at least TITLE_H (or the window's own height), lower when a control of the title row reaches further down
+        r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, titleReach(frame)))
         r.own.bar.host:Show()
         font(r, title, "strong")
         if not opts.noClose then
