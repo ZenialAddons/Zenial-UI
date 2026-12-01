@@ -347,7 +347,7 @@ local function build(content)
         -- "Switch automatically" is set on the page "Roles and situations"
         local toggle = links:Next()
         toggle:Set(L("Automatisch umstellen unter „Rollen und Situationen“ schalten",
-            "Switch automatically: set under Roles and situations"))
+            "Set automatic switching under Roles and situations"))
         toggle.run = function()
             Config.Select("roles")
         end

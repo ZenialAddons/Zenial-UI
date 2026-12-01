@@ -61,7 +61,7 @@ Schema.Add("skins", {
     { type = "toggle", path = "modules.skins.tracker",
         label = L("Questtracker gestalten", "Restyle the quest tracker"),
         desc = L("Die Gegenstandsschaltflächen bleiben unverändert.", "The item buttons stay as they are.") },
-    Schema.LinkRow(L("Position und Smart Layout", "Position and Smart Layout"), "smartlayout", true),
+    Schema.LinkRow(L("Questtracker: Position und Smart Layout", "Quest tracker: position and Smart Layout"), "smartlayout", true),
     { type = "toggle", more = true, path = "modules.skins.trackerBackground",
         label = L("Hintergrundfläche", "Background panel"),
         desc = function()
@@ -147,7 +147,7 @@ Schema.Add("skins", {
             end
             return L("Zahlen, Farben und Größe bleiben bei Blizzard.", "Numbers, colours and size stay with Blizzard.")
         end },
-    Schema.LinkRow(L("Position und Smart Layout", "Position and Smart Layout"), "smartlayout", true),
+    Schema.LinkRow(L("Schadensmesser: Position und Smart Layout", "Damage meter: position and Smart Layout"), "smartlayout", true),
     { type = "toggle", more = true, path = "modules.skins.damagemeterBars",
         label = L("Leistenstil", "Bar style"),
         desc = L("Die Farben der Leisten bleiben bei Blizzard.", "The bar colours stay with Blizzard.") },
