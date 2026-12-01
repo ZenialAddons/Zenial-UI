@@ -142,13 +142,23 @@ function Block.Spread(count, width)
 end
 
 -- The gap before button k + 1 (k = 1 ... count - 1) of a spread row: the spacing plus whole pixels, so that the sums of
--- the gaps land on the pixel grid and the row ends exactly at the width of the block.
+-- the gaps land on the pixel grid and the row ends exactly at the width of the block. A sum that falls right on half a pixel
+-- (an odd difference of the widths) is rounded the same way every time: without the small push, a width the client measures
+-- a hair different from one layout to the next can make the buttons left of the backpack jump by a pixel.
+local NOISE = 1e-4
+
+local function gridSum(v)
+    if v <= 0 then
+        return 0
+    end
+    return ns.Pixel.snap(v + NOISE)
+end
+
 function Block.Gap(gap, extra, k)
     if extra == 0 then
         return gap
     end
-    local snap = ns.Pixel.snap
-    return gap + snap(k * extra) - snap((k - 1) * extra)
+    return gap + gridSum(k * extra) - gridSum((k - 1) * extra)
 end
 
 -- The room the micro menu keeps above its buttons for the line of the bag bar (0 without the block or without a line).
