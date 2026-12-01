@@ -76,6 +76,7 @@ local function ensureHolder()
     if holder then
         return holder
     end
+    -- registered only while the feature is wanted; stays registered until /reload after switching off (like other modules)
     holder = ns.Layout.Register(LAYOUT_ID, {
         title = L("Krit- und Kill-Texte", "Crit and kill texts"), group = "combat",
         size = { 240, 60 },
@@ -84,15 +85,7 @@ local function ensureHolder()
         scalable = false,
         protected = false,
     })
-    holder:SetShown(started and not ns.Layout.IsHidden(LAYOUT_ID))
     return holder
-end
-
-local function showHolder(shown)
-    if not holder then
-        return
-    end
-    holder:SetShown(shown and not ns.Layout.IsHidden(LAYOUT_ID))
 end
 
 -- world, dungeon, raid or pvp, as Crit tells them apart
@@ -104,27 +97,38 @@ local function situationAllowed(texts)
     return texts[key] ~= false
 end
 
+local function clamp(value, lo, hi, default)
+    if type(value) ~= "number" or value ~= value then
+        return default
+    end
+    return math.max(lo, math.min(hi, value))
+end
+
 local function options(texts, kind, set, fixed, event)
     local plate = not fixed
     local opts = {
         text = nil,
         font = set.font, color = set.color, color2 = set.color2, gradient = set.gradient == true,
-        anim = set.anim, duration = set.duration, alpha = set.alpha, intensity = INTENSITY,
-        maxEffects = texts.maxEffects, spacing = texts.spacing, combine = texts.combine == true,
+        anim = set.anim, duration = clamp(set.duration, 0.4, 3, 0.85), alpha = clamp(set.alpha, 0.2, 1, 1), intensity = INTENSITY,
+        maxEffects = math.floor(clamp(texts.maxEffects, 1, 6, 3)), spacing = clamp(texts.spacing, 0, 120, 60), combine = texts.combine == true,
     }
     if kind == "kill" then
         opts.flash = set.flash == true
     end
     if plate then
         opts.mode = "nameplate"
-        opts.size = (set.size or 1) * PLATE_FACTOR * (texts.plateSize or 1)
+        opts.size = clamp(set.size, 0.5, 3, 1) * PLATE_FACTOR * clamp(texts.plateSize, 0.6, 4.2, 1)
         opts.guid = event.guid
         opts.unit = event.unit
     else
         opts.mode = "fixed"
-        opts.size = set.size or 1
-        opts.anchor = ensureHolder()
-        opts.x, opts.y = 0, 0
+        opts.size = clamp(set.size, 0.5, 3, 1)
+        if holder then
+            opts.anchor, opts.x, opts.y = holder, 0, 0
+        else
+            -- no layout item (preview before the feature is on): the default place on the screen
+            opts.anchor, opts.x, opts.y = UIParent, PLACE.x, PLACE.y
+        end
     end
     return opts
 end
@@ -155,6 +159,9 @@ local function onEvent(event)
     end
     -- the player has no plate: a heal on the player goes to the fixed place
     local fixed = texts.place == "fixed" or (kind == "heal" and event.unit == "player")
+    if fixed and ns.Layout.IsHidden(LAYOUT_ID) then
+        return -- the fixed place is hidden in the active layout
+    end
     local opts = options(texts, kind, set, fixed, event)
     opts.text = text
     ns.CombatText.Show(kind, opts)
@@ -168,14 +175,10 @@ function T.Sync()
         ns.CombatText.Acquire(OWNER)
         ns.CombatEvents.Subscribe(OWNER, onEvent)
         ensureHolder()
-        showHolder(true)
     elseif not want and started then
         started = false
         ns.CombatEvents.Unsubscribe(OWNER)
         ns.CombatText.Release(OWNER)
-        showHolder(false)
-    elseif want then
-        showHolder(true)
     end
     ns.Owns.Changed()
 end
@@ -197,7 +200,6 @@ function T.Preview()
         if text then
             local opts = options(texts, kind, set, true, {})
             opts.text, opts.preview = text, true
-            opts.maxEffects = 3
             shown = ns.CombatText.Show(kind, opts) or shown
         end
     end
