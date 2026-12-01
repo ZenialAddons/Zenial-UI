@@ -239,17 +239,22 @@ function GF.SortAttributes(sort)
     return "GROUP", GF.GROUP_ORDER, "INDEX"
 end
 
--- The visibility driver string of a header (macro conditionals evaluated by the client: [group:raid] and
--- [group:party]; the order decides, so a raid never counts as a party).
+-- The visibility driver string of a header (macro conditionals evaluated by the client; the order decides, so a raid
+-- never counts as a party). In combat the client's [group] conditions keep the group of the moment the fight began, so a
+-- group joined mid-fight would read as solo: unit existence follows the roster at once (raid1 exists exactly in a raid,
+-- party1 in a group with another member); [group] stays OR'd in for a group without another member.
+local IN_RAID, IN_GROUP = "[@raid1,exists]", "[@raid1,exists][@party1,exists][group]"
+
 function GF.Driver(kind, party)
+    local solo = party.showSolo and "show" or "hide"
     if kind == "party" then
         if party.useRaidStyle then
             return "hide"
         end
-        return "[group:raid] hide; [group:party] show; " .. (party.showSolo and "show" or "hide")
+        return IN_RAID .. " hide; [@party1,exists][group] show; " .. solo
     end
     if party.useRaidStyle then
-        return "[group:raid] show; [group:party] show; " .. (party.showSolo and "show" or "hide")
+        return IN_GROUP .. " show; " .. solo
     end
-    return "[group:raid] show; hide"
+    return IN_RAID .. " show; hide"
 end

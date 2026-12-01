@@ -26,7 +26,8 @@ GF.LeaderTools = LT
 
 local ID = "leadertools"
 local VISIBILITY = "groupframes.leadertools"
-local DRIVER = "[group:raid] show; [group:party] show; hide"
+-- unit existence instead of [group:...]: the client keeps those at the state of the start of a fight (Geometry.lua, GF.Driver)
+local DRIVER = "[@raid1,exists][@party1,exists][group] show; hide"
 local FAIL = "groupframes.leadertools."
 
 -- Root units: cell, gap, width of the label column, bar width and height (the top row alone is 24 high).
