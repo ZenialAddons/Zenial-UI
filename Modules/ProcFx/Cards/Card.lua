@@ -101,6 +101,12 @@ function Card.Create(env, parent)
     frame:EnableMouse(false)
     frame:Hide()
     local box = { fill = frame:CreateTexture(nil, "BACKGROUND"), edges = {} }
+    -- the client refuses any text (even "") on a FontString without a font: every field gets one at once
+    local function newText()
+        local field = frame:CreateFontString(nil, "OVERLAY")
+        field:SetFont(env.font(), 12, "OUTLINE")
+        return field
+    end
     for _, name in ipairs({ "top", "bottom", "left", "right" }) do
         box.edges[name] = frame:CreateTexture(nil, "BORDER")
     end
@@ -108,17 +114,17 @@ function Card.Create(env, parent)
         env = env, frame = frame, box = box,
         divider = frame:CreateTexture(nil, "BORDER"),
         spell = frame:CreateTexture(nil, "ARTWORK"),
-        main = frame:CreateFontString(nil, "OVERLAY"),
-        sub = frame:CreateFontString(nil, "OVERLAY"),
+        main = newText(),
+        sub = newText(),
         texts = {}, slots = {}, pluses = {},
     }
     card.spell:SetTexCoord(.08, .92, .08, .92)
     card.spell:Hide()
     for index = 1, MAX_HITS do
-        card.texts[index] = frame:CreateFontString(nil, "OVERLAY")
+        card.texts[index] = newText()
         if env.renderer then card.slots[index] = env.renderer:NewSlot(frame) end
         if index < MAX_HITS then
-            card.pluses[index] = frame:CreateFontString(nil, "OVERLAY")
+            card.pluses[index] = newText()
         end
     end
     return card
