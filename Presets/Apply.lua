@@ -288,11 +288,51 @@ local function layoutRoles(c)
 end
 Presets.LayoutRoles = layoutRoles
 
+-- The ids of the modules whose switch in `choice.modules` differs from the one of the active profile, in the order of
+-- Modules.List(); a module the profile does not know is skipped (Apply skips it as well).
+function Presets.ModulesDiffering(choice)
+    local out = {}
+    local modules = type(choice) == "table" and choice.modules
+    if type(modules) ~= "table" then
+        return out
+    end
+    for _, m in ipairs(ns.Modules.List()) do
+        local value, now = modules[m.id], DB.Get("modules." .. m.id .. ".enabled")
+        if type(value) == "boolean" and type(now) == "boolean" and value ~= now then
+            out[#out + 1] = m.id
+        end
+    end
+    return out
+end
+
+-- True when `choice.smart` differs from Smart Layout of the active profile (enabled, side or a member).
+function Presets.SmartDiffers(choice)
+    local s = type(choice) == "table" and choice.smart
+    if type(s) ~= "table" then
+        return false
+    end
+    local function differs(path, value)
+        local now = DB.Get(path)
+        return value ~= nil and now ~= nil and value ~= now
+    end
+    if differs("smart.enabled", s.enabled) or differs("smart.side", s.side) then
+        return true
+    end
+    for key, value in pairs(s.members or {}) do
+        if differs("smart.members." .. key, value) then
+            return true
+        end
+    end
+    return false
+end
+
 -- What Presets.Apply(choice) replaces in the current profile, as the keys of the groups that apply, in the order of the
 -- writing: style (theme, colours, size, performance level), density (the elements of the density), role (the settings
 -- of the role; as adjustments per role when the class can take several), class (class bar switches, only for classes
 -- with an entry), pvp (the PvP emphasis: style tactical or situation PvP), layouts (the mapping of the layouts per
--- situation and role: only with the automatic switch). A new profile replaces nothing of the current one. Writes nothing.
+-- situation and role: only with the automatic switch), modules (the module switches of the choice that differ from the
+-- profile), smart (Smart Layout of the choice, when it differs from the profile). A new profile replaces nothing of the
+-- current one. Writes nothing.
 function Presets.Overwrites(choice)
     local out = {}
     if type(choice) ~= "table" or choice.target == "newProfile" then
@@ -311,6 +351,12 @@ function Presets.Overwrites(choice)
     end
     if choice.autoSwitch == true then
         out[#out + 1] = "layouts"
+    end
+    if #Presets.ModulesDiffering(choice) > 0 then
+        out[#out + 1] = "modules"
+    end
+    if Presets.SmartDiffers(choice) then
+        out[#out + 1] = "smart"
     end
     return out
 end

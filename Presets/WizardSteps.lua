@@ -269,54 +269,55 @@ local OVERWRITE_TEXT = {
     layouts = function()
         return L("Zuordnung der Layouts je Situation und Rolle", "Assignment of layouts per situation and role")
     end,
+    modules = function(c)
+        return string.format(L("Modulschalter: %d geändert", "Module switches: %d changed"), #Presets.ModulesDiffering(c))
+    end,
+    smart = function(c)
+        return string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
+    end,
 }
 
--- The lines of the block "This will be overwritten": { { keys = { group keys of Presets.Overwrites }, text } }, at most
--- five. Class bar and PvP emphasis share a line when all six groups apply.
-function Setup.OverwriteRows(c)
-    local keys = Presets.Overwrites(c)
-    local rows = {}
-    for _, k in ipairs(keys) do
-        rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c) }
+-- The state of Smart Layout in a word: off, right or free.
+function Setup.SmartText(smart)
+    if not smart or smart.enabled == false then
+        return L("aus", "off")
     end
-    if #rows > 5 then
-        local pvp
-        for i, row in ipairs(rows) do
-            if row.keys[1] == "pvp" then
-                pvp = i
-            end
-        end
-        for i, row in ipairs(rows) do
-            if row.keys[1] == "class" and pvp == i + 1 then
-                row.keys[2] = "pvp"
-                row.text = L("Klassenleiste und PvP-Hervorhebungen", "Class bar and PvP emphasis")
-                table.remove(rows, pvp)
-                break
-            end
-        end
+    return smart.side == "free" and L("frei", "free") or L("rechts", "right")
+end
+
+-- The lines of the block "This will be overwritten": { { keys = { group keys of Presets.Overwrites }, text } }, one line
+-- per group, at most eight.
+function Setup.OverwriteRows(c)
+    local rows = {}
+    for _, k in ipairs(Presets.Overwrites(c)) do
+        rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c) }
     end
     return rows
 end
+
+local LINES = 11 -- style, density, role, situation, switch, Smart Layout, modules, size, performance level, HUD width, changed modules
+local ROWS = 8
+local CARDS_Y = -62 - LINES * 19 - 5
 
 local function summaryStep(parent)
     Cards.Heading(parent, L("Fertig", "Done"),
         L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt deine Oberfläche unverändert.",
             "“Done” creates everything. Until then your interface stays as it is."))
     local step = { frame = parent, lines = {}, cards = {}, rows = {} }
-    for i = 1, 9 do
+    for i = 1, LINES do
         step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 19, 340, "body", "body", "text")
     end
     for i, id in ipairs({ "current", "newProfile" }) do
         local card = Cards.New(parent, { id = id, w = 340, h = 76, onClick = pick("target", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -246 - (i - 1) * 84)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, CARDS_Y - (i - 1) * 84)
         step.cards[id] = card
     end
     step.blockTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
     step.blockTitle:SetText(L("Das wird überschrieben", "This will be overwritten"))
-    for i = 1, 5 do
+    for i = 1, ROWS do
         step.rows[i] = Cards.Line(parent, 372, -88 - (i - 1) * 22, 440, "body", "body", "text")
     end
-    step.blockEnd = Cards.Line(parent, 372, -206, 440, "body", "small", "muted")
+    step.blockEnd = Cards.Line(parent, 372, -88 - ROWS * 22 - 6, 440, "body", "small", "muted")
     step.blockEnd:SetText(L("Vorhandene Layouts und Profile bleiben erhalten.", "Existing layouts and profiles stay."))
     step.unchanged = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
     step.unchanged:SetText(L("Dein aktuelles Profil bleibt unverändert.", "Your current profile stays unchanged."))
@@ -337,7 +338,25 @@ local function summaryStep(parent)
             c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
                 or L("Automatisch umstellen: aus", "Switch automatically: off"),
         }
-        -- what "More options" changed
+        if c.smart then
+            rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
+        end
+        if c.modules then
+            local on, off = 0, 0
+            for _, m in ipairs(ns.Modules.List()) do
+                local value = c.modules[m.id]
+                if value == nil then
+                    value = m.default
+                end
+                if value then
+                    on = on + 1
+                else
+                    off = off + 1
+                end
+            end
+            rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), on, off)
+        end
+        -- what the player changed against the suggestion
         if c.sizeStep ~= base.sizeStep then
             rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
         end
@@ -346,6 +365,18 @@ local function summaryStep(parent)
         end
         if c.hudAspect ~= base.hudAspect then
             rows[#rows + 1] = string.format(L("HUD-Breite: %s", "HUD width: %s"), HUD_TEXT[c.hudAspect][1])
+        end
+        if c.modules and base.modules then
+            local titles = {}
+            for _, m in ipairs(ns.Modules.List()) do
+                local value, was = c.modules[m.id], base.modules[m.id]
+                if value ~= nil and was ~= nil and value ~= was then
+                    titles[#titles + 1] = m.title
+                end
+            end
+            if #titles > 0 then
+                rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 52)
+            end
         end
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")

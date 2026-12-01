@@ -441,22 +441,23 @@ function Setup.Finish()
     end
     local combat = C.inCombat()
     DB.Char().setupDone = true
-    -- every module follows its switch: running modules whose switch is off (also one the player turned off earlier) are
-    -- switched off like on the dashboard
+    -- every module follows its switch: the switched-on ones start, running modules whose switch is off (also one the
+    -- player turned off earlier) are switched off like on the dashboard. EnableAll goes first: in combat both wait for
+    -- its end under the same key, and the last request wins.
+    ns.Modules.EnableAll()
     for _, m in ipairs(ns.Modules.List()) do
         if m.active and DB.Get("modules." .. m.id .. ".enabled") == false then
             ns.Modules.SetEnabled(m.id, false)
         end
     end
-    ns.Modules.EnableAll()
     Setup.report = report
     Setup.choice = nil
     Setup.Close()
     ns.Print(L("Fertig. Mit /zui öffnest du die Einstellungen. Den Layout-Editor findest du unter „Layouts“.",
         "Done. Type /zui for the settings. The layout editor is on the “Layouts” page."))
     if #report.modulesOff > 0 then
-        ns.Print(L("Die übrigen Module schaltest du auf der Startseite ein.",
-            "You can switch on the remaining modules on the start page."))
+        ns.Print(L("Ausgeschaltete Module schaltest du oben neben dem Namen auf ihrer Seite ein.",
+            "You can switch the modules that are off on their page, next to the name."))
     end
     if combat then
         Setup.CombatHint()
