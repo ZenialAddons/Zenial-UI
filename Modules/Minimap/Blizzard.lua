@@ -257,6 +257,14 @@ local function indicators(f, own)
         { f.tracking, "TOPLEFT", inset, -inset }, { f.calendar, "TOPRIGHT", -inset, -inset },
         { f.compartment, "BOTTOMRIGHT", -inset, inset }, { f.indicator, "BOTTOMLEFT", inset, inset },
     }
+    -- The collector button owns the bottom right corner; the compartment hangs left of it while the button shows.
+    local knob, gap = nil, nil
+    if MM.CollectorKnob then
+        knob, gap = MM.CollectorKnob()
+    end
+    if knob then
+        list[3] = { f.compartment, "BOTTOMRIGHT", -gap, 0, knob, "BOTTOMLEFT" }
+    end
     if type(f.calendar) == "table" and not MM.Cfg().hideCalendar then
         list[#list + 1] = { f.difficulty, "TOPRIGHT", 0, -2, f.calendar, "BOTTOMRIGHT" }
     else

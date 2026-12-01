@@ -480,8 +480,15 @@ local function build()
     return true
 end
 
--- The button sits inside the bottom right corner of the map (beside the button of the addon compartment while the client
--- shows one there); a round map moves it inwards like the corner icons. The offset is in the button's own scale.
+-- The button always sits inside the bottom right corner of the map; a round map moves it inwards like the corner icons.
+-- The offset is in the button's own scale. The addon compartment moves left of it while it shows (MM.CollectorKnob).
+function MM.CollectorKnob()
+    local knob = ui.knob
+    if knob and type(knob.IsShown) == "function" and knob:IsShown() then
+        return knob, GAP
+    end
+end
+
 local function placeKnob()
     local knob, map = ui.knob, _G.Minimap
     if not knob or type(map) ~= "table" then
@@ -492,19 +499,17 @@ local function placeKnob()
         scale = 1
     end
     local inset = MM.CornerInset(map) / scale
-    local box = _G.AddonCompartmentFrame
     knob:ClearAllPoints()
-    if type(box) == "table" and type(box.IsShown) == "function" and box:IsShown() then
-        knob:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -GAP, 0)
-    else
-        knob:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", -inset, inset)
-    end
+    knob:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", -inset, inset)
 end
 
 function MM.RescaleCollector(scale)
     if ui.knob then
         ui.knob:SetScale(scale)
         placeKnob()
+        if MM.SyncIndicators then
+            MM.SyncIndicators()
+        end
     end
 end
 
@@ -538,6 +543,9 @@ local function release()
     if ui.knob then
         ui.knob:Hide()
     end
+    if MM.SyncIndicators then
+        MM.SyncIndicators()
+    end
 end
 
 local function run()
@@ -570,6 +578,9 @@ local function run()
     end
     placeKnob()
     ui.knob:Show()
+    if MM.SyncIndicators then
+        MM.SyncIndicators()
+    end
     watchLib()
     if ui.list:IsShown() then
         layout()
