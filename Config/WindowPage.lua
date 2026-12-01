@@ -1079,7 +1079,9 @@ function Config.OnCombat()
     Config.UpdateEditorButton()
     Config.RefreshCopyLink()
     local relayout = false
-    for i = 1, #W.conditional do
+    -- as OnSetting: no refresh while the rows are not the page (search results, a custom page, the module-off page, a render)
+    local idle = W.searching or W.active or W.offShown or W.releasing
+    for i = 1, idle and 0 or #W.conditional do
         local c = W.conditional[i]
         if c.def and c.def.disabled then
             local was = c.hiddenNow

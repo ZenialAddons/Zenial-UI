@@ -131,10 +131,14 @@ local function paintButtons(copy)
             if not from or #ids == 0 then
                 return
             end
-            local written = Config.CopyPage(from, ids)
+            local written, skipped = Config.CopyPage(from, ids)
             Config.CloseCopy()
-            if written then
-                ns.Print(string.format(L("%d Einstellungen übertragen.", "%d settings copied."), written))
+            if written and written > 0 then
+                local text = string.format(L("%d Einstellungen übertragen.", "%d settings copied."), written)
+                if skipped and skipped > 0 then
+                    text = text .. " " .. string.format(L("(%d übersprungen)", "(%d skipped)"), skipped)
+                end
+                ns.Print(text)
             end
         end })
     copy.cancel:Configure({ label = L("Abbrechen", "Cancel"), run = function()

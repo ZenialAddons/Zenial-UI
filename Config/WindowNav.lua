@@ -304,6 +304,7 @@ function Config.SetSearch(text, changes)
     end
     local first = not W.searching
     W.searching, W.searchText = true, trimmed
+    Config.CloseCopy() -- the dialog belongs to a page, the results are none
     Config.Render()
     if first then
         Config.RefreshNav()
