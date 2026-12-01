@@ -227,6 +227,7 @@ function Ev.New(deps, Detect)
     handlers.PLAYER_REGEN_ENABLED = function()
         if not wanted then return end
         deps.keepLines(false)
+        det:OnChannelStop() -- a channel cannot outlive combat in the bookkeeping
         local now = deps.now()
         if now then det:Expire(now) end
         arm()

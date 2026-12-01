@@ -4,6 +4,11 @@
 --   "cooldown" Windfury Weapon / Totem, found by their cooldown event (spell IDs as data, no class check)
 --   "spell"    an own SPELL_DAMAGE line right after an own swing without an own cast or channel before it
 -- A proc is emitted once, after its lines had time to arrive (the settle delay); there is no update call.
+-- Known limits of the heuristics (accepted, see the Task 6 report):
+--   * no Windfury grant signal: a Windfury burst can show as an "extra" card when the cooldown source is off or rejected;
+--   * with an unreadable GUID two targets compare equal (only the target revision tells them apart);
+--   * a projectile spell cast more than 1.5 s earlier can give a false spell card;
+--   * a spell card shows on the swing's target even if the line hit another mob; no target nameplate, no card.
 -- Combat log lines stay opaque: only their public kind (from the line colour) is read, the line is carried through.
 local ADDON, ns = ...
 local D = {}
@@ -36,6 +41,11 @@ local SPELL_CAST_WINDOW = D.SPELL_CAST_WINDOW
 local STORMSTRIKE = D.STORMSTRIKE
 local MAX_OPEN, MAX_ANCHORS, MAX_SEEN, MAX_LINES, LINE_KEEP, CAST_KEEP = 8, 8, 64, 24, 1.5, 3
 local EPSILON = 1e-9
+local MAX_CASTS, INNATE_RUN = 16, 2
+
+-- Auto-repeat shots are no casts for the spell source's cast guard (an unreadable ID still counts as a cast).
+local AUTO_REPEAT = { [75] = true, [2480] = true, [7918] = true, [7919] = true, [5019] = true }
+D.AUTO_REPEAT = AUTO_REPEAT
 
 -- spell ID -> family; the only table the cooldown handler touches for a foreign ID.
 local family = {}
@@ -85,6 +95,7 @@ local function init(s)
     s.channel = false
     s.swingAny = nil      -- last own swing of any hand {at, targetRef, revision}
     s.spellCands = {}
+    s.candRun = 0         -- consecutive melee swings that had a spell candidate (innate on-hit effects)
     s.lastExtraAt = nil
     s.extraGrant, s.droppedAnchorAt, s.lastSwing, s.castMark = nil, nil, nil, nil
     s.stats = {}          -- count of rejections by reason (diagnostics, tests)
@@ -471,10 +482,14 @@ end
 
 local function spellLine(s, now, entry)
     local swing = s.swingAny
-    if not swing or now < swing.at - EPSILON or now > swing.at + LINE_TAIL + EPSILON then return end
+    -- a line may come SWING_LEAD before its swing (frame order); never one already given to a swing
+    if not swing or entry.spellDone or now < swing.at - SWING_LEAD - EPSILON or now > swing.at + LINE_TAIL + EPSILON then
+        return
+    end
     local kind = entry.kind
     for _, cand in ipairs(s.spellCands) do
         if cand.swing == swing then
+            entry.spellDone = true
             if kind == "SPELL_DAMAGE" or kind == "SPELL_MISSED" then
                 if #cand.entries < STRIKES_MAX then cand.entries[#cand.entries + 1] = entry else cand.many = true end
             end
@@ -482,6 +497,12 @@ local function spellLine(s, now, entry)
         end
     end
     if kind ~= "SPELL_DAMAGE" or s.channel or castBefore(s, now) then return end
+    entry.spellDone = true
+    -- A swing that had a candidate counts for the run even when suppressed.
+    swing.hadCand = true
+    -- Innate on-hit effects (a seal) write a spell line after every swing: after INNATE_RUN swings in a row with
+    -- one, no more spell cards until a swing without one.
+    if s.candRun >= INNATE_RUN then stat(s, "spell_innate"); return end
     if #s.spellCands >= MAX_OPEN then stat(s, "queue_full"); return end
     s.spellCands[#s.spellCands + 1] = { swing = swing, lineAt = now, due = swing.at + LINE_TAIL, entries = { entry } }
 end
@@ -566,10 +587,25 @@ function M:OnTargetChanged()
     self.targetRevision = self.targetRevision + 1
 end
 
--- hand 0 = main hand: an anchor for Windfury and extra attacks. Every hand (off hand, ranged) is a swing for the spell source.
+-- hand 0 = main hand: an anchor for Windfury and extra attacks. Melee swings (hands 0 and 1) are swings for the
+-- spell source; a ranged swing (hand 2, wand or auto-repeat shot) is none.
 function M:OnSwing(now, hand, targetRef, period)
     if not finite(now) then return end
-    self.swingAny = { at = now, targetRef = targetSnapshot(targetRef), revision = self.targetRevision }
+    if hand == 0 or hand == 1 then
+        local prev = self.swingAny
+        if prev then self.candRun = prev.hadCand and self.candRun + 1 or 0 end
+        local swing = { at = now, targetRef = targetSnapshot(targetRef), revision = self.targetRevision }
+        self.swingAny = swing
+        -- Lines stored just before this swing (same frame, other order) belong to it.
+        if self.config.spell then
+            for _, entry in ipairs(self.lines) do
+                if not entry.spellDone and not entry.cast and entry.at <= now + EPSILON
+                    and entry.at >= now - SWING_LEAD - EPSILON then
+                    spellLine(self, entry.at, entry)
+                end
+            end
+        end
+    end
     if hand == 0 then
         addAnchor(self, now, targetRef, finite(period) and period or nil, true)
     end
@@ -623,6 +659,7 @@ local function noteCast(s, now)
     local casts = s.casts
     while casts[1] and casts[1] < now - CAST_KEEP do table.remove(casts, 1) end
     casts[#casts + 1] = now
+    while #casts > MAX_CASTS do table.remove(casts, 1) end
 end
 
 -- An own cast succeeded (UNIT_SPELLCAST_SUCCEEDED of the player). Stormstrike is an anchor like a swing; an own
@@ -630,6 +667,7 @@ end
 -- Windfury Weapon proc's own IDs mark nothing.
 function M:OnCast(now, spellID, targetRef)
     if not finite(now) then return end
+    if spellID ~= nil and AUTO_REPEAT[spellID] then return end
     noteCast(self, now)
     if self.wantLines and family[spellID] ~= "weapon" then
         self.castMark = { at = now, whole = spellID == STORMSTRIKE }
@@ -680,7 +718,7 @@ local function cooldownRejection(s, now, spellID, active, onGCD)
 end
 
 -- SPELL_UPDATE_COOLDOWN of a known ID. Returns family, result ("proc"|"waiting"|"rejected"), reason, lag.
-function M:OnCooldown(now, spellID, active, onGCD, targetRef)
+local function cooldownEvent(self, now, spellID, active, onGCD, targetRef)
     local fam = family[spellID]
     if not fam or not finite(now) then return nil end
     if not self.config.cooldown then return fam, "rejected", "off" end
@@ -706,11 +744,17 @@ function M:OnCooldown(now, spellID, active, onGCD, targetRef)
     if lag and lag >= 0 and lag <= window(fam) then
         self.lastProc[fam] = now
         addCandidate(self, fam, cooldown)
-        flush(self)
         return fam, "proc", nil, lag
     end
     self.pending[fam] = cooldown
     return fam, "waiting"
+end
+
+-- Records that settle inside the call (expireRecords) are handed out on every path.
+function M:OnCooldown(now, spellID, active, onGCD, targetRef)
+    local fam, result, reason, lag = cooldownEvent(self, now, spellID, active, onGCD, targetRef)
+    flush(self)
+    return fam, result, reason, lag
 end
 
 return D
