@@ -140,6 +140,19 @@ function Presets.Suggest()
         target = "current", detectedRole = S.role or "DAMAGER", width = pw, height = ph,
         density = current or "standard", densityCustom = done and current == nil }
     choice.modules, choice.smart = suggestModulesAndSmart(done)
+    if done then
+        -- a re-run keeps what the player set: size, HUD width and performance level of the profile
+        local size, aspect, perf = DB.Base("general.sizeStep"), DB.Base("general.hudAspect"), DB.Base("general.perfProfile")
+        if type(size) == "number" and size >= 1 and size <= 4 then
+            choice.sizeStep = size
+        end
+        if HUD_ASPECTS[aspect] then
+            choice.hudAspect = aspect
+        end
+        if PERF[perf] then
+            choice.perfProfile = perf
+        end
+    end
     -- never propose a size at which one of the four layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
@@ -455,7 +468,26 @@ end
 -- Creates a profile named after the style and switches the character to it.
 local function newProfile(report, c)
     local name = Presets.NewProfileName(c.style)
-    if not DB.NewProfile(name) or not DB.SetProfile(name) then
+    if not DB.NewProfile(name) then
+        return false
+    end
+    -- the module switches of the choice go in before the switch: the profile change reconciles every module with the
+    -- new profile at once, and an empty one would start the modules the player has off (only values that differ from
+    -- the default are stored)
+    local seed = c.modules
+    if type(seed) == "table" then
+        local modules = {}
+        for _, m in ipairs(ns.Modules.List()) do
+            local value = seed[m.id]
+            if type(value) == "boolean" and value ~= m.default then
+                modules[m.id] = { enabled = value }
+            end
+        end
+        if next(modules) ~= nil then
+            ZenialUIDB.profiles[name].modules = modules
+        end
+    end
+    if not DB.SetProfile(name) then
         return false
     end
     report.newProfile = name
