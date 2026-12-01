@@ -108,7 +108,8 @@ local function SameColor(c, want)
 end
 
 -- opts (optional): adoptFrom() -> a foreign backup store (ZENIAL Crit's) to take over before the first write,
--- onAdopt() after it was taken over.
+-- onAdopt() after it was taken over. handBack(store) -> true: the store was handed back to its owner, so it is
+-- emptied without restoring. onEmpty() whenever the store became empty.
 function L.New(env, store, opts)
     opts = type(opts) == "table" and opts or {}
     local self = { Palette = PALETTE }
@@ -258,7 +259,17 @@ function L.New(env, store, opts)
                 if MyActions() then Adopt() end
                 Write()
             else
+                -- A backup taken over from Crit goes back to Crit when Crit still wants the palette: the filter stays.
+                if not Empty() and type(opts.handBack) == "function" then
+                    local okH, done = pcall(opts.handBack, store)
+                    if okH and done == true then
+                        store.settings, store.colors, store.events = {}, {}, {}
+                        if type(opts.onEmpty) == "function" then pcall(opts.onEmpty) end
+                        return
+                    end
+                end
                 Restore()
+                if Empty() and type(opts.onEmpty) == "function" then pcall(opts.onEmpty) end
             end
         end)
         lastStatus = nil
@@ -382,6 +393,22 @@ function L.Instance()
             return type(crit) == "table" and crit.logBackup or nil
         end,
         onAdopt = function() g.adoptedCritBackup = true end,
+        -- Crit's account opt-in still wants the palette: give its backup back instead of restoring the filter.
+        handBack = function(held)
+            local crit = _G.ZenialCritDB
+            local a = _G.C_AddOns
+            if g.adoptedCritBackup ~= true or type(crit) ~= "table" or crit.logAmounts ~= true then return false end
+            if not (type(a) == "table" and type(a.IsAddOnLoaded) == "function" and a.IsAddOnLoaded("ZenialCrit") == true) then
+                return false
+            end
+            local theirs = crit.logBackup
+            if type(theirs) ~= "table" or (next(theirs.settings or {}) == nil and next(theirs.colors or {}) == nil
+                and next(theirs.events or {}) == nil) then
+                crit.logBackup = Copy(held)
+            end
+            return true
+        end,
+        onEmpty = function() g.adoptedCritBackup = nil end,
     })
     g.logBackup = instance.store
     return instance
