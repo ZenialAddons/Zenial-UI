@@ -176,6 +176,10 @@ function Modules.EnableAll()
     for i = 1, #list do
         enable(list[i])
     end
+    -- the public Owns answers switch from false to the real ones with the start
+    if ns.Owns then
+        ns.Owns.Changed()
+    end
 end
 
 local function disableInner(m)

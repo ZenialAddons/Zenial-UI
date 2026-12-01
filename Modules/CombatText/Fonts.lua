@@ -26,7 +26,7 @@ local function latinLocale()
 end
 
 local function standardPath()
-    return STANDARD_TEXT_FONT or "Fonts\FRIZQT__.TTF"
+    return STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 end
 
 -- Returns path, size, flags and the style that was used ("standard" for unknown values).
@@ -34,9 +34,9 @@ function CT.FontStyle(style)
     local latin = latinLocale()
     local specs = {
         standard = { standardPath(), 55, "OUTLINE" },
-        comic = { latin and "Fonts\SKURRI_CYR.TTF" or standardPath(), 62, "THICKOUTLINE" },
-        epic = { latin and "Fonts\MORPHEUS_CYR.TTF" or standardPath(), 58, "THICKOUTLINE" },
-        heavy = { "Fonts\ARIALN.TTF", 64, "THICKOUTLINE" },
+        comic = { latin and "Fonts\\SKURRI_CYR.TTF" or standardPath(), 62, "THICKOUTLINE" },
+        epic = { latin and "Fonts\\MORPHEUS_CYR.TTF" or standardPath(), 58, "THICKOUTLINE" },
+        heavy = { "Fonts\\ARIALN.TTF", 64, "THICKOUTLINE" },
     }
     local used = type(style) == "string" and specs[style] and style or "standard"
     local spec = specs[used]

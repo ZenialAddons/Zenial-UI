@@ -159,12 +159,19 @@ local function sync()
             frame:UnregisterEvent("PARTY_KILL")
             registered.kill = false
         end
+    end
+    if not wanted then
         recentKills = {}
     end
 end
 
+-- Registering waits for the end of combat. Letting go does not: UnregisterEvent on this plain frame is allowed in combat.
 local function request()
-    E.AfterCombat(KEY .. ".sync", sync)
+    if #order == 0 then
+        sync()
+    else
+        E.AfterCombat(KEY .. ".sync", sync)
+    end
 end
 
 function Events.Subscribe(owner, fn)

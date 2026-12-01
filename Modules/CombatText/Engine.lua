@@ -172,6 +172,13 @@ local function plateFor(opts)
         guid = nil
     end
     local token = unitToken(opts, guid)
+    if token and guid == nil then
+        -- found by unit: remember the plate unit's own GUID when it can be read
+        local own = C.plain(UnitGUID(token))
+        if type(own) == "string" and own ~= "" then
+            guid = own
+        end
+    end
     if not token or not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then
         return nil
     end
@@ -199,7 +206,16 @@ local function plateValid(effect)
     if effect.mode ~= "nameplate" then
         return true
     end
-    if effect.guid and C.plain(UnitGUID(effect.token)) ~= effect.guid then
+    if effect.guid then
+        if C.plain(UnitGUID(effect.token)) ~= effect.guid then
+            return false
+        end
+    elseif effect.unit then
+        -- no readable GUID: the plate must still belong to the unit it was found for
+        if C.plain(UnitIsUnit(effect.token, effect.unit)) ~= true then
+            return false
+        end
+    elseif C.plain(UnitExists(effect.token)) ~= true then
         return false
     end
     local ok, shown = pcall(effect.target.IsShown, effect.target)
@@ -399,6 +415,7 @@ local function place(kind, opts, t)
     end
     local effect = {
         frame = frame, kind = kind, rank = rank, mode = mode, target = target, token = token, guid = guid,
+        unit = type(opts.unit) == "string" and not opts.unit:find("^nameplate%d+$") and opts.unit or nil,
         slot = slot, started = t, scale = base * factor, baseText = text, count = 1,
         font = opts.font, color = color(opts.color), color2 = color(opts.color2), gradient = opts.gradient == true,
         anim = opts.anim, duration = opts.duration, intensity = opts.intensity,
