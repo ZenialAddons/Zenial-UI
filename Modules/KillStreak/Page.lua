@@ -98,8 +98,8 @@ local controls = {
     { type = "toggle", path = P .. "text", label = L("Text anzeigen", "Show text") },
     { type = "toggle", path = P .. "sound", label = L("Ton abspielen", "Play sound") },
     { type = "input", path = P .. "steps", maxLength = 60, label = L("Stufen", "Steps"),
-        desc = L("Kills in Folge, ab denen eine Stufe beginnt, zum Beispiel 2, 3, 4, 5, 8.",
-            "Kills in a row at which a step begins, for example 2, 3, 4, 5, 8."),
+        desc = L("Bis zu fünf Kill-Zahlen, ab denen eine Stufe beginnt, zum Beispiel 2, 3, 4, 5, 8.",
+            "Up to five kill counts at which a step begins, for example 2, 3, 4, 5, 8."),
         set = function(value)
             -- only a valid list is saved; the row shows the saved one again otherwise
             local steps = KS.ParseSteps(value)

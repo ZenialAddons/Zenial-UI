@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local KS = ns.KS
 
 -- The rules of the streak without any game state: steps, count, text of a step, size of a step.
-local STEP_MIN, STEP_MAX, STEP_COUNT = 2, 99, 10
+local STEP_MIN, STEP_MAX, STEP_COUNT = 2, 99, 5 -- five steps: the announcer has five lines
 local WINDOW_MIN, WINDOW_MAX = 2, 30
 local DEFAULT_STEPS = { 2, 3, 4, 5, 8 }
 
@@ -15,7 +15,7 @@ local function copy(list)
     return out
 end
 
--- Whole numbers from 2 to 99, ascending, no duplicates, at most 10. Nothing valid left: nil.
+-- Whole numbers from 2 to 99, ascending, no duplicates, at most 5 (the lowest). Nothing valid left: nil.
 local function clean(values)
     local out, seen = {}, {}
     for i = 1, #values do
