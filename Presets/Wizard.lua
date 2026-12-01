@@ -51,8 +51,15 @@ function Setup.VisibleSteps()
     return out
 end
 
+-- Counts without building a list: the combat note asks on every PLAYER_REGEN event.
 function Setup.StepCount()
-    return #Setup.VisibleSteps()
+    local n = 0
+    for _, def in ipairs(registry) do
+        if def.visible == nil or def.visible(Setup.choice) then
+            n = n + 1
+        end
+    end
+    return n
 end
 
 function Setup.StepId(n)
