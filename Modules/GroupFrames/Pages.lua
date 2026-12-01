@@ -361,28 +361,6 @@ local function auras(kind)
     }
 end
 
-local function preview(kind)
-    local start = kind == "party" and GF.StartPartyPreview or GF.StartRaidPreview
-    return {
-        { type = "header", label = L("Vorschau", "Preview") },
-        { type = "action", button = L("Vorschau", "Preview"),
-            label = L("Vorschau starten", "Start preview"),
-            desc = kind == "raid" and L("Jeder Druck wechselt von 10 über 25 zu 40 Spielern.",
-                "Each press goes on from 10 to 25 to 40 players.") or nil,
-            disabled = function()
-                return ns.C.inCombat()
-            end,
-            run = function()
-                start()
-            end },
-        { type = "action", button = L("Beenden", "End"),
-            label = L("Vorschau beenden", "End preview"),
-            run = function()
-                GF.EndPreview()
-            end },
-    }
-end
-
 local PAGES = {
     { "party", 10, L("Gruppe", "Party") },
     { "raid", 20, L("Raid", "Raid") },
@@ -393,7 +371,7 @@ for _, def in ipairs(PAGES) do
     Schema.Page({ id = id, parent = "groupframes", order = def[2], icon = "group", module = "groupframes",
         title = def[3], desc = def[4], copyGroup = "kinds", copyBase = "modules.groupframes." .. def[1] .. "." })
     local controls = {}
-    for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]), preview(def[1]) }) do
+    for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]) }) do
         for i = 1, #part do
             controls[#controls + 1] = part[i]
         end
