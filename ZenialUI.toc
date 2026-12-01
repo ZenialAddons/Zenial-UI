@@ -280,6 +280,8 @@ Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
 Modules\ProcFx\Defaults.lua
 Modules\ProcFx\Data.lua
+Modules\ProcFx\Cards\LineAmount.lua
+Modules\ProcFx\Cards\LogColors.lua
 Modules\ProcFx\Module.lua
 Modules\ProcFx\Display.lua
 Modules\ProcFx\Probe.lua
