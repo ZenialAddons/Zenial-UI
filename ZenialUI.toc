@@ -334,6 +334,11 @@ Modules\DamageText\Texts.lua
 Modules\DamageText\Module.lua
 Modules\DamageText\Pages.lua
 Modules\DamageText\PagePreview.lua
+Modules\KillStreak\Defaults.lua
+Modules\KillStreak\Logic.lua
+Modules\KillStreak\Sounds.lua
+Modules\KillStreak\Module.lua
+Modules\KillStreak\Page.lua
 Modules\Bags\Defaults.lua
 Modules\Bags\Data.lua
 Modules\Bags\Buttons.lua
