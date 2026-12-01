@@ -343,6 +343,43 @@ local function newPlate(canvas)
     return plate
 end
 
+-- The example plate of the nameplate designer (an enemy with the current design); false when the module code or its settings are
+-- missing, then the simple plate stands in. Returns the height of the bar in canvas units.
+local function realPlate(stage)
+    local NP = ns.NP
+    if not (NP and NP.NewPreviewPlate and NP.Style and NP.PreviewSample and NP.FillPreview and NP.BaseSize and NP.M and NP.M.db) then
+        return false
+    end
+    if stage.realFailed then
+        return false
+    end
+    local ok, height = pcall(function()
+        local P = stage.realPlate
+        if not P then
+            P = NP.NewPreviewPlate(stage.canvas)
+            stage.realPlate = P
+        end
+        P.previewDesign = nil
+        NP.Style(P)
+        NP.FillPreview(P, NP.PreviewSample(nil))
+        local w, h = NP.BaseSize(P)
+        local s = P.pscale or 1
+        P:ClearAllPoints()
+        P:SetPoint("CENTER", stage.canvas, "BOTTOMLEFT", PLATE_X / s, (PLATE_Y + h * s / 2) / s)
+        P:Show()
+        return h * s
+    end)
+    if not ok then
+        stage.realFailed = true
+        C.LogFailure("config.preview:" .. stage.pageId, height)
+        if stage.realPlate then
+            stage.realPlate:Hide()
+        end
+        return false
+    end
+    return height
+end
+
 local function stopText(node)
     node.live = false
     node.fs:Hide()
@@ -418,7 +455,7 @@ local function moveText(node)
     fs:SetTextHeight(max(1, math.min(MAX_HEIGHT, floor(node.base * node.size * node.fit * scale))))
     local x, y
     if node.plate then
-        x, y = PLATE_X + dx, PLATE_Y + PLATE_H + PLATE_LIFT + dy + node.offset
+        x, y = PLATE_X + dx, node.stage.plateTop + PLATE_LIFT + dy + node.offset
     else
         x, y = (node.side and SIDE_X or FIXED_X) + dx, FIXED_Y + dy + node.offset
     end
@@ -435,9 +472,10 @@ function TB.Build(stage, tick)
         local fs = canvas:CreateFontString(nil, "OVERLAY")
         fs:SetShadowOffset(2, -2)
         fs:Hide()
-        stage.texts[i] = { fs = fs, canvas = canvas, live = false }
+        stage.texts[i] = { fs = fs, canvas = canvas, stage = stage, live = false }
     end
     stage.plate = newPlate(canvas)
+    stage.plateTop = PLATE_Y + PLATE_H
     stage.hint = D.text(canvas, "body", "small")
     stage.hint:SetPoint("CENTER", canvas, "CENTER", 0, 0)
     stage.hint:Hide()
@@ -477,7 +515,17 @@ function TB.Update(stage, o)
         stage.platePlace = o.plate
         TB.Reset(stage)
     end
-    stage.plate:SetShown(o.plate == true)
+    local height = o.plate == true and realPlate(stage)
+    if height then
+        stage.plate:Hide()
+        stage.plateTop = PLATE_Y + height
+    else
+        if stage.realPlate then
+            stage.realPlate:Hide()
+        end
+        stage.plate:SetShown(o.plate == true)
+        stage.plateTop = PLATE_Y + PLATE_H
+    end
     stage.canvas:SetAlpha(o.dim and DIM_OFF or 1)
     stage.hint:SetText(o.hint or "")
     stage.hint:SetShown(o.hint ~= nil)
