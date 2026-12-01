@@ -41,12 +41,13 @@ function Presets.AuraReserve(id)
 end
 
 -- Rectangles of every visible item; `bracket` picks the size of the raid holder. The aura reserves of target and
--- focus follow the items.
+-- focus follow the items. A group frame place on standby (shown only in a group joined in a fight, until the layout of
+-- that group takes over) is left out.
 local function rects(preset, role, bracket, W, H, CW)
     local out = {}
     for _, id in ipairs(Presets.ORDER) do
         local e = preset[id]
-        if e and not e.hidden then
+        if e and not e.hidden and not e.standby then
             local w, h = Presets.Size(id, role, bracket)
             local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
             out[#out + 1] = { l, b, r, t, id = id, entry = e }
@@ -124,7 +125,7 @@ function Presets.Check(key, width, height, hudAspect, sizeStep, preset)
     preset = preset or Presets.Get(key, width, height, hudAspect, sizeStep)
     local problems = {}
     local W, H, CW = Presets.Space(width, height, hudAspect, sizeStep)
-    local hasRaid = preset.raid ~= nil and not preset.raid.hidden
+    local hasRaid = preset.raid ~= nil and not preset.raid.hidden and not preset.raid.standby
     for bracket = 1, hasRaid and Presets.BRACKETS or 1 do
         checkOne(style, rects(preset, role, bracket, W, H, CW), W, H, CW, problems, hasRaid and ("@" .. bracket) or "")
     end

@@ -46,7 +46,7 @@ local function obstacles(L, o, shapes)
         local W, H, CW = Presets.Space(s[1], s[2], s[4] or "16:9", s[3])
         local list = {}
         for id, e in pairs(L) do
-            if not e.hidden and Presets.HasModule(Presets.ITEMS[id][1]) then
+            if not e.hidden and not e.standby and Presets.HasModule(Presets.ITEMS[id][1]) then
                 -- the raid frames change their size with the bracket (the small brackets are the tallest): all three count
                 for bracket = id == "raid" and 1 or 3, 3 do
                     local w, h = Presets.Size(id, o.role, bracket)
@@ -481,18 +481,22 @@ local function place(o)
     end
 
     -- group frames: the party at the left of the HUD, vertically centred (healers: a row above the bars); the raid
-    -- at the top left (healers: centred above the bars)
+    -- at the top left (healers: centred above the bars). Their places are never hidden: the frames' own drivers show them
+    -- only in a group or raid, also when one is joined in a fight, where the layout switch waits for its end. Where the
+    -- situation keeps no room for them (partyHide, raidHide) the place is on standby: the other items do not avoid it.
+    local partyX = { scale = scaled(o.partyScale), standby = flag(o.partyHide) }
     if row then
-        bottom("party", 0, rowY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+        bottom("party", 0, rowY, partyX)
     elseif o.classic then
-        put("party", "TOPLEFT", "hud", 16, -topY, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+        put("party", "TOPLEFT", "hud", 16, -topY, partyX)
     else
-        put("party", "LEFT", "hud", o.partyX, 0, { scale = scaled(o.partyScale), hidden = flag(o.partyHide) })
+        put("party", "LEFT", "hud", o.partyX, 0, partyX)
     end
+    local raidX = { scale = scaled(o.raidScale), standby = flag(o.raidHide) }
     if o.raidMode == "centre" then
-        put("raid", "BOTTOM", "hud", 0, 70, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
+        put("raid", "BOTTOM", "hud", 0, 70, raidX)
     else
-        put("raid", "TOPLEFT", "screen", 16, -16, { scale = scaled(o.raidScale), hidden = flag(o.raidHide) })
+        put("raid", "TOPLEFT", "screen", 16, -16, raidX)
     end
 
     -- boss frames at the right edge: above the aura rows of the target (they reach beside the boss frames at the
