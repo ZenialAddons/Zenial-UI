@@ -26,10 +26,13 @@ Stage.__index = Stage
 Dots.Stage = Stage
 
 local KEY = "dots.stage"
-local STEP, FIGHT_END = 0.25, 12
+local STEP, FIGHT_END = 0.25, 14
 local MAX = 1000
-local STAGE_H = 96
-local PLAIN = 45 -- damage per second from other sources in the simulated fight
+local STAGE_H = 138
+local ICON, ICON_Y = 28, 96
+local ICONS = { [32] = 136207, [4] = 135817, [8] = 136096 } -- spell icon files by school
+local CAST = 1.5 -- assumed cast time of a new cast (as in Refresh.lua: at least the global cooldown)
+local PLAIN = 30 -- damage per second from other sources in the simulated fight
 
 -- Idle picture: the left bar is not lethal, the right one is.
 local IDLE = {
@@ -59,6 +62,12 @@ local function fightAt(t)
         end
     end
     return math.max(0, MAX - PLAIN * t - dealt), list
+end
+
+-- Does the renew mark show for the dot at second t? Only while it runs and a new cast would land at its end or before.
+local function renewAt(d, t)
+    local stop = d.start + d.ticks * d.interval -- the last tick (fightAt: the first one comes one interval after the start)
+    return t >= d.start and t < stop and stop - t <= CAST
 end
 
 local stages = setmetatable({}, { __mode = "k" })
@@ -98,6 +107,48 @@ local function paintSide(side, health, list)
     end
 end
 
+-- The sample spell icons: one per dot of the fight, with the mark of the action buttons (AB.PaintRefresh).
+local function newIcons(parent, caption)
+    local icons = {}
+    local text = Kit.Text(parent, "body", "small", "muted")
+    text:SetPoint("TOPLEFT", parent, "TOPLEFT", 24, -(ICON_Y - 14))
+    text:SetText(caption)
+    icons.caption = text
+    for i = 1, #FIGHT do
+        local f = CreateFrame("Frame", nil, parent)
+        f:SetSize(ICON, ICON)
+        f:SetPoint("TOPLEFT", parent, "TOPLEFT", 24 + (i - 1) * (ICON + 8), -ICON_Y)
+        D.panel(f, { surface = "panel", shadow = false })
+        local tex = f:CreateTexture(nil, "ARTWORK")
+        tex:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+        tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+        tex:SetTexture(ICONS[FIGHT[i].school])
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        local host = CreateFrame("Frame", nil, f)
+        host:SetAllPoints(f)
+        host:SetFrameLevel(f:GetFrameLevel() + 3)
+        host:Hide()
+        icons[i] = { frame = f, button = { zuiRefreshHost = host } }
+    end
+    return icons
+end
+
+-- t: the second of the fight (nil: idle picture); a dead target has nothing to renew
+local function paintIcons(icons, t, health)
+    local wanted = t ~= nil and (health or 0) > 0 and DB.Get(P .. "refresh") == true
+    local AB = ns.AB
+    for i = 1, #icons do
+        local b = icons[i].button
+        local on = wanted and renewAt(FIGHT[i], t) or false
+        if b.zuiRefresh ~= on then
+            b.zuiRefresh = on
+            if AB and AB.PaintRefresh then
+                AB.PaintRefresh(b)
+            end
+        end
+    end
+end
+
 -- Draws both bars for the current picture (idle or the moment of the fight) with the current settings.
 function Stage:Paint()
     local fight = self.fight
@@ -112,6 +163,7 @@ function Stage:Paint()
             paintSide(self.sides[i], IDLE[i].health, IDLE[i].list)
         end
     end
+    paintIcons(self.icons, fight and fight.t or nil, health)
 end
 
 -- Back to the idle picture; the ticker exists only while a fight plays.
@@ -152,6 +204,7 @@ function Stage.New(parent)
     s.frame = f
     s.sides[1] = newSide(f, 24, 46, 220, 22, "top", L("Ziel", "Target"))
     s.sides[2] = newSide(f, 300, 51, 140, 12, "right", L("Namensplakette", "Nameplate"))
+    s.icons = newIcons(f, L("Aktionsleiste", "Action bar"))
     s.row = CreateFrame("Frame", nil, parent)
     s.button = Kit.Button(s.row)
     s.button.frame:SetPoint("LEFT", s.row, "LEFT", 0, 0)
