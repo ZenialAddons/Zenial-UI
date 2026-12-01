@@ -192,24 +192,49 @@ local function keySpell(b)
     end
 end
 
--- The renew mark: a small square in the top left corner (the key text stands at the top right, the count at the bottom right).
+-- The renew mark: a pulsing border round the button in the info colour, with a glow while the performance profile has one.
+local REFRESH_EDGE = 2
+
+local function refreshEdges(host)
+    local w = px(REFRESH_EDGE)
+    local top, bottom, left, right = host:CreateTexture(nil, "OVERLAY"), host:CreateTexture(nil, "OVERLAY"),
+        host:CreateTexture(nil, "OVERLAY"), host:CreateTexture(nil, "OVERLAY")
+    top:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+    top:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, 0)
+    top:SetHeight(w)
+    bottom:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+    bottom:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+    bottom:SetHeight(w)
+    left:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+    left:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+    left:SetWidth(w)
+    right:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, 0)
+    right:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+    right:SetWidth(w)
+    host.edges = { top, bottom, left, right }
+    host.glow = D.glow(host)
+end
+
 function AB.PaintRefresh(b)
     local host = b.zuiRefreshHost
     if not host then
         return
     end
     if b.zuiRefresh then
-        local mark = host.mark
-        if not mark then
-            mark = host:CreateTexture(nil, "OVERLAY")
-            mark:SetPoint("TOPLEFT", host, "TOPLEFT", px(3), -px(3))
-            mark:SetSize(px(7), px(7))
-            host.mark = mark
+        if not host.edges then
+            refreshEdges(host)
         end
-        mark:SetColorTexture(D.color("info"))
-        mark:Show()
+        local r, g, bl = D.color("info")
+        for _, edge in ipairs(host.edges) do
+            edge:SetColorTexture(r, g, bl, 1)
+            edge:Show()
+        end
+        host.glow:SetColor(r, g, bl, 1)
+        host.glow:Show()
         host:Show()
+        Anim.pulse(host, true)
     else
+        Anim.pulse(host, false)
         host:Hide()
     end
 end
