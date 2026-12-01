@@ -13,6 +13,7 @@ Schema.Page({ id = "radial", order = 140, icon = "radial", module = "radial",
     desc = L("Taste halten, mit der Maus zeigen, loslassen.", "Hold the key, point with the mouse, release.") })
 
 local CELL, CELL_GAP = 44, 8
+local STAGE_H, STAGE_DIM = ns.RadialView.PREVIEW_SIZE + 16, 0.35
 local ROW_H = 26
 local MAX_RINGS, MIN_SLOTS, MAX_SLOTS = RS.MAX_RINGS, RS.MIN_SLOTS, RS.MAX_SLOTS
 
@@ -73,6 +74,19 @@ local function build(content)
     local titles = Kit.Pool(function() return { frame = Kit.Text(child, "strong", "label", "text") } end)
     local slotsRow = Kit.Setting(child)
     local fields = {}
+
+    -- The picture of the selected ring on top: the ring as it shows in the game (Modules/Radial/View.lua), with the selected slot
+    -- highlighted. It is a plain frame of this page; a switched-off module dims it.
+    local stage = CreateFrame("Frame", nil, child)
+    D.panel(stage, { surface = "panel", shadow = false })
+    stage:SetClipsChildren(true)
+    local ringView = ns.RadialView.PreviewRing(stage)
+    ringView:SetPoint("CENTER", stage, "CENTER", 0, 0)
+    ringView:Show()
+    local function paintStage(ring, slot)
+        ns.RadialView.PreviewPaint(ringView, ring.slots, ring.entries, slot)
+        ringView:SetAlpha(ns.DB.Get("modules.radial.enabled") == true and 1 or STAGE_DIM)
+    end
 
     -- The key row: a label and the key field of the selected ring.
     local keyRow = CreateFrame("Frame", nil, child)
@@ -218,6 +232,11 @@ local function build(content)
         local ring = RS.Ring(selected)
         local slot = currentSlot(selected, ring)
 
+        stage:SetHeight(STAGE_H)
+        flow:Row(stage, STAGE_H)
+        flow:Gap(8)
+        paintStage(ring, slot)
+
         local list = {}
         for n = 1, MAX_RINGS do
             list[n] = { label = L("Ring ", "Ring ") .. n, selected = n == selected, dim = ringIdle(n), run = function()
@@ -332,7 +351,7 @@ local function build(content)
     end
 
     page.ui = { tabs = tabs, headers = headers, notes = notes, slotsRow = slotsRow, cells = cells, rows = rows,
-        fields = fields, keyRow = keyRow,
+        fields = fields, keyRow = keyRow, stage = stage, ringView = ringView,
         selected = function() return selected end,
         slot = function() return slotOf[selected] end }
     return page

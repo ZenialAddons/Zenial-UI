@@ -205,9 +205,12 @@ local function onUpdate(ring)
     highlight(ring, (RX.Pick(x - state.ox, y - state.oy, ring.slots)))
 end
 
-local function buildRing()
-    local ring = CreateFrame("Frame", NAME, UIParent)
-    ring:SetFrameStrata("FULLSCREEN_DIALOG")
+-- `live` is the ring of the screen (named, on top, follows the cursor); the settings page builds the same ring without it.
+local function buildRing(parent, name, live)
+    local ring = CreateFrame("Frame", name, parent)
+    if live then
+        ring:SetFrameStrata("FULLSCREEN_DIALOG")
+    end
     ring:EnableMouse(false)
     ring:SetSize(RADIUS * 2 + ICON, RADIUS * 2 + ICON)
     ring.entries, ring.infos, ring.list, ring.slots = {}, {}, {}, 0
@@ -220,7 +223,9 @@ local function buildRing()
     ring.label:SetPoint("CENTER", ring, "CENTER", 0, 0)
     ring.measure = D.text(ring, "strong", "small") -- unwrapped, invisible: only measures the text width
     ring.measure:SetAlpha(0)
-    ring:SetScript("OnUpdate", onUpdate)
+    if live then
+        ring:SetScript("OnUpdate", onUpdate)
+    end
     ring:Hide()
     return ring
 end
@@ -258,7 +263,47 @@ local function refreshVisible()
     end
 end
 
+-- The slots of a ring in a circle, each painted from its entry.
+local function layout(ring, slots, entries)
+    for i = 1, #ring.entries do
+        ring.entries[i]:Hide()
+    end
+    ring.slots = slots
+    for i = 1, slots do
+        local f = entryFrame(ring, i)
+        local angle = rad((i - 1) * 360 / slots)
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", ring, "CENTER", RADIUS * sin(angle), RADIUS * cos(angle))
+        ring.list[i] = entries[i]
+        paint(ring, i)
+    end
+end
+
 -- Public -----------------------------------------------------------------------------------------------------------------
+
+-- The ring of the settings page: the same frames, circle, icons and label as the ring on the screen, but a child of the page, with
+-- no name, no cursor and no events. Empty slots stand pale (the ring on the screen leaves them out); `slot` is the one that
+-- stands highlighted with its label in the middle (nil: none).
+RV.PREVIEW_SIZE = RADIUS * 2 + ICON
+function RV.PreviewRing(parent)
+    return buildRing(parent, nil, false)
+end
+
+function RV.PreviewPaint(ring, slots, entries, slot)
+    layout(ring, slots, entries)
+    ring.selected = false
+    highlight(ring, slot)
+    for i = 1, slots do
+        local f = ring.entries[i]
+        f:SetAlpha(1) -- a slot that was empty in the last picture
+        if not entries[i] then
+            f.tex:SetTexture(nil)
+            f.count:SetText("")
+            f:SetAlpha(0.35)
+            f:Show()
+        end
+    end
+end
 
 function RV.Hide()
     local ring = RV.frame
@@ -281,25 +326,14 @@ function RV.Show(n)
     local slots = data.slots
     local ring = RV.frame
     if not ring then
-        ring = buildRing()
+        ring = buildRing(UIParent, NAME, true)
         RV.frame = ring
     end
     state.n = n
     state.ox, state.oy = cursorPosition()
     ring:ClearAllPoints()
     ring:SetPoint("CENTER", UIParent, "BOTTOMLEFT", state.ox, state.oy)
-    for i = 1, #ring.entries do
-        ring.entries[i]:Hide()
-    end
-    ring.slots = slots
-    for i = 1, slots do
-        local f = entryFrame(ring, i)
-        local angle = rad((i - 1) * 360 / slots)
-        f:ClearAllPoints()
-        f:SetPoint("CENTER", ring, "CENTER", RADIUS * sin(angle), RADIUS * cos(angle))
-        ring.list[i] = data.entries[i]
-        paint(ring, i)
-    end
+    layout(ring, slots, data.entries)
     ring.selected = false -- forces the first highlight pass
     highlight(ring, nil)
     ring:Show()
