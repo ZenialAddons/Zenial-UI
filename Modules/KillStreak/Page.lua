@@ -108,8 +108,6 @@ local controls = {
             end
         end },
     { type = "toggle", path = P .. "replaceKill", label = L("Serie ersetzt Kill-Text", "Streak replaces kill text") },
-    { type = "action", button = L("Abspielen", "Play"), label = L("Vorschau", "Preview"),
-        run = function() KS.Preview() end },
 
     { type = "header", label = L("Ton", "Sound") },
     { type = "select", path = P .. "sounds", values = soundValues, label = L("Klang", "Sound"),
@@ -182,3 +180,5 @@ local controls = {
 }
 
 Schema.Add("killstreak", controls)
+
+ns.Schema.Preview("killstreak", ns.DT.TextBand.StreakSpec())

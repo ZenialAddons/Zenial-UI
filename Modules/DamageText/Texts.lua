@@ -15,7 +15,7 @@ local LAYOUT_ID = "crittexts"
 local MAX_LINES, MAX_CHARS = 20, 40
 local PLATE_FACTOR = 0.6 -- Crit's base size of a text on a plate; the plate size setting multiplies it
 local INTENSITY = 2
-local KINDS = { "crit", "heal", "kill" }
+T.PLATE_FACTOR, T.INTENSITY = PLATE_FACTOR, INTENSITY -- the settings page preview draws with the same numbers
 local PLACE = { point = "CENTER", anchor = "screen", x = 0, y = 160 }
 
 local started = false
@@ -197,29 +197,6 @@ function T.Sync()
         ns.CombatText.Release(OWNER)
     end
     ns.Owns.Changed()
-end
-
--- One crit, one heal crit and one kill text in the chosen style at the fixed place, whatever is switched on. Not in combat.
-function T.Preview()
-    if InCombatLockdown() then
-        return false
-    end
-    local texts = DT.Cfg() and DT.Cfg().texts
-    if type(texts) ~= "table" then
-        return false
-    end
-    ns.CombatText.Clear()
-    local shown = false
-    for _, kind in ipairs(KINDS) do
-        local set = texts[kind]
-        local text = type(set) == "table" and pick(kind, set)
-        if text then
-            local opts = options(texts, kind, set, true, {})
-            opts.text, opts.preview = text, true
-            shown = ns.CombatText.Show(kind, opts) or shown
-        end
-    end
-    return shown
 end
 
 ns.Owns.Register("critTexts", function()

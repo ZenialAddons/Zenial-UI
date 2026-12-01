@@ -27,7 +27,6 @@ local state = { count = 0, last = nil } -- the streak
 local memo = {} -- guid -> { at, replaced }
 local holder
 local started = false
-local previewRun = 0
 
 local function fail(key, err)
     ns.C.LogFailure("killstreak." .. key, err)
@@ -160,7 +159,6 @@ end
 local function resetState()
     state = { count = 0, last = nil }
     memo = {}
-    previewRun = previewRun + 1
     KS.Sounds.Reset()
 end
 
@@ -180,36 +178,6 @@ function KS.Sync()
         resetState()
     end
     ns.Owns.Changed()
-end
-
--- The preview: the text of every step one after the other at the fixed place, with the sound when it is on. Not in combat.
-function KS.Preview()
-    local cfg = KS.Cfg()
-    if InCombatLockdown() or type(cfg) ~= "table" then
-        return false
-    end
-    previewRun = previewRun + 1
-    local run = previewRun
-    ns.CombatText.Clear()
-    local count = #KS.Steps(cfg.steps)
-    local gap = math.max(1.2, clamp(cfg.duration, 0.4, 3, 1.6) + 0.2)
-    local function step(tier)
-        local now = KS.Cfg()
-        if run ~= previewRun or InCombatLockdown() or type(now) ~= "table" then
-            return
-        end
-        if now.text == true then
-            showText(now, tier, true)
-        end
-        if now.sound == true then
-            KS.Sounds.Play(now, tier, true)
-        end
-    end
-    step(1)
-    for tier = 2, count do
-        C_Timer.After((tier - 1) * gap, function() step(tier) end)
-    end
-    return true
 end
 
 -- The test button of the sound: plays the current choice (the first step for the announcer).

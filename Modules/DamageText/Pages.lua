@@ -165,8 +165,6 @@ local textControls = {
     { type = "toggle", path = TP .. "enabled", layoutItem = "crittexts",
         label = L("Krit- und Kill-Texte", "Crit and kill texts") },
     { type = "select", path = TP .. "place", values = PLACES, label = L("Ort", "Place") },
-    { type = "action", button = L("Abspielen", "Play"), label = L("Vorschau", "Preview"),
-        run = function() DT.Texts.Preview() end },
 }
 for _, rows in ipairs({ kindRows("crit", L("Krit", "Crit")), kindRows("heal", L("Heil-Krit", "Heal crit")),
     kindRows("kill", L("Kill", "Kill"), true) }) do
