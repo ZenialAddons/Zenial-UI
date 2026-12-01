@@ -8,6 +8,7 @@ local DT = ns.DT
 -- none of the fonts covers (Korean, Chinese).
 Schema.Page({ id = "damagetext", order = 240, icon = "damage", module = "damagetext",
     title = L("Damage Text", "Damage Text"),
+    tabs = { { "_root", L("Zahlen", "Numbers") }, { "texts", L("Krit- und Kill-Texte", "Crit and kill texts") } },
     desc = L("Schrift, Größe und Farben der Kampfzahlen.", "Font, size and colours of the combat numbers.") })
 
 local function critLoaded()
@@ -105,3 +106,89 @@ controls[#controls + 1] = { type = "select", more = true, reload = true, path = 
     values = DT.FLOAT_MODES, hidden = missing("floatMode"), label = L("Richtung", "Direction") }
 
 Schema.Add("damagetext", controls)
+
+-- The second tab: crit, heal crit and kill texts (Texts.lua). Every default under modules.damagetext.texts has one control.
+Schema.Page({ id = "damagetext.texts", parent = "damagetext", order = 10, icon = "damage", module = "damagetext",
+    title = L("Krit- und Kill-Texte", "Crit and kill texts"), tab = "texts" })
+
+local TP = "modules.damagetext.texts."
+
+local ANIMS = {
+    { "pop", L("Aufpoppen", "Pop") },
+    { "slam", L("Einschlag", "Slam") },
+    { "rise", L("Aufsteigen", "Rise") },
+    { "shake", L("Zittern", "Shake") },
+    { "pulse", L("Pulsieren", "Pulse") },
+    { "fade", L("Einblenden", "Fade") },
+}
+local PLACES = {
+    { "nameplate", L("An der Plakette", "On the nameplate") },
+    { "fixed", L("Feste Position", "Fixed position") },
+}
+
+local function fontValues()
+    local values = {}
+    for _, font in ipairs(ns.CombatText.Fonts()) do
+        values[#values + 1] = { font.id, font.label }
+    end
+    return values
+end
+
+-- Rows of one kind (crit, heal, kill).
+local function kindRows(kind, title, withFlash)
+    local base = TP .. kind .. "."
+    local rows = {
+        { type = "header", label = title },
+        { type = "toggle", path = base .. "show", label = L("Anzeigen", "Show") },
+        { type = "input", path = base .. "text", maxLength = 819, label = L("Texte", "Texts"),
+            desc = L("Mehrere Texte mit / trennen.", "Separate several texts with /.") },
+        { type = "color", path = base .. "color", alpha = false, label = L("Farbe", "Colour") },
+        { type = "slider", path = base .. "size", min = 0.5, max = 3, step = 0.05, label = L("Größe", "Size") },
+        { type = "select", more = true, path = base .. "font", values = fontValues, hidden = noFonts,
+            label = L("Schrift", "Font") },
+        { type = "toggle", more = true, path = base .. "gradient", label = L("Farbverlauf", "Gradient") },
+        { type = "color", more = true, path = base .. "color2", alpha = false, disabled = off(base .. "gradient"),
+            label = L("Zweite Farbe", "Second colour") },
+        { type = "select", more = true, path = base .. "anim", values = ANIMS, label = L("Animation", "Animation") },
+        { type = "slider", more = true, path = base .. "duration", min = 0.4, max = 3, step = 0.05,
+            label = L("Dauer", "Duration") },
+        { type = "slider", more = true, path = base .. "alpha", min = 0.2, max = 1, step = 0.05,
+            label = L("Deckkraft", "Opacity") },
+    }
+    if withFlash then
+        rows[#rows + 1] = { type = "toggle", more = true, path = base .. "flash", label = L("Bildschirmblitz", "Screen flash") }
+    end
+    return rows
+end
+
+local textControls = {
+    { type = "toggle", path = TP .. "enabled", layoutItem = "crittexts",
+        label = L("Krit- und Kill-Texte", "Crit and kill texts") },
+    { type = "select", path = TP .. "place", values = PLACES, label = L("Ort", "Place") },
+    { type = "action", button = L("Abspielen", "Play"), label = L("Vorschau", "Preview"),
+        run = function() DT.Texts.Preview() end },
+}
+for _, rows in ipairs({ kindRows("crit", L("Krit", "Crit")), kindRows("heal", L("Heil-Krit", "Heal crit")),
+    kindRows("kill", L("Kill", "Kill"), true) }) do
+    for _, row in ipairs(rows) do
+        textControls[#textControls + 1] = row
+    end
+end
+local shared = {
+    { type = "header", label = L("Anzeige", "Display") },
+    { type = "slider", more = true, path = TP .. "plateSize", min = 0.6, max = 4.2, step = 0.05,
+        label = L("Größe an der Plakette", "Size on the nameplate") },
+    { type = "slider", more = true, path = TP .. "maxEffects", min = 1, max = 6, step = 1,
+        label = L("Gleichzeitige Texte", "Texts at once") },
+    { type = "slider", more = true, path = TP .. "spacing", min = 0, max = 120, step = 1, label = L("Abstand", "Spacing") },
+    { type = "toggle", more = true, path = TP .. "combine", label = L("Zusammenfassen (x2)", "Combine (x2)") },
+    { type = "toggle", more = true, path = TP .. "world", label = L("In der Welt", "In the world") },
+    { type = "toggle", more = true, path = TP .. "dungeon", label = L("In Dungeons", "In dungeons") },
+    { type = "toggle", more = true, path = TP .. "raid", label = L("In Schlachtzügen", "In raids") },
+    { type = "toggle", more = true, path = TP .. "pvp", label = L("Im PvP", "In PvP") },
+}
+for _, row in ipairs(shared) do
+    textControls[#textControls + 1] = row
+end
+
+Schema.Add("damagetext.texts", textControls)

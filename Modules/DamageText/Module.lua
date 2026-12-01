@@ -35,12 +35,14 @@ function M:OnEnable()
     local cfg = DT.Cfg()
     applyAll(cfg)
     step("hook", DT.Look.WaitForClient, self)
+    step("texts", DT.Texts.Sync)
 end
 
 function M:OnDisable()
     step("look.off", DT.Look.Disable)
     step("world.off", DT.RestoreWorldFont)
     DT.running = false
+    step("texts.off", DT.Texts.Sync)
     step("cvars.restore", DT.CVars.Restore)
 end
 
@@ -53,6 +55,10 @@ function M:OnSettings(path)
     end
     if key == nil then
         applyAll(cfg)
+        step("texts", DT.Texts.Sync)
+    elseif string.find(key, "^texts%.") then
+        -- the crit and kill texts read their settings at each event; only the master switch changes what runs
+        step("texts", DT.Texts.Sync)
     elseif key == "worldFont" then
         step("world", DT.ApplyWorldFont, cfg.worldFont)
     elseif DT.CVARS[key] then

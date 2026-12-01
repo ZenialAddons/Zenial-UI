@@ -330,6 +330,7 @@ Modules\DamageText\Defaults.lua
 Modules\DamageText\Fonts.lua
 Modules\DamageText\CVars.lua
 Modules\DamageText\Look.lua
+Modules\DamageText\Texts.lua
 Modules\DamageText\Module.lua
 Modules\DamageText\Pages.lua
 Modules\DamageText\PagePreview.lua

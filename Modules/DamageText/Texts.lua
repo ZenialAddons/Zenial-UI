@@ -1,0 +1,209 @@
+local ADDON, ns = ...
+
+local L = ns.L
+local DT = ns.DT
+
+-- Crit, heal crit and kill texts of the damage text module (settings: modules.damagetext.texts.*). The look and the motion are the
+-- shared text engine (ns.CombatText); the signals are ns.CombatEvents. This file holds the settings side: the text lists, the places,
+-- the situations, the layout item of the fixed place, the preview and the switch-on lifecycle. The engine and the events are held
+-- only while the module runs and the master switch is on, so switching the module on alone changes nothing visible.
+local T = {}
+DT.Texts = T
+
+local OWNER = "damagetext.texts"
+local LAYOUT_ID = "crittexts"
+local MAX_LINES, MAX_CHARS = 20, 40
+local PLATE_FACTOR = 0.6 -- Crit's base size of a text on a plate; the plate size setting multiplies it
+local INTENSITY = 2
+local KINDS = { "crit", "heal", "kill" }
+local PLACE = { point = "CENTER", anchor = "screen", x = 0, y = 160 }
+
+local started = false
+local holder
+
+function T.Cfg()
+    local cfg = DT.Active()
+    local texts = cfg and cfg.texts
+    return type(texts) == "table" and texts or nil
+end
+
+-- True while the module runs and the master switch is on.
+function T.Wanted()
+    local texts = T.Cfg()
+    return texts ~= nil and texts.enabled == true
+end
+
+-- The lines of a text list: separated by "/", trimmed, empty ones dropped, at most 20 lines of 40 characters.
+function T.Split(text)
+    local out = {}
+    if type(text) ~= "string" then
+        return out
+    end
+    for part in string.gmatch(text, "[^/]+") do
+        local line = string.match(part, "^%s*(.-)%s*$")
+        if line ~= "" then
+            local chars, bytes = 0, 0
+            for char in string.gmatch(line, "[^\128-\191][\128-\191]*") do
+                if chars >= MAX_CHARS then
+                    break
+                end
+                chars = chars + 1
+                bytes = bytes + #char
+            end
+            out[#out + 1] = string.sub(line, 1, bytes)
+            if #out >= MAX_LINES then
+                break
+            end
+        end
+    end
+    return out
+end
+
+-- One line of the list of a kind at random; an empty list uses the default list.
+local function pick(kind, set)
+    local list = T.Split(set.text)
+    if #list == 0 then
+        list = T.Split(DT.defaults.texts[kind].text)
+    end
+    if #list == 0 then
+        return nil
+    end
+    return list[math.random(#list)]
+end
+
+-- The layout item of the fixed place (a holder the texts are centred on).
+local function ensureHolder()
+    if holder then
+        return holder
+    end
+    holder = ns.Layout.Register(LAYOUT_ID, {
+        title = L("Krit- und Kill-Texte", "Crit and kill texts"), group = "combat",
+        size = { 240, 60 },
+        default = { point = PLACE.point, anchor = PLACE.anchor, x = PLACE.x, y = PLACE.y },
+        resizable = false,
+        scalable = false,
+        protected = false,
+    })
+    holder:SetShown(started and not ns.Layout.IsHidden(LAYOUT_ID))
+    return holder
+end
+
+local function showHolder(shown)
+    if not holder then
+        return
+    end
+    holder:SetShown(shown and not ns.Layout.IsHidden(LAYOUT_ID))
+end
+
+-- world, dungeon, raid or pvp, as Crit tells them apart
+local SITUATION = { party = "dungeon", scenario = "dungeon", raid = "raid", pvp = "pvp", arena = "pvp" }
+
+local function situationAllowed(texts)
+    local ok, _, instanceType = pcall(IsInInstance)
+    local key = ok and SITUATION[instanceType] or "world"
+    return texts[key] ~= false
+end
+
+local function options(texts, kind, set, fixed, event)
+    local plate = not fixed
+    local opts = {
+        text = nil,
+        font = set.font, color = set.color, color2 = set.color2, gradient = set.gradient == true,
+        anim = set.anim, duration = set.duration, alpha = set.alpha, intensity = INTENSITY,
+        maxEffects = texts.maxEffects, spacing = texts.spacing, combine = texts.combine == true,
+    }
+    if kind == "kill" then
+        opts.flash = set.flash == true
+    end
+    if plate then
+        opts.mode = "nameplate"
+        opts.size = (set.size or 1) * PLATE_FACTOR * (texts.plateSize or 1)
+        opts.guid = event.guid
+        opts.unit = event.unit
+    else
+        opts.mode = "fixed"
+        opts.size = set.size or 1
+        opts.anchor = ensureHolder()
+        opts.x, opts.y = 0, 0
+    end
+    return opts
+end
+
+local function onEvent(event)
+    local texts = T.Cfg()
+    if texts == nil or texts.enabled ~= true or type(event) ~= "table" then
+        return
+    end
+    local kind = event.kind
+    local set = (kind == "crit" or kind == "heal" or kind == "kill") and texts[kind]
+    if type(set) ~= "table" or set.show ~= true or not situationAllowed(texts) then
+        return
+    end
+    if kind == "kill" then
+        -- a kill streak step may stand in for the kill text (the streak module answers; absent or failing: show the text)
+        local ks = ns.KillStreak
+        if ks and ks.ReplacesKill then
+            local ok, replaced = pcall(ks.ReplacesKill, event.guid)
+            if ok and replaced then
+                return
+            end
+        end
+    end
+    local text = pick(kind, set)
+    if not text then
+        return
+    end
+    -- the player has no plate: a heal on the player goes to the fixed place
+    local fixed = texts.place == "fixed" or (kind == "heal" and event.unit == "player")
+    local opts = options(texts, kind, set, fixed, event)
+    opts.text = text
+    ns.CombatText.Show(kind, opts)
+end
+
+-- Starts or stops the engine, the events and the layout item to match module and master switch.
+function T.Sync()
+    local want = T.Wanted()
+    if want and not started then
+        started = true
+        ns.CombatText.Acquire(OWNER)
+        ns.CombatEvents.Subscribe(OWNER, onEvent)
+        ensureHolder()
+        showHolder(true)
+    elseif not want and started then
+        started = false
+        ns.CombatEvents.Unsubscribe(OWNER)
+        ns.CombatText.Release(OWNER)
+        showHolder(false)
+    elseif want then
+        showHolder(true)
+    end
+    ns.Owns.Changed()
+end
+
+-- One crit, one heal crit and one kill text in the chosen style at the fixed place, whatever is switched on. Not in combat.
+function T.Preview()
+    if InCombatLockdown() then
+        return false
+    end
+    local texts = DT.Cfg() and DT.Cfg().texts
+    if type(texts) ~= "table" then
+        return false
+    end
+    ns.CombatText.Clear()
+    local shown = false
+    for _, kind in ipairs(KINDS) do
+        local set = texts[kind]
+        local text = type(set) == "table" and pick(kind, set)
+        if text then
+            local opts = options(texts, kind, set, true, {})
+            opts.text, opts.preview = text, true
+            opts.maxEffects = 3
+            shown = ns.CombatText.Show(kind, opts) or shown
+        end
+    end
+    return shown
+end
+
+ns.Owns.Register("critTexts", function()
+    return T.Wanted()
+end)
