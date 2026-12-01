@@ -72,3 +72,60 @@ Schema.Add("threat", {
 })
 
 ns.Visibility.RegisterPanel("threat", "modules.threat.visibility", { "always", "combat", "nocombat", "mouseover" }, "threat")
+
+-- The example band over the rows: the list in its real rows (List.ShowExample: class coloured bars, names, percentage) in the
+-- size, spacing and row count of the settings. With the warning on, the own row stands at the "warn at" value and the whole
+-- list carries the white flash the warning plays in the game (a still picture here, no sound). Module off: dimmed.
+local DB, D = ns.DB, ns.D
+local MARGIN, DIM_OFF, FLASH_ALPHA = 8, 0.35, 0.3
+
+local function read(key)
+    local value = DB.Get(BASE .. key)
+    if value == nil and ns.TH then
+        value = ns.TH.defaults[key]
+    end
+    return value
+end
+
+local function cfgNow()
+    return { rows = read("rows"), width = read("width"), height = read("height"), spacing = read("spacing"),
+        showValue = read("showValue") == true }
+end
+
+Schema.Preview("threat", {
+    height = 130,
+    build = function(stage)
+        local List = ns.ThreatList
+        stage.list = List.Create(stage.canvas, cfgNow())
+        stage.flash = CreateFrame("Frame", nil, stage.list.root)
+        stage.flash:SetAllPoints(stage.list.root)
+        stage.flash:SetFrameLevel(stage.list.root:GetFrameLevel() + 20)
+        stage.flash.tex = stage.flash:CreateTexture(nil, "OVERLAY")
+        stage.flash.tex:SetAllPoints(stage.flash)
+        stage.flash.tex:SetColorTexture(1, 1, 1, FLASH_ALPHA)
+    end,
+    update = function(stage)
+        local List = ns.ThreatList
+        local cfg = cfgNow()
+        local view = stage.list
+        List.Style(view, cfg)
+        List.SetWanted(view, true)
+        List.ShowExample(view)
+        local warn = read("warn") == true
+        if warn then
+            -- the own row (the second one, or the only one) at the value the warning starts from
+            local row = view.rows[math.min(2, math.max(1, math.min(cfg.rows, ns.TH.MAX_ROWS)))]
+            local at = read("warnAt")
+            D.setBar(row.bar, at, 100)
+            if row.value:IsShown() then
+                row.value:SetFormattedText("%.0f%%", at)
+            end
+        end
+        stage.flash:SetShown(warn)
+        local w, h = cfg.width, ns.ThreatList.Height(cfg)
+        local canvas = stage:Fit(w + 2 * MARGIN, h + 2 * MARGIN)
+        view.root:ClearAllPoints()
+        view.root:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -MARGIN)
+        canvas:SetAlpha(DB.Get("modules.threat.enabled") == true and 1 or DIM_OFF)
+    end,
+})

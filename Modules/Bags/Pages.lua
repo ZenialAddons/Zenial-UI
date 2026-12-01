@@ -30,3 +30,111 @@ Schema.Add("bags", {
         label = L("Neue Gegenstände markieren", "Mark new items"),
         desc = L("Mit der Maus darüber verschwindet die Markierung.", "The mark goes away when you hover the item.") },
 })
+
+-- The example band over the rows: a small piece of the window (two rows of slots) with the columns, the slot size, the item
+-- level number and the "new" mark of the settings. The slots are plain frames of the design system (the real ones are
+-- Blizzard's protected item buttons): flat field, cropped icon, quality edge, the item level text of D.itemLevel and the
+-- template's own "new" glow texture (still). Sample items by file id. Module off: dimmed.
+local DB, D = ns.DB, ns.D
+local Buttons, Window = Bags.Buttons, Bags.Window
+local MARGIN, DIM_OFF, ROWS, MAX_SLOTS = 8, 0.35, 2, 32
+
+-- icon file, quality (0 poor .. 4 epic), item level (nil: none, as on potions), count, new
+local SAMPLES = {
+    { 135274, 4, 62 },
+    { 134414, 1 },
+    { 132735, 2, 45, nil, true },
+    { 134830, 1, nil, 5 },
+    { 135349, 3, 51 },
+    { 132889, 0 },
+    { 134400, 1, nil, 20, true },
+    { 132724, 3, 48 },
+}
+
+local function qualityColor(quality)
+    local entry = _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[quality]
+    if type(entry) == "table" and entry.r then
+        return entry.r, entry.g, entry.b
+    end
+    return D.color("muted")
+end
+
+local function slotFor(stage, i)
+    local slot = stage.slots[i]
+    if slot then
+        return slot
+    end
+    slot = D.icon(stage.canvas, 37)
+    local overlay, ilvl = D.itemLevel(slot)
+    slot.ilvl = ilvl
+    slot.glow = slot:CreateTexture(nil, "OVERLAY")
+    slot.glow:SetBlendMode("ADD")
+    slot.glow:SetPoint("TOPLEFT", slot, "TOPLEFT", -4, 4)
+    slot.glow:SetPoint("BOTTOMRIGHT", slot, "BOTTOMRIGHT", 4, -4)
+    stage.slots[i] = slot
+    return slot
+end
+
+Schema.Preview("bags", {
+    height = 120,
+    build = function(stage)
+        stage.slots = {}
+    end,
+    update = function(stage)
+        local columns = Window.Columns()
+        local size, gap = Buttons.Size(), Window.GAP
+        local count = math.min(MAX_SLOTS, columns * ROWS)
+        local step = size + gap
+        local w, h = columns * step - gap, ROWS * step - gap
+        local canvas = stage:Fit(w + 2 * MARGIN, h + 2 * MARGIN)
+        local showLevel = DB.Get("modules.bags.showItemLevel") ~= false
+        local markNew = DB.Get("modules.bags.markNew") ~= false
+        for i = 1, math.max(count, #stage.slots) do
+            local slot = stage.slots[i]
+            if i > count then
+                if slot then
+                    slot:Hide()
+                end
+            else
+                slot = slotFor(stage, i)
+                slot:SetSize2(size)
+                slot:ClearAllPoints()
+                local col, row = (i - 1) % columns, math.floor((i - 1) / columns)
+                slot:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN + col * step, -MARGIN - row * step)
+                local sample = SAMPLES[i]
+                if sample then
+                    local r, g, b = qualityColor(sample[2])
+                    slot.tex:SetTexture(sample[1])
+                    if sample[2] >= 2 then
+                        for _, line in pairs(slot.border) do
+                            line:SetColorTexture(r, g, b, 1)
+                        end
+                    else
+                        for _, line in pairs(slot.border) do
+                            line:SetColorTexture(D.color("line"))
+                        end
+                    end
+                    slot.ilvl:SetText(showLevel and sample[3] and tostring(sample[3]) or "")
+                    slot.count:SetText(sample[4] and tostring(sample[4]) or "")
+                    local atlases = _G.NEW_ITEM_ATLAS_BY_QUALITY
+                    if sample[5] and markNew then
+                        slot.glow:SetAtlas(type(atlases) == "table" and atlases[sample[2]] or "bags-glow-white")
+                        slot.glow:Show()
+                    else
+                        slot.glow:Hide()
+                    end
+                else
+                    slot.tex:SetColorTexture(D.color("raised"))
+                    for _, line in pairs(slot.border) do
+                        line:SetColorTexture(D.color("line"))
+                    end
+                    slot.ilvl:SetText("")
+                    slot.count:SetText("")
+                    slot.glow:Hide()
+                end
+                slot:Show()
+            end
+        end
+        canvas:SetAlpha(DB.Get("modules.bags.enabled") == true and 1 or DIM_OFF)
+    end,
+})
