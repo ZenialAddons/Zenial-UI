@@ -12,6 +12,8 @@ local M = ns.Modules.New("groupframes", {
     title = L("Gruppen- und Raidframes", "Group and raid frames"),
     desc = L("Eigene Frames für Gruppe und Raid mit Rollen, Reichweite, Debuffs und eigenen Heilungseffekten.",
         "Own frames for party and raid with roles, range, debuffs and your own healing effects."),
+    wizard = L("Eigene Frames für Gruppe und Raid mit Rollen, Reichweite und Debuffs.",
+        "Own frames for party and raid with roles, range and debuffs."),
     group = "combat",
     default = true,
     conflicts = { "Grid2", "VuhDo", "HealBot", "Cell", "ElvUI" },

@@ -362,6 +362,7 @@ Presets\WizardPreview.lua
 Presets\WizardCards.lua
 Presets\Wizard.lua
 Presets\WizardSteps.lua
+Presets\WizardModules.lua
 Presets\WizardProfiles.lua
 
 # Boot

@@ -60,6 +60,7 @@ function Modules.New(id, opts)
         id = id,
         title = opts.title or id,
         desc = opts.desc or "",
+        wizard = opts.wizard, -- optional shorter sentence for the card in the setup wizard
         group = opts.group or "interface",
         default = opts.default == true,
         conflicts = opts.conflicts or {},
