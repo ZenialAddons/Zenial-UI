@@ -187,6 +187,10 @@ local function link(page)
     allLink.frame:SetPoint("BOTTOMLEFT", S.frame(), "BOTTOMLEFT", S.PAD, S.PAD)
     allLink.frame:SetScript("OnClick", function()
         -- the settings window lies below the editor's stage: the editor closes first
+        -- this link picks its own page, so the return to the earlier one is dropped
+        if ns.Config and ns.Config.Kit and ns.Config.Kit.ClearEditorReturn then
+            ns.Config.Kit.ClearEditorReturn()
+        end
         if ns.Editor and ns.Editor.Close then
             ns.Editor.Close()
         end

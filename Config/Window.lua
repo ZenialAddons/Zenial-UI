@@ -451,6 +451,17 @@ function Config.GetPage()
     return selected
 end
 
+-- Scroll offset of the shown page (0 while the window is not built); used to return to the same place.
+function Config.GetScroll()
+    return W and W.scroll and W.scroll:GetScroll() or 0
+end
+
+function Config.SetScroll(offset)
+    if W and W.scroll then
+        W.scroll:SetScroll(offset or 0)
+    end
+end
+
 -- The page of a main page that was shown last (this session): a click on the main page in the sidebar returns to it.
 local function remember(pageId)
     local root = W and pageId and Schema.Root(pageId)

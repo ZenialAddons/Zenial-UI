@@ -224,14 +224,42 @@ function Kit.EditorState()
     return true
 end
 
+-- Set while the editor was opened from the open settings window: the page and the scroll offset to return to.
+local editorReturn
+
+function Kit.ClearEditorReturn()
+    editorReturn = nil
+end
+
 function Kit.OpenEditor()
     if not Kit.EditorState() then
         return false
     end
+    local back
+    if Config.IsOpen() then
+        back = { page = Config.GetPage(), scroll = Config.GetScroll() }
+    end
     Config.Close()
-    ns.Editor.Open()
+    if ns.Editor.Open() then
+        editorReturn = back
+    end
     return true
 end
+
+-- Leaving the editor returns to the settings page that was open before; not in combat. Opening the editor any other
+-- way drops a leftover marker, so it never reaches a later session.
+E.On("ZUI_EDITOR", function(_, open)
+    local back = editorReturn
+    editorReturn = nil
+    if open or not back or C.inCombat() then
+        return
+    end
+    if Config.Open(back.page) and back.scroll and back.scroll > 0 then
+        E.NextFrame("config.editorReturn", function()
+            Config.SetScroll(back.scroll)
+        end)
+    end
+end, "config.editorReturn")
 
 -- Page ---------------------------------------------------------------------------------------------------------------------------
 
