@@ -24,6 +24,18 @@ PF.isTheme, PF.isPlace = isTheme, isPlace
 PF.defaults = { size = 2, distance = 110 }
 DB.RegisterDefaults("modules.procfx", PF.defaults)
 
+-- The proc cards on the nameplates (modules.procfx.cards, Cards/): off until switched on. Values are the ones of ZENIAL Crit.
+-- sources: the triggers (extra attacks, procs with a cooldown of their own, a spell proc after a blow). amounts: the damage
+-- figures from the combat log (they also need the account-wide consent of the log colours). layout: "row" or "column".
+PF.cardDefaults = {
+    enabled = false,
+    sources = { extra = true, cooldown = true, spell = true },
+    icon = true, name = true, amounts = true, group = true,
+    layout = "row", x = 8, y = 0, size = 13, scale = 1,
+    color = { 1, 0.87, 0.6, 1 }, anim = "fade", duration = 1.4, fade = 0.35,
+}
+DB.RegisterDefaults("modules.procfx.cards", PF.cardDefaults)
+
 local function cleanEntry(entry)
     if type(entry) ~= "table" then
         return nil

@@ -38,10 +38,12 @@ function M:OnEnable()
     create()
     holder:SetShown(not ns.Layout.IsHidden(LAYOUT_ID))
     ns.ProcFx.Start(M)
+    ns.ProcFx.Cards.Manager.Enable()
 end
 
 function M:OnDisable()
     ns.ProcFx.Stop()
+    ns.ProcFx.Cards.Manager.Disable()
     if holder then
         holder:Hide()
     end
@@ -52,4 +54,5 @@ function M:OnSettings()
     -- the list and the plan are read afresh (a profile switch or import in combat is picked up after combat)
     ns.ProcFx.Invalidate()
     ns.ProcFx.Sync()
+    ns.ProcFx.Cards.Manager.Sync()
 end

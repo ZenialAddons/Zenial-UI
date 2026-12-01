@@ -10,6 +10,7 @@ local PF = ns.ProcFx
 
 Schema.Page({ id = "procfx", order = 170, icon = "procfx", module = "procfx",
     title = L("Proc-Effekte", "Proc effects"),
+    tabs = { { "_root", L("Effekte", "Effects") }, { "cards", L("Karten", "Cards") } },
     desc = L("Leuchtbögen um die Figur, solange ein Proc aktiv ist.", "Arcs of light around the figure while a proc is active.") })
 
 local ICON = 28
@@ -221,3 +222,60 @@ local function build(content)
 end
 
 Config.RegisterCustomPage("procfx", build, { static = true })
+
+-- The second tab: the proc cards on the nameplates (Cards/). The first tab is the custom page above; the tab is a schema sub page,
+-- so its rows come from the schema (search, reset, copy). Every default under modules.procfx.cards has exactly one control.
+Schema.Page({ id = "procfx.cards", parent = "procfx", order = 10, icon = "procfx", module = "procfx",
+    title = L("Karten", "Cards"), tab = "cards" })
+
+local CP = "modules.procfx.cards."
+local Manager = ns.ProcFx.Cards.Manager
+
+local function cardsOff()
+    return ns.Controls.Value(CP .. "enabled") ~= true
+end
+
+local ANIMS = {
+    { "pop", L("Aufpoppen", "Pop") },
+    { "slam", L("Einschlag", "Slam") },
+    { "rise", L("Aufsteigen", "Rise") },
+    { "shake", L("Zittern", "Shake") },
+    { "pulse", L("Pulsieren", "Pulse") },
+    { "fade", L("Einblenden", "Fade") },
+}
+local LAYOUTS = {
+    { "row", L("Nebeneinander", "Side by side") },
+    { "column", L("Untereinander", "Stacked") },
+}
+
+local function row(def)
+    def.disabled = cardsOff
+    return def
+end
+
+Schema.Add("procfx.cards", {
+    { type = "toggle", path = CP .. "enabled", label = L("Karten an den Plaketten", "Cards on nameplates") },
+    { type = "header", label = L("Auslöser", "Triggers") },
+    row({ type = "toggle", path = CP .. "sources.extra", label = L("Extra-Angriffe", "Extra attacks") }),
+    row({ type = "toggle", path = CP .. "sources.cooldown", label = L("Procs mit Abklingzeit", "Procs with a cooldown") }),
+    row({ type = "toggle", path = CP .. "sources.spell", label = L("Zauber-Proc nach Schlag", "Spell proc after a blow") }),
+    { type = "header", label = L("Inhalt", "Content") },
+    row({ type = "toggle", path = CP .. "icon", label = L("Symbol", "Icon") }),
+    row({ type = "toggle", path = CP .. "name", label = L("Name", "Name") }),
+    row({ type = "toggle", path = CP .. "amounts", label = L("Schadenszahlen", "Damage numbers"),
+        desc = L("Färbt den Kampflog-Filter „Meine Aktionen“.", "Colours the “My actions” combat log filter."),
+        get = Manager.AmountsOn, set = Manager.SetAmounts }),
+    { type = "text", hidden = function() return Manager.AmountStatus() == "" end, text = Manager.AmountStatus },
+    row({ type = "toggle", path = CP .. "group", label = L("Trefferzahl", "Hit count") }),
+    row({ type = "select", more = true, path = CP .. "layout", values = LAYOUTS, label = L("Anordnung", "Layout") }),
+    { type = "header", label = L("Anzeige", "Display") },
+    row({ type = "slider", path = CP .. "size", min = 10, max = 22, step = 1, label = L("Größe", "Size") }),
+    row({ type = "slider", more = true, path = CP .. "scale", min = 0.6, max = 2.5, step = 0.05, label = L("Maßstab", "Scale") }),
+    row({ type = "color", path = CP .. "color", alpha = false, label = L("Farbe", "Colour") }),
+    row({ type = "slider", more = true, path = CP .. "x", min = -40, max = 100, step = 1, label = L("Versatz horizontal", "Horizontal offset") }),
+    row({ type = "slider", more = true, path = CP .. "y", min = -100, max = 100, step = 1, label = L("Versatz vertikal", "Vertical offset") }),
+    row({ type = "select", more = true, path = CP .. "anim", values = ANIMS, label = L("Animation", "Animation") }),
+    row({ type = "slider", more = true, path = CP .. "duration", min = 0.4, max = 3, step = 0.05, label = L("Dauer", "Duration") }),
+    row({ type = "slider", more = true, path = CP .. "fade", min = 0, max = 1.5, step = 0.05, label = L("Ausblenden", "Fade-out") }),
+    { type = "action", button = L("Anzeigen", "Show"), label = L("Vorschau", "Preview"), run = function() Manager.Preview() end },
+})

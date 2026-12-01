@@ -284,6 +284,8 @@ Modules\ProcFx\Cards\LineAmount.lua
 Modules\ProcFx\Cards\LogColors.lua
 Modules\ProcFx\Cards\Detect.lua
 Modules\ProcFx\Cards\Events.lua
+Modules\ProcFx\Cards\Card.lua
+Modules\ProcFx\Cards\Cards.lua
 Modules\ProcFx\Module.lua
 Modules\ProcFx\Display.lua
 Modules\ProcFx\Probe.lua
