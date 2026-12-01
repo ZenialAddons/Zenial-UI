@@ -466,6 +466,7 @@ end
 
 -- Remembers the page; the window shows it right away when it is open.
 function Config.Select(pageId)
+    pageId = pageId and Schema.Landing(pageId)
     if not usable(pageId) then
         return false
     end
@@ -484,6 +485,7 @@ function Config.Select(pageId)
 end
 
 function Config.Open(pageId)
+    pageId = pageId and Schema.Landing(pageId)
     if usable(pageId) then
         selected = pageId
     elseif not usable(selected) then

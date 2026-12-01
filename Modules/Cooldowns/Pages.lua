@@ -8,7 +8,7 @@ local L, Schema, CD = ns.L, ns.Schema, ns.CD
 
 Schema.Page({ id = "cooldowns", order = 160, icon = "cooldowns", module = "cooldowns",
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
-    tabs = { { "_root", L("Allgemein", "General") }, { "cooldowns.procs", L("Hinweisreihe", "Alert row") },
+    tabs = { { "cooldowns.procs", L("Hinweisreihe", "Alert row") },
         { "groups", L("Gruppen", "Groups") }, { "lists", L("Zauberlisten", "Spell lists") } },
     desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe.",
         "Up to four cooldown groups with spell icons, class templates and an alert row.") })

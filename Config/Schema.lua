@@ -378,6 +378,24 @@ function Schema.TabOf(pageId)
     end
 end
 
+-- The page a click on a main page opens: the main page itself, or the first visible page of its first tab when the main
+-- page has no content of its own (no "_root" tab).
+function Schema.Landing(pageId)
+    local page = pages[pageId]
+    if not page or page.parent then
+        return pageId
+    end
+    local first = tabsOf(pageId)[1]
+    if first and first.key ~= "_root" then
+        for i = 1, #first.pages do
+            if Schema.IsVisible(first.pages[i]) then
+                return first.pages[i]
+            end
+        end
+    end
+    return pageId
+end
+
 -- Problems of the tab model over all pages: a sub page with a tab key its main page does not list, more than 6 tabs.
 function Schema.CheckTabs()
     local problems = {}
