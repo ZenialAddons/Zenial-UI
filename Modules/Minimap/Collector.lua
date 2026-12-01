@@ -7,7 +7,7 @@ local type, pairs, ipairs, next, pcall = type, pairs, ipairs, next, pcall
 local lower, find, gsub = string.lower, string.find, string.gsub
 
 -- "Collect addon buttons": the buttons other addons hang on the minimap (the Button children the mouse-over setting reads,
--- Buttons.lua, plus the buttons of LibDBIcon) are replaced by one small button of the own beside the map. It opens a list
+-- Buttons.lua, plus the buttons of LibDBIcon) are replaced by one small button of the own in the bottom right corner of the map. It opens a list
 -- with the icon and name of each button.
 -- The real buttons stay where their addon put them (they keep their scripts, parents and anchors): while they are collected
 -- they get alpha 0 and no mouse, and a hook puts that back when the addon shows them or sets alpha or mouse again. Nothing
@@ -415,7 +415,6 @@ local function build()
     end
     local knob = CreateFrame("Button", "ZenialUIMinimapCollector", map)
     knob:SetSize(SIZE, SIZE)
-    knob:SetPoint("TOPRIGHT", map, "TOPLEFT", -(MM.PAD + GAP), 0)
     knob:SetFrameStrata("MEDIUM")
     knob:SetFrameLevel(map:GetFrameLevel() + 8)
     knob:RegisterForClicks("LeftButtonUp")
@@ -429,7 +428,8 @@ local function build()
     knob.hl:SetColorTexture(1, 1, 1, 0.12)
 
     local list = CreateFrame("Frame", "ZenialUIMinimapCollectorList", knob)
-    list:SetPoint("TOPRIGHT", knob, "TOPLEFT", -GAP, 0)
+    list:SetPoint("BOTTOMRIGHT", knob, "BOTTOMLEFT", -GAP, 0)
+    list:SetClampedToScreen(true)
     list:SetFrameStrata("DIALOG")
     list:EnableMouse(true)
     D.panel(list, { surface = "panel", edge = "TOP" })
@@ -480,9 +480,31 @@ local function build()
     return true
 end
 
+-- The button sits inside the bottom right corner of the map (beside the button of the addon compartment while the client
+-- shows one there); a round map moves it inwards like the corner icons. The offset is in the button's own scale.
+local function placeKnob()
+    local knob, map = ui.knob, _G.Minimap
+    if not knob or type(map) ~= "table" then
+        return
+    end
+    local scale = knob:GetScale()
+    if type(scale) ~= "number" or scale <= 0 then
+        scale = 1
+    end
+    local inset = MM.CornerInset(map) / scale
+    local box = _G.AddonCompartmentFrame
+    knob:ClearAllPoints()
+    if type(box) == "table" and type(box.IsShown) == "function" and box:IsShown() then
+        knob:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -GAP, 0)
+    else
+        knob:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", -inset, inset)
+    end
+end
+
 function MM.RescaleCollector(scale)
     if ui.knob then
         ui.knob:SetScale(scale)
+        placeKnob()
     end
 end
 
@@ -546,6 +568,7 @@ local function run()
             uncollect(button)
         end
     end
+    placeKnob()
     ui.knob:Show()
     watchLib()
     if ui.list:IsShown() then

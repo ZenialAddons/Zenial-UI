@@ -230,8 +230,8 @@ function MM.SetOwn(ok)
 end
 
 -- A corner of the map keeps the indicator inside the round map as well: 14.6 % of the width is where a circle
--- leaves a square corner.
-local function corner(map)
+-- leaves a square corner. The collector button of Collector.lua sits in a corner as well.
+function MM.CornerInset(map)
     local cfg = MM.Cfg()
     local inset = 2
     if cfg.shape == "round" then
@@ -252,7 +252,7 @@ local function indicators(f, own)
     if not f.map then
         return
     end
-    local inset = corner(f.map)
+    local inset = MM.CornerInset(f.map)
     local list = {
         { f.tracking, "TOPLEFT", inset, -inset }, { f.calendar, "TOPRIGHT", -inset, -inset },
         { f.compartment, "BOTTOMRIGHT", -inset, inset }, { f.indicator, "BOTTOMLEFT", inset, inset },
