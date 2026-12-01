@@ -83,15 +83,15 @@ local function smartMembers()
     return DB.defaults.smart and DB.defaults.smart.members or {}
 end
 
--- `choice.modules` and `choice.smart` as the assistant offers them: a first run takes the defaults (module default,
--- Smart Layout on the right with its default members), a later run the state of the active profile.
+-- `choice.modules` and `choice.smart` as the assistant offers them: the module switches are those of the active profile
+-- (an unset one is its default, so a first run keeps what the player chose); Smart Layout is on the right with its
+-- default members on a first run and the state of the active profile later.
 local function suggestModulesAndSmart(done)
     local modules = {}
     for _, m in ipairs(ns.Modules.List()) do
-        local value = nil
-        if done then
-            value = DB.Get("modules." .. m.id .. ".enabled")
-        end
+        -- the stored switch, also on a first run: a flag the player set apart from the default stays (the profile
+        -- returns the default for an unset one)
+        local value = DB.Get("modules." .. m.id .. ".enabled")
         if type(value) == "boolean" then
             modules[m.id] = value
         else

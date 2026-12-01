@@ -14,8 +14,8 @@ local M = ns.Modules.New("skins", {
         .. "Der Schadensmesser muss in den Spieloptionen eingeschaltet sein, die Taschen sind die von Blizzard.",
         "Quest tracker, micro menu, loot window, alerts, mirror timers, damage meter, bags, character window, spellbook, talents, professions and trainers in the ZENIAL style. "
         .. "The damage meter has to be switched on in the game options, the bags are Blizzard's own."),
-    wizard = L("Questtracker, Mikromenü, Beutefenster, Charakterfenster und mehr im ZENIAL-Stil.",
-        "Quest tracker, micro menu, loot window, character window and more in the ZENIAL style."),
+    wizard = L("Questtracker, Mikromenü, Beutefenster und Charakterfenster im ZENIAL-Stil.",
+        "Quest tracker, micro menu, loot window and character window in the ZENIAL style."),
     group = "interface",
     default = true,
     conflicts = { "ElvUI" },

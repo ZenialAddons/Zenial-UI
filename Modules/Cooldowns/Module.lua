@@ -8,8 +8,8 @@ local M = ns.Modules.New("cooldowns", {
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
     desc = L("Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe für Procs und Resets.",
         "Cooldown groups with spell icons, class templates and an alert row for procs and resets."),
-    wizard = L("Cooldown-Gruppen mit Zauber-Symbolen und eine Hinweisreihe für Procs.",
-        "Cooldown groups with spell icons and an alert row for procs."),
+    wizard = L("Zauber-Symbole mit ihren Abklingzeiten und eine Hinweisreihe für Procs.",
+        "Spell icons with their cooldowns and an alert row for procs."),
     group = "combat",
     default = true,
 })

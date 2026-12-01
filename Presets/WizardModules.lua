@@ -111,6 +111,11 @@ local function modulesStep(parent)
     end
     step.Arrange = arrange
 
+    -- arriving at the step again starts at the top; a refresh after a click keeps the place
+    function step:OnShow()
+        scroll:SetScroll(0)
+    end
+
     function step:Refresh()
         if step.arranged ~= #ns.Modules.List() then
             arrange()

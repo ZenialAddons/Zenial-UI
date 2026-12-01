@@ -312,6 +312,11 @@ function Setup.Refresh()
         ui.objects[id] = (start and Setup.StartPage or defs[pos].build)(container)
     end
     ui.containers[id]:Show()
+    local arrived = ui.shownId ~= id -- the step is shown again (not only refreshed): it may start from its top
+    ui.shownId = id
+    if arrived and ui.objects[id].OnShow then
+        ui.objects[id]:OnShow()
+    end
     ui.objects[id]:Refresh()
     ui.frame:SetHeight(HEIGHT + (ui.objects[id].extra or 0))
     local b = ui.buttons
@@ -395,6 +400,7 @@ function Setup.Begin()
     Setup.step = 1
     -- a character that is not set up offers the profiles of the characters that are
     Setup.onStart = DB.Char().setupDone ~= true and #DB.SetUpProfiles() > 0
+    ui.shownId = nil
     ui.frame:Show()
     E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
     E.On("PLAYER_REGEN_ENABLED", Setup.RefreshNote, "setup")
