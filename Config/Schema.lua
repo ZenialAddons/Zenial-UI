@@ -72,6 +72,10 @@ local function validate(ctl, where, allowFunction)
     if ctl.layoutItem ~= nil and (type(ctl.layoutItem) ~= "string" or ctl.layoutItem == "") then
         error(where .. ": " .. kind .. " " .. name .. " layoutItem must be a string", 3)
     end
+    -- noCopy = true: "Copy to others" (Config/WindowCopy.lua) leaves the row out (a name that belongs to one element)
+    if ctl.noCopy ~= nil and type(ctl.noCopy) ~= "boolean" then
+        error(where .. ": " .. kind .. " " .. name .. " noCopy must be a boolean", 3)
+    end
     if kind == "slider" then
         if type(ctl.min) ~= "number" or type(ctl.max) ~= "number" or ctl.min >= ctl.max then
             error(where .. ": slider " .. name .. " needs min < max", 3)
@@ -97,9 +101,15 @@ end
 -- Pages -----------------------------------------------------------------------------------------------------------
 
 -- def: id, parent, order, group, title, icon, module, desc, build (optional: function returning more controls at
--- the time the page is shown, for content that depends on what is registered then).
+-- the time the page is shown, for content that depends on what is registered then). copyGroup + copyBase (both or none):
+-- the sub page is one of several alike elements; its settings can be copied to the others of the group ("Copy to others").
+-- copyBase is the path prefix of the element's settings, with the dot at the end.
 function Schema.Page(def)
     assert(type(def) == "table" and type(def.id) == "string" and def.id ~= "", "schema page needs an id")
+    assert((def.copyGroup == nil) == (def.copyBase == nil), "schema page " .. def.id .. ": copyGroup and copyBase go together")
+    assert(def.copyGroup == nil or (type(def.copyGroup) == "string" and def.copyGroup ~= ""
+        and type(def.copyBase) == "string" and string.sub(def.copyBase, -1) == "."),
+        "schema page " .. def.id .. ": copyGroup is a string, copyBase a path prefix ending with a dot")
     assert(not pages[def.id], "schema page registered twice: " .. def.id)
     assert(def.group == nil or GROUP_KNOWN[def.group], "schema page " .. def.id .. ": unknown group " .. tostring(def.group))
     seq = seq + 1
@@ -426,6 +436,59 @@ function Schema.LinkRow(label, pageId, more)
         run = function()
             ns.Config.Select(pageId)
         end }
+end
+
+-- Copying settings between alike elements -------------------------------------------------------------------------------
+-- The other visible pages of the same main page and the same copyGroup, in the order of the tree; empty without a copyGroup.
+function Schema.CopySiblings(pageId)
+    local page = pages[pageId]
+    local out = {}
+    if not page or not page.copyGroup then
+        return out
+    end
+    local rootId = Schema.Root(pageId)
+    local function walk(list)
+        for i = 1, #list do
+            local child = list[i]
+            if child.id ~= pageId and child.copyGroup == page.copyGroup and Schema.IsVisible(child.id) then
+                out[#out + 1] = child.id
+            end
+            walk(child.children)
+        end
+    end
+    Schema.Pages()
+    walk(pages[rootId].children)
+    return out
+end
+
+local COPY_TYPES = { toggle = true, slider = true, select = true, color = true, input = true }
+
+-- { { from = control, to = control }, ... }: the rows of the page `fromId` that have a counterpart on `toId` (the same path
+-- below copyBase, the same type). Not copied: the switch "Show" of the element (<copyBase>enabled), rows with an own get/set/
+-- reset/isDefault, repeated rows (noSearch) and rows with noCopy.
+function Schema.CopyPairs(fromId, toId)
+    local from, to = pages[fromId], pages[toId]
+    local out = {}
+    if not from or not to or not from.copyBase or not to.copyBase then
+        return out
+    end
+    local list = Schema.Controls(fromId)
+    local fromBase, toBase = from.copyBase, to.copyBase
+    for i = 1, #list do
+        local ctl = list[i]
+        local path = ctl.path
+        if path and COPY_TYPES[ctl.type] and not ctl.noSearch and not ctl.noCopy and not ctl.get and not ctl.set
+            and not ctl.reset and not ctl.isDefault and string.sub(path, 1, #fromBase) == fromBase then
+            local rest = string.sub(path, #fromBase + 1)
+            if rest ~= "enabled" then
+                local otherPage, other = Schema.Find(toBase .. rest)
+                if otherPage == toId and other.type == ctl.type then
+                    out[#out + 1] = { from = ctl, to = other }
+                end
+            end
+        end
+    end
+    return out
 end
 
 -- A row that repeats a setting of another page: `path` is that setting, `noSearch = true` keeps it out of the search, of the

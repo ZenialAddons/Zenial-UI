@@ -50,7 +50,7 @@ local function groupControls(n)
             label = L("Anzeigen", "Show") },
         { type = "select", more = true, path = base .. "visibility",
             label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
-        { type = "input", more = true, path = base .. "title", maxLength = 24,
+        { type = "input", more = true, path = base .. "title", maxLength = 24, noCopy = true,
             label = L("Name", "Name"),
             desc = L("Erscheint in den Einstellungen und im Layout-Editor.",
                 "Shown in the settings and in the layout editor.") },
@@ -101,7 +101,8 @@ end
 for n = 1, CD.GROUPS do
     Schema.Page({ id = "cooldowns.group" .. n, parent = "cooldowns", order = 20 + n * 10, icon = "cooldowns",
         module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n), tab = "groups", pill = tostring(n),
-        pillState = "modules.cooldowns.groups." .. CD.KEY[n] .. ".enabled" })
+        pillState = "modules.cooldowns.groups." .. CD.KEY[n] .. ".enabled", copyGroup = "groups",
+        copyBase = "modules.cooldowns.groups." .. CD.KEY[n] .. "." })
     Schema.Add("cooldowns.group" .. n, groupControls(n))
     Schema.Page({ id = "cooldowns.list" .. n, parent = "cooldowns", order = 25 + n * 10, icon = "cooldowns",
         module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n), tab = "lists", pill = tostring(n) })

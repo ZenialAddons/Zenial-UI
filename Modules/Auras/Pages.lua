@@ -207,7 +207,8 @@ local PILL = {
 for i = 1, #PAGES do
     local def = PAGES[i]
     Schema.Page({ id = "auras." .. def[1], parent = "auras", order = def[2], icon = "auras", module = "auras",
-        title = def[3], desc = def[4], tab = "displays", pill = PILL[def[1]], pillState = "modules.auras." .. def[1] .. ".enabled" })
+        title = def[3], desc = def[4], tab = "displays", pill = PILL[def[1]], pillState = "modules.auras." .. def[1] .. ".enabled",
+        copyGroup = "displays", copyBase = "modules.auras." .. def[1] .. "." })
     Schema.Add("auras." .. def[1], controls(def[1], def[5]))
 end
 

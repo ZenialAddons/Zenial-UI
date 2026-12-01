@@ -69,6 +69,7 @@ Config\WindowPage.lua
 Config\WindowLane.lua
 Config\WindowPreview.lua
 Config\WindowTabs.lua
+Config\WindowCopy.lua
 Config\PreviewBoxes.lua
 Config\WindowNav.lua
 Config\Search.lua

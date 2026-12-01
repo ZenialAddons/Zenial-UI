@@ -72,7 +72,8 @@ end
 
 for n = 1, AB.NUM_BARS do
     Schema.Page({ id = "actionbars.bar" .. n, parent = "actionbars", order = n * 10, module = "actionbars",
-        title = AB.Title(n), tab = "bars", pill = tostring(n), pillState = "modules.actionbars.bar" .. n .. ".enabled" })
+        title = AB.Title(n), tab = "bars", pill = tostring(n), pillState = "modules.actionbars.bar" .. n .. ".enabled",
+        copyGroup = "bars", copyBase = "modules.actionbars.bar" .. n .. "." })
     Schema.Add("actionbars.bar" .. n, barControls(n))
 end
 
@@ -113,7 +114,8 @@ local SPECIAL_ORDER = { petbar = 90, stancebar = 100 }
 for _, key in ipairs(AB.SPECIAL_KEYS) do
     Schema.Page({ id = "actionbars." .. key, parent = "actionbars", order = SPECIAL_ORDER[key], module = "actionbars",
         title = AB.SpecialTitle(key), tab = "petstance", pill = key == "petbar" and L("Begleiter", "Pet") or L("Haltung", "Stance"),
-        pillState = "modules.actionbars." .. key .. ".enabled" })
+        pillState = "modules.actionbars." .. key .. ".enabled", copyGroup = "special",
+        copyBase = "modules.actionbars." .. key .. "." })
     Schema.Add("actionbars." .. key, specialControls(key))
 end
 

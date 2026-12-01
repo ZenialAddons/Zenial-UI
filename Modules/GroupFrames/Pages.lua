@@ -391,7 +391,7 @@ local PAGES = {
 for _, def in ipairs(PAGES) do
     local id = "groupframes." .. def[1]
     Schema.Page({ id = id, parent = "groupframes", order = def[2], icon = "group", module = "groupframes",
-        title = def[3], desc = def[4] })
+        title = def[3], desc = def[4], copyGroup = "kinds", copyBase = "modules.groupframes." .. def[1] .. "." })
     local controls = {}
     for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]), preview(def[1]) }) do
         for i = 1, #part do

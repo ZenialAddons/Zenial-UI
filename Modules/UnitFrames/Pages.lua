@@ -274,7 +274,8 @@ for i, def in ipairs(UNITS) do
     local unit = def[1]
     local id = "unitframes." .. unit
     Schema.Page({ id = id, parent = "unitframes", order = i * 10, icon = "units", module = "unitframes",
-        title = def[2], tab = "frames", pillState = ROOT .. unit .. ".enabled" })
+        title = def[2], tab = "frames", pillState = ROOT .. unit .. ".enabled", copyGroup = "frames",
+        copyBase = ROOT .. unit .. "." })
     Schema.Add(id, controls(unit))
 end
 

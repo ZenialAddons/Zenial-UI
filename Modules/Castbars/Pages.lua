@@ -126,6 +126,7 @@ end
 for i, key in ipairs(CB.KEYS) do
     local id = "castbars." .. key
     Schema.Page({ id = id, parent = "castbars", order = i * 10, icon = "castbar", module = "castbars",
-        title = TITLE[key], tab = "bars", pillState = "modules.castbars." .. key .. ".enabled" })
+        title = TITLE[key], tab = "bars", pillState = "modules.castbars." .. key .. ".enabled",
+        copyGroup = "bars", copyBase = "modules.castbars." .. key .. "." })
     Schema.Add(id, controls(key))
 end
