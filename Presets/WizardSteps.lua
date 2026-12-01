@@ -204,7 +204,7 @@ local function roleStep(parent)
     step.more = Kit.Button(parent)
     step.more.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -410)
     step.moreSentence = Cards.Line(parent, 150, -416, 660, "body", "small", "muted")
-    -- the folded part: size, performance level, HUD width, the step-by-step start
+    -- the folded part: size, performance level, HUD width
     local open = {}
     step.open = open
     open.sizeTitle = Cards.Line(parent, 0, -450, 400, "strong", "label", "text")
@@ -226,13 +226,6 @@ local function roleStep(parent)
     for i, button in ipairs(open.huds) do
         button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 126, -530)
     end
-    open.cautious = Kit.Switch(parent)
-    open.cautious.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -566)
-    open.cautiousTitle = Cards.Line(parent, 28, -566, 700, "strong", "label", "text")
-    open.cautiousTitle:SetText(L("Schrittweise umstellen", "Switch over step by step"))
-    open.cautiousDesc = Cards.Line(parent, 28, -588, 780, "body", "small", "muted")
-    open.cautiousDesc:SetText(L("Aktionsleisten, Gruppenframes, Namensplaketten sowie Buffs und Debuffs bleiben bei der Blizzard-Oberfläche, bis du sie auf der Startseite einschaltest.",
-        "Action bars, group frames, nameplates and buffs and debuffs stay with the Blizzard interface until you switch them on on the start page."))
     function step:Refresh()
         local c = choice()
         for _, id in ipairs(Presets.ROLES) do
@@ -259,8 +252,7 @@ local function roleStep(parent)
         self.moreSentence:SetShown(not isOpen)
         self.moreSentence:SetText(moreSentence(c))
         local wide = Setup.IsWide(c.width, c.height)
-        for _, w in ipairs({ open.sizeTitle, open.perfTitle, open.perfDesc, open.cautious.frame, open.cautiousTitle,
-            open.cautiousDesc }) do
+        for _, w in ipairs({ open.sizeTitle, open.perfTitle, open.perfDesc }) do
             w:SetShown(isOpen)
         end
         open.hudTitle:SetShown(isOpen and wide)
@@ -285,11 +277,6 @@ local function roleStep(parent)
                 open.huds[i]:Configure({ label = HUD_TEXT[id][1], width = 120, primary = c.hudAspect == id,
                     run = pick("hudAspect", id) })
             end
-        end
-        if isOpen then
-            open.cautious:Configure({ on = c.cautious == true, onChange = function(value)
-                Setup.Choose("cautious", value)
-            end })
         end
     end
     return step
@@ -372,10 +359,6 @@ local function summaryStep(parent)
     step.unchanged:SetText(L("Dein aktuelles Profil bleibt unverändert.", "Your current profile stays unchanged."))
     function step:Refresh()
         local c = choice()
-        local titles = {}
-        for _, id in ipairs(Presets.CautiousModules()) do
-            titles[#titles + 1] = ns.Modules.Get(id).title
-        end
         local density = c.density
         for _, def in ipairs(Presets.DENSITIES) do
             if def.key == density then
@@ -400,10 +383,6 @@ local function summaryStep(parent)
         end
         if c.hudAspect ~= base.hudAspect then
             rows[#rows + 1] = string.format(L("HUD-Breite: %s", "HUD width: %s"), HUD_TEXT[c.hudAspect][1])
-        end
-        if c.cautious ~= base.cautious then
-            rows[#rows + 1] = c.cautious and string.format(L("Bleibt bei Blizzard: %s", "Stays with Blizzard: %s"), table.concat(titles, ", "))
-                or L("Schrittweise umstellen: aus", "Switch over step by step: off")
         end
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")

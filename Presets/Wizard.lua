@@ -95,7 +95,7 @@ function Setup.ProfileHasChanges()
 end
 
 -- The fields of "More options": the assistant determines them itself (Presets.Suggest) unless they are opened.
-local MORE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "cautious" }
+local MORE_FIELDS = { "sizeStep", "hudAspect", "perfProfile" }
 
 -- Lowers the size step until the four layouts of the choice are valid at the screen.
 function Setup.Fit()

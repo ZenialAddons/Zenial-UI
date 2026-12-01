@@ -78,19 +78,46 @@ Presets.PVP_SETTINGS = {
     { "modules.auras.pvpEmphasis", true },
 }
 
--- The cautious start: these modules stay with the Blizzard interface until they are switched on at the dashboard.
--- Only modules that are registered count.
-Presets.CAUTIOUS_OFF = { "actionbars", "groupframes", "nameplates", "auras" }
+-- The members of Smart Layout the choice carries (the keys of smart.members in the defaults).
+local function smartMembers()
+    return DB.defaults.smart and DB.defaults.smart.members or {}
+end
 
--- The registered modules of CAUTIOUS_OFF, in that order.
-function Presets.CautiousModules()
-    local out = {}
-    for _, id in ipairs(Presets.CAUTIOUS_OFF) do
-        if ns.Modules.Get(id) then
-            out[#out + 1] = id
+-- `choice.modules` and `choice.smart` as the assistant offers them: a first run takes the defaults (module default,
+-- Smart Layout on the right with its default members), a later run the state of the active profile.
+local function suggestModulesAndSmart(done)
+    local modules = {}
+    for _, m in ipairs(ns.Modules.List()) do
+        local value = nil
+        if done then
+            value = DB.Get("modules." .. m.id .. ".enabled")
+        end
+        if type(value) == "boolean" then
+            modules[m.id] = value
+        else
+            modules[m.id] = m.default
         end
     end
-    return out
+    local members = {}
+    for key, default in pairs(smartMembers()) do
+        local value = nil
+        if done then
+            value = DB.Get("smart.members." .. key)
+        end
+        if type(value) == "boolean" then
+            members[key] = value
+        else
+            members[key] = default
+        end
+    end
+    local enabled, side = true, "right"
+    if done then
+        if type(DB.Get("smart.enabled")) == "boolean" then
+            enabled = DB.Get("smart.enabled")
+        end
+        side = DB.Get("smart.side") == "free" and "free" or "right"
+    end
+    return modules, { enabled = enabled, side = side, members = members }
 end
 
 local function layoutNames()
@@ -98,7 +125,7 @@ local function layoutNames()
 end
 Presets.LayoutNames = layoutNames
 
--- The choice from the detected role, class, situation and screen. The cautious start is off: every module is active.
+-- The choice from the detected role, class, situation and screen, with the module switches and Smart Layout.
 -- The density is "standard" on the first run (the setup was never done) and the one the settings show afterwards; a
 -- profile that matches none of the three reads as "own" (`densityCustom`) and also starts at "standard".
 function Presets.Suggest()
@@ -110,8 +137,9 @@ function Presets.Suggest()
     -- the dungeon has no templates of its own: it is set up as a party
     local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.Base(S.current or "solo"),
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
-        target = "current", cautious = false, detectedRole = S.role or "DAMAGER", width = pw, height = ph,
+        target = "current", detectedRole = S.role or "DAMAGER", width = pw, height = ph,
         density = current or "standard", densityCustom = done and current == nil }
+    choice.modules, choice.smart = suggestModulesAndSmart(done)
     -- never propose a size at which one of the four layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
@@ -151,6 +179,34 @@ local function validate(c)
         return false, "perfProfile"
     elseif c.density ~= nil and not Presets.isDensity[c.density] then
         return false, "density"
+    end
+    if c.modules ~= nil then
+        if type(c.modules) ~= "table" then
+            return false, "modules"
+        end
+        for _, value in pairs(c.modules) do
+            if type(value) ~= "boolean" then
+                return false, "modules"
+            end
+        end
+    end
+    if c.smart ~= nil then
+        local s = c.smart
+        if type(s) ~= "table" or (s.enabled ~= nil and type(s.enabled) ~= "boolean")
+            or (s.side ~= nil and s.side ~= "right" and s.side ~= "free") then
+            return false, "smart"
+        end
+        if s.members ~= nil then
+            if type(s.members) ~= "table" then
+                return false, "smart"
+            end
+            local known = smartMembers()
+            for key, value in pairs(s.members) do
+                if known[key] == nil or type(value) ~= "boolean" then
+                    return false, "smart"
+                end
+            end
+        end
     end
     return true
 end
@@ -360,30 +416,34 @@ local function newProfile(report, c)
     return true
 end
 
--- The enabled flags of the registered modules: the modules of CAUTIOUS_OFF off when `cautious`, every other one (and
--- all of them without cautious) at its default. A flag the player changed from its default stays untouched, so a later
--- run does not undo own choices. Only the flags are written; running modules are left to the caller.
--- Returns the ids of CAUTIOUS_OFF whose flag is off afterwards, in the order of CAUTIOUS_OFF.
-local function applyModules(report, cautious)
-    local isOff = {}
-    local off = cautious and Presets.CautiousModules() or {}
-    for _, id in ipairs(off) do
-        isOff[id] = true
-    end
+-- The enabled flags of the choice: exactly the modules named in `choice.modules` (an id that is not registered is
+-- skipped, a module that is not named stays as it is). Only the flags are written; running modules are left to the
+-- caller. Returns the ids switched off by the choice, in the order of Modules.List().
+local function applyModules(report, modules)
+    local off = {}
     for _, m in ipairs(ns.Modules.List()) do
-        local path = "modules." .. m.id .. ".enabled"
-        local current = DB.Get(path)
-        if current == nil or current == m.default then
-            write(report, path, not isOff[m.id] and m.default)
+        local value = modules[m.id]
+        if value ~= nil then
+            write(report, "modules." .. m.id .. ".enabled", value)
+            if value == false then
+                off[#off + 1] = m.id
+            end
         end
     end
-    local left = {}
-    for _, id in ipairs(off) do
-        if DB.Get("modules." .. id .. ".enabled") == false then
-            left[#left + 1] = id
-        end
+    return off
+end
+
+-- Smart Layout: exactly what `choice.smart` carries.
+local function applySmart(report, smart)
+    if smart.enabled ~= nil then
+        write(report, "smart.enabled", smart.enabled)
     end
-    return left
+    if smart.side ~= nil then
+        write(report, "smart.side", smart.side)
+    end
+    for key, value in pairs(smart.members or {}) do
+        write(report, "smart.members." .. key, value)
+    end
 end
 
 -- The settings of the choice after the layouts exist: density, role, class, PvP emphasis, module flags, pinned role.
@@ -420,8 +480,8 @@ local function writeSettings(report, choice)
         writeList(report, withoutDensityPaths(Presets.PVP_SETTINGS, choice.density))
     end
     report.modulesOff = {}
-    if type(choice.cautious) == "boolean" then
-        report.modulesOff = applyModules(report, choice.cautious)
+    if choice.modules then
+        report.modulesOff = applyModules(report, choice.modules)
     end
     -- the pinned role is stored only when the player chose another role than the detected one
     if choice.role ~= (choice.detectedRole or ns.Situation.role) then
@@ -434,7 +494,8 @@ end
 -- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
 -- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
 -- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
--- `choice.cautious` (boolean) also sets the enabled flags of the modules that still have their default; without it they are not touched.
+-- `choice.modules` ({ [module id] = boolean }) sets those enabled flags, without it they are not touched; `choice.smart`
+-- ({ enabled, side, members }) sets Smart Layout, without it only `smart.enabled = true` is written. The choice is not changed.
 function Presets.Apply(choice)
     local report = { ok = true, set = {}, skipped = {} }
     local valid, why = validate(choice)
@@ -459,8 +520,13 @@ function Presets.Apply(choice)
     write(report, "general.sizeStep", choice.sizeStep)
     write(report, "general.hudAspect", choice.hudAspect)
     write(report, "general.perfProfile", choice.perfProfile)
-    -- the setup puts minimap, quest tracker and damage meter in one column; profiles that existed before stay as they are
-    write(report, "smart.enabled", true)
+    -- the setup puts minimap, quest tracker and damage meter in one column unless the choice says otherwise; profiles
+    -- that existed before stay as they are
+    if choice.smart then
+        applySmart(report, choice.smart)
+    else
+        write(report, "smart.enabled", true)
+    end
 
     -- the automatic switch waits until everything is written, then the layout of the chosen mode is activated; the
     -- counter is lowered even when one of the calls in between fails
