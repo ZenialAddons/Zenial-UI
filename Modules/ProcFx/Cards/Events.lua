@@ -47,7 +47,12 @@ local function realDeps()
     -- OnUpdate driver for the settle deadlines; fn = nil switches it off.
     function deps.ticker(fn)
         deps.tickFrame = deps.tickFrame or _G.CreateFrame("Frame")
-        deps.tickFrame:SetScript("OnUpdate", fn and function() fn() end or nil)
+        if fn then
+            deps.tickFn = deps.tickFn or function() fn() end -- one closure, created once
+            deps.tickFrame:SetScript("OnUpdate", deps.tickFn)
+        else
+            deps.tickFrame:SetScript("OnUpdate", nil)
+        end
     end
     function deps.isOwnCombatText()
         local ct = _G.C_CombatText
@@ -140,12 +145,13 @@ function Ev.New(deps, Detect)
     local wanted, registered, owner = false, false, nil
     local handlers = {}
 
+    -- The ticker is switched only when its state changes, not on every event.
+    local ticking = false
     local function arm()
-        if wanted and det:Deadline() then
-            deps.ticker(g.Tick)
-        else
-            deps.ticker(nil)
-        end
+        local want = wanted and det:Deadline() ~= nil
+        if want == ticking then return end
+        ticking = want
+        deps.ticker(want and g.Tick or nil)
     end
 
     function g.Tick()
@@ -318,6 +324,7 @@ function Ev.New(deps, Detect)
     function g.Stop()
         if not wanted then return end
         wanted = false
+        ticking = false
         deps.ticker(nil)
         det:Reset()
         deps.keepLines(false)

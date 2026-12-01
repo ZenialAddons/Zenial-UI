@@ -444,8 +444,20 @@ function Cards.Disable()
 end
 
 -- The cards are shown by ZENIAL UI: the module runs and the switch is on.
+-- The spell source needs classified combat log lines: the amounts are on and the palette is live.
+function Cards.LinesReady()
+    local LC = PF.LogColors
+    if not (LC and Cards.AmountsOn()) then return false end
+    local ok, status = pcall(LC.Status, Card.AmountPx(cfg().size or 13))
+    return ok and status == "ok"
+end
+
+-- The cards are shown by ZENIAL UI: the module runs and one source is on that works. "Spell" counts only with lines.
 ns.Owns.Register("procCards", function()
-    return state.running == true
+    if state.running ~= true then return false end
+    local src = cfg().sources
+    src = type(src) == "table" and src or {}
+    return src.extra == true or src.cooldown == true or (src.spell == true and Cards.LinesReady())
 end)
 
 -- The status line of the amounts on the cards page: "" when there is nothing to say.

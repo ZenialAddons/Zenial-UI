@@ -393,11 +393,11 @@ function L.Instance()
             return type(crit) == "table" and crit.logBackup or nil
         end,
         onAdopt = function() g.adoptedCritBackup = true end,
-        -- Crit's account opt-in still wants the palette: give its backup back instead of restoring the filter.
+        -- Crit's account opt-in still wants the palette: leave it in the filter (Crit holds the backup) instead of restoring.
         handBack = function(held)
             local crit = _G.ZenialCritDB
             local a = _G.C_AddOns
-            if g.adoptedCritBackup ~= true or type(crit) ~= "table" or crit.logAmounts ~= true then return false end
+            if type(crit) ~= "table" or crit.logAmounts ~= true then return false end
             if not (type(a) == "table" and type(a.IsAddOnLoaded) == "function" and a.IsAddOnLoaded("ZenialCrit") == true) then
                 return false
             end

@@ -249,7 +249,7 @@ local LAYOUTS = {
 }
 
 local function row(def)
-    def.disabled = cardsOff
+    def.disabled = def.disabled or cardsOff
     return def
 end
 
@@ -258,7 +258,10 @@ Schema.Add("procfx.cards", {
     { type = "header", label = L("Auslöser", "Triggers") },
     row({ type = "toggle", path = CP .. "sources.extra", label = L("Extra-Angriffe", "Extra attacks") }),
     row({ type = "toggle", path = CP .. "sources.cooldown", label = L("Procs mit Abklingzeit", "Procs with a cooldown") }),
-    row({ type = "toggle", path = CP .. "sources.spell", label = L("Zauber-Proc nach Schlag", "Spell proc after a blow") }),
+    row({ type = "toggle", path = CP .. "sources.spell", label = L("Zauber-Proc nach Schlag", "Spell proc after a blow"),
+        disabled = function() return cardsOff() or not Manager.LinesReady() end }),
+    { type = "text", hidden = function() return cardsOff() or Manager.LinesReady() end,
+        text = L("Nur mit Schadenszahlen.", "Only with damage numbers.") },
     { type = "header", label = L("Inhalt", "Content") },
     row({ type = "toggle", path = CP .. "icon", label = L("Symbol", "Icon") }),
     row({ type = "toggle", path = CP .. "name", label = L("Name", "Name") }),

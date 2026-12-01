@@ -152,13 +152,23 @@ local function onEvent(event)
                 return
             end
         end
+        -- the streak is still in Crit (ours does not run): Crit answers for its own step
+        if not (ks and ks.running == true) then
+            local crit = _G.ZenialCrit
+            if type(crit) == "table" and type(crit.StreakReplacesKill) == "function" then
+                local ok, replaced = pcall(crit.StreakReplacesKill, event.guid)
+                if ok and replaced == true then
+                    return
+                end
+            end
+        end
     end
     local text = pick(kind, set)
     if not text then
         return
     end
-    -- the player has no plate: a heal on the player goes to the fixed place
-    local fixed = texts.place == "fixed" or (kind == "heal" and event.unit == "player")
+    -- a heal crit always uses the fixed place (as in Crit), also in plate mode
+    local fixed = texts.place == "fixed" or kind == "heal"
     if fixed and ns.Layout.IsHidden(LAYOUT_ID) then
         return -- the fixed place is hidden in the active layout
     end
