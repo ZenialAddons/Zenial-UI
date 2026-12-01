@@ -20,10 +20,6 @@ local ANIMS = {
     { "pulse", L("Pulsieren", "Pulse") },
     { "fade", L("Einblenden", "Fade") },
 }
-local PLACES = {
-    { "fixed", L("Feste Position", "Fixed position") },
-    { "nameplate", L("An der Plakette", "On the nameplate") },
-}
 local TARGETS = {
     { "all", L("Alle Gegner", "All enemies") },
     { "players", L("Nur Spieler", "Players only") },
@@ -88,8 +84,12 @@ local function poolValues()
         chosen[id] = true
     end
     local values = { { "", L("Hinzufügen oder entfernen", "Add or remove") } }
+    local full = #KS.Sounds.Ids(cfg()) >= KS.Sounds.MAX_IDS
     for _, entry in ipairs(KS.Sounds.Catalog(cfg())) do
-        values[#values + 1] = { entry[1], (chosen[entry[1]] and "[x] " or "") .. entry[2] }
+        -- at the limit only the chosen ones are offered (to remove them)
+        if chosen[entry[1]] or not full then
+            values[#values + 1] = { entry[1], (chosen[entry[1]] and "[x] " or "") .. entry[2] }
+        end
     end
     return values
 end
@@ -97,7 +97,6 @@ end
 local controls = {
     { type = "toggle", path = P .. "text", label = L("Text anzeigen", "Show text") },
     { type = "toggle", path = P .. "sound", label = L("Ton abspielen", "Play sound") },
-    { type = "select", path = P .. "place", values = PLACES, label = L("Ort", "Place") },
     { type = "input", path = P .. "steps", maxLength = 60, label = L("Stufen", "Steps"),
         desc = L("Kills in Folge, ab denen eine Stufe beginnt, zum Beispiel 2, 3, 4, 5, 8.",
             "Kills in a row at which a step begins, for example 2, 3, 4, 5, 8."),
@@ -113,7 +112,7 @@ local controls = {
         run = function() KS.Preview() end },
 
     { type = "header", label = L("Ton", "Sound") },
-    { type = "select", path = P .. "sounds", values = soundValues, label = L("Ton", "Sound"),
+    { type = "select", path = P .. "sounds", values = soundValues, label = L("Klang", "Sound"),
         get = function() return KS.Sounds.Ids(cfg())[1] end,
         set = function(value)
             -- the new first choice; the others of a random list stay
@@ -145,7 +144,7 @@ local controls = {
             end
             if found and #kept > 0 then
                 writeIds(kept)
-            elseif not found then
+            elseif not found and #kept < KS.Sounds.MAX_IDS then
                 kept[#kept + 1] = value
                 writeIds(kept)
             end

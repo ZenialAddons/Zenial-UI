@@ -19,7 +19,6 @@ ns.KillStreakMod = M
 local OWNER = "killstreak"
 local LAYOUT_ID = "killstreak"
 local PLACE = { point = "CENTER", anchor = "screen", x = 0, y = 220 }
-local PLATE_FACTOR = 0.6 -- the base size of a text on a plate, as for the Damage Text texts
 local INTENSITY = 2
 local MEMO_TIME, MEMO_MAX = 10, 20
 local DEFAULT_TEXTS = KS.defaults.texts
@@ -75,36 +74,27 @@ local function textList(cfg)
 end
 
 -- Shows the text of a step. Returns true when the engine drew it. A fixed place that is hidden in the active layout shows nothing.
-local function showText(cfg, tier, guid, preview)
+local function showText(cfg, tier, preview)
     local text = KS.TextFor(textList(cfg), tier)
     if not text then
         return false
     end
-    local plate = cfg.place == "nameplate" and not preview and guid ~= nil
-    if not plate and ns.Layout.IsHidden(LAYOUT_ID) and not preview then
+    if ns.Layout.IsHidden(LAYOUT_ID) and not preview then
         return false
     end
     local size = clamp(cfg.size, 0.5, 3, 1)
     local opts = {
         text = text, font = cfg.font, color = cfg.color, color2 = cfg.color2, gradient = cfg.gradient == true,
         anim = cfg.anim, duration = clamp(cfg.duration, 0.4, 3, 1.6), alpha = clamp(cfg.alpha, 0.2, 1, 1),
-        intensity = INTENSITY, flash = cfg.flash == true, rank = 4,
+        intensity = INTENSITY, flash = cfg.flash == true, rank = 4, mode = "fixed", size = size,
         sizeFactor = cfg.escalate == true and KS.SizeFactor(tier) or nil,
         preview = preview == true,
     }
-    if plate then
-        opts.mode = "nameplate"
-        opts.size = size * PLATE_FACTOR
-        opts.guid = guid
+    if holder then
+        opts.anchor, opts.x, opts.y = holder, 0, 0
     else
-        opts.mode = "fixed"
-        opts.size = size
-        if holder then
-            opts.anchor, opts.x, opts.y = holder, 0, 0
-        else
-            -- no layout item (preview before the module runs): the default place on the screen
-            opts.anchor, opts.x, opts.y = UIParent, PLACE.x, PLACE.y
-        end
+        -- no layout item (preview before the module runs): the default place on the screen
+        opts.anchor, opts.x, opts.y = UIParent, PLACE.x, PLACE.y
     end
     return ns.CombatText.Show("streak", opts) == true
 end
@@ -143,7 +133,7 @@ local function process(guid)
         local steps = KS.Steps(cfg.steps)
         local count, tier = KS.Step(state, now, KS.Window(cfg.window), steps)
         if tier >= 1 then
-            local shown = cfg.text == true and showText(cfg, tier, guid, false)
+            local shown = cfg.text == true and showText(cfg, tier, false)
             local played = cfg.sound == true and KS.Sounds.Play(cfg, tier, false)
             replaced = cfg.replaceKill == true and (shown or played) == true
             memo[guid].replaced = replaced
@@ -209,7 +199,7 @@ function KS.Preview()
             return
         end
         if now.text == true then
-            showText(now, tier, nil, true)
+            showText(now, tier, true)
         end
         if now.sound == true then
             KS.Sounds.Play(now, tier, true)

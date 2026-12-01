@@ -11,7 +11,7 @@ KS.Sounds = S
 local ROOT = "Interface\\AddOns\\ZenialUI\\Media\\Sounds\\"
 local CUSTOM_ROOT = "Interface\\ZenialSounds\\"
 local RETRY, COOLDOWN = 30, 0.25
-local MAX_IDS, MAX_FILES = 30, 50
+local MAX_FILES = 50
 
 local FILES = {
     pop = "pop.wav", impact = "impact.wav", arcade = "arcade.wav", finisher = "finisher.wav", jackpot = "jackpot.wav",
@@ -35,6 +35,9 @@ local ORDER = {
     "streak_double", "streak_triple", "streak_ultra", "streak_mega", "streak_monster",
 }
 S.ORDER = ORDER
+-- The list of choices holds at most every built-in choice plus every own file.
+local MAX_IDS = #ORDER + MAX_FILES
+S.MAX_IDS = MAX_IDS
 
 -- Names that are words get a translation, the rest are names or sounds.
 local function labels()

@@ -18,7 +18,6 @@ KS.defaults = {
     replaceKill = true,
     text = true,
     sound = true,
-    place = "fixed", -- "fixed" or "nameplate"
     -- style
     font = "heavy",
     color = { 1, 0.18, 0.12, 1 },
