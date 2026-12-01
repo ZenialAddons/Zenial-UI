@@ -9,7 +9,9 @@ local format = string.format
 
 -- The visible part of the layout editor: a stage over the whole root with one mover overlay per layout item,
 -- resize handles for the selected item, the grid and the snap guides. Built on the first Open, not at load.
-local View = { gridOn = false, spacing = 8, selected = nil, selectedSet = {} }
+local View = { gridOn = false, spacing = 8, selected = nil, selectedSet = {}, bagsOff = false }
+-- the large windows the toolbar can put out of the way while the rest is arranged (this session, like grid and snapping)
+View.BAGS = { bags = true, bank = true }
 Editor.View = View
 
 local LEVEL = { overlay = 10, selected = 40, handle = 60, guide = 80, toolbar = 100 }
@@ -257,7 +259,8 @@ function View.Place(item, st)
     o.zuiSize:SetText(format("%d × %d", floor(w + 0.5), floor(h + 0.5)))
     o.zuiHidden = st.hidden == true
     o.zuiAuto:SetShown(st.auto == true)
-    o:Show()
+    o.zuiParked = View.bagsOff and View.BAGS[item.id] == true
+    o:SetShown(not o.zuiParked)
     styleOverlay(o)
     return o
 end
@@ -269,7 +272,7 @@ function View.Rects(except)
     for i = 1, #items do
         local o = overlays[items[i].id]
         local skip = o and (type(except) == "table" and except[o.zuiId] or o.zuiId == except)
-        if o and not skip and not o.zuiHidden and o.zuiRect then
+        if o and not skip and not o.zuiHidden and not o.zuiParked and o.zuiRect then
             out[#out + 1] = o.zuiRect
         end
     end

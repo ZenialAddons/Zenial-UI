@@ -518,6 +518,24 @@ function Editor.SetSnap(on)
     notify()
 end
 
+-- Bags and bank out of the way in the editor (only their tiles; nothing in the layout changes). A chosen one is let go.
+function Editor.SetBagsHidden(on)
+    View.bagsOff = on == true
+    if View.bagsOff then
+        local keep = {}
+        for _, id in ipairs(selection) do
+            if not View.BAGS[id] then
+                keep[#keep + 1] = id
+            end
+        end
+        if #keep ~= #selection then
+            setSelection(keep)
+        end
+    end
+    View.Refresh()
+    notify()
+end
+
 -- Dragging -------------------------------------------------------------------------------------------------------------------------
 
 local function stopDrag()
