@@ -19,9 +19,12 @@ Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "
         "Shows procs and reset cooldowns as icons in the centre of the screen.") })
 
 Schema.Add("cooldowns.procs", {
-    { type = "header", label = L("Hinweisreihe", "Alert row") },
+    { type = "header", label = L("Anzeige", "Display") },
     { type = "toggle", path = "modules.cooldowns.procs.enabled", layoutItem = "procs",
         label = L("Anzeigen", "Show") },
+    { type = "select", more = true, path = "modules.cooldowns.procs.visibility",
+        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
+    { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
     { type = "slider", path = "modules.cooldowns.procs.size", min = 24, max = 96, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
     { type = "slider", path = "modules.cooldowns.procs.max", min = 1, max = 8, step = 1,
@@ -29,6 +32,7 @@ Schema.Add("cooldowns.procs", {
         desc = L("Die neuesten Procs stehen vorn.", "The newest procs come first.") },
     { type = "slider", path = "modules.cooldowns.procs.spacing", min = 0, max = 24, step = 1, unit = "px",
         label = L("Abstand", "Spacing") },
+    { type = "header", label = L("Extras", "Extras") },
     { type = "toggle", path = "modules.cooldowns.procs.pulse",
         label = L("Leuchten pulsiert", "Pulsing glow"),
         desc = L("Wirkt nur, wenn Leuchteffekte aktiv sind.", "Only takes effect while glow effects are on.") },
@@ -36,16 +40,16 @@ Schema.Add("cooldowns.procs", {
         label = L("Procs bei voller Stapelzahl hervorheben", "Highlight procs at full stacks"),
         desc = L("Hält für jeden Proc mit Stapeln einen Platz der Höchstzahl frei.",
             "Keeps one place of the maximum free for each proc with stacks.") },
-    { type = "select", more = true, path = "modules.cooldowns.procs.visibility",
-        label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
 })
 
 local function groupControls(n)
     local base = "modules.cooldowns.groups." .. CD.KEY[n] .. "."
     return {
-        { type = "header", label = L("Gruppe", "Group") },
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = base .. "enabled", layoutItem = "cooldowns" .. n,
             label = L("Anzeigen", "Show") },
+        { type = "select", more = true, path = base .. "visibility",
+            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
         { type = "input", more = true, path = base .. "title", maxLength = 24,
             label = L("Name", "Name"),
             desc = L("Erscheint in den Einstellungen und im Layout-Editor.",
@@ -56,25 +60,6 @@ local function groupControls(n)
             run = function()
                 ns.Config.Open("cooldowns.list" .. n)
             end },
-
-        { type = "header", label = L("Anzeige", "Display") },
-        { type = "select", path = base .. "mode",
-            label = L("Anzeigemodus", "Display mode"),
-            values = {
-                { "all", L("Alle immer", "Always all") },
-                { "cooling", L("Nur laufende Abklingzeiten", "Only on cooldown") },
-                { "ready", L("Nur bereite Zauber", "Only ready") },
-            } },
-        { type = "toggle", more = true, path = base .. "showSwipe",
-            label = L("Abklingzeit-Kreis", "Cooldown swipe") },
-        { type = "toggle", more = true, path = base .. "showCountdown",
-            label = L("Zahlen der Abklingzeit", "Cooldown numbers") },
-        { type = "toggle", more = true, path = base .. "desaturate",
-            label = L("Abgedunkelt bei Abklingzeit", "Dimmed on cooldown") },
-        { type = "toggle", more = true, path = base .. "flashOnReady",
-            label = L("Aufblitzen bei Bereitschaft", "Flash when ready") },
-        { type = "select", more = true, path = base .. "visibility",
-            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
         { type = "slider", path = base .. "size", min = 24, max = 64, step = 1, unit = "px",
@@ -93,6 +78,23 @@ local function groupControls(n)
                 { "DOWN", L("Nach unten", "Downwards") },
                 { "UP", L("Nach oben", "Upwards") },
             } },
+
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
+        { type = "select", path = base .. "mode",
+            label = L("Anzeigemodus", "Display mode"),
+            values = {
+                { "all", L("Alle immer", "Always all") },
+                { "cooling", L("Nur laufende Abklingzeiten", "Only on cooldown") },
+                { "ready", L("Nur bereite Zauber", "Only ready") },
+            } },
+        { type = "toggle", more = true, path = base .. "showSwipe",
+            label = L("Abklingzeit-Kreis", "Cooldown swipe") },
+        { type = "toggle", more = true, path = base .. "showCountdown",
+            label = L("Zahlen der Abklingzeit", "Cooldown numbers") },
+        { type = "toggle", more = true, path = base .. "desaturate",
+            label = L("Abgedunkelt bei Abklingzeit", "Dimmed on cooldown") },
+        { type = "toggle", more = true, path = base .. "flashOnReady",
+            label = L("Aufblitzen bei Bereitschaft", "Flash when ready") },
     }
 end
 

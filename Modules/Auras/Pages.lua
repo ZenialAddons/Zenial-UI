@@ -123,6 +123,7 @@ end
 local function controls(name, ownOptions)
     local p = "modules.auras." .. name .. "."
     local list = {
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = p .. "enabled",
             label = L("Anzeigen", "Show") },
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
@@ -139,24 +140,15 @@ local function controls(name, ownOptions)
     }
     if TIME_BELOW[name] then
         -- the two displays of the player's own auras are holders of their own: their alpha can follow the choice
-        table.insert(list, 2, { type = "select", more = true, path = p .. "visibility",
+        table.insert(list, 3, { type = "select", more = true, path = p .. "visibility",
             label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) })
     end
     if not SINGLE_ROW[name] then
-        table.insert(list, TIME_BELOW[name] and 6 or 5, { type = "slider", more = true, path = p .. "perRow", min = 1, max = 20, step = 1,
+        table.insert(list, TIME_BELOW[name] and 7 or 6, { type = "slider", more = true, path = p .. "perRow", min = 1, max = 20, step = 1,
             label = L("Symbole pro Zeile", "Icons per row") })
     end
-    if ownOptions then
-        list[#list + 1] = { type = "header", label = L("Eigene Debuffs", "Own debuffs") }
-        list[#list + 1] = { type = "toggle", path = p .. "ownFirst",
-            label = L("Eigene zuerst", "Own first"),
-            desc = L("Zeigt deine eigenen Debuffs in einer eigenen, größeren Gruppe vor allen anderen.",
-                "Shows your own debuffs in a separate larger group ahead of all others.") }
-        list[#list + 1] = { type = "slider", more = true, path = p .. "ownSize", min = 12, max = 64, step = 1,
-            label = L("Größe eigener Debuffs", "Size of own debuffs") }
-    end
     local show = {
-        { type = "header", label = L("Inhalt", "Content") },
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "toggle", more = true, path = p .. "showTime",
             label = L("Restzeit als Text", "Remaining time as text") },
         { type = "toggle", more = true, path = p .. "showStacks",
@@ -178,6 +170,15 @@ local function controls(name, ownOptions)
                 desc = L("Aus: Die Zeit steht am unteren Rand im Symbol.",
                     "Off: the time sits at the bottom edge of the icon.") }
         end
+    end
+    if ownOptions then
+        list[#list + 1] = { type = "header", label = L("Eigene Debuffs", "Own debuffs") }
+        list[#list + 1] = { type = "toggle", path = p .. "ownFirst",
+            label = L("Eigene zuerst", "Own first"),
+            desc = L("Zeigt deine eigenen Debuffs in einer eigenen, größeren Gruppe vor allen anderen.",
+                "Shows your own debuffs in a separate larger group ahead of all others.") }
+        list[#list + 1] = { type = "slider", more = true, path = p .. "ownSize", min = 12, max = 64, step = 1,
+            label = L("Größe eigener Debuffs", "Size of own debuffs") }
     end
     return list
 end

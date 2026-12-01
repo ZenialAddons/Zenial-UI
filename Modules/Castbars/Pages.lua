@@ -49,9 +49,10 @@ local function controls(key)
         return CB.Art.Chosen(key == "player", ns.Controls.Value(base .. "art")) ~= nil
     end
     local out = {
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = base .. "enabled",
             label = L("Anzeigen", "Show") },
-        { type = "header", label = L("Größe", "Size") },
+        { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
     }
     if key ~= "boss" then
         out[#out + 1] = { type = "slider", path = base .. "width", min = 80, max = 600, step = 1, unit = "px",
@@ -63,7 +64,7 @@ local function controls(key)
         label = L("Höhe", "Height"),
         desc = L("Das Symbol ist so groß wie die Höhe.", "The icon is as large as the height.") }
     local more = {
-        { type = "header", label = L("Anzeige", "Display") },
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "select", more = true, path = base .. "art",
             label = L("Stil", "Style"),
             values = styleValues(key) },

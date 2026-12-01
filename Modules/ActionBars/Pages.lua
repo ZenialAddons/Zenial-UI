@@ -29,7 +29,7 @@ Schema.Add("actionbars", {
 local function barControls(n)
     local base = "modules.actionbars.bar" .. n .. "."
     return {
-        { type = "header", label = L("Leiste", "Bar") },
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = base .. "enabled", protected = true, layoutItem = "actionbar" .. n,
             label = L("Anzeigen", "Show"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
@@ -56,7 +56,7 @@ local function barControls(n)
         { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
-        { type = "header", label = L("Inhalt", "Content") },
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "toggle", more = true, path = base .. "showHotkeys",
             label = L("Tastenbelegung anzeigen", "Show key bindings") },
         { type = "toggle", more = true, path = base .. "showMacroNames",
@@ -80,7 +80,7 @@ end
 local function specialControls(key)
     local base = "modules.actionbars." .. key .. "."
     return {
-        { type = "header", label = L("Leiste", "Bar") },
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = base .. "enabled", protected = true, layoutItem = key,
             label = L("Anzeigen", "Show"),
             desc = L("Ist die Leiste aus, gilt die Tastenbelegung wieder für Blizzards Leiste.",
@@ -102,7 +102,7 @@ local function specialControls(key)
         { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
-        { type = "header", label = L("Inhalt", "Content") },
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "toggle", more = true, path = base .. "showHotkeys",
             label = L("Tastenbelegung anzeigen", "Show key bindings") },
     }

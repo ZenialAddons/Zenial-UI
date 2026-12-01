@@ -129,6 +129,7 @@ end
 local function arrangement(kind)
     local base = ROOT .. kind .. "."
     local out = {
+        { type = "header", label = L("Anzeige", "Display") },
         { type = "toggle", path = base .. "enabled", protected = true,
             label = L("Anzeigen", "Show"),
             desc = L("Blizzards Frames kehren erst nach einem Neustart zurück.",
@@ -256,7 +257,7 @@ end
 local function display(kind)
     local base = ROOT .. kind .. "."
     return {
-        { type = "header", label = L("Anzeige", "Display") },
+        { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "select", path = base .. "healthColor",
             label = L("Farbe der Lebensleiste", "Health bar colour"),
             values = { { "class", L("Klassenfarbe", "Class colour") }, { "single", L("Eine Farbe", "Single colour") } } },

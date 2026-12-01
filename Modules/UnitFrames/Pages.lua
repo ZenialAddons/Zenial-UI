@@ -73,7 +73,8 @@ end
 -- Control descriptions -----------------------------------------------------------------------------------------------
 
 local SECTION = {
-    general = L("Allgemein", "General"),
+    display = L("Anzeige", "Display"),
+    size = L("Größe und Anordnung", "Size and arrangement"),
     health = L("Leben", "Health"),
     power = L("Ressource", "Resource"),
     name = L("Name und Stufe", "Name and level"),
@@ -89,23 +90,23 @@ end
 -- (Module.lua holderSpec); hidden: function(unit) returning true when the control does not apply; more: behind
 -- "More options" of its card.
 local SPEC = {
-    { section = "general", type = "toggle", key = "enabled", protected = true,
+    { section = "display", type = "toggle", key = "enabled", protected = true,
         label = L("Anzeigen", "Show"),
         desc = L("Auch bei ausgeschaltetem Frame bleibt Blizzards Frame verborgen.",
             "Blizzard's frame stays hidden even when this frame is off.") },
-    { section = "general", type = "select", more = true, key = "visibility",
+    { section = "display", type = "select", more = true, key = "visibility",
         label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
-    { section = "general", type = "slider", key = "width", protected = true, step = 1, unit = "px",
+    { section = "size", type = "slider", key = "width", protected = true, step = 1, unit = "px",
         min = { 120, 80 }, max = { 480, 400 },
         label = L("Breite", "Width") },
-    { section = "general", type = "slider", key = "height", protected = true, step = 1, unit = "px",
+    { section = "size", type = "slider", key = "height", protected = true, step = 1, unit = "px",
         min = { 24, 20 }, max = { 120, 100 },
         label = L("Höhe", "Height"),
         desc = L("Hohe Frames zeigen Name und Lebenswert in zwei Zeilen.",
             "Tall frames show name and health in two lines."),
         descBoss = L("Hohe Frames zeigen Name und Lebenswert in zwei Zeilen.",
             "Tall frames show name and health in two lines.") },
-    { section = "general", type = "toggle", more = true, key = "mirror",
+    { section = "size", type = "toggle", more = true, key = "mirror",
         label = L("Gespiegelt", "Mirrored"),
         desc = L("Porträt, Name und Zahlen stehen auf der anderen Seite.",
             "Portrait, name and numbers sit on the other side.") },
