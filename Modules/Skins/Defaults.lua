@@ -1488,7 +1488,8 @@ do
     -- shows the ring again, so it is folded to a texel as well), the symbol cropped, a dark square behind it, an edge in the quality
     -- colour and the item level of the piece. `read(slot)` gives item id, link and quality of what the slot holds. Call it again
     -- after the client's own update of the slot.
-    -- opts.level = false: no item level on this slot (the edge in the quality colour only).
+    -- opts.level = false: no item level on this slot (the edge in the quality colour only). opts.normalIcon = true: the client
+    -- shows the item as the button's normal texture (the send attachments of the mail), so that texture stays.
     function Window.Slot(slot, read, opts)
         if not isFrame(slot) or type(slot.GetID) ~= "function" or type(read) ~= "function" then
             return false
@@ -1502,10 +1503,11 @@ do
         if not isTexture(normal) and type(slot.GetNormalTexture) == "function" then
             normal = slot:GetNormalTexture()
         end
-        for _, art in ipairs({ normal, slot.IconBorder }) do
-            if isTexture(art) then
-                Window.Discard(art, slot)
-            end
+        if not (type(opts) == "table" and opts.normalIcon) and isTexture(normal) then
+            Window.Discard(normal, slot)
+        end
+        if isTexture(slot.IconBorder) then
+            Window.Discard(slot.IconBorder, slot)
         end
         if isTexture(slot.IconBorder) then
             Window.Texel(slot.IconBorder, slot)

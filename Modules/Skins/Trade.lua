@@ -96,9 +96,10 @@ local function buttons(names)
 end
 
 -- An item field: a Window.Slot that reads what it holds now.
-local function slot(button, read)
+local function slot(button, read, normalIcon)
     if isFrame(button) and type(button.GetID) == "function" then
-        Window.Slot(button, read, { level = false })    -- the item level belongs to the character and inspection slots
+        -- the item level belongs to the character and inspection slots
+        Window.Slot(button, read, { level = false, normalIcon = normalIcon })
         styled[button] = true
         slots[button] = true
     end
@@ -207,7 +208,7 @@ end
 
 local function sendItems()
     for i = 1, MAIL_ATTACHMENTS do
-        slot(_G["SendMailAttachment" .. i], sendRead(i))
+        slot(_G["SendMailAttachment" .. i], sendRead(i), true) -- the client sets the item as the normal texture
     end
 end
 
