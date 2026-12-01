@@ -25,6 +25,7 @@ local ITEM_TEXT = { Name = "strong", SubName = "body", RequiredLevel = "body" }
 local CROP = { 0.08, 0.92, 0.08, 0.92 }                        -- the crop of ZenialUI's action buttons
 local DIM = 0.35                                               -- the class background of the talents
 local DIVIDER_W, DIVIDER_H = 80, 30                            -- wider and lower than this is an ornate divider
+local TITLE_H = 42                                             -- the title and the maximise button sit lower than in other windows
 
 local state = {
     items = setmetatable({}, { __mode = "k" }),     -- spell book item -> { host, panel, cropped, mask }
@@ -435,7 +436,7 @@ function SK.SpellsApply()
     state.restored = nil
     -- every part under its own breaker key: an error in one part leaves the others styled
     local key = SK.Key(AREA)
-    C.guard(key .. ".shell", Window.Shell, frame, {})
+    C.guard(key .. ".shell", Window.Shell, frame, { titleHeight = TITLE_H })
     C.guard(key .. ".tabs", styleTabs, frame)
     SK.SpellsSweep()
     if not state.rehooked then

@@ -1219,8 +1219,11 @@ do
                 for _, key in ipairs(TAB_KEYS) do
                     track(r, tab[key])
                 end
+                -- an icon tab (WoW Forever's spell book categories) shows its symbol: Icon and its mask stay
                 textureRegions(tab, function(region)
-                    track(r, region)
+                    if region ~= tab.Icon and region ~= tab.IconMask then
+                        track(r, region)
+                    end
                 end)
                 local key = "tab" .. tostring(tab)
                 local own = r.own[key]
