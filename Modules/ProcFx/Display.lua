@@ -522,3 +522,34 @@ function PF.Stop()
         switchOff(slot)
     end
 end
+
+-- Preview ------------------------------------------------------------------------------------------------------------------
+
+-- What the settings page draws on its stage with the same parts as the real buttons: the specs of the effects of the plan (a
+-- neutral pair left and right when no proc has a place yet), the art painter and the pulse. Nothing here touches a container.
+function PF.PreviewSpecs()
+    local step = math.floor(setting("size", 2, 1, 3) + 0.5)
+    local distance = setting("distance", 110, 50, 300)
+    local specs, sample = {}, false
+    for i, item in ipairs(plan().items) do
+        specs[i] = specOf(item, step, distance)
+    end
+    if #specs == 0 then
+        sample = true
+        for i, side in ipairs({ "left", "right" }) do
+            specs[i] = specOf({ entry = { id = 0, theme = "neutral" }, side = side, index = 0 }, step, distance)
+        end
+    end
+    return specs, sample
+end
+
+function PF.PaintArt(tex, spec)
+    paint("procfx.preview", tex, spec)
+end
+
+function PF.Pulse(btn)
+    if animated() then
+        return pulse("procfx.preview", btn)
+    end
+    return nil
+end

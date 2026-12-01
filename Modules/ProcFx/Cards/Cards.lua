@@ -255,6 +255,13 @@ local function realEnv()
     return env
 end
 
+-- The environment of a card in the settings preview: the real one without the line renderer (the figures are plain text).
+function Cards.PreviewEnv()
+    local env = realEnv()
+    env.renderer = nil
+    return env
+end
+
 -- The unit token of the plate a ref {unit, guid} stands for; nil when it has none.
 local function plateToken(unit, guid)
     if type(unit) == "string" and unit:find("^nameplate%d+$") then return unit end

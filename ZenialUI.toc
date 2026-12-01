@@ -290,6 +290,7 @@ Modules\ProcFx\Module.lua
 Modules\ProcFx\Display.lua
 Modules\ProcFx\Probe.lua
 Modules\ProcFx\Page.lua
+Modules\ProcFx\PagePreview.lua
 Modules\DotForecast\Defaults.lua
 Modules\DotForecast\SpellText.lua
 Modules\DotForecast\SpellData.lua

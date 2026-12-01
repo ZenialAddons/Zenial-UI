@@ -161,6 +161,16 @@ local function build(content)
         notes:Reset()
         rows:Reset()
 
+        -- the example above the settings: the arcs as the settings draw them
+        if not p.stage and PF.NewStage then
+            p.stage = PF.NewStage(child)
+            p.ui.stage = p.stage
+        end
+        if p.stage then
+            flow:Row(p.stage.frame, PF.STAGE_HEIGHT)
+            flow:Gap(10)
+        end
+
         header(L("Allgemein", "General"))
         general("size", "select", { label = L("Größe", "Size"), values = sizes() })
         general("distance", "slider", { label = L("Abstand zur Figur", "Distance to the figure"), min = 50, max = 300, step = 5 })
@@ -183,6 +193,9 @@ local function build(content)
             fillRow(item, list[i], PF.Status(list[i].id))
             flow:Row(item.frame, item.frame.zuiH)
             flow:Gap(4)
+        end
+        if p.stage then
+            p.stage:Paint()
         end
     end
 
@@ -210,6 +223,9 @@ local function build(content)
                     if c.def then
                         c:Refresh()
                     end
+                end
+                if p.stage then
+                    p.stage:Paint()
                 end
                 return
             end
