@@ -637,7 +637,7 @@ function Control:SetCompact(compact)
         return
     end
     self.compact = compact
-    self.height = self.cell and self.class.cell or compact and COMPACT_H or ROW_H
+    self.height = self.cell and self.class.cell or compact and COMPACT_H or self.class.height or ROW_H
     self.frame:SetHeight(self.height)
     self.desc:SetShown(not compact)
     Controls.PlaceLabel(self)
