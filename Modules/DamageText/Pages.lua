@@ -140,8 +140,8 @@ local function kindRows(kind, title, withFlash)
     local rows = {
         { type = "header", label = title },
         { type = "toggle", path = base .. "show", label = L("Anzeigen", "Show") },
-        { type = "input", path = base .. "text", maxLength = 819, label = L("Texte", "Texts"),
-            desc = L("Mehrere Texte mit / trennen.", "Separate several texts with /.") },
+        { type = "lines", path = base .. "text", maxLength = 819, label = L("Texte", "Texts"),
+            desc = L("Ein Text pro Zeile.", "One text per line.") },
         { type = "color", path = base .. "color", alpha = false, label = L("Farbe", "Colour") },
         { type = "slider", path = base .. "size", min = 0.5, max = 3, step = 0.05, label = L("Größe", "Size") },
         { type = "select", more = true, path = base .. "font", values = fontValues, hidden = noFonts,

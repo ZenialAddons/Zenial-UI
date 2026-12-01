@@ -350,3 +350,161 @@ Controls.Class("input", {
         end
     end,
 })
+
+-- Lines ----------------------------------------------------------------------------------------------------------------
+-- A multi-line text field: one entry per line, saved as one string with "\n" between the lines. A value without a line
+-- break is the old way of writing a list with "/" and is shown as lines; it stays as saved until the field is committed.
+
+local LINES_H = 148
+local LINES_TOP = 50
+
+local function linesText(v)
+    if type(v) ~= "string" then
+        return ""
+    end
+    if string.find(v, "\n", 1, true) then
+        return (string.gsub(v, "\r", ""))
+    end
+    local out = {}
+    for part in string.gmatch(v, "[^/]+") do
+        local line = string.match(part, "^%s*(.-)%s*$")
+        if line ~= "" then
+            out[#out + 1] = line
+        end
+    end
+    return table.concat(out, "\n")
+end
+Controls.LinesText = linesText
+
+local function commitLines(c)
+    local def = c.def
+    if not def then
+        return
+    end
+    if c.disabled then
+        -- nothing is written, and the text typed into the greyed-out row is taken back
+        c:Refresh()
+        return
+    end
+    local text = (string.gsub(c.edit:GetText(), "\r", ""))
+    if text ~= linesText(Read(def)) then
+        c:Commit(text)
+    else
+        c:Refresh()
+    end
+end
+
+Controls.Class("lines", {
+    height = LINES_H,
+    inputWidth = 0,
+    format = function(c, value)
+        local text = linesText(value)
+        if text ~= "" then
+            return (string.gsub(text, "\n", " / "))
+        end
+    end,
+    create = function(c)
+        local box = CreateFrame("Frame", nil, c.frame)
+        box:SetPoint("TOPLEFT", c.frame, "TOPLEFT", PAD, -LINES_TOP)
+        box:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -(PAD + 26), PAD)
+        Controls.Field(box)
+        local scroll = CreateFrame("ScrollFrame", nil, box)
+        scroll:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -6)
+        scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -8, 6)
+        scroll:EnableMouse(true)
+        scroll:EnableMouseWheel(true)
+        local eb = CreateFrame("EditBox", nil, scroll)
+        eb:SetMultiLine(true)
+        eb:SetAutoFocus(false)
+        eb:SetSize(300, 1)
+        eb:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+        D.font(eb, "body", "small")
+        eb:SetTextColor(D.color("text"))
+        scroll:SetScrollChild(eb)
+        c.box, c.scroll, c.edit = box, scroll, eb
+        scroll:SetScript("OnMouseDown", function()
+            if not eb:HasFocus() then
+                eb:SetFocus()
+            end
+        end)
+        scroll:SetScript("OnMouseWheel", function(self, delta)
+            local range = self:GetVerticalScrollRange() or 0
+            self:SetVerticalScroll(max(0, min(range, self:GetVerticalScroll() - delta * 24)))
+        end)
+        scroll:SetScript("OnSizeChanged", function(_, width)
+            if type(width) == "number" and width > 40 then
+                eb:SetWidth(width)
+            end
+        end)
+        eb:SetScript("OnTextChanged", function()
+            scroll:UpdateScrollChildRect()
+        end)
+        eb:SetScript("OnCursorChanged", function(_, _, y, _, h)
+            if type(y) ~= "number" or type(h) ~= "number" then
+                return
+            end
+            local top, view = -y, scroll:GetHeight()
+            local at = scroll:GetVerticalScroll()
+            if top < at then
+                scroll:SetVerticalScroll(max(0, top))
+            elseif top + h > at + view then
+                scroll:SetVerticalScroll(top + h - view)
+            end
+        end)
+        -- Enter makes a line break; the text is taken over when the field loses the focus
+        eb:SetScript("OnEditFocusGained", function()
+            Controls.StyleField(box, "focus")
+        end)
+        eb:SetScript("OnEscapePressed", function(self)
+            c.escaped = true
+            self:ClearFocus()
+        end)
+        eb:SetScript("OnEditFocusLost", function()
+            Controls.StyleField(box, nil)
+            if c.escaped then
+                c.escaped = false
+                c:Refresh()
+            else
+                commitLines(c)
+            end
+        end)
+        eb:SetScript("OnTabPressed", function(self)
+            self:ClearFocus()
+            Controls.Tab(c, IsShiftKeyDown and IsShiftKeyDown() or false)
+        end)
+        local function hoverOn()
+            if not eb:HasFocus() then
+                Controls.StyleField(box, "hover")
+            end
+        end
+        local function hoverOff()
+            if not eb:HasFocus() then
+                Controls.StyleField(box, nil)
+            end
+        end
+        scroll:SetScript("OnEnter", hoverOn)
+        scroll:SetScript("OnLeave", hoverOff)
+        Controls.Hover(c, scroll)
+    end,
+    bind = function(c)
+        c.edit:SetMaxLetters(c.def.maxLength or 0)
+    end,
+    refresh = function(c)
+        if not c.edit:HasFocus() then
+            local text = linesText(Read(c.def))
+            if text ~= c.edit:GetText() then
+                c.edit:SetText(text)
+                c.scroll:SetVerticalScroll(0)
+            end
+        end
+    end,
+    restyle = function(c)
+        c.edit:SetTextColor(D.color("text"))
+    end,
+    cancel = function(c)
+        c.escaped = false
+        if c.edit:HasFocus() then
+            c.edit:ClearFocus()
+        end
+    end,
+})

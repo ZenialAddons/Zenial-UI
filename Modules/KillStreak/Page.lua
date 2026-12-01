@@ -159,8 +159,8 @@ local controls = {
     { type = "slider", more = true, path = P .. "window", min = 2, max = 30, step = 1, label = L("Zeitfenster (Sekunden)", "Time window (seconds)") },
     { type = "select", more = true, path = P .. "targets", values = TARGETS, label = L("Ziele", "Targets") },
     { type = "toggle", more = true, path = P .. "escalate", label = L("Texte wachsen mit der Stufe", "Texts grow with the step") },
-    { type = "input", more = true, path = P .. "texts", maxLength = 819, label = L("Texte", "Texts"),
-        desc = L("Eine Zeile je Stufe, mit / trennen.", "One line per step, separate with /.") },
+    { type = "lines", more = true, path = P .. "texts", maxLength = 819, label = L("Texte", "Texts"),
+        desc = L("Eine Zeile je Stufe.", "One line per step.") },
 
     { type = "header", label = L("Stil", "Style") },
     { type = "color", path = P .. "color", alpha = false, label = L("Farbe", "Colour") },

@@ -20,8 +20,8 @@ end
 local MAX_RESULTS = 40
 
 local CONTROL_TYPES = { header = true, text = true, toggle = true, slider = true, select = true, color = true,
-    input = true, action = true }
-local PATH_TYPES = { toggle = true, slider = true, select = true, color = true, input = true }
+    input = true, lines = true, action = true }
+local PATH_TYPES = { toggle = true, slider = true, select = true, color = true, input = true, lines = true }
 
 -- Validation --------------------------------------------------------------------------------------------------
 
@@ -479,7 +479,7 @@ function Schema.CopySiblings(pageId)
     return out
 end
 
-local COPY_TYPES = { toggle = true, slider = true, select = true, color = true, input = true }
+local COPY_TYPES = { toggle = true, slider = true, select = true, color = true, input = true, lines = true }
 
 -- { { from = control, to = control }, ... }: the rows of the page `fromId` that have a counterpart on `toId` (the same path
 -- below copyBase, the same type). Not copied: the switch "Show" of the element (<copyBase>enabled), rows with an own get/set/

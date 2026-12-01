@@ -51,7 +51,7 @@ DT.defaults = {
     evEnergy = false,
     evLowHealth = true,
     floatMode = "up",
-    -- crit, heal crit and kill texts (Texts.lua). Off until the master switch is on; the lines of a text list are separated by "/".
+    -- crit, heal crit and kill texts (Texts.lua). Off until the master switch is on; the lines of a text list are separated by line breaks.
     texts = {
         enabled = false,
         place = "nameplate",
@@ -62,15 +62,15 @@ DT.defaults = {
         world = true, dungeon = true, raid = true, pvp = true,
         crit = { show = true, font = "standard", color = { 0.98, 0.8, 0.12, 1 }, gradient = false,
             color2 = { 1, 0.45, 0.1, 1 }, size = 1, anim = "pop", duration = 0.85, alpha = 1,
-            text = "CRIT HAPPENS!/IN YOUR FACE!/THAT'S GOTTA HURT!/GET BONKED!/BOOM!/RIGHT IN THE FACE!/CRITICAL DAMAGE!"
-                .. "/SMACKDOWN!/TAKE THAT!/FULL FORCE!" },
+            text = "CRIT HAPPENS!\nIN YOUR FACE!\nTHAT'S GOTTA HURT!\nGET BONKED!\nBOOM!\nRIGHT IN THE FACE!\nCRITICAL DAMAGE!"
+                .. "\nSMACKDOWN!\nTAKE THAT!\nFULL FORCE!" },
         heal = { show = false, font = "standard", color = { 0.45, 0.9, 0.54, 1 }, gradient = false,
             color2 = { 0.8, 1, 0.6, 1 }, size = 1, anim = "rise", duration = 0.85, alpha = 1,
-            text = "HEAL CRIT!/BIG HEAL!/TOPPED UP!" },
+            text = "HEAL CRIT!\nBIG HEAL!\nTOPPED UP!" },
         kill = { show = true, font = "standard", color = { 1, 0.36, 0.06, 1 }, gradient = false,
             color2 = { 1, 0.8, 0.1, 1 }, size = 1, anim = "pop", duration = 0.85, alpha = 1, flash = false,
-            text = "BACK TO ORGRIMMAR!/GO TAKE A SHOWER!/NIGHT NIGHT!/SKILL ISSUE!/BACK TO THE GRAVEYARD!/GG, GET REKT!"
-                .. "/RESPAWN SIMULATOR!/NO MORE LAG FOR YOU!/LOOT PINATA!/SIT DOWN!" },
+            text = "BACK TO ORGRIMMAR!\nGO TAKE A SHOWER!\nNIGHT NIGHT!\nSKILL ISSUE!\nBACK TO THE GRAVEYARD!\nGG, GET REKT!"
+                .. "\nRESPAWN SIMULATOR!\nNO MORE LAG FOR YOU!\nLOOT PINATA!\nSIT DOWN!" },
     },
 }
 

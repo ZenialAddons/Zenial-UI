@@ -12,7 +12,7 @@ KS.defaults = {
     -- the streak
     window = 8, -- seconds between two kills that still belong together (2-30)
     steps = "2, 3, 4, 5, 8", -- the kill counts at which a new step begins
-    texts = "DOUBLE KILL!/TRIPLE KILL!/ULTRA KILL!/MEGA KILL!/MONSTER KILL!", -- one line per step, in order
+    texts = "DOUBLE KILL!\nTRIPLE KILL!\nULTRA KILL!\nMEGA KILL!\nMONSTER KILL!", -- one line per step, in order
     targets = "all", -- "all" or "players"
     escalate = true,
     replaceKill = true,

@@ -33,13 +33,19 @@ function T.Wanted()
     return texts ~= nil and texts.enabled == true
 end
 
--- The lines of a text list: separated by "/", trimmed, empty ones dropped, at most 20 lines of 40 characters.
+-- The lines of a text list: separated by line breaks (a "/" inside a line stays part of the text); a text without a line break
+-- is the old way of writing it and is separated by "/". Trimmed, empty ones dropped, at most 20 lines of 40 characters.
 function T.Split(text)
     local out = {}
     if type(text) ~= "string" then
         return out
     end
-    for part in string.gmatch(text, "[^/]+") do
+    local pattern = "[^/]+"
+    if string.find(text, "\n", 1, true) then
+        text = string.gsub(text, "\r", "")
+        pattern = "[^\n]+"
+    end
+    for part in string.gmatch(text, pattern) do
         local line = string.match(part, "^%s*(.-)%s*$")
         if line ~= "" then
             local chars, bytes = 0, 0
