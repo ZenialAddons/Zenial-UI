@@ -18,6 +18,7 @@ Core\Perf.lua
 Core\PerfStress.lua
 Core\DB.lua
 Core\Modules.lua
+Core\Owns.lua
 Core\Situation.lua
 Core\Adjust.lua
 Core\Visibility.lua
@@ -322,6 +323,9 @@ Modules\Skins\Map.lua
 Modules\Skins\Misc.lua
 Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
+Modules\CombatText\Fonts.lua
+Modules\CombatText\Engine.lua
+Modules\CombatText\Events.lua
 Modules\DamageText\Defaults.lua
 Modules\DamageText\Fonts.lua
 Modules\DamageText\CVars.lua
