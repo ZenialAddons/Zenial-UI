@@ -117,9 +117,13 @@ function Cards.NewView(api)
                 if not replace and (card.complete or not target) then replace = index end
             end
         end
-        if #active >= MAX_ACTIVE or count >= (target and MAX_PER_TARGET or 2) then
-            if not replace then return false end
+        local over = count >= (target and MAX_PER_TARGET or 2)
+        if replace and (over or #active >= MAX_ACTIVE) then
             release(replace)
+        elseif over then
+            return false
+        elseif #active >= MAX_ACTIVE then
+            release(1) -- the total cap: the oldest card gives way to the new one
         end
         local card = table.remove(pool) or Card.Create(api.env, api.root())
         if not card then return false end
@@ -396,7 +400,8 @@ end
 -- Brings the detection, the log colours and the answer to ZENIAL Crit in line with the settings and the module.
 function Cards.Sync()
     local c = cfg()
-    local on = state.moduleOn and c.enabled == true
+    local src = type(c.sources) == "table" and c.sources or {}
+    local on = state.moduleOn and c.enabled == true and (src.extra == true or src.cooldown == true or src.spell == true)
     local Ev, LC = PF.Cards.Events, PF.LogColors
     local was = state.running
     state.running = on

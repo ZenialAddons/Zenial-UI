@@ -42,8 +42,9 @@ function M:OnEnable()
 end
 
 function M:OnDisable()
-    ns.ProcFx.Stop()
+    -- the cards give the answer to Crit back first: it must turn false even when the rest fails
     ns.ProcFx.Cards.Manager.Disable()
+    pcall(ns.ProcFx.Stop)
     if holder then
         holder:Hide()
     end
