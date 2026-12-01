@@ -414,9 +414,10 @@ function L.Instance()
     return instance
 end
 
+-- Given unless refused (false): the damage numbers are on by default.
 function L.Consent()
     local g = Global()
-    return g ~= nil and g.logColorsConsent == true
+    return g ~= nil and g.logColorsConsent ~= false
 end
 
 -- Whether the module runs and consent and the wish of the cards (amounts on) all hold.
@@ -451,8 +452,8 @@ function L.SetConsent(on)
     local g = Global()
     if not g then return false end
     on = on == true
-    if (g.logColorsConsent == true) == on then return true end
-    g.logColorsConsent = on or nil
+    if L.Consent() == on then return true end
+    g.logColorsConsent = on
     changed()
     return true
 end

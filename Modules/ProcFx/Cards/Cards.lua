@@ -475,7 +475,6 @@ function Cards.AmountStatus()
     local status = LC.Status(Card.AmountPx(c.size or 13))
     local L = ns.L
     local texts = {
-        ok = L("Schadenszahlen sind aktiv.", "Damage numbers are active."),
         reload = L("Aktiv nach /reload.", "Active after /reload."),
         filter = L("Im Kampflog „Meine Aktionen“ wählen.", "Select “My actions” in the combat log."),
         timestamps = L("Zeitstempel im Kampflog ausschalten.", "Turn off timestamps in the combat log."),
