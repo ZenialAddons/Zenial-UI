@@ -3,21 +3,82 @@ local ADDON, ns = ...
 local C, E, D, DB, L, Presets = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Presets
 local Kit = ns.Config.Kit
 
--- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The three steps
--- (style and density, role and play, done) are built in WizardSteps.lua. Nothing is created before the first Begin; until "Fertig" no setting or layout is written
--- and nothing of the Blizzard interface is replaced.
+-- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The steps register
+-- themselves with Setup.RegisterStep (WizardSteps.lua: style and density, role and play, done; further files add more).
+-- Nothing is created before the first Begin; until "Fertig" no setting or layout is written and nothing of the Blizzard
+-- interface is replaced.
 
-local Setup = { choice = nil, step = 1, steps = {} }
+local Setup = { choice = nil, step = 1 }
 ns.Setup = Setup
 
-local STEPS = 3
 local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 860, 668, 64, 60, 24
 Setup.WIDTH, Setup.HEIGHT = WIDTH, HEIGHT
 
 local ui -- the frames, nil before the first Begin
 
+-- Steps -----------------------------------------------------------------------------------------------------------
+
+local registry = {} -- the step definitions, sorted by `order` (stable: equal orders keep the registration order)
+
+-- def: id (unique), order (number), title (text or function returning it), build(parent) -> { frame, Refresh, extra? },
+-- visible(choice) -> bool (optional, default visible).
+function Setup.RegisterStep(def)
+    assert(type(def) == "table" and type(def.id) == "string", "step needs an id")
+    assert(type(def.build) == "function", "step needs a build function: " .. def.id)
+    assert(type(def.order) == "number", "step needs an order: " .. def.id)
+    for _, r in ipairs(registry) do
+        assert(r.id ~= def.id, "step registered twice: " .. def.id)
+    end
+    local at = #registry + 1
+    for i, r in ipairs(registry) do
+        if r.order > def.order then
+            at = i
+            break
+        end
+    end
+    table.insert(registry, at, def)
+    return def
+end
+
+-- The definitions of the visible steps, in order.
+function Setup.VisibleSteps()
+    local out = {}
+    for _, def in ipairs(registry) do
+        if def.visible == nil or def.visible(Setup.choice) then
+            out[#out + 1] = def
+        end
+    end
+    return out
+end
+
+function Setup.StepCount()
+    return #Setup.VisibleSteps()
+end
+
+function Setup.StepId(n)
+    local def = Setup.VisibleSteps()[n]
+    return def and def.id
+end
+
+local function titleOf(def)
+    return type(def.title) == "function" and def.title() or def.title
+end
+
 function Setup.StepTitles()
-    return { L("Stil und Dichte", "Style and density"), L("Rolle und Spielweise", "Role and play"), L("Fertig", "Done") }
+    local out = {}
+    for i, def in ipairs(Setup.VisibleSteps()) do
+        out[i] = titleOf(def)
+    end
+    return out
+end
+
+-- The built step (its { frame, Refresh }) or nil before its first visit.
+function Setup.Object(id)
+    return ui and ui.objects[id]
+end
+
+function Setup.IsLast()
+    return Setup.onStart ~= true and Setup.step >= Setup.StepCount()
 end
 
 local function laterHint()
@@ -147,12 +208,7 @@ local function build()
     ui.sub:SetText(L("Einrichtung", "Setup"))
     ui.stepText = Kit.Text(header, "body", "small", "muted", "RIGHT")
     ui.stepText:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD, -14)
-    for i = 1, STEPS do
-        local pill = header:CreateTexture(nil, "ARTWORK")
-        pill:SetSize(52, 4)
-        pill:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD - (STEPS - i) * 58, -38)
-        ui.pills[i] = pill
-    end
+    ui.header = header
     local line = D.line(frame)
     line:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER_H)
     line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H)
@@ -215,35 +271,49 @@ function Setup.Refresh()
         return
     end
     local start = Setup.onStart == true
-    local n = start and "start" or Setup.step
+    local defs = Setup.VisibleSteps()
+    local count = #defs
+    Setup.step = math.max(1, math.min(count, Setup.step))
+    local pos = Setup.step
+    local id = start and "start" or defs[pos].id
     if start then
         ui.stepText:SetText(L("Einrichtung", "Setup"))
         ui.sub:SetText(L("Einrichtung", "Setup"))
     else
-        ui.stepText:SetText(Setup.StepTitles()[n])
-        ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), n, STEPS))
+        ui.stepText:SetText(titleOf(defs[pos]))
+        ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), pos, count))
     end
-    for i = 1, STEPS do
-        local r, g, b = D.color(not start and i <= n and "accent" or "lineStrong")
-        ui.pills[i]:SetColorTexture(r, g, b, 1)
-        local container = ui.containers[i]
-        if container then
-            container:SetShown(i == n)
+    -- the strip: one pill per visible step, anchored from the right so the last one stays at the same place
+    for i = 1, math.max(count, #ui.pills) do
+        local pill = ui.pills[i]
+        if not pill and i <= count then
+            pill = ui.header:CreateTexture(nil, "ARTWORK")
+            pill:SetSize(52, 4)
+            ui.pills[i] = pill
+        end
+        if pill then
+            pill:SetShown(i <= count)
+            if i <= count then
+                pill:ClearAllPoints()
+                pill:SetPoint("TOPRIGHT", ui.header, "TOPRIGHT", -PAD - (count - i) * 58, -38)
+                local r, g, b = D.color(not start and i <= pos and "accent" or "lineStrong")
+                pill:SetColorTexture(r, g, b, 1)
+            end
         end
     end
-    if ui.containers.start then
-        ui.containers.start:SetShown(start)
+    for key, container in pairs(ui.containers) do
+        container:SetShown(key == id)
     end
-    if not ui.containers[n] then
+    if not ui.containers[id] then
         local container = CreateFrame("Frame", nil, ui.frame)
         container:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", PAD, -(HEADER_H + 12))
         container:SetPoint("BOTTOMRIGHT", ui.frame, "BOTTOMRIGHT", -PAD, FOOTER_H + 8)
-        ui.containers[n] = container
-        ui.objects[n] = (start and Setup.StartPage or Setup.steps[n])(container)
+        ui.containers[id] = container
+        ui.objects[id] = (start and Setup.StartPage or defs[pos].build)(container)
     end
-    ui.containers[n]:Show()
-    ui.objects[n]:Refresh()
-    ui.frame:SetHeight(HEIGHT + (ui.objects[n].extra or 0))
+    ui.containers[id]:Show()
+    ui.objects[id]:Refresh()
+    ui.frame:SetHeight(HEIGHT + (ui.objects[id].extra or 0))
     local b = ui.buttons
     -- all of them are labelled on every refresh: a label set only once while the window was built at login stayed
     -- empty in the client, the one set here did not
@@ -256,15 +326,15 @@ function Setup.Refresh()
     b.later:Configure({ label = L("Später", "Later"), run = function()
         Setup.Later()
     end })
-    b.back.frame:SetShown(not start and n > 1)
-    b.take.frame:SetShown(not start and n == 1)
+    b.back.frame:SetShown(not start and pos > 1)
+    b.take.frame:SetShown(not start and pos == 1)
     if start then
         -- the first profile row is the primary action here
         b.next:Configure({ label = L("Neu einrichten", "Set up new"), run = function()
             Setup.Go(1)
         end })
     else
-        b.next:Configure({ label = n == STEPS and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
+        b.next:Configure({ label = pos == count and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
             Setup.Next()
         end })
     end
@@ -276,13 +346,13 @@ function Setup.RefreshNote()
     if not ui then
         return
     end
-    ui.note:SetText(Setup.step == STEPS and C.inCombat() and L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
+    ui.note:SetText(Setup.IsLast() and C.inCombat() and L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
         "You are in combat: the interface is activated after combat.") or "")
 end
 
 function Setup.Go(n)
     Setup.onStart = false
-    Setup.step = math.max(1, math.min(STEPS, n))
+    Setup.step = math.max(1, math.min(Setup.StepCount(), n))
     Setup.Refresh()
 end
 
@@ -296,7 +366,7 @@ function Setup.Next()
     if Setup.onStart then
         return -- Enter must not start a profile by accident
     end
-    if Setup.step < STEPS then
+    if Setup.step < Setup.StepCount() then
         Setup.Go(Setup.step + 1)
     else
         Setup.Finish()
@@ -397,7 +467,7 @@ function Setup.TakeSuggestion()
         return false
     end
     newChoice()
-    Setup.Go(STEPS)
+    Setup.Go(Setup.StepCount())
     return true
 end
 

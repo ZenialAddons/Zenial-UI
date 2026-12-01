@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local D, L, Presets, Setup = ns.D, ns.L, ns.Presets, ns.Setup
 local Kit, Cards, Preview = ns.Config.Kit, ns.SetupCards, ns.SetupPreview
 
--- The three steps of the setup wizard: 1 style and density, 2 role and play (with the folded "More options"), 3 done.
+-- The steps of the setup wizard: style and density, role and play (with the folded "More options"), done.
 -- Every step is built on its first visit and returns { frame, Refresh }. A step reads and changes only Setup.choice
 -- (through Setup.Choose); nothing here writes the database.
 
@@ -433,4 +433,9 @@ local function summaryStep(parent)
     return step
 end
 
-Setup.steps[1], Setup.steps[2], Setup.steps[3] = styleStep, roleStep, summaryStep
+Setup.RegisterStep({ id = "style", order = 10, build = styleStep,
+    title = function() return L("Stil und Dichte", "Style and density") end })
+Setup.RegisterStep({ id = "role", order = 20, build = roleStep,
+    title = function() return L("Rolle und Spielweise", "Role and play") end })
+Setup.RegisterStep({ id = "summary", order = 90, build = summaryStep,
+    title = function() return L("Fertig", "Done") end })
