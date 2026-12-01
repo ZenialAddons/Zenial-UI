@@ -12,6 +12,7 @@ Bags.defaults = {
     slotSize = 37,       -- the template's own size of an item button
     showItemLevel = true,
     markNew = true,
+    newClear = "hover",  -- when the "new" mark goes: "hover" (mouse over the item) or "close" (closing the window)
 }
 Bags.COLUMNS = { min = 8, max = 16 }
 Bags.SLOT = { min = 30, max = 48 }

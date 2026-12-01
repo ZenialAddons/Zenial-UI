@@ -29,6 +29,12 @@ Schema.Add("bags", {
     { type = "toggle", path = "modules.bags.markNew",
         label = L("Neue Gegenstände markieren", "Mark new items"),
         desc = L("Mit der Maus darüber verschwindet die Markierung.", "The mark goes away when you hover the item.") },
+    { type = "select", path = "modules.bags.newClear",
+        label = L("Neu-Markierung entfernen", "Remove new mark"),
+        values = {
+            { "hover", L("Beim Überfahren", "On hover") },
+            { "close", L("Beim Schließen", "On close") },
+        } },
 })
 
 -- The example band over the rows: a small piece of the window (two rows of slots) with the columns, the slot size, the item

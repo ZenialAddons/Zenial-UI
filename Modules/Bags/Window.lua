@@ -726,8 +726,12 @@ function Proto:LoadView()
     end
 end
 
--- The window closed: every item counts as seen (as Blizzard's bag window does); the next opening reads the slots again.
+-- The window closed: with newClear "close" every item counts as seen (as Blizzard's bag window does); the next opening reads the slots again.
 function Proto:Seen()
+    -- "hover": the mark stays in the game's flags until the mouse-over takes it (Blizzard's own windows are silenced)
+    if DB.Get("modules.bags.newClear") ~= "close" then
+        return
+    end
     local slots = self.slots
     local new = _G.C_NewItems
     if not (slots and new and new.RemoveNewItem and new.IsNewItem) then
