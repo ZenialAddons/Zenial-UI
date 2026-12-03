@@ -133,7 +133,13 @@ UF.Element("name", {
             else
                 name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
             end
-            name:SetWidth(math.max(room - (frame.zuiLevelOn and 30 or 0) - bs, 20))
+            if frame.zuiLevelOn then
+                -- the name runs up to the level and the badge beside it, however wide the level text is
+                name:SetWidth(0)
+                name:SetPoint("TOP" .. trail, level, "TOP" .. lead, -(4 + bs) * sign, 0)
+            else
+                name:SetWidth(math.max(room - bs, 20))
+            end
         elseif frame.zuiLevelOn then
             -- one line: level, badge, name, and the health text on the trailing side
             level:SetPoint(lead, hb, lead, 4 * sign, 0)
