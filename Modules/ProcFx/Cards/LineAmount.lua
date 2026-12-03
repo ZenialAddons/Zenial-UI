@@ -49,6 +49,7 @@ local COUNT_PX, COUNT_FIELD, COUNT_NARROW, FRAME_MARKERS = 8, 100, 44, 5
 local PAREN_MAX = 12                     -- pixels a number in parentheses may still take at COUNT_PX
 local PUSH_TAIL = 16                     -- most spaces behind an amount in a real line
 local MARKER = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8.blp:0|t"
+local MARK = "|Hicon:4:source|h" .. MARKER .. "|h"   -- as the client writes a marker in front of a unit
 local LOAD_TEXT = "ZENIAL UI"
 local RETRY = 5                          -- seconds before a failed self-test is asked again
 
@@ -57,7 +58,12 @@ local RETRY = 5                          -- seconds before a failed self-test is
 -- calibration below; the reference corrects the same by a fixed 9 at size 28. Its cause is not
 -- known, so it is a constant of its own and no part of the measurements.
 LA.INK_LEAD = .31
-function LA.Lead(px) return LA.INK_LEAD * px end
+-- A line that holds a texture (a raid marker in front of a name) is drawn this much (of the font size) further right, the
+-- same for one texture or two and wherever they stand. Seen in the game on 2026-12-03: 11 screen pixels at size 23, on
+-- public lines and on combat log lines alike. Whether a combat log line holds a marker cannot be asked, so every line
+-- gets one texture in front (MARK, cut away by the clip frame): the shift is always there and the lead takes it off.
+LA.MARK_SHIFT = .36
+function LA.Lead(px) return (LA.INK_LEAD - LA.MARK_SHIFT) * px end
 
 function LA.Reach(px) return math.ceil(LA.AMOUNT_SHIFT * px) end
 function LA.PushReach(px) return math.ceil(LA.PUSH_SHIFT * px) end
@@ -694,10 +700,13 @@ function Slot:Apply(line, px, single)
     self.span = push and LA.PushField(px) or nil
     local hasParent, parent = pcall(function() return self.frame:GetParent() end)
     self.fit = hasParent and parent and R:Calibrate(parent, px, push) or nil
-    -- The secret line is joined with padding spaces only inside this pcall.
-    local joined, padded = pcall(function() return line .. string.rep(" ", LA.Pad(px, push)) end)
+    -- The secret line is joined with the mark in front and the padding spaces behind only inside this pcall.
+    local joined, marked, padded = pcall(function()
+        local marked = MARK .. line
+        return marked, marked .. string.rep(" ", LA.Pad(px, push))
+    end)
     if not joined then return false end
-    self.blank:SetText(line)
+    self.blank:SetText(marked)
     self.text:SetText(padded)
     self.active = true
     self:Layout()
