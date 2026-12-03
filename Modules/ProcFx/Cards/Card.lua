@@ -25,6 +25,9 @@ local CAPTION_SCALE = .85  -- the caption is this much smaller
 local AMOUNT_BUDGET = 3.2  -- em reserved per protected amount where its end is not known
 local PLUS_SCALE = .62
 local PLUS_GAP = 3         -- between the ink of an amount and the "+"
+-- Behind a protected amount the "+" stands this much further right: seen in the game on 2026-12-03, it stood about two
+-- screen pixels nearer to the amount before it than to the one behind it. What follows the "+" keeps its place.
+local PLUS_AFTER_LINE = 1.5
 -- Where the figures' ink stands in an amount's text box, of the amount size: its foot this far above the box's bottom, and
 -- this high (measured in the game at size 23).
 local FIGURE_FOOT, FIGURE_HEIGHT = .22, .72
@@ -176,9 +179,10 @@ local function layoutItems(card, items, x, bottom, pitch, px, layout)
             tint(plus, env, "muted")
             plus:ClearAllPoints()
             -- the "+" stands at the middle of the figures; what follows a lifted miss starts from its trail
-            plus:SetPoint("BOTTOMLEFT", trail[1], trail[2], trail[3] + PLUS_GAP, lift - (trail[4] or 0))
+            local nudge = trail[5] or 0
+            plus:SetPoint("BOTTOMLEFT", trail[1], trail[2], trail[3] + PLUS_GAP + nudge, lift - (trail[4] or 0))
             plus:Show()
-            region, point, dx, dy = plus, "BOTTOMRIGHT", PLUS_GAP, -lift
+            region, point, dx, dy = plus, "BOTTOMRIGHT", PLUS_GAP - nudge, -lift
         else
             region, point, dx, dy = card.frame, "TOPLEFT", x, -(bottom + (column and shown * pitch or 0))
         end
@@ -189,7 +193,7 @@ local function layoutItems(card, items, x, bottom, pitch, px, layout)
             slot:Place(region, point, dx, dy)
             if slot:SetLine(item.line, px, #items == 1) then
                 local tailRegion, tailPoint, tailX = slot:Trail()
-                if tailRegion then itemTrail = { tailRegion, tailPoint, tailX } end
+                if tailRegion then itemTrail = { tailRegion, tailPoint, tailX, nil, PLUS_AFTER_LINE } end
                 -- also in push mode: its field is nine figures wide, the box only as wide as an amount
                 itemWidth = math.ceil(AMOUNT_BUDGET * px)
                 placed = true
