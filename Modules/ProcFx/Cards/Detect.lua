@@ -96,6 +96,7 @@ local function init(s)
     s.swingAny = nil      -- last own swing of any hand {at, targetRef, revision}
     s.spellCands = {}
     s.candRun = 0         -- consecutive melee swings that had a spell candidate (innate on-hit effects)
+    s.white = nil         -- own white lines that came just before their swing {at, missed, landed}
     s.lastExtraAt = nil
     s.extraGrant, s.droppedAnchorAt, s.lastSwing, s.castMark = nil, nil, nil, nil
     s.stats = {}          -- count of rejections by reason (diagnostics, tests)
@@ -130,7 +131,7 @@ end
 function M:SetLines(enabled)
     self.wantLines = enabled == true
     if not self.wantLines then
-        self.lines, self.castMark, self.lastSwing, self.spellCands = {}, nil, nil, {}
+        self.lines, self.castMark, self.lastSwing, self.spellCands, self.white = {}, nil, nil, {}, nil
     end
 end
 
@@ -288,7 +289,10 @@ local function attachLines(s, result, root, extra, late)
         for _, candidate in ipairs(s.candidates) do
             if candidate.family == "totem" and candidate.anchor == root then skip = 1 end
         end
-        if #list >= 1 + skip and #list <= STRIKES_MAX + skip then
+        -- An innate on-hit effect (a Flametongue totem) writes one more line per landed hit, after the strikes: while
+        -- one is known (the run that also keeps the spell cards away), more lines are no ambiguity and the strikes are
+        -- the first ones.
+        if #list >= 1 + skip and (#list <= STRIKES_MAX + skip or s.candRun >= INNATE_RUN) then
             picked = {}
             for index = 1 + skip, math.min(#list, STRIKES_MAX + skip) do picked[#picked + 1] = list[index] end
         end
@@ -501,7 +505,7 @@ local function spellLine(s, now, entry)
     -- A swing that had a candidate counts for the run even when suppressed.
     swing.hadCand = true
     -- Innate on-hit effects (a seal) write a spell line after every swing: after INNATE_RUN swings in a row with
-    -- one, no more spell cards until a swing without one.
+    -- one, no more spell cards until a landed swing without one.
     if s.candRun >= INNATE_RUN then stat(s, "spell_innate"); return end
     if #s.spellCands >= MAX_OPEN then stat(s, "queue_full"); return end
     s.spellCands[#s.spellCands + 1] = { swing = swing, lineAt = now, due = swing.at + LINE_TAIL, entries = { entry } }
@@ -593,16 +597,30 @@ function M:OnSwing(now, hand, targetRef, period)
     if not finite(now) then return end
     if hand == 0 or hand == 1 then
         local prev = self.swingAny
-        if prev then self.candRun = prev.hadCand and self.candRun + 1 or 0 end
         local swing = { at = now, targetRef = targetSnapshot(targetRef), revision = self.targetRevision }
+        if prev and now - prev.at <= SWING_LEAD + EPSILON and now >= prev.at then
+            -- both hands in one frame: one step of the run, their lines are still to come
+            swing.hadCand, swing.missed, swing.landed = prev.hadCand, prev.missed, prev.landed
+        elseif prev then
+            -- A swing that did not land (its white line is a miss) writes no on-hit line: it leaves the run as it is.
+            if prev.hadCand then
+                self.candRun = self.candRun + 1
+            elseif not (prev.missed and not prev.landed) then
+                self.candRun = 0
+            end
+        end
+        local white = self.white
+        self.white = nil
+        if white and white.at <= now + EPSILON and white.at >= now - SWING_LEAD - EPSILON then
+            swing.missed, swing.landed = swing.missed or white.missed, swing.landed or white.landed
+        end
         self.swingAny = swing
-        -- Lines stored just before this swing (same frame, other order) belong to it.
-        if self.config.spell then
-            for _, entry in ipairs(self.lines) do
-                if not entry.spellDone and not entry.cast and entry.at <= now + EPSILON
-                    and entry.at >= now - SWING_LEAD - EPSILON then
-                    spellLine(self, entry.at, entry)
-                end
+        -- Lines stored just before this swing (same frame, other order) belong to it. Also with the spell source off:
+        -- the run of an innate effect counts for the Windfury card (settleSpell hands out no card then).
+        for _, entry in ipairs(self.lines) do
+            if not entry.spellDone and not entry.cast and entry.at <= now + EPSILON
+                and entry.at >= now - SWING_LEAD - EPSILON then
+                spellLine(self, entry.at, entry)
             end
         end
     end
@@ -651,7 +669,22 @@ function M:OnLogLine(now, kind, line, reason)
     local entry = { at = now, kind = kind, line = line, reason = reason, cast = cast, castAt = cast and now or nil,
         after = swing and swing.at == now and swing or nil }
     lines[#lines + 1] = entry
-    if self.config.spell then spellLine(self, now, entry) end
+    if kind == "SWING_MISSED" or kind == "SWING_DAMAGE" then
+        -- the white line of the last melee swing (same frame), or of the one whose event is still to come
+        local any = self.swingAny
+        local key = kind == "SWING_MISSED" and "missed" or "landed"
+        if any and now >= any.at - EPSILON and now <= any.at + SWING_LEAD + EPSILON then
+            any[key] = true
+        else
+            local white = self.white
+            if not white or white.at ~= now then
+                white = { at = now }
+                self.white = white
+            end
+            white[key] = true
+        end
+    end
+    spellLine(self, now, entry)
     flush(self)
 end
 
