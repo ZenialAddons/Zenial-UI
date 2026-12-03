@@ -154,7 +154,7 @@ local function place()
             end
         end
         if block and count > 0 then
-            block.Report("micromenu", natural, rowH)
+            natural = block.Report("micromenu", natural, rowH)
         end
     end
     local extra = (horizontal and block) and block.Spread(count, natural) or 0

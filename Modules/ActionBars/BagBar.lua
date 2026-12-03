@@ -300,7 +300,7 @@ local function place()
             end
         end
         if block and count > 0 then
-            block.Report("bagbar", natural, rowH, hasLine and lineW or nil)
+            natural = block.Report("bagbar", natural, rowH, hasLine and lineW or nil)
         end
     end
     local inBlock = horizontal and block ~= nil and block.Active()

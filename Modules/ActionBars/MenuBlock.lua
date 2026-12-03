@@ -14,6 +14,10 @@ AB.MenuBlock = Block
 
 local GAP = 4 -- between the rows
 local EPS = 1e-6
+-- What the client measures on a button (GetWidth, GetHeight) differs by rounding noise with every scale and place of the
+-- holder. Below this (as in Layout/Systems.lua) a report is the size that is already known: taken as new, it arranged the
+-- other row and planned the column again, which changed the scale by a hair, and the next measurement differed again.
+local SAME = 0.05
 local KEY = "zui_ab_menublock"
 local natural = {} -- key -> the width of the row with its own spacing, reported by its arrangement
 local rowHeight = {} -- key -> the height of the tallest button of the row
@@ -97,19 +101,20 @@ end
 
 -- An arrangement reports the width its row has with its own spacing, the height of its tallest button and (the bag bar)
 -- the width of its line; a new width arranges the other row again, and the smart column plans again when it holds the pair.
+-- Returns the width that counts: the known one while the report differs from it by measuring noise only (SAME).
 function Block.Report(key, width, height, line)
     local S0 = stack()
     if S0 and S0.Invalidate then
         S0.Invalidate() -- the plan of the column reads the row height and the width of the line
     end
-    if type(height) == "number" then
+    if type(height) == "number" and not (rowHeight[key] ~= nil and math.abs(rowHeight[key] - height) < SAME) then
         rowHeight[key] = height
     end
     if key == "bagbar" then
         lineWidth = line
     end
-    if natural[key] ~= nil and math.abs(natural[key] - width) < EPS then
-        return
+    if natural[key] ~= nil and math.abs(natural[key] - width) < SAME then
+        return natural[key]
     end
     natural[key] = width
     local S = stack()
@@ -125,6 +130,7 @@ function Block.Report(key, width, height, line)
             end)
         end)
     end
+    return width
 end
 
 -- The extra width per gap with which a row of `count` buttons and natural width `width` is as wide as the block; 0 when
