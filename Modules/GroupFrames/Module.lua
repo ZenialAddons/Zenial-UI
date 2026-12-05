@@ -87,6 +87,27 @@ local function configureAll()
     configure("raid")
 end
 
+-- The action buttons (settings: actions, the class lists in actionSpells). Their room and their secure frames change
+-- protected things, so every change goes through one key after combat: the latest settings are applied once, whatever
+-- changed meanwhile. The function reads the settings when it runs. It re-arranges the headers (the room of the row, GF.Spec)
+-- and the preview; the secure buttons of the row hook in here (GF.Actions.Sync, a later package). It never calls
+-- GF.Restyle: nothing the row needs is a region of the frames.
+function GF.ApplyActions()
+    for _, kind in ipairs(GF.KINDS) do
+        if GF.HasHeader(kind) then
+            GF.ConfigureHeader(kind)
+        end
+    end
+    if GF.Actions and GF.Actions.Sync then
+        GF.Actions.Sync()
+    end
+    GF.RefreshPreview()
+end
+
+local function actionsChanged()
+    E.AfterCombat("zui_gf_actions", GF.ApplyActions)
+end
+
 -- Visual options: only child regions change, so this runs in combat as well.
 local function restyle(kind)
     GF.RestyleKind(kind)
@@ -198,6 +219,7 @@ function M:OnSettings(path)
         end
         GF.ClicksChanged()
         GF.LeaderTools.Setting("")
+        actionsChanged()
         return
     end
     if string.find(path, "^modules%.groupframes%.click") then
@@ -212,6 +234,10 @@ function M:OnSettings(path)
         GF.LeaderTools.Setting(rest)
         return
     end
+    if kind == "actionSpells" then
+        actionsChanged()
+        return
+    end
     if kind ~= "party" and kind ~= "raid" then
         return
     end
@@ -223,6 +249,7 @@ function M:OnSettings(path)
         if kind == "party" then
             configure("raid")
         end
+        actionsChanged()
         return
     end
     local head = string.match(rest, "^([^%.]+)")
@@ -236,7 +263,9 @@ function M:OnSettings(path)
         end
         return
     end
-    if head == "enabled" then
+    if head == "actions" then
+        actionsChanged()
+    elseif head == "enabled" then
         applyEnabled(kind)
     elseif PROTECTED[head] then
         configure(kind)
@@ -244,6 +273,9 @@ function M:OnSettings(path)
     elseif kind == "party" and PARTY_WIDE[head] then
         configureAll()
         restyle("party")
+        if head == "useRaidStyle" then
+            actionsChanged() -- the party then follows the settings of the raid row
+        end
     else
         restyle(kind)
         if kind == "party" and GF.module.db.party.useRaidStyle then

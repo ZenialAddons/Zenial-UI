@@ -51,6 +51,14 @@ local function kind(over)
         healPrediction = true, lowHealth = true,
         -- a small icon for each buff the player can cast and the member lacks (Elements/MissingBuffs.lua)
         missingBuffs = false,
+        -- one row of action buttons beside each member (Geometry.lua, ActionSpells.lua); off by default. side: auto, left,
+        -- right, top or bottom. The row reserves room for every slot that is set up: fixedSlots (0..8), contextSlots
+        -- (0..2, for dispel and revive) and missingSlots (0..3, for missing buffs), whatever is shown at the moment.
+        actions = {
+            enabled = false, size = 22, gap = 3, side = "auto",
+            fixedSlots = 4, missingSlots = 2, contextSlots = 2,
+            dispel = true, revive = true, missing = true, hideDuplicateMissingIcons = true,
+        },
     }, over or {})
 end
 
@@ -79,6 +87,7 @@ GF.defaults = {
         debuffs = { size = 11 },
         ownBuffs = { enabled = false, size = 11 },
         lowHealth = false,
+        actions = { size = 16, gap = 2, fixedSlots = 2, missingSlots = 1, contextSlots = 1 },
     }),
 }
 

@@ -268,10 +268,8 @@ end
 
 -- Anchors a header to the holder: the corner the frames grow away from, moved along the groups by its column.
 local function place(header, spec, slot)
-    local ox, oy = 0, 0
-    if slot then
-        ox, oy = GF.GroupOffset(spec, slot)
-    end
+    -- without a column the header sits at the first one; the action row may move the frames inwards (spec.insetX/Y)
+    local ox, oy = GF.GroupOffset(spec, slot or 0)
     if header.zuiCorner ~= spec.corner or header.zuiOx ~= ox or header.zuiOy ~= oy then
         header.zuiCorner, header.zuiOx, header.zuiOy = spec.corner, ox, oy
         header:ClearAllPoints()
