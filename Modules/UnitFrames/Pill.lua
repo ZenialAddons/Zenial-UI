@@ -5,15 +5,15 @@ local C, D, UF = ns.C, ns.D, ns.UF
 local pcall, pairs, setmetatable = pcall, pairs, setmetatable
 local floor, max = math.floor, math.max
 
--- The round look of the unit frames (theme.portraitShape = round): the bars sit in a pill, the portrait is a medallion
--- on the outer end that overlaps it. One holder frame per unit frame spans the block of the health and power bars. It
+-- The pill look of the unit frames (theme.corner = rounded, "Corners"): the bars sit in a pill. (The medallion of
+-- theme.portraitShape = round is a separate look, see UF.Medallion; it may overlap the pill.) One holder frame per unit frame spans the block of the health and power bars. It
 -- carries the pill panel (fill and outline with rounded ends) and a mask texture of the same pill shape; the mask goes
 -- onto every texture that draws a bar or lies on it (fill, background, trail, overlays), so a fill never leaves the
 -- rounded outline, whatever the health. The pill textures are nine-slices whose margin is the corner radius, so the
 -- radius is the same at every size (D.PillRadius picks the one that fits the height).
 -- Only children of the unit frame are touched (holder, textures): nothing protected, so this runs in combat as well.
--- The square look keeps no trace: no holder is made, no mask added. A client that cannot slice a mask texture keeps the
--- square look (UF.RoundFrame answers nil for that frame).
+-- Without the pill look no holder is made, no mask added. A client that cannot slice a mask texture keeps the square
+-- look (UF.PillFrame answers nil for that frame).
 
 local WRAP = "CLAMPTOBLACKADDITIVE"
 
@@ -51,10 +51,9 @@ local function holderOf(frame)
     return holder
 end
 
--- Metrics of the round look for this frame, or nil (no usable mask, or the frame is too low for a pill). inset: the room
--- above and below the bars; portraitW: the medallion (0 without a portrait); overlap: how far it reaches over the bar
--- end; pad: the room texts keep from the pill ends.
-function Pill.Metrics(frame, hasPortrait)
+-- Metrics of the pill look for this frame, or nil (no usable mask, or the frame is too low for a pill). inset: the room
+-- above and below the bars; pad: the room texts keep from the pill ends.
+function Pill.Metrics(frame)
     if not holderOf(frame) then
         return nil
     end
@@ -63,9 +62,7 @@ function Pill.Metrics(frame, hasPortrait)
     if not D.PillRadius(h - 2 * inset) then
         return nil
     end
-    local medal = hasPortrait and (h - 2) or 0
-    local overlap = hasPortrait and max(4, floor(medal * 0.2 + 0.5)) or 0
-    return { inset = inset, portraitW = medal, overlap = overlap, pad = 6 + overlap }
+    return { inset = inset, pad = 6 }
 end
 
 -- The textures the mask goes onto: both bars and what lies on them.

@@ -3,6 +3,7 @@ local ADDON, ns = ...
 local C, D, UF, Pixel, Perf = ns.C, ns.D, ns.UF, ns.Pixel, ns.Perf
 
 local UnitClass, UnitIsPlayer = UnitClass, UnitIsPlayer
+local floor, max = math.floor, math.max
 local px = Pixel.px
 local secret = C.secret
 
@@ -71,14 +72,44 @@ function UF.PortraitShape(frame)
     return "square"
 end
 
--- The round look of the whole frame (theme.portraitShape = round): pill shaped bars and the portrait as a medallion on
--- the outer end (Pill.lua). Metrics of the look, or nil: square shape, group frames (their look stays) and clients that
--- cannot mask a bar.
-function UF.RoundFrame(frame)
-    if ns.Theme.portraitShape ~= "round" or frame.zuiOwner == "groupframes" then
+-- The pill look of the whole frame (theme.corner = rounded, the setting "Corners"): bars, fill and outline in pill shape
+-- (Pill.lua). Metrics of the look, or nil: other corners, the performance level (always square), group frames (their
+-- look stays) and clients that cannot mask a bar.
+function UF.PillFrame(frame)
+    local corner = ns.Theme.corner
+    if type(corner) ~= "number" or corner <= 4 or Perf.k.corners ~= true or frame.zuiOwner == "groupframes" then
         return nil
     end
-    return UF.Pill.Metrics(frame, UF.PortraitStyle(frame) ~= "none")
+    return UF.Pill.Metrics(frame)
+end
+
+-- The medallion (theme.portraitShape = round): the portrait as a disc on the outer end of the frame that always reaches
+-- a little over the frame edge. Metrics of the look, or nil: square shape, no portrait, the 3D model (stays square at
+-- its place) and group frames.
+function UF.Medallion(frame)
+    local style = UF.PortraitStyle(frame)
+    if ns.Theme.portraitShape ~= "round" or style == "none" or style == "model" or frame.zuiOwner == "groupframes" then
+        return nil
+    end
+    local diameter = frame.zuiH - 2
+    return { diameter = diameter, overlap = max(4, floor(diameter * 0.2 + 0.5)) }
+end
+
+-- The chrome panels cover the whole frame, or only the part beside the medallion.
+local function anchorChrome(frame, side, inset)
+    local key = side .. inset
+    for _, chrome in pairs(frame.zuiChromes) do
+        if chrome.zuiInset ~= key then
+            chrome.zuiInset = key
+            chrome:ClearAllPoints()
+            if inset > 0 then
+                chrome:SetPoint("TOPLEFT", frame, "TOPLEFT", side == "RIGHT" and 0 or inset, 0)
+                chrome:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", side == "RIGHT" and -inset or 0, 0)
+            else
+                chrome:SetAllPoints(frame)
+            end
+        end
+    end
 end
 
 -- "off" | "theme" | "class": the theme-wide ring around a round portrait.
@@ -95,41 +126,61 @@ function UF.Geometry(frame)
     local cfg, theme, geo = frame.zuiCfg, ns.Theme, frame.zuiGeo
     local mirror = cfg.mirror == true
     local side = mirror and "RIGHT" or "LEFT"
-    local round = UF.RoundFrame(frame)
+    local pill, medal = UF.PillFrame(frame), UF.Medallion(frame)
     for name, chrome in pairs(frame.zuiChromes) do
         chrome:SetShown(name == side)
     end
     local active = chromeFor(frame, side)
     active:Show()
-    -- the round look: the chrome body gives way to the pill panel of Pill.lua (which takes the edge colour as outline)
+    -- the pill look: the chrome body gives way to the pill panel of Pill.lua (which takes the edge colour as outline)
     for _, chrome in pairs(frame.zuiChromes) do
-        chrome.zuiPanel:SetBodyShown(not round)
+        chrome.zuiPanel:SetBodyShown(not pill)
     end
-    frame.zuiPanel = round and frame.zuiPill.zuiPanel or active.zuiPanel
+    frame.zuiPanel = pill and frame.zuiPill.zuiPanel or active.zuiPanel
     frame.zuiEdgeColored = nil
     frame.zuiPanel:SetEdgeColor(nil)
-    if round then
-        local geo = frame.zuiGeo
-        local portrait = round.portraitW
-        geo.round, geo.pad = round, round.pad
-        geo.mirror = mirror
-        geo.twoLine = frame.zuiH >= 40
-        geo.top, geo.bottom = round.inset, round.inset
+    geo.mirror = mirror
+    geo.twoLine = frame.zuiH >= 40
+    geo.round, geo.medal = pill, medal
+    local style = UF.PortraitStyle(frame)
+    if pill then
+        -- bars in a pill; the medallion reaches over the pill end, a square portrait stands beside the pill
+        local block = frame.zuiH - 2 * pill.inset
+        local portrait = medal and medal.diameter or (style ~= "none" and block or 0)
+        geo.pad = pill.pad + (medal and medal.overlap or 0)
+        geo.top, geo.bottom = pill.inset, pill.inset
         geo.portraitW, geo.portraitInset = portrait, 1
-        local outer = portrait > 0 and (1 + portrait - round.overlap) or 1
+        local outer = 1
+        if medal then
+            outer = 1 + portrait - medal.overlap
+        elseif portrait > 0 then
+            outer = 1 + portrait + 2
+        end
         geo.barLeft, geo.barRight = mirror and 1 or outer, mirror and outer or 1
         geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+        anchorChrome(frame, side, 0)
         return
     end
-    frame.zuiGeo.round, frame.zuiGeo.pad = nil, 4
 
     local lead = PAD
     if theme.edge == true then
         lead = lead + px(clamp(theme.edgeWidth, 1, 4))
     end
-    local portrait = UF.PortraitStyle(frame) ~= "none" and (frame.zuiH - 2 * PAD) or 0
-    geo.mirror = mirror
-    geo.twoLine = frame.zuiH >= 40
+    if medal then
+        -- rectangular bars, the medallion on the outer end reaches over the frame edge; the panel starts beside it
+        local portrait = medal.diameter
+        local inset = 1 + portrait - medal.overlap
+        geo.pad = 4 + max(0, medal.overlap - lead)
+        geo.top, geo.bottom = PAD, PAD
+        geo.portraitW, geo.portraitInset = portrait, 1
+        geo.barLeft, geo.barRight = mirror and PAD or inset + lead, mirror and inset + lead or PAD
+        geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+        anchorChrome(frame, side, inset)
+        return
+    end
+    geo.pad = 4
+    anchorChrome(frame, side, 0)
+    local portrait = style ~= "none" and (frame.zuiH - 2 * PAD) or 0
     geo.top, geo.bottom = PAD, PAD
     geo.portraitW = portrait
     geo.portraitInset = mirror and PAD or lead
