@@ -174,6 +174,16 @@ function Cx.CombatStart(frame)
     end
 end
 
+-- Combat starts, for every holder that exists (Module.lua, a global handler that runs whatever the member frame shows; the handler of
+-- the element above only runs for visible frames). Plain fields only: the record never says "armed" when the holder is not.
+function Cx.CombatStartAll()
+    for i = 1, #holders do
+        local ctx = holders[i]
+        ctx.sig, ctx.armed = nil, false
+        clear(ctx.keys)
+    end
+end
+
 -- The member got another unit: nothing of the old judgement may stay armed.
 function Cx.Retarget(frame)
     local ctx = frame.zuiCtx
@@ -318,7 +328,9 @@ function Cx.Apply(frame, list, have)
         end
         ctx = newContext(frame)
     end
-    if ctx.sig ~= sig or ctx.armed ~= (wishes > 0) then
+    -- the holder itself is the truth: a record that says armed while the holder lost its arming is stale and arms again
+    local stale = ctx.armed and ctx.holder:GetAttribute("zuiArmed") == nil
+    if ctx.sig ~= sig or ctx.armed ~= (wishes > 0) or stale then
         disarm(ctx)
         local row = st.row
         clear(ctx.keys)

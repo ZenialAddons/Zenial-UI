@@ -148,6 +148,8 @@ end
 -- Combat starts: the real headers and the real sizes come back at once (protected calls still work in this handler).
 local function onCombatStart()
     GF.StopPreview()
+    -- every context holder, also those of hidden member frames (their element handlers do not run)
+    GF.Context.CombatStartAll()
 end
 
 -- The group changed: another bracket changes the size of the raid frames, and another set of populated raid groups

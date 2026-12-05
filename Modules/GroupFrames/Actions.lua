@@ -38,7 +38,7 @@ local BUILD = "zui_gf_actions_build"
 local KEY_CD, KEY_STATE, KEY_ICON, KEY_TIP = "groupframes.actions.cooldown", "groupframes.actions.state",
     "groupframes.actions.icon", "groupframes.actions.tooltip"
 local OWNER = "groupframes.actions"
-local RANGE_KEY, RANGE_EVERY, RANGE_BUDGET = "zui_gf_actions_range", 0.4, 24
+local RANGE_KEY, RANGE_EVERY, RANGE_BUDGET = "zui_gf_actions_range", 0.4, 40
 local PLACEHOLDER = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 -- the click hook: a click without a member unit (or with a unit that does not exist) is dropped
@@ -100,28 +100,41 @@ local function setIcon(slot, spell)
     end
 end
 
--- Cooldown: the duration object goes straight into the widget (isActive is never secret); a plain start and duration are the
--- fallback. Whatever is secret or missing leaves the swipe cleared.
-local function paintCooldown(slot)
-    local spell, cd = slot.zuiSpell, slot.zuiCd
-    if not spell then
-        return
+-- What one spell answers right now, read once per bundled update and shared by every button with that spell (the answer does not
+-- depend on the member). `active` is the never secret isActive of the cooldown, `object` the duration object that goes straight into
+-- the widget, `start`/`duration` the plain fallback, `unusable` only a plain "false" of IsSpellUsable. Whatever is secret or missing
+-- stays neutral. The range is not part of it: it depends on the unit of the member and has its own clock (rangeTick).
+local function readSpell(spell, into)
+    into.active, into.object, into.start, into.duration, into.unusable = nil, nil, nil, nil, false
+    if type(C_Spell) ~= "table" then
+        return into
     end
-    local info = type(C_Spell) == "table" and type(C_Spell.GetSpellCooldown) == "function"
-        and C.guard(KEY_CD, C_Spell.GetSpellCooldown, spell) or nil
-    local active = type(info) == "table" and plainBool(info.isActive) or nil
-    if active == true then
-        slot.zuiCdOn = true
-        if type(C_Spell.GetSpellCooldownDuration) == "function" and cd.SetCooldownFromDurationObject then
-            local object = C.guard(KEY_CD, C_Spell.GetSpellCooldownDuration, spell, false)
-            if object ~= nil then
-                cd:SetCooldownFromDurationObject(object, true)
-                return
+    local info = type(C_Spell.GetSpellCooldown) == "function" and C.guard(KEY_CD, C_Spell.GetSpellCooldown, spell) or nil
+    if type(info) == "table" then
+        into.active = plainBool(info.isActive)
+        if into.active == true then
+            if type(C_Spell.GetSpellCooldownDuration) == "function" then
+                into.object = C.guard(KEY_CD, C_Spell.GetSpellCooldownDuration, spell, false)
             end
+            into.start, into.duration = C.plain(info.startTime), C.plain(info.duration)
         end
-        local start, duration = C.plain(info.startTime), C.plain(info.duration)
-        if type(start) == "number" and type(duration) == "number" then
-            cd:SetCooldown(start, duration)
+    end
+    if type(C_Spell.IsSpellUsable) == "function" then
+        into.unusable = plainBool((C.guard(KEY_STATE, C_Spell.IsSpellUsable, spell))) == false
+    end
+    return into
+end
+
+-- Cooldown: the duration object goes straight into the widget; a plain start and duration are the fallback. Whatever is secret or
+-- missing leaves the swipe cleared.
+local function paintCooldown(slot, data)
+    local cd = slot.zuiCd
+    if data.active == true then
+        slot.zuiCdOn = true
+        if data.object ~= nil and cd.SetCooldownFromDurationObject then
+            cd:SetCooldownFromDurationObject(data.object, true)
+        elseif type(data.start) == "number" and type(data.duration) == "number" then
+            cd:SetCooldown(data.start, data.duration)
         elseif cd.Clear then
             cd:Clear()
         end
@@ -133,28 +146,21 @@ local function paintCooldown(slot)
     end
 end
 
--- "ok" (also for everything unknown), "range" (a plain false answer for the unit of the member), "unusable" (a plain false).
-local function stateOf(slot)
+-- The range of the unit of the member: only a plain "false" counts (slot.zuiOut); secret, missing, failing or unknown is neutral.
+local function readRange(slot)
     local spell = slot.zuiSpell
-    if not spell or type(C_Spell) ~= "table" then
-        return "ok"
+    local out = false
+    local unit = spell and unitOf(slot)
+    if unit and type(C_Spell) == "table" and type(C_Spell.IsSpellInRange) == "function" then
+        out = plainBool((C.guard(KEY_STATE, C_Spell.IsSpellInRange, spell, unit))) == false
     end
-    local unit = unitOf(slot)
-    if unit and type(C_Spell.IsSpellInRange) == "function" then
-        if plainBool((C.guard(KEY_STATE, C_Spell.IsSpellInRange, spell, unit))) == false then
-            return "range"
-        end
-    end
-    if type(C_Spell.IsSpellUsable) == "function" then
-        if plainBool((C.guard(KEY_STATE, C_Spell.IsSpellUsable, spell))) == false then
-            return "unusable"
-        end
-    end
-    return "ok"
+    slot.zuiOut = out
 end
 
+-- "ok" (also for everything unknown), "range" (a plain false answer for the unit of the member), "unusable" (a plain false).
+-- Built from what the last readings stored on the button.
 local function paintState(slot)
-    local state = stateOf(slot)
+    local state = slot.zuiOut and "range" or slot.zuiUnusable and "unusable" or "ok"
     if slot.zuiState == state then
         return
     end
@@ -172,16 +178,49 @@ local function paintState(slot)
     end
 end
 
+local function applySpell(slot, data)
+    paintCooldown(slot, data)
+    slot.zuiUnusable = data.unusable
+    paintState(slot)
+end
+
+local one = {}
+
+-- One button, read for itself (a button that was just arranged): cooldown, usability and range.
 local function refreshSlot(slot)
     if slot.zuiSpell then
-        paintCooldown(slot)
+        applySpell(slot, readSpell(slot.zuiSpell, one))
+        readRange(slot)
         paintState(slot)
     end
 end
 
+-- A bundled update (SPELL_UPDATE_COOLDOWN / SPELL_UPDATE_USABLE): every spell is read once for all visible buttons that carry it;
+-- hidden bars (empty group slot, parked, holder away) are skipped, arrange refreshes a button when it comes back.
+local byId = {}
+local dataPool = {}
+
 local function refreshAll()
+    local used = 0
     for i = 1, #slots do
-        refreshSlot(slots[i])
+        local slot = slots[i]
+        local spell = slot.zuiSpell
+        if spell and slot:IsVisible() then
+            local data = byId[spell]
+            if data == nil then
+                used = used + 1
+                data = dataPool[used]
+                if data == nil then
+                    data = {}
+                    dataPool[used] = data
+                end
+                byId[spell] = readSpell(spell, data)
+            end
+            applySpell(slot, data)
+        end
+    end
+    for k in pairs(byId) do
+        byId[k] = nil
     end
 end
 
@@ -205,21 +244,26 @@ local function onLeave(self)
     end
 end
 
--- The range clock: a shared one, only while a group is up. Each pass looks at a bounded number of buttons.
+-- The range clock: a shared one, only while a group is up. Each pass reads the range of a bounded number of visible buttons, one
+-- unit each (the answer depends on the unit, so it is not shared between buttons). A full round takes ceil(visible / RANGE_BUDGET)
+-- passes of RANGE_EVERY: 40 members with 8 fixed buttons (320) = 8 passes = 3.2 s; hidden buttons only cost a visibility check.
 local function rangeTick()
     local n = #slots
     if n == 0 then
         return
     end
-    local count = n < RANGE_BUDGET and n or RANGE_BUDGET
-    for _ = 1, count do
+    local painted, visited = 0, 0
+    while painted < RANGE_BUDGET and visited < n do
         if cursor > n then
             cursor = 1
         end
         local slot = slots[cursor]
         cursor = cursor + 1
+        visited = visited + 1
         if slot.zuiSpell and slot:IsVisible() then
+            readRange(slot)
             paintState(slot)
+            painted = painted + 1
         end
     end
 end
@@ -425,7 +469,15 @@ end
 
 -- A member button got another unit: the range answer belongs to the new unit. Nothing protected.
 function A.UnitChanged(member)
-    if running and member.zuiActionSlots then
+    local ctx = member.zuiCtx
+    if running and (member.zuiActionSlots or ctx) then
+        -- the old range answer belonged to the old unit: read it again for this member (its buttons only)
+        local list = member.zuiActionSlots
+        for i = 1, list and GF.ACTIONS_LIMITS.fixed[2] or 0 do
+            if list[i] and list[i].zuiSpell then
+                readRange(list[i])
+            end
+        end
         later()
     end
 end
