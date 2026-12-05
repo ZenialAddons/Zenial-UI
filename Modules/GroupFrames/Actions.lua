@@ -510,11 +510,31 @@ end
 -- Preview ------------------------------------------------------------------------------------------------------------------------
 
 -- A plain row of example icons beside a preview frame: no secure frame, no click, no unit or aura call. `spec.strip` is nil
--- while the row is off, which puts the row away.
+-- while the row is off, which puts the row away. The fixed places show the icons of the list in their order; the places for
+-- resurrect, dispel and missing buffs show their spells dimmed (they are only there now and then); a place nothing is set up
+-- for shows the placeholder.
+local DIM = 0.5
+
+local function previewIcon(frame, index)
+    local icon = frame.icons[index]
+    if not icon then
+        icon = frame:CreateTexture(nil, "ARTWORK")
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        frame.icons[index] = icon
+    end
+    return icon
+end
+
+local function textureOf(id)
+    if id and type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" then
+        return C.guard(KEY_ICON, C_Spell.GetSpellTexture, id)
+    end
+end
+
 function A.ShowPreview(member, spec)
     local row = spec.strip
     local frame = member.zuiPrevActions
-    if not row or row.fixed < 1 then
+    if not row or row.total < 1 then
         if frame then
             frame:Hide()
         end
@@ -528,26 +548,39 @@ function A.ShowPreview(member, spec)
     local plan = GF.ActionPlan()
     local left = find(row.point, "LEFT", 1, true) and row.x or row.x - row.w
     local point = find(row.point, "TOP", 1, true) and "TOPLEFT" or "BOTTOMLEFT"
-    for index = 1, row.fixed do
-        local icon = frame.icons[index]
-        if not icon then
-            icon = frame:CreateTexture(nil, "ARTWORK")
-            icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-            frame.icons[index] = icon
+    -- the spells of the places after the fixed ones: resurrect first, then the dispels (the places of the context), then the buffs
+    local context, buffs = {}, {}
+    if plan then
+        local stored = GF.ActionSpellList(plan.class)
+        if stored and stored.revive then
+            context[#context + 1] = stored.revive
         end
-        local entry = plan and plan.fixed[index]
-        local texture
-        if entry and type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function" then
-            texture = C.guard(KEY_ICON, C_Spell.GetSpellTexture, entry.id)
+        for _, e in ipairs(plan.dispels) do
+            context[#context + 1] = e.id
         end
+        for _, e in ipairs(plan.buffs) do
+            buffs[#buffs + 1] = e.id
+        end
+    end
+    for index = 1, row.total do
+        local id, dimmed
+        if index <= row.fixed then
+            local entry = plan and plan.fixed[index]
+            id = entry and entry.id
+        elseif index <= row.fixed + row.context then
+            id, dimmed = context[index - row.fixed], true
+        else
+            id, dimmed = buffs[index - row.fixed - row.context], true
+        end
+        local icon = previewIcon(frame, index)
         icon:ClearAllPoints()
         icon:SetPoint(point, member, row.relPoint, left + GF.ActionSlotOffset(row, index), row.y)
         icon:SetSize(row.size, row.size)
-        icon:SetTexture(texture or PLACEHOLDER)
-        icon:SetAlpha(entry and 1 or 0.4)
+        icon:SetTexture(textureOf(id) or PLACEHOLDER)
+        icon:SetAlpha(id and (dimmed and DIM or 1) or (dimmed and 0.25 or 0.4))
         icon:Show()
     end
-    for index = row.fixed + 1, #frame.icons do
+    for index = row.total + 1, #frame.icons do
         frame.icons[index]:Hide()
     end
     frame:Show()

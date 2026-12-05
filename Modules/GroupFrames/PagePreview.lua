@@ -17,6 +17,7 @@ local DISPEL_ICON = { Magic = "Spell_Shadow_ShadowWordPain", Curse = "Spell_Shad
 local DAMAGE = { 0.62, 0.35, 0.8, 0.5, 0.92, 0.28, 0.7, 0.45, 0.85, 0.58 }
 
 local ceil, min, max = math.ceil, math.min, math.max
+local find = string.find
 
 local function copy(source)
     local out = {}
@@ -112,6 +113,16 @@ local function spec(kind)
                 maxRight = maxRight and max(maxRight, left + g.w) or left + g.w
                 maxTop = maxTop and max(maxTop, top) or top
                 minBottom = minBottom and min(minBottom, top - g.h) or top - g.h
+                -- the action row beside the member belongs to the picture (it lies outside of the member)
+                local s = g.strip
+                if s and s.total > 0 then
+                    local ax = left + (find(s.relPoint, "RIGHT", 1, true) and g.w or 0)
+                    local ay = top - (find(s.relPoint, "BOTTOM", 1, true) and g.h or 0)
+                    local sLeft = ax + (find(s.point, "LEFT", 1, true) and s.x or s.x - s.w)
+                    local sBottom = ay + s.y - (find(s.point, "TOP", 1, true) and s.h or 0)
+                    minLeft, maxRight = min(minLeft, sLeft), max(maxRight, sLeft + s.w)
+                    maxTop, minBottom = max(maxTop, sBottom + s.h), min(minBottom, sBottom)
+                end
             end
             local canvas = stage:Fit(maxRight - minLeft + 2 * MARGIN, maxTop - minBottom + 2 * MARGIN)
             for i = 1, #list do
@@ -130,6 +141,7 @@ local function spec(kind)
                 frame.zuiPrevTarget, frame.zuiPrevLeader = i == 2, i == 1
                 GF.Restyle(frame)
                 UF.SetPreview(frame, member(stage, list[i], i, state))
+                GF.Actions.ShowPreview(frame, g)
             end
             for i = #list + 1, #frames do
                 GF.EndPreviewFrame(frames[i])

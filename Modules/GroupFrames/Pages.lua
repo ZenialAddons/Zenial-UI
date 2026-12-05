@@ -12,7 +12,7 @@ local ROOT = "modules.groupframes."
 Schema.Page({ id = "groupframes", order = 110, icon = "group", module = "groupframes",
     title = L("Gruppe und Raid", "Party and raid"),
     tabs = { { "_root", L("Allgemein", "General") }, { "groupframes.party", L("Gruppe", "Party") },
-        { "groupframes.raid", L("Raid", "Raid") }, { "groupframes.clicks", L("Klickbelegung", "Click casting") } },
+        { "groupframes.raid", L("Raid", "Raid") }, { "groupframes.clicks", L("Klicks und Schnellzauber", "Clicks and quick spells") } },
     desc = L("Frames für Gruppe und Raid mit Rollen, Reichweite, Debuffs und eigenen Heilungseffekten.",
         "Frames for party and raid with roles, range, debuffs and your own healing effects.") })
 
@@ -235,6 +235,63 @@ local function arrangement(kind)
     return out
 end
 
+-- Quick spells ------------------------------------------------------------------------------------------------------------------
+-- The row of spell buttons beside every member (Geometry.lua, Actions.lua). The spells themselves are chosen on the page of the
+-- click bindings. Three defaults have no control on purpose: contextSlots (the one switch below reserves 0 or the default 2 of
+-- the places for resurrect and dispel), missing (missingSlots 0 is off) and hideDuplicateMissingIcons (the symbol always gives
+-- way to the button that is shown). dispel and revive are written by the one switch "Resurrect and dispel".
+
+local function quickSpells(kind)
+    local base = ROOT .. kind .. ".actions."
+    local lim = GF.ACTIONS_LIMITS
+    -- a party in the raid style shows the raid row: its own values do nothing then
+    local function raidStyle()
+        return kind == "party" and ns.Controls.Value(ROOT .. "party.useRaidStyle") == true
+    end
+    local function off()
+        return raidStyle() or ns.Controls.Value(base .. "enabled") ~= true
+    end
+    local function slots(name, label, range)
+        return { type = "slider", path = base .. name, min = range[1], max = range[2], step = 1, protected = true, label = label,
+            disabled = off }
+    end
+    local out = { { type = "header", label = L("Schnellzauber", "Quick spells") } }
+    if kind == "party" then
+        out[#out + 1] = { type = "text", hidden = function() return not raidStyle() end,
+            text = L("Mit Raid-Darstellung gelten die Einstellungen vom Raid.", "With the raid style the settings of the raid apply.") }
+    end
+    out[#out + 1] = { type = "toggle", path = base .. "enabled", protected = true, disabled = raidStyle,
+        label = L("Schnellzauber anzeigen", "Show quick spells"),
+        desc = L("Die Zauber wählst du unter „Klicks und Schnellzauber“.", "You choose the spells under \"Clicks and quick spells\".") }
+    out[#out + 1] = { type = "slider", path = base .. "size", min = lim.size[1], max = lim.size[2], step = 1, unit = "px",
+        protected = true, label = L("Größe der Zauber", "Spell size"), disabled = off }
+    out[#out + 1] = slots("fixedSlots", L("Feste Zauber", "Fixed spells"), lim.fixed)
+    out[#out + 1] = { type = "toggle", protected = true, disabled = off, label = L("Wiederbeleben und Entbannen", "Resurrect and dispel"),
+        watch = { base .. "dispel", base .. "revive" },
+        get = function()
+            return ns.Controls.Value(base .. "dispel") == true or ns.Controls.Value(base .. "revive") == true
+        end,
+        set = function(on)
+            ns.DB.Set(base .. "dispel", on == true)
+            ns.DB.Set(base .. "revive", on == true)
+        end,
+        isDefault = function()
+            return ns.DB.IsDefault(base .. "dispel") and ns.DB.IsDefault(base .. "revive")
+        end,
+        reset = function()
+            ns.DB.Reset(base .. "dispel")
+            ns.DB.Reset(base .. "revive")
+        end }
+    out[#out + 1] = slots("missingSlots", L("Fehlende Buffs", "Missing buffs"), lim.missing)
+    out[#out + 1] = { type = "select", more = true, path = base .. "side", protected = true, disabled = off,
+        label = L("Seite der Zauber", "Spell side"),
+        values = { { "auto", L("Automatisch", "Automatic") }, { "left", L("Links", "Left") }, { "right", L("Rechts", "Right") },
+            { "top", L("Oben", "Top") }, { "bottom", L("Unten", "Bottom") } } }
+    out[#out + 1] = { type = "slider", more = true, path = base .. "gap", min = lim.gap[1], max = lim.gap[2], step = 1, unit = "px",
+        protected = true, label = L("Abstand der Zauber", "Spell gap"), disabled = off }
+    return out
+end
+
 -- Places of the icons -------------------------------------------------------------------------------------------------------
 
 local CORNERS = {
@@ -386,7 +443,7 @@ for _, def in ipairs(PAGES) do
     Schema.Page({ id = id, parent = "groupframes", order = def[2], icon = "group", module = "groupframes",
         title = def[3], desc = def[4], copyGroup = "kinds", copyBase = "modules.groupframes." .. def[1] .. "." })
     local controls = {}
-    for _, part in ipairs({ arrangement(def[1]), display(def[1]), auras(def[1]), extras(def[1]) }) do
+    for _, part in ipairs({ arrangement(def[1]), quickSpells(def[1]), display(def[1]), auras(def[1]), extras(def[1]) }) do
         for i = 1, #part do
             controls[#controls + 1] = part[i]
         end

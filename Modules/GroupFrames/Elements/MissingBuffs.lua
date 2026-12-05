@@ -28,7 +28,7 @@ local EXTRA = { pala_blessing = true }
 -- The families the player can cast ----------------------------------------------------------------------------------------
 
 -- { { key, set = { [spellId] = true }, icon = spellId, cast = spellId | nil, ambiguous, chains = { [spellId] = chain }, chainSets,
--- alsoSet }, ... } in the order of ns.BuffData, nil: to be built again. `cast` is the highest known rank of the single target chain
+-- alsoSet, bests = { [chain] = highest known rank of that chain or nil } }, ... } in the order of ns.BuffData, nil: to be built again. `cast` is the highest known rank of the single target chain
 -- of a family that has exactly one: never the group version (`also`), never the pick among several chains (blessings, armors).
 local families
 
@@ -69,7 +69,7 @@ local function buildFamilies()
         -- only the default reminders: situational group buffs (shadow protection) would mark everyone
         if ((entry.group == true and entry.def == true) or EXTRA[entry.key]) and type(entry.ranks) == "table" then
             local set, icon, castable = {}, nil, false
-            local chains, chainSets, alsoSet, cast = {}, {}, {}, nil
+            local chains, chainSets, alsoSet, cast, bests = {}, {}, {}, nil, {}
             for c = 1, #entry.ranks do
                 local chain, best = entry.ranks[c], nil
                 local own = {}
@@ -82,6 +82,7 @@ local function buildFamilies()
                         best = chain[r]
                     end
                 end
+                bests[c] = best
                 if best then
                     castable = true
                     icon = icon or best
@@ -103,7 +104,7 @@ local function buildFamilies()
             end
             if castable then
                 list[#list + 1] = { key = entry.key, set = set, icon = icon, cast = cast, ambiguous = #entry.ranks > 1,
-                    chains = chains, chainSets = chainSets, alsoSet = alsoSet }
+                    chains = chains, chainSets = chainSets, alsoSet = alsoSet, bests = bests }
             end
         end
     end

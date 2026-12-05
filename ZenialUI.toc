@@ -246,6 +246,7 @@ Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua
 Modules\GroupFrames\Pages.lua
 Modules\GroupFrames\PagePreview.lua
+Modules\GroupFrames\SpellPicker.lua
 Modules\GroupFrames\ClicksPage.lua
 Modules\GroupFrames\Module.lua
 Modules\DataBars\Defaults.lua

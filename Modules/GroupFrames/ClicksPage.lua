@@ -3,22 +3,23 @@ local ADDON, ns = ...
 local C, D, L, Config, Schema = ns.C, ns.D, ns.L, ns.Config, ns.Schema
 local GF = ns.GroupFrames
 local Kit = Config.Kit
+local SP = GF.SpellPicker
+local ROW_H = SP.ROW_H
+local className, spellLabel, spellIcon, withRank, copy, newRow = SP.ClassName, SP.Label, SP.Icon, SP.WithRank, SP.Copy, SP.NewRow
 
 local max = math.max
 
--- The click binding editor: one custom page below the group frames page. It lists the bindings of the character's
+-- The click binding editor and the quick spell lists: one custom page below the group frames page, two views chosen by pills.
+-- The quick spell view is the list of the spells of the character's class for the row beside every member (ActionSpells.lua).
+-- The click binding editor: It lists the bindings of the character's
 -- class (mouse button, modifier, action, spell or the first line of the macro; edit, remove) and holds the form to
 -- add or change one. A spell is chosen from the character's spell book (searchable by name; no id is typed). Frames
 -- are made when the page is first shown; it listens for SPELLS_CHANGED only while it is visible.
 
 Schema.Page({ id = "groupframes.clicks", parent = "groupframes", order = 30, icon = "group", module = "groupframes",
-    title = L("Klickbelegung", "Click casting"),
-    desc = L("Zauber, Ziel, Fokus und Makros auf Mausklicks der Gruppen- und Raidframes legen.",
-        "Put spells, target, focus and macros on mouse clicks of the group and raid frames.") })
-
-local ROW_H = 44
-local ICON = 28
-local MAX_SPELL_ROWS = 30
+    title = L("Klicks und Schnellzauber", "Clicks and quick spells"),
+    desc = L("Mausklicks belegen und Schnellzauber für Gruppen- und Raidframes wählen.",
+        "Bind mouse clicks and choose quick spells for group and raid frames.") })
 
 local function mouseNames()
     return { L("Links", "Left"), L("Rechts", "Right"), L("Mitte", "Middle"), L("Taste 4", "Button 4"),
@@ -41,182 +42,6 @@ local function actionNames()
     }
 end
 
-local function className(class)
-    local names = {
-        WARRIOR = L("Krieger", "Warrior"), PALADIN = L("Paladin", "Paladin"), PRIEST = L("Priester", "Priest"),
-        SHAMAN = L("Schamane", "Shaman"), DRUID = L("Druide", "Druid"), ROGUE = L("Schurke", "Rogue"),
-        MAGE = L("Magier", "Mage"), WARLOCK = L("Hexenmeister", "Warlock"), HUNTER = L("Jäger", "Hunter"),
-    }
-    return names[class] or class
-end
-
--- Spells: names and icons come from the cooldowns module when it is loaded, from the client otherwise. -------------------
-
-local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-
-local function spellName(id)
-    if ns.CD and ns.CD.Name then
-        return ns.CD.Name(id)
-    end
-    local name = C.guard("groupframes.spellname", function()
-        return C_Spell.GetSpellName(id)
-    end)
-    if type(name) == "string" and name ~= "" and not C.secret(name) then
-        return name
-    end
-    return string.format(L("Zauber %d", "Spell %d"), id)
-end
-
--- The rank text of a spell ("Rank 3"), when the client has one; empty otherwise.
-local function spellRank(id)
-    if type(C_Spell) ~= "table" or type(C_Spell.GetSpellSubtext) ~= "function" then
-        return ""
-    end
-    local rank = C.guard("groupframes.spellrank", C_Spell.GetSpellSubtext, id)
-    if type(rank) == "string" and not C.secret(rank) then
-        return rank
-    end
-    return ""
-end
-
--- The name, followed by the rank in parentheses when there is one.
-local function withRank(name, rank)
-    if type(rank) == "string" and rank ~= "" and not C.secret(rank) then
-        return name .. " (" .. rank .. ")"
-    end
-    return name
-end
-
-local function spellLabel(id)
-    return withRank(spellName(id), spellRank(id))
-end
-
-local function spellIcon(id)
-    if ns.CD and ns.CD.Texture then
-        return ns.CD.Texture(id)
-    end
-    local texture = C.guard("groupframes.spellicon", function()
-        return C_Spell.GetSpellTexture(id)
-    end)
-    if texture == nil or C.secret(texture) then
-        return UNKNOWN_ICON
-    end
-    return texture
-end
-
--- Every active spell of the spell book whose name contains `search` (all when it is empty): { { id, name, texture } }.
--- The cooldowns module's list serves a search text; without one it would hold back spells with short cooldowns, so
--- the whole book is walked here (a minimal copy of that walk).
-local function walkBook(search)
-    local out = {}
-    local book = C_SpellBook
-    if type(book) ~= "table" or type(book.GetNumSpellBookSkillLines) ~= "function"
-        or type(book.GetSpellBookSkillLineInfo) ~= "function" or type(book.GetSpellBookItemInfo) ~= "function" then
-        return out, false
-    end
-    local lines = book.GetNumSpellBookSkillLines()
-    if type(lines) ~= "number" or C.secret(lines) then
-        return out, false
-    end
-    local enum = Enum
-    local player = type(enum) == "table" and type(enum.SpellBookSpellBank) == "table" and enum.SpellBookSpellBank.Player or 0
-    local SPELL = type(enum) == "table" and type(enum.SpellBookItemType) == "table" and enum.SpellBookItemType.Spell or 1
-    local needle = string.lower(search or "")
-    local seen = {}
-    for line = 1, lines do
-        local info = book.GetSpellBookSkillLineInfo(line)
-        if type(info) == "table" and not info.shouldHide and not info.isGuild and not info.offSpecID then
-            local first, num = info.itemIndexOffset, info.numSpellBookItems
-            if type(first) == "number" and type(num) == "number" then
-                for slot = first + 1, first + num do
-                    local item = book.GetSpellBookItemInfo(slot, player)
-                    local id = type(item) == "table" and item.spellID or nil
-                    if type(id) == "number" and not C.secret(id) and item.itemType == SPELL and not item.isPassive
-                        and not item.isOffSpec and not seen[id]
-                        and not (type(book.IsSpellBookItemLowRank) == "function"
-                            and book.IsSpellBookItemLowRank(slot, player) == true) then
-                        seen[id] = true
-                        local name = item.name
-                        if type(name) ~= "string" or C.secret(name) then
-                            name = spellName(id)
-                        end
-                        if needle == "" or string.find(string.lower(name), needle, 1, true) then
-                            out[#out + 1] = { id = id, name = name, rank = item.subName, texture = item.iconID or UNKNOWN_ICON }
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return out, true
-end
-
-local function spellList(search)
-    if search ~= "" and ns.CD and ns.CD.BookList then
-        return ns.CD.BookList(search)
-    end
-    return walkBook(search)
-end
-
--- A row: icon, title, a status line and right-aligned buttons. -------------------------------------------------------------
-
-local Row = {}
-Row.__index = Row
-
-function Row:Set(def)
-    local f = self.frame
-    self.icon:SetTexture(def.texture or UNKNOWN_ICON)
-    self.icon:SetShown(def.texture ~= false)
-    self.name:SetText(def.title or "")
-    self.status:SetText(def.status or "")
-    Kit.SetColor(self.status, def.statusColor or "muted")
-    local list = def.buttons or {}
-    for i = 1, max(#list, #self.buttons) do
-        local b = self.buttons[i]
-        if i <= #list then
-            if not b then
-                b = Kit.Button(f)
-                self.buttons[i] = b
-            end
-            b:Configure(list[i])
-            b.frame:Show()
-        elseif b then
-            b.frame:Hide()
-        end
-    end
-    local x = 10
-    for i = #list, 1, -1 do
-        local b = self.buttons[i]
-        b.frame:ClearAllPoints()
-        b.frame:SetPoint("RIGHT", f, "RIGHT", -x, 0)
-        x = x + (b.frame:GetWidth() or 80) + 6
-    end
-    local left = def.texture ~= false and ICON + 20 or 12
-    self.name:ClearAllPoints()
-    self.name:SetPoint("TOPLEFT", f, "TOPLEFT", left, -7)
-    self.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(x + 6), -7)
-    self.status:ClearAllPoints()
-    self.status:SetPoint("TOPLEFT", f, "TOPLEFT", left, -24)
-    self.status:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(x + 6), -24)
-end
-
-local function newRow(parent)
-    local r = setmetatable({ buttons = {} }, Row)
-    local f = CreateFrame("Frame", nil, parent)
-    D.panel(f, { surface = "panel", shadow = false })
-    r.frame = f
-    r.icon = f:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(ICON, ICON)
-    r.icon:SetPoint("LEFT", f, "LEFT", 10, 0)
-    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    r.name = Kit.Text(f, "strong", "label", "text")
-    r.name:SetWordWrap(false)
-    r.status = Kit.Text(f, "body", "small", "muted")
-    r.status:SetWordWrap(false)
-    return r
-end
-
--- Three labelled selects in one frame: mouse button, modifier, action.
 local function newFields(parent)
     local box = { frame = CreateFrame("Frame", nil, parent), labels = {}, selects = {} }
     for i = 1, 3 do
@@ -228,6 +53,11 @@ local function newFields(parent)
     return box
 end
 
+local DISPEL_NAMES = function()
+    return { Magic = L("Magie", "Magic"), Curse = L("Fluch", "Curse"), Disease = L("Krankheit", "Disease"),
+        Poison = L("Gift", "Poison") }
+end
+
 local function firstLine(text)
     local line = string.match(text or "", "^[^\r\n]*") or ""
     if #line > 60 then
@@ -236,24 +66,21 @@ local function firstLine(text)
     return line
 end
 
-local function copy(list)
-    local out = {}
-    for i = 1, #list do
-        out[i] = list[i]
-    end
-    return out
-end
-
 -- The page ------------------------------------------------------------------------------------------------------------------
 
 local function build(content)
-    local S = { button = 1, mods = "", action = "spell", search = "", macro = "" }
+    local S = { button = 1, mods = "", action = "spell", search = "", macro = "", view = "clicks" }
+    local Q = { search = "" } -- the quick spell view: search text, the open choice { section, index }, a message
+    S.q = Q
     local page = Kit.Page("groupframes.clicks", content)
     local child = page.scroll.child
     local headers = Kit.Pool(function() return Kit.Header(child) end)
     local notes = Kit.Pool(function() return Kit.Note(child) end)
     local listRows = Kit.Pool(function() return newRow(child) end)
     local spellRows = Kit.Pool(function() return newRow(child) end)
+    local bars = Kit.Pool(function() return Kit.Bar(child) end)
+    local tabs = Config.PillRow(child)
+    local qSearch = Kit.Edit(child, 300, L("Zauber im Zauberbuch suchen", "Search your spell book"))
     local fields = newFields(child)
     local search = Kit.Edit(child, 300, L("Zauber im Zauberbuch suchen", "Search your spell book"))
     local area = Kit.TextArea(child)
@@ -393,6 +220,265 @@ local function build(content)
         return { values = values, current = current, onPick = onPick }
     end
 
+
+    -- The quick spell view ---------------------------------------------------------------------------------------------------
+
+    local LIM = GF.ACTIONS_LIMITS
+
+    -- an editable copy of the stored list of the class
+    local function quickList(class)
+        local stored = GF.ActionSpellList(class) or {}
+        local function copyEntries(list)
+            local out = {}
+            for i, e in ipairs(list or {}) do
+                out[i] = { spell = e.spell, label = e.label, familyKey = e.familyKey }
+            end
+            return out
+        end
+        return { fixed = copyEntries(stored.fixed), dispels = copyEntries(stored.dispels), buffs = copyEntries(stored.buffs),
+            revive = stored.revive }
+    end
+
+    -- stores the list (an empty one removes it): only through the validated way of ActionSpells.lua
+    local function quickStore(class, list)
+        local out = {}
+        if #list.fixed > 0 then out.fixed = list.fixed end
+        if #list.dispels > 0 then out.dispels = list.dispels end
+        if #list.buffs > 0 then out.buffs = list.buffs end
+        out.revive = list.revive
+        Q.pick = nil
+        Q.message = nil
+        if not GF.SetActionSpells(class, next(out) ~= nil and out or nil) then
+            Q.message = { L("Die Liste konnte nicht gespeichert werden.", "The list could not be saved."), "danger" }
+            return false
+        end
+        return true
+    end
+
+    local function known(id)
+        return GF.ResolveSpell(id) ~= nil
+    end
+
+    local function listHas(list, id)
+        for i = 1, #list do
+            if list[i].spell == id then
+                return true
+            end
+        end
+        return false
+    end
+
+    -- Puts `entry` into `list` (at `index`, else at the end up to `max`); false with a message when it does not fit.
+    local function putEntry(list, index, entry, max)
+        for i = 1, #list do
+            if list[i].spell == entry.spell and i ~= index then
+                Q.message = { L("Dieser Zauber steht schon in der Liste.", "This spell is already in the list."), "danger" }
+                return false
+            end
+        end
+        if index then
+            list[index] = entry
+        elseif #list < max then
+            list[#list + 1] = entry
+        else
+            Q.message = { L("Die Liste ist voll.", "The list is full."), "danger" }
+            return false
+        end
+        return true
+    end
+
+    local function startPick(section, index)
+        Q.pick = { section = section, index = index }
+        Q.search = ""
+        qSearch.edit:SetText("")
+        Q.message = nil
+        refresh()
+    end
+
+    -- the buffs the character can put on a member by a single target chain: { { key, spell, chain } }, a family with several
+    -- chains (blessings) once for every chain it knows
+    local function buffChoices()
+        local out = {}
+        for _, fam in ipairs(GF.MissingBuffs.Families()) do
+            if fam.cast then
+                out[#out + 1] = { key = fam.key, spell = fam.cast, set = fam.set }
+            elseif fam.ambiguous then
+                for c = 1, #fam.chainSets do
+                    if fam.bests[c] then
+                        out[#out + 1] = { key = fam.key, spell = fam.bests[c], set = fam.chainSets[c] }
+                    end
+                end
+            end
+        end
+        return out
+    end
+
+    local function pickSpell(class, pick, id)
+        local list = quickList(class)
+        local ok
+        if pick.section == "fixed" then
+            ok = putEntry(list.fixed, nil, { spell = id }, LIM.fixed[2])
+        elseif pick.section == "dispel" then
+            ok = putEntry(list.dispels, pick.index, { spell = id }, LIM.context[2])
+        elseif pick.section == "revive" then
+            list.revive, ok = id, true
+        end
+        if ok then
+            quickStore(class, list)
+        end
+        refresh()
+    end
+
+    local function pickBuff(class, pick, choice)
+        local list = quickList(class)
+        if putEntry(list.buffs, pick.index, { spell = choice.spell, familyKey = choice.key }, LIM.missing[2]) then
+            quickStore(class, list)
+        end
+        refresh()
+    end
+
+    local function move(class, name, i, to)
+        local list = quickList(class)
+        list[name][i], list[name][to] = list[name][to], list[name][i]
+        quickStore(class, list)
+        refresh()
+    end
+
+    local function dropEntry(class, name, i)
+        local list = quickList(class)
+        if name == "revive" then
+            list.revive = nil
+        else
+            table.remove(list[name], i)
+        end
+        quickStore(class, list)
+        refresh()
+    end
+
+    -- one section: header, rows, the button to add; the choice opens below it
+    local function section(p, class, name, title, entries, max, rowDef, pickTitle, opts)
+        local flow = p.flow
+        opts = opts or {}
+        header(title)
+        if opts.intro then
+            note(opts.intro, "muted")
+        end
+        for i = 1, #entries do
+            local def = rowDef(entries[i], i)
+            local row = listRows:Next()
+            row:Set(def)
+            flow:Row(row.frame, ROW_H)
+            flow:Gap(4)
+        end
+        local bar = bars:Next()
+        local add = opts.buffs and L("Buff hinzufügen", "Add a buff")
+            or max == 1 and L("Zauber wählen", "Choose a spell") or L("Zauber hinzufügen", "Add a spell")
+        bar:Set({ { label = add, enabled = #entries < max, run = function() startPick(name, nil) end } })
+        flow:Row(bar.frame, Kit.BUTTON_H)
+        flow:Gap(8)
+        if Q.pick and Q.pick.section == name then
+            header(pickTitle)
+            if opts.buffs then
+                local choices = buffChoices()
+                if #choices == 0 then
+                    note(L("Dein Charakter kennt keinen passenden Buff.", "Your character knows no suitable buff."), "muted")
+                end
+                for _, choice in ipairs(choices) do
+                    local chosen = false
+                    for _, e in ipairs(entries) do
+                        chosen = chosen or (e.familyKey == choice.key and choice.set[e.spell] == true)
+                    end
+                    local row = spellRows:Next()
+                    row:Set({ texture = spellIcon(choice.spell), title = spellLabel(choice.spell),
+                        status = chosen and L("gewählt", "chosen") or "", statusColor = "accent", tip = choice.spell,
+                        buttons = { { label = L("Wählen", "Choose"), enabled = not chosen, run = function()
+                            pickBuff(class, Q.pick, choice)
+                        end } } })
+                    flow:Row(row.frame, ROW_H)
+                    flow:Gap(4)
+                end
+            else
+                SP.Fill({ flow = flow, child = child, search = qSearch, text = Q.search, rows = spellRows, note = note,
+                    onPick = function(id) pickSpell(class, Q.pick, id) end })
+            end
+            local cancel = bars:Next()
+            cancel:Set({ { label = L("Abbrechen", "Cancel"), run = function()
+                Q.pick = nil
+                refresh()
+            end } })
+            flow:Row(cancel.frame, Kit.BUTTON_H)
+            flow:Gap(8)
+        end
+    end
+
+    local function buildQuick(p, class)
+        local list = quickList(class)
+        local dispelNames = DISPEL_NAMES()
+        header(string.format(L("Schnellzauber für %s", "Quick spells for %s"), className(class)))
+        note(L("Die Liste gilt für Gruppe und Raid.", "The list applies to party and raid."), "muted")
+        if Q.message then
+            note(Q.message[1], Q.message[2])
+        end
+
+        local function status(id)
+            return known(id) and "" or L("nicht bekannt", "not known"), known(id) and "muted" or "danger"
+        end
+
+        section(p, class, "fixed", string.format(L("Feste Zauber (%d von %d)", "Fixed spells (%d of %d)"), #list.fixed,
+            LIM.fixed[2]), list.fixed, LIM.fixed[2], function(e, i)
+            local text, color = status(e.spell)
+            return { texture = spellIcon(e.spell), title = spellLabel(e.spell), status = text, statusColor = color, tip = e.spell,
+                buttons = {
+                    { label = L("Hoch", "Up"), enabled = i > 1, run = function() move(class, "fixed", i, i - 1) end },
+                    { label = L("Runter", "Down"), enabled = i < #list.fixed, run = function() move(class, "fixed", i, i + 1) end },
+                    { label = L("Entfernen", "Remove"), danger = true, run = function() dropEntry(class, "fixed", i) end },
+                } }
+        end, L("Zauber wählen", "Choose a spell"),
+            { intro = L("Die Reihenfolge ist die Reihenfolge in der Zeile.", "The order is the order in the row.") })
+
+        local reviveList = list.revive and { { spell = list.revive } } or {}
+        section(p, class, "revive", L("Wiederbeleben", "Resurrect"), reviveList, 1, function(e)
+            local text, color = status(e.spell)
+            return { texture = spellIcon(e.spell), title = spellLabel(e.spell), status = text, statusColor = color, tip = e.spell,
+                buttons = {
+                    { label = L("Ändern", "Change"), run = function() startPick("revive", 1) end },
+                    { label = L("Entfernen", "Remove"), danger = true, run = function() dropEntry(class, "revive", 1) end },
+                } }
+        end, L("Wiederbelebungszauber wählen", "Choose a resurrection spell"))
+
+        section(p, class, "dispel", string.format(L("Entbannen (%d von %d)", "Dispel (%d of %d)"), #list.dispels,
+            LIM.context[2]), list.dispels, LIM.context[2], function(e, i)
+            local text, color = status(e.spell)
+            if text == "" then
+                local types = GF.DispelTypes(e.spell)
+                if types then
+                    local names = {}
+                    for k = 1, #types do
+                        names[k] = dispelNames[types[k]] or types[k]
+                    end
+                    text = L("Entfernt: ", "Removes: ") .. table.concat(names, ", ")
+                else
+                    text, color = L("Nicht als Entbannen erkannt", "Not recognised as a dispel"), "danger"
+                end
+            end
+            return { texture = spellIcon(e.spell), title = spellLabel(e.spell), status = text, statusColor = color, tip = e.spell,
+                buttons = {
+                    { label = L("Ändern", "Change"), run = function() startPick("dispel", i) end },
+                    { label = L("Entfernen", "Remove"), danger = true, run = function() dropEntry(class, "dispels", i) end },
+                } }
+        end, L("Entbannzauber wählen", "Choose a dispel spell"))
+
+        section(p, class, "buff", string.format(L("Fehlende Buffs (%d von %d)", "Missing buffs (%d of %d)"), #list.buffs,
+            LIM.missing[2]), list.buffs, LIM.missing[2], function(e, i)
+            local text, color = status(e.spell)
+            return { texture = spellIcon(e.spell), title = spellLabel(e.spell), status = text, statusColor = color, tip = e.spell,
+                buttons = {
+                    { label = L("Ändern", "Change"), run = function() startPick("buff", i) end },
+                    { label = L("Entfernen", "Remove"), danger = true, run = function() dropEntry(class, "buffs", i) end },
+                } }
+        end, L("Buff wählen", "Choose a buff"), { buffs = true })
+    end
+
     page.build = function(p)
         local flow = p.flow
         headers:Reset()
@@ -407,10 +493,31 @@ local function build(content)
             formBar.frame:Hide()
             restoreBar.frame:Hide()
         end
+        bars:Reset()
+        qSearch.frame:Hide()
         if not class then
             header(L("Klickbelegung", "Click casting"))
             note(L("Die Klasse deines Charakters ist noch nicht bekannt.", "Your character's class is not known yet."), "muted")
             hideForm()
+            tabs.frame:Hide()
+            return
+        end
+        tabs.frame:Show()
+        tabs:Set({
+            { label = L("Klicks", "Clicks"), selected = S.view == "clicks", run = function()
+                S.view = "clicks"
+                refresh()
+            end },
+            { label = L("Schnellzauber", "Quick spells"), selected = S.view == "quick", run = function()
+                S.view = "quick"
+                refresh()
+            end },
+        })
+        flow:Row(tabs.frame, Kit.BUTTON_H)
+        flow:Gap(8)
+        if S.view == "quick" then
+            hideForm()
+            buildQuick(p, class)
             return
         end
         local mouse, mods, actions = mouseNames(), modNames(), actionNames()
@@ -488,32 +595,11 @@ local function build(content)
         if S.action == "spell" then
             note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellLabel(S.spell))
                 or L("Noch kein Zauber gewählt.", "No spell chosen yet."), S.spell and "accent" or "muted")
-            search.frame:Show()
-            search.frame:ClearAllPoints()
-            search.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
-            flow.y = flow.y + 26 + 8
-            local found, ok = spellList(S.search)
-            if not ok then
-                note(L("Das Zauberbuch lässt sich im Moment nicht lesen.", "The spell book cannot be read right now."), "danger")
-            elseif #found == 0 then
-                note(L("Kein passender Zauber gefunden.", "No matching spell found."), "muted")
-            end
-            for i = 1, math.min(#found, MAX_SPELL_ROWS) do
-                local spell = found[i]
-                local row = spellRows:Next()
-                row:Set({ texture = spell.texture, title = withRank(spell.name, spell.rank),
-                    status = spell.id == S.spell and L("gewählt", "chosen") or "", statusColor = "accent",
-                    buttons = { { label = L("Wählen", "Choose"), enabled = spell.id ~= S.spell, run = function()
-                        S.spell = spell.id
-                        refresh()
-                    end } } })
-                flow:Row(row.frame, ROW_H)
-                flow:Gap(4)
-            end
-            if #found > MAX_SPELL_ROWS then
-                note(string.format(L("Es gibt %d Treffer. Gezeigt werden die ersten %d.",
-                    "There are %d matches. The first %d are shown."), #found, MAX_SPELL_ROWS), "muted")
-            end
+            SP.Fill({ flow = flow, child = child, search = search, text = S.search, rows = spellRows, note = note,
+                chosen = S.spell, onPick = function(id)
+                    S.spell = id
+                    refresh()
+                end })
         elseif S.action == "macro" then
             note(string.format(L("Makrotext, höchstens %d Zeichen. Für die Einheit unter der Maus: /cast [@mouseover] <Zaubername>",
                 "Macro text, at most %d characters. For the unit under the mouse: /cast [@mouseover] <spell name>"),
@@ -583,9 +669,15 @@ local function build(content)
     end
     page.onHide = function()
         S.message = nil
+        Q.message = nil
+    end
+    qSearch.onChange = function(text)
+        Q.search = text or ""
+        refresh()
     end
     page.ui = { listRows = listRows, spellRows = spellRows, notes = notes, bar = formBar, restore = restoreBar,
-        fields = fields, search = search, area = area, state = S }
+        fields = fields, search = search, area = area, state = S, quick = Q, bars = bars, tabs = tabs, headers = headers,
+        qsearch = qSearch }
     return page
 end
 
