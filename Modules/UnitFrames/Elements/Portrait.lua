@@ -102,18 +102,34 @@ end
 local function paintRing(frame, mode)
     local key = frame.zuiPortraitKey
     local class = mode == "class" and key ~= nil and key ~= "neutral" and key or nil
-    local sig = class and ("class|" .. class) or "theme"
+    -- beside the pill the ring takes the colour of an elite, rare or boss unit, so the medallion and the inner line
+    -- of the pill read as one piece (the rectangular outline of the classification is not drawn there)
+    local kind = frame.zuiGeo and frame.zuiGeo.round and frame.zuiClassKind or nil
+    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or "theme"
     if sig == frame.zuiPortraitRingSig then
         return
     end
     frame.zuiPortraitRingSig = sig
     local r, g, b
-    if class then
+    if kind then
+        r, g, b = UF.Class.Colors(kind)
+    elseif class then
         r, g, b = D.classColor(class)
     else
         r, g, b = D.color("accent")
     end
     frame.zuiPortraitRingTex:SetVertexColor(r, g, b, 1)
+end
+
+-- The ring again after the classification of the unit changed (the colour signature decides whether anything is done).
+function UF.RefreshPortraitRing(frame)
+    local holder = frame.zuiPortraitRingFrame
+    if holder and holder:IsShown() then
+        local ring = UF.PortraitRing(frame)
+        if ring ~= "off" then
+            paintRing(frame, ring)
+        end
+    end
 end
 
 -- The look that goes with the shape, the visible mode and the ring: called when the mode or the style changes.

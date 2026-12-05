@@ -93,11 +93,15 @@ local function apply(frame, kind)
     if not frame.zuiClassOn then
         kind = nil
     end
-    if frame.zuiClassKind == kind and frame.zuiClassShown == (kind ~= nil) then
+    -- the pill look shows the kind through its shape (inner line of the pill, ring of the medallion), not through a
+    -- rectangle around the whole frame
+    local pill = frame.zuiGeo ~= nil and frame.zuiGeo.round ~= nil
+    if frame.zuiClassKind == kind and frame.zuiClassShown == (kind ~= nil) and frame.zuiClassPill == pill then
         return
     end
     frame.zuiClassKind = kind
     frame.zuiClassShown = kind ~= nil
+    frame.zuiClassPill = pill
     local badge, outline = frame.zuiClassBadge, frame.zuiClassOutline
     if kind then
         local r, g, b = Class.Colors(kind)
@@ -108,10 +112,13 @@ local function apply(frame, kind)
         for i = 1, #SIDES do
             outline.lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
         end
-        outline:Show()
+        outline:SetShown(not pill)
     else
         badge:Hide()
         outline:Hide()
+    end
+    if UF.RefreshPortraitRing then
+        UF.RefreshPortraitRing(frame)
     end
     -- the edge colour and the room the badge takes in front of the name
     if UF.RefreshEdge then
