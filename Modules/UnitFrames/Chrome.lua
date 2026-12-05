@@ -71,6 +71,16 @@ function UF.PortraitShape(frame)
     return "square"
 end
 
+-- The round look of the whole frame (theme.portraitShape = round): pill shaped bars and the portrait as a medallion on
+-- the outer end (Pill.lua). Metrics of the look, or nil: square shape, group frames (their look stays) and clients that
+-- cannot mask a bar.
+function UF.RoundFrame(frame)
+    if ns.Theme.portraitShape ~= "round" or frame.zuiOwner == "groupframes" then
+        return nil
+    end
+    return UF.Pill.Metrics(frame, UF.PortraitStyle(frame) ~= "none")
+end
+
 -- "off" | "theme" | "class": the theme-wide ring around a round portrait.
 function UF.PortraitRing(frame)
     local ring = ns.Theme.portraitRing
@@ -85,14 +95,33 @@ function UF.Geometry(frame)
     local cfg, theme, geo = frame.zuiCfg, ns.Theme, frame.zuiGeo
     local mirror = cfg.mirror == true
     local side = mirror and "RIGHT" or "LEFT"
+    local round = UF.RoundFrame(frame)
     for name, chrome in pairs(frame.zuiChromes) do
         chrome:SetShown(name == side)
     end
     local active = chromeFor(frame, side)
     active:Show()
-    frame.zuiPanel = active.zuiPanel
+    -- the round look: the chrome body gives way to the pill panel of Pill.lua (which takes the edge colour as outline)
+    for _, chrome in pairs(frame.zuiChromes) do
+        chrome.zuiPanel:SetBodyShown(not round)
+    end
+    frame.zuiPanel = round and frame.zuiPill.zuiPanel or active.zuiPanel
     frame.zuiEdgeColored = nil
     frame.zuiPanel:SetEdgeColor(nil)
+    if round then
+        local geo = frame.zuiGeo
+        local portrait = round.portraitW
+        geo.round, geo.pad = round, round.pad
+        geo.mirror = mirror
+        geo.twoLine = frame.zuiH >= 40
+        geo.top, geo.bottom = round.inset, round.inset
+        geo.portraitW, geo.portraitInset = portrait, 1
+        local outer = portrait > 0 and (1 + portrait - round.overlap) or 1
+        geo.barLeft, geo.barRight = mirror and 1 or outer, mirror and outer or 1
+        geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+        return
+    end
+    frame.zuiGeo.round, frame.zuiGeo.pad = nil, 4
 
     local lead = PAD
     if theme.edge == true then
@@ -114,7 +143,7 @@ end
 function UF.NameRoom(frame)
     local level = frame.zuiLevelOn and 26 or 0
     local badge = UF.Class and UF.Class.Room(frame) or 0
-    return math.max((frame.zuiGeo.barWidth - 8) * 0.55 - level - badge, 20), level
+    return math.max((frame.zuiGeo.barWidth - 2 * (frame.zuiGeo.pad or 4)) * 0.55 - level - badge, 20), level
 end
 
 -- Places the bars (the power bar disappears when the unit has no power) and lets the elements follow.
@@ -144,6 +173,9 @@ function UF.LayoutBars(frame)
             pb:SetHeight(ph)
         end
         pb:SetShown(ph > 0)
+    end
+    if UF.Pill then
+        UF.Pill.Layout(frame) -- before the elements: the bars of the round look carry the mask they add to
     end
     local elements = frame.zuiElements
     for i = 1, #elements do

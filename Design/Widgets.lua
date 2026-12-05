@@ -218,13 +218,25 @@ end
 
 local function restylePanel(p)
     local theme, frame = ns.Theme, p.frame
-    local corner = cornerRadius(theme.corner)
-    local rounded = corner > 0 and k.corners == true
+    local pill = p.pill -- a corner radius of D.PILL_RADII: the pill shape of a round unit frame (SetPill)
+    local corner = pill or cornerRadius(theme.corner)
+    local rounded = pill ~= nil or (corner > 0 and k.corners == true)
     local round = corner == 6 and "6" or "3"
     local margin = corner == 6 and 12 or 8
+    local fillTex, borderTex, texSize = D.tex["Round" .. round], D.tex["RoundBorder" .. round], 32
+    if pill then
+        fillTex, borderTex, margin, texSize = D.tex.Pill[pill], D.tex.PillEdge[pill], pill, pill <= 12 and 32 or 64
+    end
 
-    -- body hidden (the round portrait draws its own disc): fill and border off; for panels without shadow and edge
+    -- body hidden (the round portrait draws its own disc, the round unit frame its pill): fill, border, shadow and
+    -- accent edge off
     if p.bodyHidden then
+        if p.shadow then
+            p.shadow:SetShown(false)
+        end
+        if p.edgeTex then
+            p.edgeTex:Hide()
+        end
         p.fill:Hide()
         if p.round then
             p.round:SetShown(false)
@@ -250,7 +262,7 @@ local function restylePanel(p)
         if not p.round then
             p.round = newSlice(frame, "BACKGROUND", -7)
         end
-        p.round:Configure(D.tex["Round" .. round], margin, 32, 0)
+        p.round:Configure(fillTex, margin, texSize, 0)
         p.round:SetColor(r, g, b, a)
         p.round:SetShown(true)
         p.fill:Hide()
@@ -272,6 +284,14 @@ local function restylePanel(p)
         if p.ba then
             la = p.ba
         end
+        if pill and theme.edge == true then
+            -- no straight accent edge on a pill: the outline carries the edge colour
+            lr, lg, lb = D.color("accent")
+            if p.er then
+                lr, lg, lb = p.er, p.eg, p.eb
+            end
+            la = 1
+        end
         if rounded then
             for _, line in pairs(p.lines) do
                 line:Hide()
@@ -279,7 +299,7 @@ local function restylePanel(p)
             if not p.roundBorder then
                 p.roundBorder = newSlice(frame, "BORDER", 0)
             end
-            p.roundBorder:Configure(D.tex["RoundBorder" .. round], margin, 32, 0)
+            p.roundBorder:Configure(borderTex, margin, texSize, 0)
             p.roundBorder:SetColor(lr, lg, lb, la)
             p.roundBorder:SetShown(true)
         else
@@ -311,7 +331,7 @@ local function restylePanel(p)
 
     -- accent edge
     if p.edgeTex then
-        if theme.edge == true then
+        if theme.edge == true and not p.pill then
             local width = theme.edgeWidth
             if type(width) ~= "number" then
                 width = 2
@@ -385,7 +405,16 @@ function Panel:SetBackgroundAlpha(a)
     restylePanel(self)
 end
 
--- Fill and border off or on again (only for panels without shadow and accent edge).
+-- A corner radius of D.PILL_RADII (nil: the theme's corners again): fill and outline take the pill textures. The panel
+-- frame is expected to be about twice the radius high.
+function Panel:SetPill(radius)
+    if self.pill ~= radius then
+        self.pill = radius
+        restylePanel(self)
+    end
+end
+
+-- Fill and border off or on again; shadow and accent edge go with them.
 function Panel:SetBodyShown(shown)
     local hidden = shown == false
     if self.bodyHidden ~= hidden then

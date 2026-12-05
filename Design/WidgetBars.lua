@@ -309,6 +309,31 @@ local function restyleBar(bar)
         bar.highlight:Hide()
     end
     paintBar(bar)
+    if bar.zuiOnStyle then
+        bar.zuiOnStyle(bar) -- the owner puts its own treatment (a mask) on the textures again
+    end
+end
+
+-- Every texture that draws the bar: fill, background, trail, gloss line and the animated style's overlays. For a mask
+-- the owner puts on all of them (the round unit frames); read again after each restyle, the fill texture may be new.
+function D.barTextures(bar)
+    local list = {}
+    local function add(texture)
+        if texture then
+            list[#list + 1] = texture
+        end
+    end
+    add(bar:GetStatusBarTexture())
+    add(bar.bg)
+    add(bar.highlight)
+    if bar.zuiTrailFrame then
+        add(bar.zuiTrailFrame:GetStatusBarTexture())
+    end
+    if bar.zuiMotionObj then
+        add(bar.zuiMotionObj.flow)
+        add(bar.zuiMotionObj.band)
+    end
+    return list
 end
 
 -- opts: trail (bool), focus (bool; with the "focus" trail knob only focus bars get a trail), kind ("health" | "power":

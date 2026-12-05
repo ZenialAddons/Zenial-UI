@@ -169,7 +169,8 @@ UF.Element("health", {
         local mirror = geo.mirror
         fs:ClearAllPoints()
         local point = (geo.twoLine and "BOTTOM" or "") .. (mirror and "LEFT" or "RIGHT")
-        fs:SetPoint(point, hb, point, mirror and 4 or -4, geo.twoLine and 3 or 0)
+        local pad = geo.pad or 4
+        fs:SetPoint(point, hb, point, mirror and pad or -pad, geo.twoLine and 3 or 0)
         fs:SetJustifyH(mirror and "LEFT" or "RIGHT")
     end,
 

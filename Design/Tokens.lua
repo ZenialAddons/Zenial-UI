@@ -252,6 +252,27 @@ D.tex = {
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
 
+-- Pill textures of the round unit frames (_dev/tools/generate_zenialui_media.py, PILL_RADII): rounded fill / mask and
+-- outline per corner radius, drawn as nine-slices with the radius as margin. D.PillRadius picks the largest radius that
+-- fits half the given height (nil when the height is too small to round).
+D.PILL_RADII = { 6, 8, 10, 12, 16, 20, 24 }
+D.tex.Pill, D.tex.PillEdge = {}, {}
+for _, radius in ipairs(D.PILL_RADII) do
+    D.tex.Pill[radius] = TEXTURES .. "Pill" .. radius .. ".tga"
+    D.tex.PillEdge[radius] = TEXTURES .. "PillEdge" .. radius .. ".tga"
+end
+
+function D.PillRadius(height)
+    local half = type(height) == "number" and height / 2 or 0
+    local best
+    for _, radius in ipairs(D.PILL_RADII) do
+        if radius <= half then
+            best = radius
+        end
+    end
+    return best
+end
+
 -- Proc effect arcs (_dev/tools/zui_proc_art.py), drawn with blend mode ADD, colour fixed in the texture.
 -- side 128 x 256: arc for the left place, mirrored for the right; top 256 x 128: arc for the top place, mirrored for the bottom.
 local PROCS = "Interface\\AddOns\\ZenialUI\\Media\\Procs\\"

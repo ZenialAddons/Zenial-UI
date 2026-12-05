@@ -108,10 +108,11 @@ UF.Element("name", {
         local geo, hb = frame.zuiGeo, frame.zuiHealth
         local name, level = frame.zuiName, frame.zuiLevel
         local mirror = geo.mirror
+        local pad = geo.pad or 4 -- the room the round frames keep at the pill ends
         local lead, trail = mirror and "RIGHT" or "LEFT", mirror and "LEFT" or "RIGHT"
         local sign = mirror and -1 or 1
         -- the width decides where the name is cut
-        local room = geo.barWidth - 8
+        local room = geo.barWidth - 2 * pad
         -- the badge of an elite, rare or boss unit (classification element): beside the level, else before the name
         local badge = frame.zuiClassKind and frame.zuiClassBadge
         local bs = badge and UF.Class.Room(frame) or 0
@@ -122,16 +123,16 @@ UF.Element("name", {
         end
         name:SetJustifyH(lead)
         if geo.twoLine then
-            level:SetPoint("TOP" .. trail, hb, "TOP" .. trail, -4 * sign, -3)
+            level:SetPoint("TOP" .. trail, hb, "TOP" .. trail, -pad * sign, -3)
             level:SetJustifyH(trail)
             if badge and frame.zuiLevelOn then
                 badge:SetPoint(trail, level, lead, -2 * sign, 0)
-                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, pad * sign, -3)
             elseif badge then
-                badge:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
-                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, (4 + bs) * sign, -3)
+                badge:SetPoint("TOP" .. lead, hb, "TOP" .. lead, pad * sign, -3)
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, (pad + bs) * sign, -3)
             else
-                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, 4 * sign, -3)
+                name:SetPoint("TOP" .. lead, hb, "TOP" .. lead, pad * sign, -3)
             end
             if frame.zuiLevelOn then
                 -- the name runs up to the level and the badge beside it, however wide the level text is
@@ -142,7 +143,7 @@ UF.Element("name", {
             end
         elseif frame.zuiLevelOn then
             -- one line: level, badge, name, and the health text on the trailing side
-            level:SetPoint(lead, hb, lead, 4 * sign, 0)
+            level:SetPoint(lead, hb, lead, pad * sign, 0)
             level:SetJustifyH(lead)
             if badge then
                 badge:SetPoint(lead, level, trail, 2 * sign, 0)
@@ -152,13 +153,13 @@ UF.Element("name", {
             end
             name:SetWidth((UF.NameRoom(frame)))
         else
-            level:SetPoint(trail, hb, trail, -4 * sign, 0)
+            level:SetPoint(trail, hb, trail, -pad * sign, 0)
             level:SetJustifyH(trail)
             if badge then
-                badge:SetPoint(lead, hb, lead, 4 * sign, 0)
+                badge:SetPoint(lead, hb, lead, pad * sign, 0)
                 name:SetPoint(lead, badge, trail, 2 * sign, 0)
             else
-                name:SetPoint(lead, hb, lead, 4 * sign, 0)
+                name:SetPoint(lead, hb, lead, pad * sign, 0)
             end
             name:SetWidth((UF.NameRoom(frame)))
         end

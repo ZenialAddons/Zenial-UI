@@ -402,9 +402,28 @@ UF.Element("portrait", {
     Layout = function(frame)
         local geo, box = frame.zuiGeo, frame.zuiPortrait
         box:ClearAllPoints()
+        -- the round frames carry the portrait as a medallion that overlaps the bar end: above the bars (which reach
+        -- level +5), below the texts (+20); children follow with their own offsets (model +1, ring +2)
+        local level = frame:GetFrameLevel() + (geo.round and 10 or 2)
+        if box:GetFrameLevel() ~= level then
+            box:SetFrameLevel(level)
+            if frame.zuiPortraitModel then
+                frame.zuiPortraitModel:SetFrameLevel(level + 1)
+            end
+            if frame.zuiPortraitRingFrame then
+                frame.zuiPortraitRingFrame:SetFrameLevel(level + 2)
+            end
+        end
         if geo.portraitW > 0 then
-            local point = geo.mirror and "TOPRIGHT" or "TOPLEFT"
-            box:SetPoint(point, frame, point, geo.mirror and -geo.portraitInset or geo.portraitInset, -geo.top)
+            local mirror = geo.mirror
+            local inset = mirror and -geo.portraitInset or geo.portraitInset
+            if geo.round then
+                local point = mirror and "RIGHT" or "LEFT"
+                box:SetPoint(point, frame, point, inset, 0) -- centred on the frame height
+            else
+                local point = mirror and "TOPRIGHT" or "TOPLEFT"
+                box:SetPoint(point, frame, point, inset, -geo.top)
+            end
             box:SetSize(geo.portraitW, geo.portraitW)
         end
     end,
