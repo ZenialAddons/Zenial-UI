@@ -11,10 +11,11 @@ local floor = math.floor
 --   modules.groupframes.actionSpells.<CLASS> = {
 --       fixed    = { { spell = <id>, label = "" }, ... }          up to 8, always shown, in this order
 --       dispels  = { { spell = <id>, types = { "Magic", ... } } } up to 2, one slot each
---       revive   = <id>                                           the resurrection spell (not in combat)
---       battleRez = <id>                                          a resurrection that works in combat, its own slot
+--       revive   = <id>                                           the resurrection spell (shown out of combat only)
 --       buffs    = { { familyKey = "<BuffData key>", spell = <id> } } up to 3, the spell that casts that buff on a member
 --   }
+-- A resurrection for combat has no field of its own: the player puts that spell in a fixed slot. A stored `battleRez` of an older
+-- profile is dropped by the validator.
 -- Only numeric spell ids are stored (the rank is the id; a spell by name always means the highest rank). A list belongs
 -- to its class: nothing here ever answers with the list of another class. Which spells the character knows is decided
 -- when the plan is built (GF.ResolveSpell), never by this file's validator.
@@ -137,7 +138,6 @@ local function cleanClass(value)
         dispels = entries(rawget(value, "dispels"), lim.context[2], dispelEntry),
         buffs = entries(rawget(value, "buffs"), lim.missing[2], buffEntry),
         revive = spellId(rawget(value, "revive")),
-        battleRez = spellId(rawget(value, "battleRez")),
     }
     if #out.fixed == 0 then out.fixed = nil end
     if #out.dispels == 0 then out.dispels = nil end
@@ -225,9 +225,8 @@ function GF.ActionPlan(class)
         plan.buffs[i] = { spell = spell, id = e.spell, familyKey = e.familyKey }
         add("b", e.spell, spell and "k" or "u", e.familyKey)
     end
-    plan.revive, plan.battleRez = resolve(list.revive), resolve(list.battleRez)
+    plan.revive = resolve(list.revive)
     add("r", list.revive or 0, plan.revive and "k" or "u")
-    add("x", list.battleRez or 0, plan.battleRez and "k" or "u")
     plan.sig = class .. "|" .. table.concat(parts, "|")
     return plan
 end

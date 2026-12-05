@@ -239,6 +239,7 @@ Modules\GroupFrames\LeaderTools.lua
 Modules\GroupFrames\Clicks.lua
 Modules\GroupFrames\ActionSpells.lua
 Modules\GroupFrames\Actions.lua
+Modules\GroupFrames\ActionContext.lua
 Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua

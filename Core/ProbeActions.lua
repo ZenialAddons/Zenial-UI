@@ -14,8 +14,11 @@ local ADDON, ns = ...
 --   P-67  K-a: the unit a button resolves compared with the unit of its member, at combat start, combat end and a roster change
 --   P-68  K-c: whether "[combat]" agrees with InCombatLockdown() at combat start and end
 --   P-69  clicks: per physical click the number of casts the player started (0, 1, 2plus), the target changes, ActionButtonUseKeyDown
---
--- Not part of A3 (no holder, no driver exists yet): S4 and K-b (the gate of the context buttons, A4).
+--   P-70  S4: a throwaway controller with the driver "[combat] 0; 1" and a snippet that hides a throwaway holder: did the snippet run
+--         at combat start (ran / notRan), is the holder hidden 0.3 s later (hidden / visible)
+--   P-71  K-b: the gate window of the real context holders (ActionContext.lua): the first holder that is on show at combat start and
+--         whether it is hidden at once, one frame and 0.25 s later (hidden / visible); at combat end the first holder and whether it
+--         stays hidden at once, one frame and 0.25 s later until the addon arms it again (the addon waits 0.4 s)
 
 local C, E = ns.C, ns.E
 local Checks = ns.ProbeChecks
@@ -283,6 +286,103 @@ local function onClick(_, _, down)
     end
 end
 
+-- P-70, P-71 -----------------------------------------------------------------------------------------------------------------------
+
+local S4_SNIPPET = "if newstate ~= '0' then return end self:SetAttribute('zprobeRan', (self:GetAttribute('zprobeRan') or 0) + 1) "
+    .. "local h = self:GetFrameRef('h1') if h then h:Hide() end"
+local S4_WAIT, GATE_WAIT = 0.3, 0.25
+local s4 -- { controller, holder, last }
+
+local function shownWord(f)
+    local ok, shown = pcall(f.IsShown, f)
+    if not ok or isSecret(shown) then
+        return "error"
+    end
+    return shown and "visible" or "hidden"
+end
+
+-- Out of combat, once: the throwaway controller, holder and driver of S4.
+local function ensureS4()
+    if s4 or ns.C.inCombat() then
+        return
+    end
+    if type(_G.SecureHandlerSetFrameRef) ~= "function" or type(_G.RegisterStateDriver) ~= "function" then
+        return
+    end
+    local ok = pcall(function()
+        local controller = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        local holder = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+        holder:SetSize(1, 1)
+        holder:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+        holder:Show()
+        SecureHandlerSetFrameRef(controller, "h1", holder)
+        controller:SetAttribute("_onstate-zprobe", S4_SNIPPET)
+        RegisterStateDriver(controller, "zprobe", "[combat] 0; 1")
+        s4 = { controller = controller, holder = holder, last = 0 }
+    end)
+    if not ok then
+        local n = counters()
+        if n then
+            bump(n, "P-70.build", "error")
+        end
+    end
+end
+
+local function sampleS4Start()
+    if not s4 then
+        return
+    end
+    C_Timer.After(S4_WAIT, function()
+        local n = counters()
+        if not n or not s4 then
+            return
+        end
+        local ok, ran = pcall(s4.controller.GetAttribute, s4.controller, "zprobeRan")
+        local count = (ok and not isSecret(ran) and type(ran) == "number") and ran or 0
+        bump(n, "P-70.snippetRan", count > s4.last and "ran" or "notRan")
+        s4.last = count
+        bump(n, "P-70.holderHidden", shownWord(s4.holder))
+    end)
+end
+
+local function sampleGate(n, when, holder)
+    bump(n, "P-71." .. when .. ".plus0", shownWord(holder))
+    E.NextFrame("zui_probe_actions_gate_" .. when, function()
+        local n2 = counters()
+        if n2 then
+            bump(n2, "P-71." .. when .. ".frame1", shownWord(holder))
+        end
+    end)
+    C_Timer.After(GATE_WAIT, function()
+        local n2 = counters()
+        if n2 then
+            bump(n2, "P-71." .. when .. ".q250", shownWord(holder))
+        end
+    end)
+end
+
+local function gateStart(n)
+    local Cx = ns.GroupFrames and ns.GroupFrames.Context
+    local list = Cx and Cx.Holders()
+    if not list then
+        return
+    end
+    for i = 1, #list do
+        if list[i].holder:IsShown() then
+            return sampleGate(n, "disabled", list[i].holder)
+        end
+    end
+    bump(n, "P-71.disabled.sample", "noHolderShown")
+end
+
+local function gateEnd(n)
+    local Cx = ns.GroupFrames and ns.GroupFrames.Context
+    local list = Cx and Cx.Holders()
+    if list and list[1] then
+        sampleGate(n, "enabled", list[1].holder)
+    end
+end
+
 -- Events ---------------------------------------------------------------------------------------------------------------------------
 
 local function onEvent(_, event, unit)
@@ -297,10 +397,17 @@ local function onEvent(_, event, unit)
     if event == "PLAYER_REGEN_DISABLED" then
         sampleUnits(n, "combatStart")
         sampleCombat(n, "start")
+        gateStart(n)
+        sampleS4Start()
     elseif event == "PLAYER_REGEN_ENABLED" then
         sampleUnits(n, "combatEnd")
         sampleCombat(n, "end")
+        gateEnd(n)
         ensureScratch()
+        ensureS4()
+        if s4 and not ns.C.inCombat() then
+            s4.holder:Show()
+        end
     elseif event == "GROUP_ROSTER_UPDATE" then
         sampleUnits(n, C.inCombat() and "rosterInCombat" or "roster")
         ensureScratch()
@@ -334,12 +441,13 @@ function Actions.Start()
     if active() then
         ensureStatic()
         ensureScratch()
+        ensureS4()
     end
 end
 
 function Actions.Stop()
     running = false
-    staticDone = false -- the throwaway chain of P-66 is made once per client session (frames are never destroyed)
+    staticDone = false -- the throwaway chain of P-66 and the controller of P-70 are made once per client session (frames are never destroyed)
     pending = nil
     if frame then
         frame:UnregisterAllEvents()
@@ -354,7 +462,7 @@ end
 
 local function isActionsId(id)
     local number = type(id) == "string" and tonumber(string.match(id, "^P%-(%d%d)%.")) or nil
-    return number ~= nil and number >= 65 and number <= 69
+    return number ~= nil and number >= 65 and number <= 71
 end
 Actions.IsId = isActionsId
 

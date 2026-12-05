@@ -63,11 +63,11 @@ local function config(kind)
     return GF.ActionsConfig(kind, gs, scratch[kind]), gs
 end
 
--- Does any kind want buttons? (Reads the settings only.)
+-- Does any kind want buttons? (Reads the settings only.) The context buttons (ActionContext.lua) count: they use the same events.
 function A.Wanted()
     for i = 1, #GF.KINDS do
         local cfg = config(GF.KINDS[i])
-        if cfg and cfg.fixed > 0 then
+        if cfg and (cfg.fixed > 0 or cfg.context > 0 or cfg.missing > 0) then
             return true
         end
     end
@@ -238,6 +238,11 @@ function A.Controller()
     return controller
 end
 
+-- The controller, made when first needed (out of combat): the context buttons (ActionContext.lua) hang their driver on it.
+function A.EnsureController()
+    return ensureController()
+end
+
 -- Observation only (the probe, Core/ProbeActions.lua): called after every click, never part of the action.
 local clickProbe
 
@@ -276,17 +281,27 @@ local function build(slot, member)
     slot:SetScript("PostClick", onPostClick)
 end
 
--- One button of one member. Out of combat only. Nothing else may touch these attributes.
-local function newSlot(member, index)
-    local slot = CreateFrame("Button", nil, member, "SecureActionButtonTemplate")
+-- One button of one member under `parent` (the member itself for the fixed row, a holder for the context buttons), hooked under
+-- `header` with the click hook `pre`. Out of combat only. Nothing else may touch these attributes.
+local function makeSlot(member, parent, header, pre)
+    local slot = CreateFrame("Button", nil, parent, "SecureActionButtonTemplate")
     slot:SetAttribute("useparent-unit", true)
     slot:RegisterForClicks("LeftButtonUp", "LeftButtonDown")
-    SecureHandlerWrapScript(slot, "OnClick", ensureController(), PRE)
-    slot.zuiIndex = index
+    SecureHandlerWrapScript(slot, "OnClick", header, pre)
     build(slot, member)
     slot:Hide()
     slots[#slots + 1] = slot
     return slot
+end
+
+local function newSlot(member, index)
+    local slot = makeSlot(member, member, ensureController(), PRE)
+    slot.zuiIndex = index
+    return slot
+end
+
+function A.NewSlot(member, parent, header, pre)
+    return makeSlot(member, parent, header, pre)
 end
 
 -- Puts a button away: hidden for real (no active, invisible click area), the action cleared, the visuals empty.
@@ -331,6 +346,8 @@ local function arrange(slot, member, row, index, spell)
     end
     refreshSlot(slot)
 end
+
+A.Park, A.Arrange = park, arrange
 
 local function pool(member)
     local list = member.zuiActionSlots
@@ -418,6 +435,9 @@ end
 -- Brings the buttons in line with the settings, the class list and the spellbook: creates what is missing (once per member, never
 -- again), moves, shows and parks. Out of combat, otherwise after combat (one entry, the latest settings win).
 function A.Sync()
+    if GF.Context then
+        GF.Context.Dirty()
+    end
     if C.inCombat() then
         E.AfterCombat(SYNC, A.Sync)
         return
@@ -473,7 +493,8 @@ function A.Sync()
             parkAll(kind)
         end
     end
-    setRunning(any)
+    local context = GF.Context and GF.Context.Sync() or false
+    setRunning(any or context)
     A.UpdateTicker()
 end
 

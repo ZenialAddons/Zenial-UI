@@ -155,12 +155,17 @@ end
 local function onRoster()
     GF.MemberTarget.UpdateTicker()
     GF.Actions.UpdateTicker()
+    GF.Context.Roster()
     GF.MemberCast.Update(true)
     local slots = GF.UpdateSlots()
     if GF.UpdateBracket() then
         E.AfterCombat("zui_gf_bracket", function()
             if GF.HasHeader("raid") then
                 GF.ConfigureHeader("raid")
+            end
+            -- the frames have another size: the action row sits at other places
+            if GF.Actions.Running() or GF.Actions.Wanted() then
+                GF.Actions.Sync()
             end
         end)
     elseif slots then
