@@ -72,6 +72,19 @@ local function updateLevel(frame)
     setColor(frame, fs, "zuiLevelRGB", difficulty(level))
 end
 
+-- One-line frames: the name runs up to what stands behind it, the raid marker, else the health text, whatever the width
+-- of that text is. A name that does not fit is cut with "..." by the engine (word wrap off). Without such a neighbour
+-- the name keeps the width UF.NameRoom gives it.
+local function fitName(frame, name, lead, trail, sign)
+    local after = frame.zuiCfg.raidTarget == true and frame.zuiRaid or frame.zuiHealthText
+    if after then
+        name:SetWidth(0)
+        name:SetPoint(trail, after, lead, -3 * sign, 0)
+    else
+        name:SetWidth((UF.NameRoom(frame)))
+    end
+end
+
 local function full(frame)
     updateName(frame)
     updateLevel(frame)
@@ -151,7 +164,7 @@ UF.Element("name", {
             else
                 name:SetPoint(lead, level, trail, 4 * sign, 0)
             end
-            name:SetWidth((UF.NameRoom(frame)))
+            fitName(frame, name, lead, trail, sign)
         else
             level:SetPoint(trail, hb, trail, -pad * sign, 0)
             level:SetJustifyH(trail)
@@ -161,7 +174,7 @@ UF.Element("name", {
             else
                 name:SetPoint(lead, hb, lead, pad * sign, 0)
             end
-            name:SetWidth((UF.NameRoom(frame)))
+            fitName(frame, name, lead, trail, sign)
         end
     end,
 

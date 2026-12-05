@@ -232,6 +232,9 @@ for i = 1, #CAST_EVENTS do
 end
 local EVENTS_OTHER = { "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
 
+-- a bar below this height cannot hold a legible number (the settings page names it too)
+UF.POWER_TEXT_MIN_HEIGHT = 9
+
 UF.Element("power", {
     events = function(frame)
         return frame.unit == "player" and EVENTS_PLAYER or EVENTS_OTHER
@@ -253,8 +256,8 @@ UF.Element("power", {
         local on = cfg.power.enabled == true and cfg.powerHeight > 0
         frame.zuiPowerRender = Text.Power(cfg.power.text)
         frame.zuiPowerAfter = frame.unit == "player" and Text.PowerAfter(cfg.power.text) or nil
-        -- a bar below 9 units cannot hold a legible number
-        frame.zuiPowerShowText = on and cfg.power.text ~= "none" and Text.available == true and cfg.powerHeight >= 9
+        frame.zuiPowerShowText = on and cfg.power.text ~= "none" and Text.available == true
+            and cfg.powerHeight >= UF.POWER_TEXT_MIN_HEIGHT
         frame.zuiPowerText:SetShown(frame.zuiPowerShowText)
         frame.zuiPowerToken = nil
         hideCost(frame)

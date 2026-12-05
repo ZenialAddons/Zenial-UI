@@ -143,12 +143,24 @@ local SPEC = {
         label = L("Ressourcenbalken", "Resource bar") },
     { section = "power", type = "slider", more = true, key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
-        desc = L("Zahlen erscheinen erst ab 9.", "Numbers only show from 9 on."),
+        desc = function()
+            local min = UF.POWER_TEXT_MIN_HEIGHT
+            return L(string.format("Text im Balken erscheint erst ab %d px Höhe.", min),
+                string.format("Text in the bar only shows from %d px height.", min))
+        end,
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
     { section = "power", type = "select", more = true, key = "power.text",
         label = L("Ressourcentext", "Resource text"),
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
-        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+        desc = function(unit)
+            local min = UF.POWER_TEXT_MIN_HEIGHT
+            local height = ns.Controls.Value(ROOT .. unit .. ".powerHeight")
+            if type(height) ~= "number" or height >= min then
+                return ""
+            end
+            return L(string.format("Der Balken ist zu niedrig: Text erscheint ab %d px.", min),
+                string.format("The bar is too low: text shows from %d px.", min))
+        end,        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
 
     { section = "power", type = "toggle", more = true, key = "power.fiveSecond",
         label = L("Fünf-Sekunden-Regel anzeigen", "Show five-second rule"),
@@ -243,8 +255,13 @@ local function controls(unit)
                 last = s.section
                 out[#out + 1] = { type = "header", label = SECTION[s.section] }
             end
+            local desc = (unit == "boss" and s.descBoss) or s.desc
+            if type(desc) == "function" then
+                local fn = desc
+                desc = function() return fn(unit) end
+            end
             local ctl = { type = s.type, more = s.more, path = ROOT .. unit .. "." .. s.key, label = s.label,
-                desc = (unit == "boss" and s.descBoss) or s.desc, protected = s.protected, alpha = s.alpha,
+                desc = desc, protected = s.protected, alpha = s.alpha,
                 step = s.step, unit = s.unit, format = s.format, values = s.values, min = s.min, max = s.max }
             if s.key == "enabled" then
                 ctl.layoutItem = unit

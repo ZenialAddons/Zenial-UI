@@ -53,12 +53,17 @@ UF.Element("raidtarget", {
             tex:SetPoint("BOTTOM", hb, "BOTTOM", 0, 2)
             return
         end
-        -- one line: behind the level and the name, in front of the health text
+        -- one line: behind the level and the name, in front of the health text (the name ends at the marker)
         local size = math.min(14, math.max(10, math.floor(frame.zuiH * 0.4)))
-        local width, level = UF.NameRoom(frame)
-        local lead = geo.mirror and "RIGHT" or "LEFT"
+        local lead, trail = geo.mirror and "RIGHT" or "LEFT", geo.mirror and "LEFT" or "RIGHT"
+        local sign = geo.mirror and -1 or 1
         tex:SetSize(size, size)
-        tex:SetPoint(lead, hb, lead, (4 + level + width + 3) * (geo.mirror and -1 or 1), 0)
+        if frame.zuiHealthText then
+            tex:SetPoint(trail, frame.zuiHealthText, lead, -3 * sign, 0)
+        else
+            local width, level = UF.NameRoom(frame)
+            tex:SetPoint(lead, hb, lead, (4 + level + width + 3) * sign, 0)
+        end
     end,
 
     Preview = function(frame, fake)
