@@ -190,11 +190,11 @@ Schema.Add("appearance", {
     { type = "select", path = "theme.portrait",
         label = L("Porträtstil", "Portrait style"),
         values = { { "none", L("Kein Porträt", "No portrait") }, { "model", L("Modellporträt", "Model portrait") } } },
-    { type = "select", path = "theme.portraitShape",
+    { type = "select", more = true, path = "theme.portraitShape",
         label = L("Porträtform", "Portrait shape"),
         desc = L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."),
         values = { { "square", L("Eckig", "Square") }, { "round", L("Rund", "Round") } } },
-    { type = "select", path = "theme.portraitRing",
+    { type = "select", more = true, path = "theme.portraitRing",
         label = L("Porträtring", "Portrait ring"),
         desc = L("Nur bei runder Form.", "Only with the round shape."),
         disabled = function()
