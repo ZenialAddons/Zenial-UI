@@ -521,9 +521,10 @@ function Checks.FlushCatalogue(contexts)
         if stored[key] and type(entry) == "table" and type(entry.results) == "table" then
             local results = entry.results
             local state = results["P-39.state"]
+            local actionsState = results["P-65.state"]
             local drop = {}
             for id in pairs(results) do
-                if isCatalogueId(id) or (Checks.tools and Checks.tools.IsId(id)) then
+                if isCatalogueId(id) or (Checks.tools and Checks.tools.IsId(id)) or (Checks.actions and Checks.actions.IsId(id)) then
                     drop[#drop + 1] = id
                 end
             end
@@ -536,10 +537,16 @@ function Checks.FlushCatalogue(contexts)
             if Checks.ToolsCatalogue then -- P-57 to P-64 (ProbeTools.lua) keep growing the same way
                 Checks.ToolsCatalogue(run)
             end
+            if Checks.ActionsCatalogue then -- P-65 to P-69 (ProbeActions.lua)
+                Checks.ActionsCatalogue(run)
+            end
             for id, value in pairs(run.results) do
                 results[id] = value
             end
             results["P-39.state"] = state
+            if actionsState ~= nil then -- like P-39: the state of the run, not of the logout
+                results["P-65.state"] = actionsState
+            end
         end
     end
 end

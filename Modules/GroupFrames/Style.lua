@@ -105,6 +105,9 @@ local function onAttribute(frame, name, value)
         if frame.zuiMC then
             GF.MemberCast.SetUnit(frame.zuiMC, value)
         end
+        if frame.zuiActionSlots then
+            GF.Actions.UnitChanged(frame)
+        end
     end
 end
 

@@ -166,6 +166,9 @@ local function adopt(header, child)
         GF.MemberTarget.ChildAdded()
         GF.MemberCast.ChildAdded()
     end
+    if GF.Actions then
+        GF.Actions.ChildAdded()
+    end
 end
 
 -- Calls fn(header) for every header that exists of `kind` (nil: all): the party header, the flowing raid header and

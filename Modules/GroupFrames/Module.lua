@@ -90,7 +90,7 @@ end
 -- The action buttons (settings: actions, the class lists in actionSpells). Their room and their secure frames change
 -- protected things, so every change goes through one key after combat: the latest settings are applied once, whatever
 -- changed meanwhile. The function reads the settings when it runs. It re-arranges the headers (the room of the row, GF.Spec)
--- and the preview; the secure buttons of the row hook in here (GF.Actions.Sync, a later package). It never calls
+-- and the preview; the secure buttons of the row hook in here (GF.Actions.Sync, Actions.lua). It never calls
 -- GF.Restyle: nothing the row needs is a region of the frames.
 function GF.ApplyActions()
     for _, kind in ipairs(GF.KINDS) do
@@ -154,6 +154,7 @@ end
 -- the columns of the group headers; both after combat when need be.
 local function onRoster()
     GF.MemberTarget.UpdateTicker()
+    GF.Actions.UpdateTicker()
     GF.MemberCast.Update(true)
     local slots = GF.UpdateSlots()
     if GF.UpdateBracket() then

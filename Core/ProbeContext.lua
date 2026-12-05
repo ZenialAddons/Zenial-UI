@@ -1549,6 +1549,9 @@ function Checks.NotifyContext(r)
     if Checks.ToolsCatalogue then
         r:group("P-57", Checks.ToolsCatalogue)
     end
+    if Checks.ActionsCatalogue then
+        r:group("P-65", Checks.ActionsCatalogue)
+    end
 end
 
 function Checks.Context(r)

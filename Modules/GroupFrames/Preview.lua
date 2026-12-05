@@ -92,6 +92,7 @@ end
 function GF.EndPreviewFrame(frame)
     GF.MemberTarget.HidePreview(frame)
     GF.MemberCast.HidePreview(frame)
+    GF.Actions.HidePreview(frame)
     if frame.zuiPreview then
         GF.EndAuraPreview(frame)
         frame.zuiPreview = nil
@@ -186,6 +187,7 @@ local function show(kind, keys)
             GF.MemberTarget.ShowPreview(frame, spec)
             GF.MemberCast.ShowPreview(frame, spec)
         end
+        GF.Actions.ShowPreview(frame, spec)
     end
     for i = #keys + 1, #frames do
         GF.EndPreviewFrame(frames[i])

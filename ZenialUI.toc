@@ -28,6 +28,7 @@ Core\ProbeBags.lua
 Core\ProbeContext.lua
 Core\ProbePlates.lua
 Core\ProbeTools.lua
+Core\ProbeActions.lua
 Core\ProbeStartup.lua
 Core\ProbeFrames.lua
 Core\Probe.lua
@@ -237,6 +238,7 @@ Modules\GroupFrames\RaidGroups.lua
 Modules\GroupFrames\LeaderTools.lua
 Modules\GroupFrames\Clicks.lua
 Modules\GroupFrames\ActionSpells.lua
+Modules\GroupFrames\Actions.lua
 Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua

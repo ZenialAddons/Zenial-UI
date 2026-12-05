@@ -457,6 +457,9 @@ local function start()
     if Checks.tools then -- ProbeTools.lua: a file added while the client runs is only loaded after a restart
         Checks.tools.Start()
     end
+    if Checks.actions then -- ProbeActions.lua: the fixed action buttons of the group frames
+        Checks.actions.Start()
+    end
 end
 
 local function stop()
@@ -477,6 +480,9 @@ local function stop()
     Checks.catalogue.Stop()
     if Checks.tools then
         Checks.tools.Stop()
+    end
+    if Checks.actions then
+        Checks.actions.Stop()
     end
     pendingCombat, pendingRest = false, false
 end
