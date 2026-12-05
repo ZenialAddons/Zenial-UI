@@ -111,6 +111,7 @@ Schema.Add("appearance", {
         values = {
             { "plain", L("Einfarbig", "Plain") }, { "structured", L("Struktur", "Structured") },
             { "animated", L("Animiert", "Animated"), L("Bewegung nur an Einheitenframes.", "Motion on unit frames only.") },
+            { "spatial", L("Verlauf", "Gradient") },
         } },
     { type = "select", more = true, path = "theme.barTexture",
         label = L("Balkentextur", "Bar texture"),

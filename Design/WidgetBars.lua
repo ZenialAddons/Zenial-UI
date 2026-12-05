@@ -62,6 +62,8 @@ end
 -- PowerFill, stretched over the bar and cropped by the status bar like every fill), so the colour paths stay as they
 -- are: SetStatusBarColor, or the vertex colour of the fill for secret colours. "animated" adds a clip frame over the
 -- filled part with a drifting overlay and a highlight sweep, both engine-driven translation animations (no OnUpdate).
+-- "spatial" (shown as "Verlauf" / "Gradient") swaps the fill for a neutral dark-to-light gradient (HealthGradient or
+-- PowerGradient), tinted by the same colour paths; nothing moves. Unknown values are plain.
 -- Only bars created with a kind ("health" / "power") take part; the animation additionally needs opts.motion.
 local TILE_ASPECT, SWEEP_ASPECT = 8, 4 -- tile and sweep width as multiples of the bar height (see zui_bar_art.py)
 local FLOW_ALPHA, SWEEP_ALPHA = 0.30, 0.22
@@ -79,8 +81,8 @@ local function styleOf(bar)
         end
         return "structured"
     end
-    if style == "structured" then
-        return "structured"
+    if style == "structured" or style == "spatial" then
+        return style
     end
     return "plain"
 end
@@ -240,7 +242,12 @@ local function applyStyle(bar)
     local style = styleOf(bar)
     local plain = barTexture(ns.Theme.barTexture)
     if style ~= "plain" then
-        local path = bar.zuiKind == "health" and D.tex.HealthFill or D.tex.PowerFill
+        local path
+        if style == "spatial" then
+            path = bar.zuiKind == "health" and D.tex.HealthGradient or D.tex.PowerGradient
+        else
+            path = bar.zuiKind == "health" and D.tex.HealthFill or D.tex.PowerFill
+        end
         local fill
         if bar.zuiPath == path or C.guard("bars.style", setFill, bar, path) then
             fill = bar:GetStatusBarTexture()
@@ -250,9 +257,9 @@ local function applyStyle(bar)
             if C.guard("bars.motion", applyMotion, bar, fill, style == "animated") then
                 return style
             end
-            -- the structured look stays when only the motion failed
+            -- the still look stays when only the motion failed
             C.guard("bars.motion", applyMotion, bar, fill, false)
-            return "structured"
+            return style == "spatial" and "spatial" or "structured"
         end
         style = "plain"
     end
