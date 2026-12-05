@@ -218,7 +218,8 @@ local function styleGossip(_, frame)
     local greeting = frame.GreetingPanel
     if type(greeting) == "table" then
         if isFrame(greeting) then
-            Window.Pane(greeting, { surface = "bg" })
+            -- the client's greeting panel is 384 x 512, wider and taller than the window: the surface lies on the window's edges
+            Window.Pane(greeting, { surface = "bg", relative = frame })
         end
         Window.Button(greeting.GoodbyeButton)
         scrollOf(greeting)

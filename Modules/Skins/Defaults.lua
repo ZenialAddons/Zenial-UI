@@ -1169,7 +1169,8 @@ do
     end
 
     -- An area host of a window: its art gone, an own surface on it (`inset` units inside its edges, `surface` "bg" by default).
-    -- opts: inset, surface, deep (the art of its child frames too), art (more keys), level.
+    -- opts: inset, surface, deep (the art of its child frames too), art (more keys), level, relative (the frame whose edges the
+    -- surface lies on, the host by default: a host larger than the window it sits in).
     function Window.Pane(host, opts)
         if not isFrame(host) then
             return false
@@ -1181,7 +1182,8 @@ do
         for _, key in ipairs(opts.art or {}) do
             fade(r, host[key], true)
         end
-        local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level })
+        local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level,
+            relative = opts.relative })
         if not face then
             later(r, "pane", function()
                 Window.Pane(host, opts)
