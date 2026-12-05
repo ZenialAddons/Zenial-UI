@@ -249,7 +249,8 @@ local function judgeMember(unit, st, list, have)
             if set then
                 for i = 1, #plan.dispels do
                     local entry = plan.dispels[i]
-                    if entry.spell and n < places and dispels(entry.types, set) then
+                    -- no data for the spell (entry.types nil): no button
+                    if entry.spell and entry.types and n < places and dispels(entry.types, set) then
                         n = n + 1
                         wishSpell[n] = entry.spell
                     end

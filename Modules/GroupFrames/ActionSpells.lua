@@ -4,18 +4,20 @@ local C, DB = ns.C, ns.DB
 local GF = ns.GroupFrames
 
 local type, pairs, ipairs, getmetatable, rawget = type, pairs, ipairs, getmetatable, rawget
-local floor = math.floor
+local floor, unpack = math.floor, unpack
 
 -- The spells of the action buttons beside the group members (Geometry.lua describes the row). One list per class, an open
 -- map like the click bindings (Clicks.lua):
 --   modules.groupframes.actionSpells.<CLASS> = {
 --       fixed    = { { spell = <id>, label = "" }, ... }          up to 8, always shown, in this order
---       dispels  = { { spell = <id>, types = { "Magic", ... } } } up to 2, one slot each
+--       dispels  = { { spell = <id> } }                           up to 2, one slot each (the kinds it removes: GF.DispelTypes)
 --       revive   = <id>                                           the resurrection spell (shown out of combat only)
 --       buffs    = { { familyKey = "<BuffData key>", spell = <id> } } up to 3, the spell that casts that buff on a member
 --   }
 -- A resurrection for combat has no field of its own: the player puts that spell in a fixed slot. A stored `battleRez` of an older
 -- profile is dropped by the validator.
+-- A stored `types` of an older profile is dropped by the validator: the kinds a dispel removes come from the game data
+-- (DispelData.lua), never from the profile.
 -- Only numeric spell ids are stored (the rank is the id; a spell by name always means the highest rank). A list belongs
 -- to its class: nothing here ever answers with the list of another class. Which spells the character knows is decided
 -- when the plan is built (GF.ResolveSpell), never by this file's validator.
@@ -27,9 +29,8 @@ local MAX_SPELL_ID = 1000000000
 local MAX_KEY = 64
 local SCAN = 64 -- how many entries of a list the validator looks at at most (a stored list is never this long)
 local CLASSES = { "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROGUE", "MAGE", "WARLOCK", "HUNTER" }
-local isClass, isType = {}, {}
+local isClass = {}
 for _, v in ipairs(CLASSES) do isClass[v] = true end
-for _, v in ipairs(GF.ACTION_DISPEL_TYPES) do isType[v] = true end
 
 -- Validation -----------------------------------------------------------------------------------------------------------
 
@@ -65,24 +66,6 @@ local function key(v)
     end
 end
 
-local function types(list)
-    local out, seen = {}, {}
-    if not plain(list) then
-        return out
-    end
-    for i = 1, #GF.ACTION_DISPEL_TYPES do
-        -- walk the allowed names so the order is fixed; a type counts once however often it is stored
-        local name = GF.ACTION_DISPEL_TYPES[i]
-        for j = 1, SCAN < #list and SCAN or #list do
-            if rawget(list, j) == name and not seen[name] then
-                seen[name] = true
-                out[#out + 1] = name
-            end
-        end
-    end
-    return out
-end
-
 -- Runs `each(entry)` over the entries of a list; `each` returns the clean entry or nil. At most `max` entries, no spell twice.
 local function entries(list, max, each)
     local out, seen = {}, {}
@@ -112,11 +95,11 @@ local function fixedEntry(e)
 end
 
 local function dispelEntry(e)
-    local spell, list = spellId(rawget(e, "spell")), types(rawget(e, "types"))
-    if not spell or #list == 0 then
+    local spell = spellId(rawget(e, "spell"))
+    if not spell then
         return nil
     end
-    return { spell = spell, types = list }
+    return { spell = spell }
 end
 
 local function buffEntry(e)
@@ -166,6 +149,42 @@ function GF.ValidateActionSpells(map)
 end
 
 DB.RegisterOpen("modules.groupframes.actionSpells", GF.ValidateActionSpells)
+
+-- The kinds a dispel spell removes ---------------------------------------------------------------------------------------
+
+local kindsOf = {}
+
+-- The kinds of effect the spell removes ("Magic", "Curse", "Disease", "Poison", in that order) as a new list, from the game data
+-- of the build (DispelData.lua); nil when the data does not know the spell as a dispel (then no button is ever shown for it).
+function GF.DispelTypes(spellID)
+    local data = GF.DispelData
+    if C.secret(spellID) or type(spellID) ~= "number" or spellID ~= spellID or type(data) ~= "table" or type(data.spells) ~= "table" then
+        return nil
+    end
+    local list = kindsOf[spellID]
+    if list == nil then
+        list = false
+        local text = rawget(data.spells, spellID)
+        if type(text) == "string" then
+            local kinds = {}
+            for name in string.gmatch(text, "[^,]+") do
+                kinds[name] = true
+            end
+            local out = {}
+            for i = 1, #GF.ACTION_DISPEL_TYPES do
+                if kinds[GF.ACTION_DISPEL_TYPES[i]] then
+                    out[#out + 1] = GF.ACTION_DISPEL_TYPES[i]
+                end
+            end
+            list = #out > 0 and out or false
+        end
+        kindsOf[spellID] = list
+    end
+    if not list then
+        return nil
+    end
+    return { unpack(list) }
+end
 
 -- The stored list --------------------------------------------------------------------------------------------------------
 
@@ -217,8 +236,9 @@ function GF.ActionPlan(class)
     end
     for i, e in ipairs(list.dispels or {}) do
         local spell = resolve(e.spell)
-        plan.dispels[i] = { spell = spell, id = e.spell, types = e.types }
-        add("d", e.spell, spell and "k" or "u", table.concat(e.types, ","))
+        local kinds = GF.DispelTypes(e.spell)
+        plan.dispels[i] = { spell = spell, id = e.spell, types = kinds }
+        add("d", e.spell, spell and "k" or "u", kinds and table.concat(kinds, ",") or "-")
     end
     for i, e in ipairs(list.buffs or {}) do
         local spell = resolve(e.spell)

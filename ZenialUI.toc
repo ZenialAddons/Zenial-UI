@@ -237,6 +237,7 @@ Modules\GroupFrames\MemberCast.lua
 Modules\GroupFrames\RaidGroups.lua
 Modules\GroupFrames\LeaderTools.lua
 Modules\GroupFrames\Clicks.lua
+Modules\GroupFrames\DispelData.lua
 Modules\GroupFrames\ActionSpells.lua
 Modules\GroupFrames\Actions.lua
 Modules\GroupFrames\ActionContext.lua
