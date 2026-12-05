@@ -288,6 +288,10 @@ local function refresh(frame, tryModel)
 end
 
 local function onEvent(frame)
+    if frame.zuiPortraitStyle == "face" then
+        refresh(frame, false) -- the 2D portrait has no animation: it is drawn again
+        return
+    end
     if frame.zuiPortraitStyle ~= "model" or not frame.zuiPortraitModelOn then
         return
     end
@@ -302,6 +306,10 @@ local function full(frame)
     local unit = source(frame.unit)
     classIcon(frame, unit)
     frame.zuiPortraitModelOn = style == "model"
+    if style == "face" then
+        refresh(frame, false) -- 2D portrait of the unit; the class icon when the client refuses it
+        return
+    end
     if style ~= "model" then
         setMode(frame, "icon")
         return
@@ -376,7 +384,7 @@ UF.Element("portrait", {
         frame.zuiPortraitGuid, frame.zuiPortraitAt, frame.zuiPortraitSrc, frame.zuiPortraitSig = nil, nil, nil, nil
         frame.zuiPortraitMode, frame.zuiPortraitGen = nil, nil
         frame.zuiPortrait:SetShown(style ~= "none")
-        if style ~= "model" then
+        if style ~= "model" and style ~= "face" then
             if frame.zuiPortraitModel then
                 frame.zuiPortraitModel:Hide()
             end

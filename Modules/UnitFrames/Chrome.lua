@@ -47,13 +47,13 @@ function UF.TextLayer(frame)
     return layer
 end
 
--- "none" | "class" | "model" for this frame. The performance profile turns a model into the class icon.
+-- "none" | "class" | "face" | "model" for this frame. The performance profile turns a model into the class icon.
 function UF.PortraitStyle(frame)
     local style = frame.zuiCfg.portrait
     if style == "theme" or style == nil then
         style = ns.Theme.portrait
     end
-    if style ~= "class" and style ~= "model" then
+    if style ~= "class" and style ~= "face" and style ~= "model" then
         return "none"
     end
     if style == "model" and Perf.profile == "performance" then

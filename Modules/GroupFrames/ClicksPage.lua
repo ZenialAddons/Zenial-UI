@@ -479,7 +479,7 @@ local function build(content)
         end, L("Buff wählen", "Choose a buff"), { buffs = true })
     end
 
-    page.build = function(p)
+    local function layout(p)
         local flow = p.flow
         headers:Reset()
         notes:Reset()
@@ -488,13 +488,11 @@ local function build(content)
         local class = GF.ClickClass()
         local function hideForm()
             fields.frame:Hide()
-            search.frame:Hide()
             area.frame:Hide()
             formBar.frame:Hide()
             restoreBar.frame:Hide()
         end
         bars:Reset()
-        qSearch.frame:Hide()
         if not class then
             header(L("Klickbelegung", "Click casting"))
             note(L("Die Klasse deines Charakters ist noch nicht bekannt.", "Your character's class is not known yet."), "muted")
@@ -590,7 +588,6 @@ local function build(content)
                 "muted")
         end
 
-        search.frame:Hide()
         area.frame:Hide()
         if S.action == "spell" then
             note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellLabel(S.spell))
@@ -639,6 +636,15 @@ local function build(content)
                 refresh()
             end } })
         flow:Row(restoreBar.frame, Kit.BUTTON_H)
+    end
+
+    -- The two search fields stay shown while the pass places them again (SP.Fill): hiding an edit box takes its keyboard
+    -- focus, and every letter typed refreshes the page. A field that no part of the pass placed is hidden afterwards.
+    page.build = function(p)
+        search.placed, qSearch.placed = false, false
+        layout(p)
+        search.frame:SetShown(search.placed)
+        qSearch.frame:SetShown(qSearch.placed)
     end
 
     area.onChange = function(text)

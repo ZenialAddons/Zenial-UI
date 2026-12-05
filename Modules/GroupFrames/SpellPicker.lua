@@ -242,6 +242,7 @@ end
 --   ctx.onPick(id)        called when a spell is chosen
 function SP.Fill(ctx)
     local flow, search = ctx.flow, ctx.search
+    search.placed = true -- the caller shows the field again only when it was placed
     search.frame:Show()
     search.frame:ClearAllPoints()
     search.frame:SetPoint("TOPLEFT", ctx.child, "TOPLEFT", Kit.PAD, -flow.y)

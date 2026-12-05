@@ -176,6 +176,7 @@ local SPEC = {
         values = {
             { "theme", L("Wie im Stil", "As in the style") },
             { "class", L("Klassensymbol", "Class icon") },
+            { "face", L("2D-Porträt", "2D portrait") },
             { "model", L("3D-Modell", "3D model") },
             { "none", L("Kein Porträt", "No portrait") },
         } },
