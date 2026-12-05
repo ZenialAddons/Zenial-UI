@@ -49,21 +49,23 @@ local COUNT_PX, COUNT_FIELD, COUNT_NARROW, FRAME_MARKERS = 8, 100, 44, 5
 local PAREN_MAX = 12                     -- pixels a number in parentheses may still take at COUNT_PX
 local PUSH_TAIL = 16                     -- most spaces behind an amount in a real line
 local MARKER = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8.blp:0|t"
-local MARK = "|Hicon:4:source|h" .. MARKER .. "|h"   -- as the client writes a marker in front of a unit
+local MARK_PX, MARK_FIELD = 64, 40       -- the blank font's size and its field where a line's raid markers are counted
 local LOAD_TEXT = "ZENIAL UI"
 local RETRY = 5                          -- seconds before a failed self-test is asked again
 
 -- The client draws a line's figures this much (of the font size) left of where the widths of the
 -- two texts put them. Seen in the game on 2026-11-22: 7.1 units at size 23, with and without the
 -- calibration below; the reference corrects the same by a fixed 9 at size 28. Its cause is not
--- known, so it is a constant of its own and no part of the measurements.
+-- known, so it is a constant of its own and no part of the measurements. The public lines made
+-- here show no such lead (seen on 2026-12-05).
 LA.INK_LEAD = .31
--- A line that holds a texture (a raid marker in front of a name) is drawn this much (of the font size) further right, the
--- same for one texture or two and wherever they stand. Seen in the game on 2026-12-03: 11 screen pixels at size 23, on
--- public lines and on combat log lines alike. Whether a combat log line holds a marker cannot be asked, so every line
--- gets one texture in front (MARK, cut away by the clip frame): the shift is always there and the lead takes it off.
+-- A raid marker in front of a line's target moves the figures behind it this much (of the font size) further right. A
+-- marker at the very start of the line, in front of the source, moves nothing, and so does one put in front of the
+-- whole line; which symbol it is makes no difference. Measured in the game on 2026-12-05 on public lines (sixteen
+-- cases, 11 screen pixels at size 23). A combat log line cannot be read, so its markers are counted (Renderer:Marks)
+-- and the lead of a line with one in front of its target takes the shift off.
 LA.MARK_SHIFT = .36
-function LA.Lead(px) return (LA.INK_LEAD - LA.MARK_SHIFT) * px end
+function LA.Lead(px, marked) return (LA.INK_LEAD - (marked and LA.MARK_SHIFT or 0)) * px end
 
 function LA.Reach(px) return math.ceil(LA.AMOUNT_SHIFT * px) end
 function LA.PushReach(px) return math.ceil(LA.PUSH_SHIFT * px) end
@@ -107,9 +109,10 @@ local RESULT_NAMES = {
 }
 local SEPARATORS = { ["."] = true, [","] = true, [""] = true }
 
-local function MadeLine(words, name, amount, result, unmarked)
+-- marks: nil for a raid marker in front of both units, true for none, "source" or "dest" for that one alone.
+local function MadeLine(words, name, amount, result, marks)
     local function icon(flag, index, kind)
-        if unmarked then return "" end
+        if marks == true or (marks and marks ~= kind) then return "" end
         return ("|Hicon:%d:%s|h|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d.blp:0|t|h"):format(flag, kind, index)
     end
     local source = UNIT_FORMAT:format(icon(4, 3, "source"), "Player-1-00000001", "Sample", words.your)
@@ -143,7 +146,7 @@ end
 function LA.New(env, fontDir)
     local dir = type(fontDir) == "string" and fontDir or DEFAULT_DIR
     local R = setmetatable({ env = env, dir = dir, f = {}, counters = {}, rulers = {}, warm = {},
-        good = {}, goodPush = {}, failed = {}, status = "untested", detail = "" }, Renderer)
+        good = {}, goodPush = {}, goodMarks = {}, failed = {}, status = "untested", detail = "" }, Renderer)
     for key, file in pairs(FILES) do R.f[key] = dir .. file end
     return R
 end
@@ -266,6 +269,39 @@ function Renderer:Count(text, framed, path)
     return nil
 end
 function Renderer:Lines(text, path) return self:Count(text, true, path) end
+
+-- Lines a text takes in the blank font in a field narrower than a raid marker. There a marker is as wide as the font is
+-- high and all else but the spaces is nothing: a marker never fits behind what stands before it, and nothing fits behind
+-- a marker. 1 = no marker, 2 = one in front of the source, 3 = one in front of the target, 4 = both. nil where the client
+-- does not tell. The text may be secret: it is only handed to SetText.
+function Renderer:Marks(text)
+    local path = self.f.blank
+    local ok, lines = pcall(function()
+        local holder = self:Holder()
+        local fs = self.markCounter
+        if not fs then
+            fs = holder:CreateFontString(nil, "BACKGROUND")
+            self.markCounter = fs
+        end
+        local got, size = fs:GetFont()
+        if not got or size ~= MARK_PX then
+            pcall(fs.SetFont, fs, path, MARK_PX, "")
+            got = fs:GetFont()
+            if not got then pcall(fs.SetText, fs, LOAD_TEXT) return nil end
+        end
+        if not samePath(got, path) then return nil end
+        fs:SetWidth(MARK_FIELD)
+        fs:SetWordWrap(true)
+        if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
+        if fs.SetMaxLines then fs:SetMaxLines(0) end
+        fs:SetText(text)
+        local count = fs:GetNumLines()
+        pcall(fs.SetText, fs, "")
+        return count
+    end)
+    if ok then return self:Number(lines) end
+    return nil
+end
 
 local function Width(self, fs, text)
     local ok, width = pcall(function() fs:SetText(text); return fs:GetStringWidth() end)
@@ -518,6 +554,34 @@ function Renderer:PushTest(px)
     return true
 end
 
+-- Whether the client counts raid markers the way Marks expects, asked with public lines. A yes is kept per locale for
+-- the session, a no for RETRY seconds. Second value: the counts of a line without, with a source, a target and both markers.
+function Renderer:MarkTest()
+    local key = "marks:" .. tostring(self.env.GetLocale and self.env.GetLocale() or "?")
+    if self.goodMarks[key] then return true, self.goodMarks[key] end
+    local failed = self.failed[key]
+    if failed and now(self) - failed.at < RETRY then return false, failed.detail end
+    local words = self:Words()
+    local ok, detail = false, "words"
+    if words then
+        local target = words.first .. " " .. words.last
+        local long = words.first .. " " .. words.first .. " " .. words.last .. " " .. words.last .. " " .. words.last
+        local function Takes(name, result, marks) return self:Marks(MadeLine(words, name, "412", result, marks)) end
+        local none, source, dest, both = Takes(target, words.crit, true), Takes(target, words.crit, "source"),
+            Takes(target, words.crit, "dest"), Takes(target, words.crit)
+        detail = ("%s/%s/%s/%s"):format(tostring(none), tostring(source), tostring(dest), tostring(both))
+        ok = none == 1 and source == 2 and dest == 3 and both == 4
+            and Takes(long, nil, true) == 1 and Takes(long, nil, "source") == 2 and Takes(long, words.crit, "dest") == 3
+            and Takes(long, words.crit) == 4
+    end
+    if ok then
+        self.goodMarks[key] = detail
+    else
+        self.failed[key] = { at = now(self), detail = detail }
+    end
+    return ok, detail
+end
+
 -- "ok", "untested" or the reason of the last failed self-test, for the settings status line.
 function Renderer:Status() return self.status end
 
@@ -624,7 +688,7 @@ local function show(self, shown)
 end
 
 function Slot:Clear()
-    self.active, self.push, self.reach, self.span, self.lead = false, false, nil, nil, nil
+    self.active, self.push, self.reach, self.span, self.lead, self.marked = false, false, nil, nil, nil, nil
     if self.broken then return end
     pcall(function() self.text:SetText("") end)
     pcall(function() self.blank:SetText("") end)
@@ -696,17 +760,17 @@ function Slot:Apply(line, px, single)
     self.text:SetFont(path, px, "OUTLINE")
     self.blank:SetFont(R.f.blank, px, "OUTLINE")
     if not (samePath((self.text:GetFont()), path) and samePath((self.blank:GetFont()), R.f.blank)) then return false end
-    self.push, self.reach, self.lead = push, reach, LA.Lead(px)
+    -- A raid marker in front of the target moves the figures; where the client does not count them, none is assumed.
+    local marks = R:MarkTest() and R:Marks(line) or nil
+    self.marked = marks == 3 or marks == 4
+    self.push, self.reach, self.lead = push, reach, LA.Lead(px, self.marked)
     self.span = push and LA.PushField(px) or nil
     local hasParent, parent = pcall(function() return self.frame:GetParent() end)
     self.fit = hasParent and parent and R:Calibrate(parent, px, push) or nil
-    -- The secret line is joined with the mark in front and the padding spaces behind only inside this pcall.
-    local joined, marked, padded = pcall(function()
-        local marked = MARK .. line
-        return marked, marked .. string.rep(" ", LA.Pad(px, push))
-    end)
+    -- The secret line is joined with the padding spaces only inside this pcall.
+    local joined, padded = pcall(function() return line .. string.rep(" ", LA.Pad(px, push)) end)
     if not joined then return false end
-    self.blank:SetText(marked)
+    self.blank:SetText(line)
     self.text:SetText(padded)
     self.active = true
     self:Layout()
