@@ -303,6 +303,11 @@ local function full(frame)
     if style == "none" then
         return
     end
+    if frame.zuiPortraitPrev then
+        -- the preview showed the own character: forget it, the real unit is read again
+        frame.zuiPortraitPrev = nil
+        frame.zuiPortraitGuid, frame.zuiPortraitSrc, frame.zuiPortraitMode, frame.zuiPortraitGen = nil, nil, nil, nil
+    end
     local unit = source(frame.unit)
     classIcon(frame, unit)
     frame.zuiPortraitModelOn = style == "model"
@@ -382,7 +387,7 @@ UF.Element("portrait", {
         frame.zuiPortraitStyle = style
         frame.zuiPortraitKey = nil
         frame.zuiPortraitGuid, frame.zuiPortraitAt, frame.zuiPortraitSrc, frame.zuiPortraitSig = nil, nil, nil, nil
-        frame.zuiPortraitMode, frame.zuiPortraitGen = nil, nil
+        frame.zuiPortraitMode, frame.zuiPortraitGen, frame.zuiPortraitPrev = nil, nil, nil
         frame.zuiPortrait:SetShown(style ~= "none")
         if style ~= "model" and style ~= "face" then
             if frame.zuiPortraitModel then
@@ -408,7 +413,6 @@ UF.Element("portrait", {
         if frame.zuiPortraitStyle == "none" then
             return
         end
-        setMode(frame, "icon")
         frame.zuiPortraitKey = nil
         if fake.class and ATLAS[fake.class] and not fake.hostile then
             frame.zuiPortraitKey = fake.class
@@ -418,6 +422,19 @@ UF.Element("portrait", {
             frame.zuiPortraitKey = "neutral"
             D.setIcon(frame.zuiPortraitIcon, "units")
         end
-        look(frame) -- again: the ring takes the class of the fake unit
+        -- The preview shows the own character as the 2D portrait or the 3D model; the class icon where that is
+        -- not possible. The model is set once per style (SetUnit restarts its animation).
+        local style, mode = frame.zuiPortraitStyle, "icon"
+        if style == "face" then
+            if trySetFace(frame, "player") then
+                mode = "face"
+            end
+        elseif style == "model" then
+            if frame.zuiPortraitPrev == "model" and frame.zuiPortraitMode == "model" or trySetModel(frame, "player") then
+                mode = "model"
+            end
+        end
+        frame.zuiPortraitPrev = mode
+        setMode(frame, mode) -- also paints the ring with the class of the fake unit
     end,
 })

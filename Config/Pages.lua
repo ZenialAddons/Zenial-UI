@@ -189,7 +189,12 @@ Schema.Add("appearance", {
         } },
     { type = "select", path = "theme.portrait",
         label = L("Porträtstil", "Portrait style"),
-        values = { { "none", L("Kein Porträt", "No portrait") }, { "model", L("Modellporträt", "Model portrait") } } },
+        values = {
+            { "class", L("Klassensymbol", "Class icon") },
+            { "face", L("2D-Porträt", "2D portrait") },
+            { "model", L("3D-Modell", "3D model") },
+            { "none", L("Kein Porträt", "No portrait") },
+        } },
     { type = "select", more = true, path = "theme.portraitShape",
         label = L("Porträtform", "Portrait shape"),
         desc = L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."),
