@@ -2,11 +2,13 @@ local ADDON, ns = ...
 
 -- Measuring aid for the amounts of the proc cards. Measured with it on 2026-12-05: a raid marker in front of a line's target
 -- moves the figures behind it eight units to the right, one in front of the source moves nothing and the symbol makes no
--- difference; the renderer counts a line's markers since then (LineAmount.lua, Renderer:Marks).
+-- difference; the renderer asks the client since then whether a line holds one (LineAmount.lua, Renderer:Marked). The
+-- client only tells that a line holds a marker, not where: a line's only marker is the target's unless the player
+-- carries one, so each card says here whether its made line is one of a marked player.
 -- /zui procfx amounts shows six cards for 30 seconds, made of public lines in the client's own combat log format: without a
 -- marker, with one in front of the target, of the source and of both, and two with amounts of two, four and one figure.
 -- A thin line marks where each amount is meant to begin. The made lines lack the lead of a combat log line
--- (LineAmount.lua, INK_LEAD), so the cards are laid out without it. The chat gets what the client counted.
+-- (LineAmount.lua, INK_LEAD), so the cards are laid out without it. The chat gets what the client told.
 -- Nothing is saved. Temporary: it goes again once the amounts stand right in the game.
 local PF = ns.ProcFx or {}
 ns.ProcFx = PF
@@ -21,8 +23,8 @@ local PAIR, MIXED = { "412", "389" }, { "80", "1T506", "7" }
 local VARIANTS = {
     { key = "A", de = "A  Ohne Markierung", en = "A  No marker", marks = true, amounts = PAIR },
     { key = "B", de = "B  Ziel markiert", en = "B  Target marked", marks = "dest", amounts = PAIR },
-    { key = "C", de = "C  Quelle markiert", en = "C  Source marked", marks = "source", amounts = PAIR },
-    { key = "D", de = "D  Beide markiert", en = "D  Both marked", amounts = PAIR },
+    { key = "C", de = "C  Quelle markiert", en = "C  Source marked", marks = "source", source = true, amounts = PAIR },
+    { key = "D", de = "D  Beide markiert", en = "D  Both marked", source = true, amounts = PAIR },
     { key = "E", de = "E  Ohne, 80 + 1506 + 7", en = "E  None, 80 + 1506 + 7", marks = true, amounts = MIXED },
     { key = "F", de = "F  Ziel, 80 + 1506 + 7", en = "F  Target, 80 + 1506 + 7", marks = "dest", amounts = MIXED },
 }
@@ -85,10 +87,10 @@ local function show()
     local mine = generation
     local counted, counts = renderer:MarkTest()
     ns.Print(("Zahlenprobe px=%d, Skalierung %s / %s, Markierungen %s (%s)"):format(px, fmt(number(root.GetEffectiveScale, root)),
-        fmt(number(_G.UIParent.GetEffectiveScale, _G.UIParent)), counted and "gezählt" or "nicht gezählt", tostring(counts)))
+        fmt(number(_G.UIParent.GetEffectiveScale, _G.UIParent)), counted and "erkannt" or "nicht erkannt", tostring(counts)))
     local found = {}
-    -- the made lines have no lead of their own
-    local inkLead = LA.INK_LEAD
+    -- the made lines have no lead of their own, and whether the player is marked is each card's own
+    local inkLead, sourceMarked = LA.INK_LEAD, rawget(renderer, "SourceMarked")
     LA.INK_LEAD = 0
     local done, problem = pcall(function()
         for index, variant in ipairs(VARIANTS) do
@@ -102,6 +104,7 @@ local function show()
                 amount = amount:gsub("T", words.separator)
                 items[at] = { line = LA.MadeLine(words, words.first .. " " .. words.last, amount, nil, variant.marks) }
             end
+            renderer.SourceMarked = function() return variant.source == true end
             Card.Fill(card, { main = L(variant.de, variant.en), sub = "", texture = Card.NEUTRAL_ICON, items = items }, cfg)
             card.frame:ClearAllPoints()
             card.frame:SetPoint("TOPLEFT", root, "CENTER", -80, 140 - (index - 1) * STEP)
@@ -116,6 +119,7 @@ local function show()
         end
     end)
     LA.INK_LEAD = inkLead
+    renderer.SourceMarked = sourceMarked
     if not done then
         ns.Print("Zahlenprobe: " .. tostring(problem))
         return

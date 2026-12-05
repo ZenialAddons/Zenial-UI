@@ -49,7 +49,8 @@ local COUNT_PX, COUNT_FIELD, COUNT_NARROW, FRAME_MARKERS = 8, 100, 44, 5
 local PAREN_MAX = 12                     -- pixels a number in parentheses may still take at COUNT_PX
 local PUSH_TAIL = 16                     -- most spaces behind an amount in a real line
 local MARKER = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_8.blp:0|t"
-local MARK_PX, MARK_FIELD = 64, 40       -- the blank font's size and its field where a line's raid markers are counted
+local MARK_PX, MARK_FIELD = 64, 40       -- the blank font's size and a field narrower than a raid marker: any marker breaks the line
+local PAIR_PX, PAIR_FIELD = 40, 70       -- and a field that takes one raid marker but not two
 local LOAD_TEXT = "ZENIAL UI"
 local RETRY = 5                          -- seconds before a failed self-test is asked again
 
@@ -62,8 +63,8 @@ LA.INK_LEAD = .31
 -- A raid marker in front of a line's target moves the figures behind it this much (of the font size) further right. A
 -- marker at the very start of the line, in front of the source, moves nothing, and so does one put in front of the
 -- whole line; which symbol it is makes no difference. Measured in the game on 2026-12-05 on public lines (sixteen
--- cases, 11 screen pixels at size 23). A combat log line cannot be read, so its markers are counted (Renderer:Marks)
--- and the lead of a line with one in front of its target takes the shift off.
+-- cases, 11 screen pixels at size 23). A combat log line cannot be read, so the client is asked whether it holds a
+-- marker (Renderer:Marked), and the lead of a line with one in front of its target takes the shift off.
 LA.MARK_SHIFT = .36
 function LA.Lead(px, marked) return (LA.INK_LEAD - (marked and LA.MARK_SHIFT or 0)) * px end
 
@@ -270,27 +271,26 @@ function Renderer:Count(text, framed, path)
 end
 function Renderer:Lines(text, path) return self:Count(text, true, path) end
 
--- Lines a text takes in the blank font in a field narrower than a raid marker. There a marker is as wide as the font is
--- high and all else but the spaces is nothing: a marker never fits behind what stands before it, and nothing fits behind
--- a marker. 1 = no marker, 2 = one in front of the source, 3 = one in front of the target, 4 = both. nil where the client
--- does not tell. The text may be secret: it is only handed to SetText.
-function Renderer:Marks(text)
+-- Lines a text takes in the blank font at a size in a field. There a raid marker is as wide as the font is high and all
+-- else but the spaces is nothing. nil where the client does not tell. The text may be secret: it is only handed to SetText.
+local function Wraps(self, text, px, field)
     local path = self.f.blank
     local ok, lines = pcall(function()
         local holder = self:Holder()
-        local fs = self.markCounter
+        self.markCounters = self.markCounters or {}
+        local fs = self.markCounters[px]
         if not fs then
             fs = holder:CreateFontString(nil, "BACKGROUND")
-            self.markCounter = fs
+            self.markCounters[px] = fs
         end
         local got, size = fs:GetFont()
-        if not got or size ~= MARK_PX then
-            pcall(fs.SetFont, fs, path, MARK_PX, "")
+        if not got or size ~= px then
+            pcall(fs.SetFont, fs, path, px, "")
             got = fs:GetFont()
             if not got then pcall(fs.SetText, fs, LOAD_TEXT) return nil end
         end
         if not samePath(got, path) then return nil end
-        fs:SetWidth(MARK_FIELD)
+        fs:SetWidth(field)
         fs:SetWordWrap(true)
         if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
         if fs.SetMaxLines then fs:SetMaxLines(0) end
@@ -301,6 +301,35 @@ function Renderer:Marks(text)
     end)
     if ok then return self:Number(lines) end
     return nil
+end
+
+-- In a field narrower than a raid marker: 1 for a line without a marker, more for one that holds any. Seen in the game on
+-- 2026-12-05: 2 for a marker in front of the source, of the target and of both alike, so where the marker stands is not told.
+function Renderer:Marks(text) return Wraps(self, text, MARK_PX, MARK_FIELD) end
+-- In a field that takes one raid marker but not two: 1 for a line with no marker or one, more for a line with two.
+function Renderer:Pairs(text) return Wraps(self, text, PAIR_PX, PAIR_FIELD) end
+
+-- Whether the player carries a raid marker: then the player's own lines begin with it.
+function Renderer:SourceMarked()
+    local get = self.env.GetRaidTargetIndex
+    if type(get) ~= "function" then return false end
+    local ok, marked = pcall(function()
+        if get("player") then return true end
+        return false
+    end)
+    return ok and marked == true
+end
+
+-- Whether a line of the player holds a raid marker in front of its target. A line's only marker is the target's unless
+-- the player carries one; then the target's is the second. false also where the client does not tell.
+function Renderer:Marked(line)
+    if not self:MarkTest() then return false end
+    local lines = self:Marks(line)
+    if not (lines and lines > 1) then return false end
+    if not self:SourceMarked() then return true end
+    if not self.pairsCounted then return false end
+    local second = self:Pairs(line)
+    return second ~= nil and second > 1
 end
 
 local function Width(self, fs, text)
@@ -554,8 +583,9 @@ function Renderer:PushTest(px)
     return true
 end
 
--- Whether the client counts raid markers the way Marks expects, asked with public lines. A yes is kept per locale for
--- the session, a no for RETRY seconds. Second value: the counts of a line without, with a source, a target and both markers.
+-- Whether the client tells a line with a raid marker from one without (Marks), asked with public lines; self.pairsCounted
+-- says whether it tells two markers from one as well (Pairs). A yes is kept per locale for the session, a no for RETRY
+-- seconds. Second value: the lines of a line without, with a source, a target and both markers, for Marks and for Pairs.
 function Renderer:MarkTest()
     local key = "marks:" .. tostring(self.env.GetLocale and self.env.GetLocale() or "?")
     if self.goodMarks[key] then return true, self.goodMarks[key] end
@@ -563,16 +593,21 @@ function Renderer:MarkTest()
     if failed and now(self) - failed.at < RETRY then return false, failed.detail end
     local words = self:Words()
     local ok, detail = false, "words"
+    self.pairsCounted = false
     if words then
         local target = words.first .. " " .. words.last
         local long = words.first .. " " .. words.first .. " " .. words.last .. " " .. words.last .. " " .. words.last
-        local function Takes(name, result, marks) return self:Marks(MadeLine(words, name, "412", result, marks)) end
-        local none, source, dest, both = Takes(target, words.crit, true), Takes(target, words.crit, "source"),
-            Takes(target, words.crit, "dest"), Takes(target, words.crit)
-        detail = ("%s/%s/%s/%s"):format(tostring(none), tostring(source), tostring(dest), tostring(both))
-        ok = none == 1 and source == 2 and dest == 3 and both == 4
-            and Takes(long, nil, true) == 1 and Takes(long, nil, "source") == 2 and Takes(long, words.crit, "dest") == 3
-            and Takes(long, words.crit) == 4
+        local function Four(count, name)
+            local function Takes(result, marks) return count(self, MadeLine(words, name, "412", result, marks)) or 0 end
+            return Takes(words.crit, true), Takes(nil, "source"), Takes(words.crit, "dest"), Takes(words.crit)
+        end
+        local none, source, dest, both = Four(self.Marks, target)
+        local n2, s2, d2, b2 = Four(self.Marks, long)
+        ok = none == 1 and source > 1 and dest > 1 and both > 1 and n2 == 1 and s2 > 1 and d2 > 1 and b2 > 1
+        local pn, ps, pd, pb = Four(self.Pairs, target)
+        local pn2, ps2, pd2, pb2 = Four(self.Pairs, long)
+        self.pairsCounted = ok and pn == 1 and ps == 1 and pd == 1 and pb > 1 and pn2 == 1 and ps2 == 1 and pd2 == 1 and pb2 > 1
+        detail = ("%d/%d/%d/%d %d/%d/%d/%d"):format(none, source, dest, both, pn, ps, pd, pb)
     end
     if ok then
         self.goodMarks[key] = detail
@@ -760,9 +795,8 @@ function Slot:Apply(line, px, single)
     self.text:SetFont(path, px, "OUTLINE")
     self.blank:SetFont(R.f.blank, px, "OUTLINE")
     if not (samePath((self.text:GetFont()), path) and samePath((self.blank:GetFont()), R.f.blank)) then return false end
-    -- A raid marker in front of the target moves the figures; where the client does not count them, none is assumed.
-    local marks = R:MarkTest() and R:Marks(line) or nil
-    self.marked = marks == 3 or marks == 4
+    -- A raid marker in front of the target moves the figures; where the client does not tell, none is assumed.
+    self.marked = R:Marked(line)
     self.push, self.reach, self.lead = push, reach, LA.Lead(px, self.marked)
     self.span = push and LA.PushField(px) or nil
     local hasParent, parent = pcall(function() return self.frame:GetParent() end)
