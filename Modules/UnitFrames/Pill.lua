@@ -11,11 +11,17 @@ local floor, max = math.floor, math.max
 -- onto every texture that draws a bar or lies on it (fill, background, trail, overlays), so a fill never leaves the
 -- rounded outline, whatever the health. The pill textures are nine-slices whose margin is the corner radius, so the
 -- radius is the same at every size (D.PillRadius picks the one that fits the height).
+-- Above the bars (level +8, below the medallion at +10 and the texts at +20) a second frame of the holder carries the
+-- finish: PillShade (inner shadow along the edge, gloss at the top, shade at the bottom; one texture over any bar style)
+-- and PillRim (the dark frame of the pill with the edge colour as fine inner line, drawn by the pill panel). Both are
+-- nine-slices like the pill, set only at layout. The edge colour (accent, class, elite) therefore no longer is the whole
+-- outline but a line inside a dark frame.
 -- Only children of the unit frame are touched (holder, textures): nothing protected, so this runs in combat as well.
 -- Without the pill look no holder is made, no mask added. A client that cannot slice a mask texture keeps the square
 -- look (UF.PillFrame answers nil for that frame).
 
 local WRAP = "CLAMPTOBLACKADDITIVE"
+local FINISH_LEVEL = 8
 
 local Pill = {}
 UF.Pill = Pill
@@ -47,6 +53,13 @@ local function holderOf(frame)
         return nil
     end
     D.panel(holder, { surface = "panel", shadow = false })
+    local finish = CreateFrame("Frame", nil, holder)
+    finish:SetAllPoints(holder)
+    finish:SetFrameLevel(frame:GetFrameLevel() + FINISH_LEVEL)
+    finish:EnableMouse(false)
+    holder.zuiFinish = finish
+    holder.zuiShade = D.Slice(finish, "OVERLAY", 0)
+    holder.zuiPanel.rim = D.Slice(finish, "OVERLAY", 1)
     frame.zuiPill = holder
     return holder
 end
@@ -140,6 +153,8 @@ function Pill.Layout(frame)
     local radius = D.PillRadius(frame.zuiH - geo.top - geo.bottom)
     if radius and radius ~= holder.zuiRadius then
         holder.zuiRadius = radius
+        local size = radius <= 12 and 32 or 64
+        holder.zuiShade:Configure(D.tex.PillShade[radius], radius, size, 0)
         holder.zuiPanel:SetPill(radius)
         local ok, err = pcall(setMask, holder.zuiMask, radius)
         if not ok then

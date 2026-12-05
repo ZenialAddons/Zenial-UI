@@ -135,8 +135,9 @@ local function look(frame)
             disc:SetShown(round)
         end
     end
-    local ring = round and UF.PortraitRing(frame) or "off"
-    if ring == "off" then
+    -- the frame of the medallion: always the dark outer edge (so the disc does not fray), and, with a ring, the ring
+    -- band in its colour inside it; both scale with the diameter
+    if not round then
         if frame.zuiPortraitRingFrame then
             frame.zuiPortraitRingFrame:Hide()
         end
@@ -146,13 +147,20 @@ local function look(frame)
         local holder = CreateFrame("Frame", nil, box)
         holder:SetAllPoints(box)
         holder:SetFrameLevel(box:GetFrameLevel() + 2) -- above the model (+1), below the texts of the frame (+20)
-        local tex = holder:CreateTexture(nil, "OVERLAY")
+        local rim = holder:CreateTexture(nil, "OVERLAY", nil, 0)
+        rim:SetAllPoints(holder)
+        rim:SetTexture(D.tex.PortraitRim)
+        local tex = holder:CreateTexture(nil, "OVERLAY", nil, 1)
         tex:SetAllPoints(holder)
         tex:SetTexture(D.tex.PortraitRing)
-        frame.zuiPortraitRingFrame, frame.zuiPortraitRingTex = holder, tex
+        frame.zuiPortraitRingFrame, frame.zuiPortraitRingTex, frame.zuiPortraitRimTex = holder, tex, rim
     end
-    paintRing(frame, ring)
     frame.zuiPortraitRingFrame:Show()
+    local ring = UF.PortraitRing(frame)
+    frame.zuiPortraitRingTex:SetShown(ring ~= "off")
+    if ring ~= "off" then
+        paintRing(frame, ring)
+    end
 end
 
 -- Exactly one of model, 2D portrait and icon is visible.

@@ -292,9 +292,24 @@ local function restylePanel(p)
             end
             la = 1
         end
-        if rounded then
+        if pill and p.rim then
+            -- the pill look draws its frame itself (Pill.lua): a dark band with the edge colour as inner line, above the
+            -- bars; the plain outline gives way
             for _, line in pairs(p.lines) do
                 line:Hide()
+            end
+            if p.roundBorder then
+                p.roundBorder:SetShown(false)
+            end
+            p.rim:Configure(D.tex.PillRim[pill], pill, texSize, 0)
+            p.rim:SetColor(lr, lg, lb, la)
+            p.rim:SetShown(true)
+        elseif rounded then
+            for _, line in pairs(p.lines) do
+                line:Hide()
+            end
+            if p.rim then
+                p.rim:SetShown(false)
             end
             if not p.roundBorder then
                 p.roundBorder = newSlice(frame, "BORDER", 0)
@@ -303,6 +318,9 @@ local function restylePanel(p)
             p.roundBorder:SetColor(lr, lg, lb, la)
             p.roundBorder:SetShown(true)
         else
+            if p.rim then
+                p.rim:SetShown(false)
+            end
             if p.roundBorder then
                 p.roundBorder:SetShown(false)
             end

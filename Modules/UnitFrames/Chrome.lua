@@ -91,8 +91,11 @@ function UF.Medallion(frame)
     if ns.Theme.portraitShape ~= "round" or style == "none" or style == "model" or frame.zuiOwner == "groupframes" then
         return nil
     end
-    local diameter = frame.zuiH - 2
-    return { diameter = diameter, overlap = max(4, floor(diameter * 0.2 + 0.5)) }
+    -- beside the pill the medallion is a little larger than the frame and sits deeper over the pill end, so the two
+    -- read as one piece; beside rectangular bars it stays as it was
+    local pill = UF.PillFrame(frame) ~= nil
+    local diameter = pill and frame.zuiH + 2 or frame.zuiH - 2
+    return { diameter = diameter, overlap = max(4, floor(diameter * (pill and 0.3 or 0.2) + 0.5)) }
 end
 
 -- The chrome panels cover the whole frame, or only the part beside the medallion.

@@ -247,7 +247,8 @@ D.tex = {
     MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
     BagIcons = TEXTURES .. "BagIcons.tga", -- the pictograms of the bag bar buttons (skins area "bags")
     PortraitMask = TEXTURES .. "PortraitMask.tga", -- round portrait: circle mask for icon and 2D face (white, 128 x 128)
-    PortraitRing = TEXTURES .. "PortraitRing.tga", -- round portrait ring: white, tinted at runtime
+    PortraitRing = TEXTURES .. "PortraitRing.tga", -- round portrait ring band: white, tinted at runtime
+    PortraitRim = TEXTURES .. "PortraitRim.tga", -- round portrait: the dark outer edge around the ring band (fixed colour)
     Stripes = TEXTURES .. "Stripes.tga", -- 16 x 16 diagonal stripes, tiles both ways (the hatched cast bar of "not interruptible")
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }
@@ -256,10 +257,14 @@ D.tex = {
 -- outline per corner radius, drawn as nine-slices with the radius as margin. D.PillRadius picks the largest radius that
 -- fits half the given height (nil when the height is too small to round).
 D.PILL_RADII = { 6, 8, 10, 12, 16, 20, 24 }
-D.tex.Pill, D.tex.PillEdge = {}, {}
+-- PillRim: dark frame with a white inner line (tinted with the edge colour), drawn above the bars; PillShade: inner
+-- shadow, gloss at the top and shade at the bottom, drawn over the bars.
+D.tex.Pill, D.tex.PillEdge, D.tex.PillRim, D.tex.PillShade = {}, {}, {}, {}
 for _, radius in ipairs(D.PILL_RADII) do
     D.tex.Pill[radius] = TEXTURES .. "Pill" .. radius .. ".tga"
     D.tex.PillEdge[radius] = TEXTURES .. "PillEdge" .. radius .. ".tga"
+    D.tex.PillRim[radius] = TEXTURES .. "PillRim" .. radius .. ".tga"
+    D.tex.PillShade[radius] = TEXTURES .. "PillShade" .. radius .. ".tga"
 end
 
 function D.PillRadius(height)
