@@ -246,6 +246,8 @@ D.tex = {
     NavIcons = TEXTURES .. "NavIcons.tga", -- second icon atlas (Icons.tga is full): glyphs of the settings sidebar
     MicroIcons = TEXTURES .. "MicroIcons.tga", -- the pictograms of the micro menu buttons (skins area "micromenu")
     BagIcons = TEXTURES .. "BagIcons.tga", -- the pictograms of the bag bar buttons (skins area "bags")
+    PortraitMask = TEXTURES .. "PortraitMask.tga", -- round portrait: circle mask for icon and 2D face (white, 128 x 128)
+    PortraitRing = TEXTURES .. "PortraitRing.tga", -- round portrait ring: white, tinted at runtime
     Stripes = TEXTURES .. "Stripes.tga", -- 16 x 16 diagonal stripes, tiles both ways (the hatched cast bar of "not interruptible")
     Brand = "Interface\\AddOns\\ZenialUI\\Media\\Icon.tga", -- the ZENIAL mark of all ZENIAL addons
 }

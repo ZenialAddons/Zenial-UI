@@ -10,7 +10,7 @@ local GOLD = { 242 / 255, 189 / 255, 66 / 255, 1 }
 -- Every preset carries the full key set (KONZEPT section 8). `modern` is also the default of every key.
 local KEYS = { "barTexture", "corner", "shadow", "bgAlpha", "borderAlpha", "edge", "edgeWidth", "accent",
     "fontScale", "hudOutline", "portrait", "gap", "barBgDim", "classColorBars", "classColorEdge",
-    "classTint", "barStyle" }
+    "classTint", "barStyle", "portraitShape", "portraitRing" }
 
 local function style(values)
     values.accent = values.accent or { GOLD[1], GOLD[2], GOLD[3], GOLD[4] }
@@ -28,31 +28,36 @@ register("modern", L("ZENIAL Modern", "ZENIAL Modern"),
         "Balanced: soft bars, square panels, shadows and the accent edge."),
     { barTexture = "BarSoft", corner = 0, shadow = true, bgAlpha = 0.88, borderAlpha = 0.8, edge = true,
         edgeWidth = 2, fontScale = 1.0, hudOutline = "thin", portrait = "none", gap = 4, barBgDim = 0.75,
-        classColorBars = true, classColorEdge = true, classTint = 0.30, barStyle = "structured" })
+        classColorBars = true, classColorEdge = true, classTint = 0.30, barStyle = "structured",
+        portraitShape = "square", portraitRing = "off" })
 register("minimal", L("ZENIAL Minimal", "ZENIAL Minimal"),
     L("Zurückhaltend: flache Balken, fast transparente Flächen, keine Porträts.",
         "Restrained: flat bars, nearly transparent panels, no portraits."),
     { barTexture = "Flat", corner = 0, shadow = false, bgAlpha = 0.35, borderAlpha = 0.5, edge = false,
         edgeWidth = 1, fontScale = 1.0, hudOutline = "thin", portrait = "none", gap = 2, barBgDim = 0.7,
-        classColorBars = true, classColorEdge = false, classTint = 0.45, barStyle = "plain" })
+        classColorBars = true, classColorEdge = false, classTint = 0.45, barStyle = "plain",
+        portraitShape = "square", portraitRing = "off" })
 register("tactical", L("ZENIAL Tactical", "ZENIAL Tactical"),
     L("Kontrastreich für PvP: matte Balken, deckende Flächen, kräftige Kanten und Schrift.",
         "High contrast for PvP: matte bars, opaque panels, strong edges and text."),
     { barTexture = "BarMatte", corner = 0, shadow = true, bgAlpha = 1.0, borderAlpha = 1.0, edge = true,
         edgeWidth = 3, fontScale = 1.0, hudOutline = "thick", portrait = "none", gap = 4, barBgDim = 0.8,
-        classColorBars = true, classColorEdge = true, classTint = 0.12, barStyle = "structured" })
+        classColorBars = true, classColorEdge = true, classTint = 0.12, barStyle = "structured",
+        portraitShape = "square", portraitRing = "off" })
 register("raid", L("ZENIAL Raid", "ZENIAL Raid"),
     L("Kompakt und informationsdicht: flache Balken, kleine Schrift, enge Abstände.",
         "Compact and dense: flat bars, smaller text, tight spacing."),
     { barTexture = "Flat", corner = 0, shadow = false, bgAlpha = 0.7, borderAlpha = 0.6, edge = true,
         edgeWidth = 2, fontScale = 0.9, hudOutline = "thin", portrait = "none", gap = 1, barBgDim = 0.7,
-        classColorBars = true, classColorEdge = true, classTint = 0.30, barStyle = "plain" })
+        classColorBars = true, classColorEdge = true, classTint = 0.30, barStyle = "plain",
+        portraitShape = "square", portraitRing = "off" })
 register("classic", L("ZENIAL Classic", "ZENIAL Classic"),
     L("Nah am Original: glänzende Balken, leicht gerundete Ecken, Modellporträts.",
         "Close to the original: glossy bars, slightly rounded corners, model portraits."),
     { barTexture = "BarGloss", corner = 3, shadow = true, bgAlpha = 1.0, borderAlpha = 1.0, edge = false,
         edgeWidth = 2, fontScale = 1.0, hudOutline = "thin", portrait = "model", gap = 4, barBgDim = 0.5,
-        classColorBars = false, classColorEdge = false, classTint = 0.20, barStyle = "structured" })
+        classColorBars = false, classColorEdge = false, classTint = 0.20, barStyle = "structured",
+        portraitShape = "square", portraitRing = "off" })
 
 Themes.keys = KEYS
 

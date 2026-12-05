@@ -62,6 +62,24 @@ function UF.PortraitStyle(frame)
     return style
 end
 
+-- "square" | "round": the theme-wide portrait shape. Round masks the class icon and the 2D portrait only; the 3D model
+-- stays square (Portrait.lua draws the round look only while the model is not shown). Without a portrait: square.
+function UF.PortraitShape(frame)
+    if ns.Theme.portraitShape == "round" and UF.PortraitStyle(frame) ~= "none" then
+        return "round"
+    end
+    return "square"
+end
+
+-- "off" | "theme" | "class": the theme-wide ring around a round portrait.
+function UF.PortraitRing(frame)
+    local ring = ns.Theme.portraitRing
+    if (ring == "theme" or ring == "class") and UF.PortraitShape(frame) == "round" then
+        return ring
+    end
+    return "off"
+end
+
 -- Geometry in root units. Bars start after the edge and the portrait on the leading side.
 function UF.Geometry(frame)
     local cfg, theme, geo = frame.zuiCfg, ns.Theme, frame.zuiGeo

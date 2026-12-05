@@ -23,13 +23,136 @@ for _, class in ipairs({ "WARRIOR", "PALADIN", "PRIEST", "SHAMAN", "DRUID", "ROG
     ATLAS[class] = "classicon-" .. class:lower() -- GetClassAtlas(className) of Blizzard_SharedXML
 end
 
-local logged = { model = 0, face = 0 }
+local logged = { model = 0, face = 0, mask = 0 }
 
 local function logFailure(kind, err)
     if logged[kind] < LOG_LIMIT then
         logged[kind] = logged[kind] + 1
         C.LogFailure("uf.portrait." .. kind, err)
     end
+end
+
+-- Round shape and ring (theme.portraitShape, theme.portraitRing). Only textures are masked: the class icon, the 2D
+-- portrait and the round backdrop. The 3D model cannot be masked, so while it is shown the portrait stays square and
+-- has no ring. One mask per portrait, created on first use; a change of the shape removes or adds it again on the same
+-- textures, so masks never pile up. All of this touches children of the unit frame only (no protected call).
+local MASK_WRAP = "CLAMPTOBLACKADDITIVE"
+
+local function maskOf(frame)
+    local mask = frame.zuiPortraitMask
+    if mask == nil then
+        local box = frame.zuiPortrait
+        local ok, made = pcall(function()
+            local m = box:CreateMaskTexture()
+            m:SetTexture(D.tex.PortraitMask, MASK_WRAP, MASK_WRAP)
+            m:SetAllPoints(box)
+            return m
+        end)
+        if ok and made then
+            mask = made
+        else
+            mask = false -- no mask support: the portrait stays square
+            logFailure("mask", made)
+        end
+        frame.zuiPortraitMask = mask
+    end
+    return mask or nil
+end
+
+local function maskedTextures(frame)
+    local box = frame.zuiPortrait
+    local disc = frame.zuiPortraitDisc
+    if not disc then
+        disc = box:CreateTexture(nil, "BACKGROUND", nil, -6)
+        disc:SetAllPoints(box)
+        disc:SetTexture(D.tex.white)
+        disc:Hide()
+        frame.zuiPortraitDisc = disc
+    end
+    return { frame.zuiPortraitIcon, frame.zuiPortraitFace, disc }
+end
+
+-- Puts the mask on (or takes it off) icon, face and disc. True when the portrait is masked afterwards.
+local function setMasked(frame, on)
+    if (frame.zuiPortraitMasked == true) == on then
+        return on
+    end
+    local mask = maskOf(frame)
+    if not mask then
+        return false
+    end
+    local ok, err = pcall(function()
+        local textures = maskedTextures(frame)
+        for i = 1, #textures do
+            if on then
+                textures[i]:AddMaskTexture(mask)
+            else
+                textures[i]:RemoveMaskTexture(mask)
+            end
+        end
+    end)
+    if not ok then
+        logFailure("mask", err)
+        return false
+    end
+    frame.zuiPortraitMasked = on
+    return on
+end
+
+local function paintRing(frame, mode)
+    local key = frame.zuiPortraitKey
+    local class = mode == "class" and key ~= nil and key ~= "neutral" and key or nil
+    local sig = class and ("class|" .. class) or "theme"
+    if sig == frame.zuiPortraitRingSig then
+        return
+    end
+    frame.zuiPortraitRingSig = sig
+    local r, g, b
+    if class then
+        r, g, b = D.classColor(class)
+    else
+        r, g, b = D.color("accent")
+    end
+    frame.zuiPortraitRingTex:SetVertexColor(r, g, b, 1)
+end
+
+-- The look that goes with the shape, the visible mode and the ring: called when the mode or the style changes.
+local function look(frame)
+    local style, box = frame.zuiPortraitStyle, frame.zuiPortrait
+    local shape = style ~= nil and style ~= "none" and UF.PortraitShape(frame) == "round" and setMasked(frame, true)
+    if not shape then
+        setMasked(frame, false)
+    end
+    local mode = frame.zuiPortraitMode or (style == "model" and "model" or "icon")
+    local round = shape and mode ~= "model" or false
+    if frame.zuiPortraitRound ~= round then
+        frame.zuiPortraitRound = round
+        box.zuiPanel:SetBodyShown(not round)
+        local disc = frame.zuiPortraitDisc
+        if disc then
+            local r, g, b = D.color("raised")
+            disc:SetVertexColor(r, g, b, D.surfaceAlpha(ns.Theme.bgAlpha))
+            disc:SetShown(round)
+        end
+    end
+    local ring = round and UF.PortraitRing(frame) or "off"
+    if ring == "off" then
+        if frame.zuiPortraitRingFrame then
+            frame.zuiPortraitRingFrame:Hide()
+        end
+        return
+    end
+    if not frame.zuiPortraitRingFrame then
+        local holder = CreateFrame("Frame", nil, box)
+        holder:SetAllPoints(box)
+        holder:SetFrameLevel(box:GetFrameLevel() + 2) -- above the model (+1), below the texts of the frame (+20)
+        local tex = holder:CreateTexture(nil, "OVERLAY")
+        tex:SetAllPoints(holder)
+        tex:SetTexture(D.tex.PortraitRing)
+        frame.zuiPortraitRingFrame, frame.zuiPortraitRingTex = holder, tex
+    end
+    paintRing(frame, ring)
+    frame.zuiPortraitRingFrame:Show()
 end
 
 -- Exactly one of model, 2D portrait and icon is visible.
@@ -43,6 +166,7 @@ local function setMode(frame, mode)
         face:SetShown(mode == "face")
     end
     frame.zuiPortraitIcon:SetShown(mode == "icon")
+    look(frame)
 end
 
 -- Comparisons with "player" and "target" stay readable where a third token's identity is restricted: a frame token
@@ -112,7 +236,7 @@ local function trySetFace(frame, unit)
     if not face or not SetPortraitTexture then
         return false
     end
-    -- no round mask: the portrait box is square
+    -- no engine mask: the portrait is square, or the round shape masks it with its own circle (look)
     local ok, err = pcall(SetPortraitTexture, face, unit, true)
     if not ok then
         logFailure("face", err)
@@ -258,6 +382,8 @@ UF.Element("portrait", {
             end
             frame.zuiPortraitFace:Hide()
         end
+        frame.zuiPortraitRound, frame.zuiPortraitRingSig = nil, nil -- colours may have changed: paint again
+        look(frame)
     end,
 
     Layout = function(frame)
@@ -284,5 +410,6 @@ UF.Element("portrait", {
             frame.zuiPortraitKey = "neutral"
             D.setIcon(frame.zuiPortraitIcon, "units")
         end
+        look(frame) -- again: the ring takes the class of the fake unit
     end,
 })

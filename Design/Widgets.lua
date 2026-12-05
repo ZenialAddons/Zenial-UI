@@ -223,6 +223,23 @@ local function restylePanel(p)
     local round = corner == 6 and "6" or "3"
     local margin = corner == 6 and 12 or 8
 
+    -- body hidden (the round portrait draws its own disc): fill and border off; for panels without shadow and edge
+    if p.bodyHidden then
+        p.fill:Hide()
+        if p.round then
+            p.round:SetShown(false)
+        end
+        if p.lines then
+            for _, line in pairs(p.lines) do
+                line:Hide()
+            end
+        end
+        if p.roundBorder then
+            p.roundBorder:SetShown(false)
+        end
+        return
+    end
+
     -- fill
     local r, g, b = D.color(p.surface)
     if p.fr then
@@ -366,6 +383,15 @@ end
 function Panel:SetBackgroundAlpha(a)
     self.fa = a
     restylePanel(self)
+end
+
+-- Fill and border off or on again (only for panels without shadow and accent edge).
+function Panel:SetBodyShown(shown)
+    local hidden = shown == false
+    if self.bodyHidden ~= hidden then
+        self.bodyHidden = hidden
+        restylePanel(self)
+    end
 end
 
 -- The caller's wish; the theme and the performance profile still decide whether a shadow can show.
