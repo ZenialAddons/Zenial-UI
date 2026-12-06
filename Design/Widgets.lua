@@ -949,11 +949,11 @@ function Panel:SetFamilyPlate(spec, opts)
         or type(spec.plate.margin) ~= "number" or type(spec.plate.size) ~= "number" or spec.plate.size <= 0 then
         spec = nil
     end
+    if spec == nil and self.plate == nil then
+        return -- before anything is made: this runs on every slot change of a bar and must not allocate
+    end
     opts = opts or {}
     local mirror, round = opts.mirror == true, opts.round == true
-    if spec == nil and self.plate == nil then
-        return
-    end
     self.plate, self.plateMirror, self.plateRound = spec, mirror, round
     if spec == nil then
         self.plateSmall, self.famLine = nil, nil

@@ -580,6 +580,22 @@ local function styleFamily(P)
     if not border then
         return familyHide(P)
     end
+    if view.family == "comic" and border.plate and not border.plate.endTexture then
+        -- the compact comic plate has no slant of its own: the plaque takes the slanted end piece of the large plate (copies, the
+        -- shared parameters stay as they are)
+        local big = ns.VisualDesigns.PARAMS.comic
+        local spec = {}
+        for key, value in pairs(border) do spec[key] = value end
+        spec.plate = {}
+        for key, value in pairs(border.plate) do spec.plate[key] = value end
+        spec.plate.endTexture, spec.plate.endWidth = big.plate.endTexture, 12
+        if border.line then
+            spec.line = {}
+            for key, value in pairs(border.line) do spec.line[key] = value end
+            spec.line.endTexture, spec.line.endWidth = big.line.endTexture, 12
+        end
+        border = spec
+    end
     P.familyId = view.id
     D.FamilyDeco(P):Begin() -- the pooled decoration frame stays, nothing is drawn on it: the plate is the whole family
     local panel = P.border and P.border.zuiPanel

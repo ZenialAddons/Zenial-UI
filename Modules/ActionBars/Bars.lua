@@ -355,7 +355,7 @@ local function hideCarrier(bar)
         end
         frame:Hide()
     end
-    bar.famSpan = nil
+    bar.famC0, bar.famC1, bar.famR0, bar.famR1, bar.famHas = nil, nil, nil, nil, nil
 end
 
 -- Carrier frames of the main bar: `plateFrame` is the plate of the family around the visible span (outset by the edge
@@ -403,7 +403,7 @@ local function familyBar(bar)
         return
     end
     local plate, frame = carrier(bar)
-    bar.famSpan = table.concat({ c0, c1, r0, r1 }, ",")
+    bar.famC0, bar.famC1, bar.famR0, bar.famR1, bar.famHas = c0, c1, r0, r1, true
     local step = (bar.size or 36) + (bar.gap or 0)
     local x0, y0 = c0 * step, r0 * step
     local x1, y1 = c1 * step + (bar.size or 36), r1 * step + (bar.size or 36)
@@ -490,8 +490,8 @@ function AB.FamilyBarFollow(bar)
         return -- legacy: nothing was drawn, nothing to follow
     end
     local c0, c1, r0, r1 = visibleSpan(bar)
-    local key = c0 and table.concat({ c0, c1, r0, r1 }, ",") or nil
-    if key ~= bar.famSpan then
+    -- compared as numbers: this runs on every slot change and allocates nothing
+    if c0 ~= bar.famC0 or c1 ~= bar.famC1 or r0 ~= bar.famR0 or r1 ~= bar.famR1 or (c0 ~= nil and not bar.famHas) then
         familyBar(bar)
     end
 end

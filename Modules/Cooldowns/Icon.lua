@@ -69,7 +69,9 @@ end
 -- (Auras.FamilyIconFrame, a child frame without a click area, below the icon); swipe, number and duration stay above it. No view
 -- (legacy, raid): nothing.
 local function familyFrame(aux)
-    ns.Auras.FamilyIconFrame(aux.icon)
+    if ns.Auras and ns.Auras.FamilyIconFrame then -- the aura module owns the drawing; without it the icon keeps its plain frame
+        ns.Auras.FamilyIconFrame(aux.icon)
+    end
 end
 
 function CD.NewIcon(parent, size)
