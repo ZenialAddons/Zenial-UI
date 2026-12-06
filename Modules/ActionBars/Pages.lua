@@ -8,7 +8,8 @@ local L, Schema, AB = ns.L, ns.Schema, ns.AB
 Schema.Page({ id = "actionbars", order = 130, icon = "actionbars", module = "actionbars",
     title = L("Aktionsleisten", "Action bars"),
     tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") },
-        { "petstance", L("Begleiter und Haltung", "Pet and stance") }, { "menu", L("Menü und Taschen", "Menu and bags") },
+        { "petstance", L("Begleiter und Haltung", "Pet and stance"), L("Pet, Haltung", "Pet, stance") },
+        { "menu", L("Menü und Taschen", "Menu and bags"), L("Menü, Taschen", "Menu, bags") },
         { "more", L("Weitere", "More") } },
     desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel und Abklingzeiten.",
         "Up to eight own action bars with paging and cooldowns.") })
@@ -56,15 +57,15 @@ local function barControls(n)
         { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
-        { type = "header", label = L("Inhalt und Text", "Content and text") },
-        { type = "toggle", more = true, path = base .. "showHotkeys",
+        { type = "header", label = L("Beschriftung und leere Tasten", "Labels and empty buttons") },
+        { type = "toggle", path = base .. "showHotkeys",
             label = L("Tastenbelegung anzeigen", "Show key bindings") },
-        { type = "toggle", more = true, path = base .. "showMacroNames",
+        { type = "toggle", path = base .. "showMacroNames",
             label = L("Makronamen anzeigen", "Show macro names") },
         { type = "toggle", more = true, path = base .. "showCount",
             label = L("Anzahl anzeigen", "Show count"),
             desc = L("Zeigt Gegenstandsanzahl und Aufladungen.", "Shows item counts and charges.") },
-        { type = "toggle", more = true, path = base .. "showEmpty",
+        { type = "toggle", path = base .. "showEmpty",
             label = L("Leere Tasten anzeigen", "Show empty buttons"),
             desc = L("Beim Ziehen einer Aktion erscheinen leere Tasten immer.", "Empty buttons always appear while you drag an action.") },
     }
@@ -95,7 +96,7 @@ local function specialControls(key)
             desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
-        { type = "slider", more = true, path = base .. "perRow", min = 1, max = 10, step = 1, protected = true,
+        { type = "slider", path = base .. "perRow", min = 1, max = 10, step = 1, protected = true,
             label = L("Tasten pro Zeile", "Buttons per row"),
             desc = L("1 ergibt eine senkrechte Leiste.", "1 makes a vertical bar.") },
         { type = "slider", path = base .. "buttonSize", min = 24, max = 64, step = 1, unit = "px", protected = true,
@@ -103,8 +104,8 @@ local function specialControls(key)
         { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
-        { type = "header", label = L("Inhalt und Text", "Content and text") },
-        { type = "toggle", more = true, path = base .. "showHotkeys",
+        { type = "header", label = L("Beschriftung und leere Tasten", "Labels and empty buttons") },
+        { type = "toggle", path = base .. "showHotkeys",
             label = L("Tastenbelegung anzeigen", "Show key bindings") },
     }
 end

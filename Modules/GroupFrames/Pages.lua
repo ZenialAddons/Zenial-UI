@@ -10,7 +10,7 @@ local GF = ns.GroupFrames
 local ROOT = "modules.groupframes."
 
 Schema.Page({ id = "groupframes", order = 110, icon = "group", module = "groupframes",
-    title = L("Gruppe und Raid", "Party and raid"),
+    title = L("Gruppe und Raid", "Party and raid"), landing = "groupframes.party",
     tabs = { { "_root", L("Allgemein", "General") }, { "groupframes.party", L("Gruppe", "Party") },
         { "groupframes.raid", L("Raid", "Raid") }, { "groupframes.clicks", L("Klicks und Schnellzauber", "Clicks and quick spells") } },
     desc = L("Frames für Gruppe und Raid mit Rollen, Reichweite, Debuffs und eigenen Heilungseffekten.",
@@ -134,8 +134,11 @@ local function arrangement(kind)
             label = L("Anzeigen", "Show"),
             desc = L("Blizzards Frames kehren erst nach einem Neustart zurück.",
                 "Blizzard's frames only return after a restart.") },
-        { type = "select", more = true, path = base .. "visibility",
+        { type = "select", path = base .. "visibility",
             label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
+        -- the click bindings live on the main page; one chip takes you there from every party and raid page
+        { type = "links", items = { { label = L("Klickbelegung", "Click casting"), page = "groupframes",
+            path = ROOT .. "clickcast.enabled" } } },
         { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
     }
     if kind == "party" then
@@ -176,16 +179,16 @@ local function arrangement(kind)
     out[#out + 1] = { type = "select", path = base .. "orientation", protected = true,
         label = L("Ausrichtung", "Orientation"),
         values = { { "vertical", L("Senkrecht", "Vertical") }, { "horizontal", L("Waagerecht", "Horizontal") } } }
-    out[#out + 1] = { type = "select", more = true, path = base .. "growth", protected = true, values = GROWTH,
+    out[#out + 1] = { type = "select", path = base .. "growth", protected = true, values = GROWTH,
         label = L("Wachstumsrichtung", "Growth direction"),
         desc = L("Bei senkrechter Ausrichtung gelten oben und unten, bei waagerechter links und rechts.",
             "Vertical orientation uses up and down, horizontal uses left and right.") }
     if kind == "raid" then
-        out[#out + 1] = { type = "select", more = true, path = base .. "groupGrowth", protected = true, values = GROWTH,
+        out[#out + 1] = { type = "select", path = base .. "groupGrowth", protected = true, values = GROWTH,
             label = L("Richtung der Gruppen", "Group direction"),
             desc = L("Sie liegt quer zur Wachstumsrichtung der Mitglieder.",
                 "It runs across the growth direction of the members.") }
-        out[#out + 1] = { type = "select", more = true, path = base .. "sort", protected = true,
+        out[#out + 1] = { type = "select", path = base .. "sort", protected = true,
             label = L("Sortierung", "Sorting"),
             values = { { "group", L("Raidgruppe", "Raid group") }, { "role", L("Rolle", "Role") },
                 { "class", L("Klasse", "Class") } } }
@@ -314,7 +317,7 @@ end
 local function display(kind)
     local base = ROOT .. kind .. "."
     return {
-        { type = "header", label = L("Inhalt und Text", "Content and text") },
+        { type = "header", label = L("Leben und Text", "Health and text") },
         { type = "select", path = base .. "healthColor",
             label = L("Farbe der Lebensleiste", "Health bar colour"),
             values = { { "class", L("Klassenfarbe", "Class colour") }, { "single", L("Eine Farbe", "Single colour") } } },
@@ -335,7 +338,7 @@ local function display(kind)
                 { "percent", L("Prozent", "Percent") },
                 { "none", L("Kein Text", "No text") },
             } },
-        { type = "toggle", more = true, path = base .. "healPrediction",
+        { type = "toggle", path = base .. "healPrediction",
             label = L("Eingehende Heilung", "Incoming heals") },
         { type = "toggle", more = true, path = base .. "lowHealth",
             label = L("Warnung bei wenig Leben", "Low health warning"),
@@ -395,11 +398,11 @@ local function auras(kind)
         place(base .. "debuffs.position", base .. "debuffs.enabled", CORNERS,
             L("Platz der Debuffs", "Debuff position"),
             L("Die Reihe wächst von der Ecke zur Mitte.", "The row grows from the corner towards the middle.")),
-        { type = "slider", more = true, path = base .. "debuffs.max", min = 1, max = 6, step = 1,
+        { type = "slider", path = base .. "debuffs.max", min = 1, max = 6, step = 1,
             label = L("Anzahl der Debuffs", "Number of debuffs"),
             desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level can limit the maximum further.") },
-        { type = "slider", more = true, path = base .. "debuffs.size", min = 8, max = 32, step = 1, unit = "px",
+        { type = "slider", path = base .. "debuffs.size", min = 8, max = 32, step = 1, unit = "px",
             label = L("Größe der Debuffs", "Size of the debuffs") },
         { type = "toggle", more = true, path = base .. "ownBuffs.enabled",
             label = L("Eigene Heilungseffekte", "Own healing effects"),

@@ -171,6 +171,68 @@ Schema.Add("appearance", {
             ns.VisualDesigns.Commit()
         end },
 
+    { type = "header", label = L("Rahmenform", "Frame shape") },
+    { type = "select", path = "theme.corner",
+        label = L("Ecken", "Corners"),
+        desc = L("In der Leistungsstufe „Performance“ immer eckig.",
+            "Always square at the performance level \"Performance\"."),
+        values = {
+            { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
+            { 6, L("Gerundet", "Rounded") },
+        } },
+    { type = "toggle", path = "theme.edge",
+        label = L("Akzentkante", "Accent edge") },
+    { type = "slider", more = true, path = "theme.edgeWidth", min = 1, max = 4, step = 1, unit = "px",
+        label = L("Breite der Akzentkante", "Accent edge width"),
+        disabled = function()
+            return ns.Controls.Value("theme.edge") ~= true
+        end },
+    { type = "toggle", more = true, path = "theme.classColorEdge",
+        label = L("Akzentkante in Klassenfarbe", "Class-coloured accent edge"),
+        desc = L("Gilt für Einheitenframes.",
+            "Applies to unit frames.") },
+
+    { type = "header", label = L("Porträt", "Portrait") },
+    { type = "select", path = "theme.portrait",
+        label = L("Porträtstil", "Portrait style"),
+        values = {
+            { "class", L("Klassensymbol", "Class icon") },
+            { "face", L("2D-Porträt", "2D portrait") },
+            { "model", L("3D-Modell", "3D model") },
+            { "none", L("Kein Porträt", "No portrait") },
+        } },
+    { type = "select", path = "theme.portraitShape",
+        label = L("Porträtform", "Portrait shape"),
+        desc = L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."),
+        values = { { "square", L("Eckig", "Square") }, { "round", L("Rund", "Round") } } },
+    { type = "select", more = true, path = "theme.portraitRing",
+        label = L("Porträtring", "Portrait ring"),
+        desc = L("Nur bei runder Form.", "Only with the round shape."),
+        disabled = function()
+            return ns.Controls.Value("theme.portraitShape") ~= "round"
+        end,
+        values = {
+            { "off", L("Aus", "Off") }, { "theme", L("Akzentfarbe", "Accent colour") },
+            { "class", L("Klassenfarbe", "Class colour") },
+        } },
+
+    { type = "header", label = L("Schrift", "Font") },
+    { type = "select", path = "theme.fontFace",
+        label = L("Schrift", "Font"),
+        desc = L("Gilt für alle Texte des Addons.", "Applies to all texts of the add-on."),
+        values = function()
+            return ns.D.FontFaceValues()
+        end },
+    { type = "slider", path = "theme.fontScale", min = 0.8, max = 1.4, step = 0.05, format = "%.2f",
+        label = L("Schriftgröße", "Font scale") },
+    { type = "select", more = true, path = "theme.hudOutline",
+        label = L("Textkontur im HUD", "HUD text outline"),
+        desc = L("Die Kontur macht Schrift auf unruhigem Hintergrund besser lesbar.",
+            "The outline keeps text readable on a busy background."),
+        values = {
+            { "none", L("Keine", "None") }, { "thin", L("Dünn", "Thin") }, { "thick", L("Dick", "Thick") },
+        } },
+
     { type = "header", label = L("Balken", "Bars") },
     { type = "select", path = "theme.barStyle",
         label = L("Balkenstil", "Bar style"),
@@ -199,14 +261,6 @@ Schema.Add("appearance", {
             "How far class and reaction colours on bars are blended toward the panel colour, text keeps its colour.") },
 
     { type = "header", label = L("Flächen", "Surfaces") },
-    { type = "select", more = true, path = "theme.corner",
-        label = L("Ecken", "Corners"),
-        desc = L("In der Leistungsstufe „Performance“ immer eckig.",
-            "Always square at the performance level \"Performance\"."),
-        values = {
-            { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
-            { 6, L("Gerundet", "Rounded") },
-        } },
     { type = "toggle", more = true, path = "theme.shadow",
         label = L("Schatten", "Shadows"),
         desc = L("In der Leistungsstufe „Performance“ immer aus.",
@@ -225,54 +279,4 @@ Schema.Add("appearance", {
         label = L("Akzentfarbe", "Accent colour"),
         desc = L("Für Akzentkante, Schalter und Hervorhebungen.",
             "For the accent edge, switches and highlights.") },
-    { type = "toggle", path = "theme.edge",
-        label = L("Akzentkante", "Accent edge") },
-    { type = "slider", more = true, path = "theme.edgeWidth", min = 1, max = 4, step = 1, unit = "px",
-        label = L("Breite der Akzentkante", "Accent edge width"),
-        disabled = function()
-            return ns.Controls.Value("theme.edge") ~= true
-        end },
-    { type = "toggle", more = true, path = "theme.classColorEdge",
-        label = L("Akzentkante in Klassenfarbe", "Class-coloured accent edge"),
-        desc = L("Gilt für Einheitenframes.",
-            "Applies to unit frames.") },
-
-    { type = "header", label = L("Text und Porträt", "Text and portrait") },
-    { type = "select", path = "theme.fontFace",
-        label = L("Schrift", "Font"),
-        desc = L("Gilt für alle Texte des Addons.", "Applies to all texts of the add-on."),
-        values = function()
-            return ns.D.FontFaceValues()
-        end },
-    { type = "slider", path = "theme.fontScale", min = 0.8, max = 1.4, step = 0.05, format = "%.2f",
-        label = L("Schriftgröße", "Font scale") },
-    { type = "select", more = true, path = "theme.hudOutline",
-        label = L("Textkontur im HUD", "HUD text outline"),
-        desc = L("Die Kontur macht Schrift auf unruhigem Hintergrund besser lesbar.",
-            "The outline keeps text readable on a busy background."),
-        values = {
-            { "none", L("Keine", "None") }, { "thin", L("Dünn", "Thin") }, { "thick", L("Dick", "Thick") },
-        } },
-    { type = "select", path = "theme.portrait",
-        label = L("Porträtstil", "Portrait style"),
-        values = {
-            { "class", L("Klassensymbol", "Class icon") },
-            { "face", L("2D-Porträt", "2D portrait") },
-            { "model", L("3D-Modell", "3D model") },
-            { "none", L("Kein Porträt", "No portrait") },
-        } },
-    { type = "select", more = true, path = "theme.portraitShape",
-        label = L("Porträtform", "Portrait shape"),
-        desc = L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."),
-        values = { { "square", L("Eckig", "Square") }, { "round", L("Rund", "Round") } } },
-    { type = "select", more = true, path = "theme.portraitRing",
-        label = L("Porträtring", "Portrait ring"),
-        desc = L("Nur bei runder Form.", "Only with the round shape."),
-        disabled = function()
-            return ns.Controls.Value("theme.portraitShape") ~= "round"
-        end,
-        values = {
-            { "off", L("Aus", "Off") }, { "theme", L("Akzentfarbe", "Accent colour") },
-            { "class", L("Klassenfarbe", "Class colour") },
-        } },
 })

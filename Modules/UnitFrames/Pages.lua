@@ -79,7 +79,7 @@ local SECTION = {
     power = L("Ressource", "Resource"),
     name = L("Name und Stufe", "Name and level"),
     portrait = L("Porträt", "Portrait"),
-    show = L("Symbole", "Icons"),
+    show = L("Statussymbole", "Status icons"),
 }
 
 local function color(unit)
@@ -94,7 +94,7 @@ local SPEC = {
         label = L("Anzeigen", "Show"),
         desc = L("Auch bei ausgeschaltetem Frame bleibt Blizzards Frame verborgen.",
             "Blizzard's frame stays hidden even when this frame is off.") },
-    { section = "display", type = "select", more = true, key = "visibility",
+    { section = "display", type = "select", key = "visibility",
         label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { section = "size", type = "slider", key = "width", protected = true, step = 1, unit = "px",
         min = { 120, 80 }, max = { 480, 400 },
@@ -141,7 +141,7 @@ local SPEC = {
 
     { section = "power", type = "toggle", key = "power.enabled",
         label = L("Ressourcenbalken", "Resource bar") },
-    { section = "power", type = "slider", more = true, key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
+    { section = "power", type = "slider", key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
         desc = function()
             local min = UF.POWER_TEXT_MIN_HEIGHT
@@ -149,7 +149,7 @@ local SPEC = {
                 string.format("Text in the bar only shows from %d px height.", min))
         end,
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
-    { section = "power", type = "select", more = true, key = "power.text",
+    { section = "power", type = "select", key = "power.text",
         label = L("Ressourcentext", "Resource text"),
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
         desc = function(unit)
@@ -253,6 +253,14 @@ local function controls(unit)
         if has(defaults, s.key) then
             if s.section ~= last then
                 last = s.section
+                -- the target frame has three companions with a page of their own: one click away, after the display section
+                if unit == "target" and s.section == "size" then
+                    out[#out + 1] = { type = "links", label = L("Gehört zum Ziel", "Belongs to the target"), items = {
+                        { label = L("Zielbuffs", "Target buffs"), page = "auras.targetBuffs" },
+                        { label = L("Zieldebuffs", "Target debuffs"), page = "auras.target" },
+                        { label = L("Ziel-Castbar", "Target cast bar"), page = "castbars.target" },
+                    } }
+                end
                 out[#out + 1] = { type = "header", label = SECTION[s.section] }
             end
             local desc = (unit == "boss" and s.descBoss) or s.desc
