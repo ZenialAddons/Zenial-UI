@@ -443,9 +443,11 @@ function M:OnTheme()
     AB.ExtraTheme()
 end
 
--- The layout changed: the totem bar follows its holder from outside, so it is anchored and scaled again.
+-- The layout changed: the totem bar follows its holder from outside, so it is anchored and scaled again. The end pieces of
+-- the main bar (griffins, pennant) check their room again: a bar moved into or out of their place hides or returns them.
 function M:OnLayout()
     E.AfterCombat("zui_ab_extra_layout", AB.ExtraLayoutChanged)
+    E.AfterCombat("zui_ab_family", AB.FamilyBars)
 end
 
 function M:OnPerf()
