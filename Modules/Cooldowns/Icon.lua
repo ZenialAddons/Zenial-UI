@@ -65,10 +65,11 @@ local function endGlow(icon)
 end
 
 -- parent: the content frame of the group. The icon starts hidden.
--- The icon frame of the visual design family (Design/VisualDesigns.lua): a thin frame in the material of the family over the
--- icon edge, a child frame without a click area; swipe, number and duration stay as they are. No view (legacy, raid): nothing.
+-- The icon frame of the visual design family (Design/VisualDesigns.lua): the compact plate of the family just outside the icon
+-- (Auras.FamilyIconFrame, a child frame without a click area, below the icon); swipe, number and duration stay above it. No view
+-- (legacy, raid): nothing.
 local function familyFrame(aux)
-    D.FamilyIconFrame(aux.icon)
+    ns.Auras.FamilyIconFrame(aux.icon)
 end
 
 function CD.NewIcon(parent, size)
@@ -87,6 +88,7 @@ function CD.NewIcon(parent, size)
     -- without that script simply relies on SPELL_UPDATE_COOLDOWN.
     pcall(icon.cd.SetScript, icon.cd, "OnCooldownDone", onCooldownDone)
     local aux = { icon = icon }
+    icon.zuiAux = aux -- the registry holds its keys weakly: the icon keeps the restyle object alive
     D.register(aux, familyFrame)
     familyFrame(aux)
     icon:Hide()

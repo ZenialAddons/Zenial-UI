@@ -343,11 +343,39 @@ local function visibleSpan(bar)
 end
 
 local function hideCarrier(bar)
-    local plate = bar.plate
-    if plate and plate.zuiDeco then
-        plate.zuiDeco:Hide()
+    for _, f in ipairs({ bar.plate, bar.plateFrame }) do
+        if f and f.zuiDeco then
+            f.zuiDeco:Hide()
+        end
+    end
+    local frame = bar.plateFrame
+    if frame then
+        if frame.zuiPanel then
+            frame.zuiPanel:SetFamilyPlate(nil)
+        end
+        frame:Hide()
     end
     bar.famSpan = nil
+end
+
+-- Carrier frames of the main bar: `plateFrame` is the plate of the family around the visible span (outset by the edge
+-- thickness, below the buttons, the end pieces sit outside of it), `plate` the plain span itself (scale marks).
+local function carrier(bar)
+    local header = bar.header
+    local plate = bar.plate
+    if not plate then
+        plate = CreateFrame("Frame", nil, header)
+        plate:EnableMouse(false)
+        bar.plate = plate
+    end
+    local frame = bar.plateFrame
+    if not frame then
+        frame = CreateFrame("Frame", nil, header)
+        frame:EnableMouse(false)
+        bar.plateFrame = frame
+        D.panel(frame, { surface = "bg", shadow = false })
+    end
+    return plate, frame
 end
 
 local function familyBar(bar)
@@ -361,8 +389,9 @@ local function familyBar(bar)
     local spec = view and VD.Style(view, "barCap", "normal")
     local ticks = border and not border.native and (border.ticks or 0) > 1
     local caps = spec and (spec.ends or 0) > 0 and (spec.texture or spec.pennant) and view.family ~= "minimal"
+    local framed = border and type(border.plate) == "table"
     local c0, c1, r0, r1
-    if ticks or caps then
+    if ticks or caps or framed then
         c0, c1, r0, r1 = visibleSpan(bar)
     end
     if not c0 then
@@ -373,12 +402,7 @@ local function familyBar(bar)
         E.AfterCombat("zui_ab_family", AB.FamilyBars)
         return
     end
-    local plate = bar.plate
-    if not plate then
-        plate = CreateFrame("Frame", nil, bar.header)
-        plate:EnableMouse(false)
-        bar.plate = plate
-    end
+    local plate, frame = carrier(bar)
     bar.famSpan = table.concat({ c0, c1, r0, r1 }, ",")
     local step = (bar.size or 36) + (bar.gap or 0)
     local x0, y0 = c0 * step, r0 * step
@@ -387,12 +411,32 @@ local function familyBar(bar)
     plate:ClearAllPoints()
     plate:SetPoint("TOPLEFT", bar.header, "TOPLEFT", x0, -y0)
     plate:SetPoint("BOTTOMRIGHT", bar.header, "TOPLEFT", x1, -y1 - below)
+    -- the plate lies around the span: the edge of the family encloses the buttons and does not cover them. No setting gives the
+    -- bar a background of its own, so the body stays without fill (transparency 0); edge and inner line show.
+    local pad = framed and math.min(ns.Pixel.px(3), ns.Pixel.px((border.edgeWidth or 2) + 1)) or 0
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", plate, "TOPLEFT", -pad, pad)
+    frame:SetPoint("BOTTOMRIGHT", plate, "BOTTOMRIGHT", pad, -pad)
+    frame:SetFrameLevel(math.max(0, bar.header:GetFrameLevel()))
+    local panel = frame.zuiPanel
+    if framed and panel then
+        panel:SetFamilyEdge(nil)
+        panel:SetBackgroundAlpha(0)
+        panel:SetBodyShown(true)
+        panel:SetFamilyPlate(border, {})
+    elseif panel then
+        panel:SetFamilyPlate(nil)
+        panel:SetBodyShown(false) -- no plate: the frame only carries the end pieces, no surface and no hairline
+    end
+    frame:Show()
     local deco = D.FamilyDeco(plate, { level = 0 })
     deco:Begin()
     if ticks then
         deco:Frame({ ticks = border.ticks, segmentColor = border.segmentColor, edge = border.edge, edgeWidth = 0 },
             { width = x1 - x0 })
     end
+    local capDeco = D.FamilyDeco(frame, { level = 0 })
+    capDeco:Begin()
     if not caps then
         return
     end
@@ -406,7 +450,7 @@ local function familyBar(bar)
     local es = bar.header.GetEffectiveScale and bar.header:GetEffectiveScale() or 1
     local bl, br, bt, bb
     if hl then
-        bl, br, bt, bb = hl + x0 * es, hl + x1 * es, ht - y0 * es, ht - (y1 + below) * es
+        bl, br, bt, bb = hl + (x0 - pad) * es, hl + (x1 + pad) * es, ht - (y0 - pad) * es, ht - (y1 + below + pad) * es
     end
     local sides = spec.ends >= 2 and { "left", "right" } or { spec.side or "left" }
     if vertical then
@@ -416,7 +460,7 @@ local function familyBar(bar)
         if bl and not roomFor(bar, bl, br, bt + h * es, bt) then
             return
         end
-        drawCap(deco, plate, sides[1], spec, scale, true)
+        drawCap(capDeco, frame, sides[1], spec, scale, true)
         return
     end
     local mid = bl and (bt + bb) / 2
@@ -432,7 +476,7 @@ local function familyBar(bar)
             end
         end
         if side then
-            drawCap(deco, plate, side, spec, scale, false)
+            drawCap(capDeco, frame, side, spec, scale, false)
         end
     end
 end

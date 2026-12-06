@@ -212,10 +212,43 @@ function Auras.PlaceTexts(icon)
     end
 end
 
--- The icon frame of the visual design family (Design/VisualDesigns.lua): a thin frame in the material of the family over the
--- icon edge, a child frame without a click area; swipe, count and duration stay as they are. No view (legacy, raid): nothing.
+-- The icon frame of the visual design family (Design/VisualDesigns.lua): the compact plate of the family (edge and inner line in
+-- the material, no fill) on a child frame of the icon without a click area. It lies just outside the icon, one level below it,
+-- so swipe, count and duration stay above it and nothing of the icon is covered. No view (legacy, raid): the frame goes and
+-- nothing is left. Shared with the cooldown icons (Auras.FamilyIconFrame).
+function Auras.FamilyIconFrame(icon)
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor()
+    local spec = view and VD.Style(view, "borderCompact", "normal")
+    local frame = icon.zuiFamilyFrame
+    if not spec or type(spec.plate) ~= "table" then
+        if frame then
+            frame.zuiPanel:SetFamilyPlate(nil)
+            frame:Hide()
+        end
+        if view then
+            D.FamilyIconFrame(icon) -- a family without a plate keeps the material edge of the icon frame
+        end
+        return
+    end
+    if not frame then
+        frame = CreateFrame("Frame", nil, icon)
+        frame:EnableMouse(false)
+        D.panel(frame, { surface = "bg", shadow = false })
+        icon.zuiFamilyFrame = frame
+    end
+    local pad = px(math.max(1, spec.edgeWidth or 1))
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", icon, "TOPLEFT", -pad, pad)
+    frame:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", pad, -pad)
+    frame:SetFrameLevel(math.max(0, icon:GetFrameLevel() - 1))
+    frame.zuiPanel:SetBackgroundAlpha(0)
+    frame.zuiPanel:SetFamilyPlate(spec, {})
+    frame:Show()
+end
+
 local function familyFrame(icon)
-    D.FamilyIconFrame(icon)
+    Auras.FamilyIconFrame(icon)
 end
 
 local function restyleAux(aux)
@@ -310,6 +343,7 @@ function Auras.NewIcon(parent, size)
     icon.time:Hide()
     initBinding(icon)
     local aux = { icon = icon }
+    icon.zuiAux = aux -- the registry holds its keys weakly: the icon keeps the restyle object alive
     D.register(aux, restyleAux)
     restyleAux(aux)
     icon:SetScript("OnEnter", onEnter)

@@ -83,10 +83,17 @@ local function channelSize(bar)
     return w, h
 end
 
+-- Set by Cast.lua: does a visual design family (Design/VisualDesigns.lua) take this bar? The "auto" art is no explicit
+-- choice: it gives way to the family. A theme id the user picked stays in charge.
+Art.familyHolds = nil
+
 -- The theme this bar wears now: its choice, unless the channel is too small.
 function Art.Theme(bar)
     local cfg = bar.zuiCfg
     if not cfg then
+        return nil
+    end
+    if cfg.art == "auto" and Art.familyHolds and Art.familyHolds(bar) then
         return nil
     end
     local id = Art.Chosen(bar.unit == "player", cfg.art)

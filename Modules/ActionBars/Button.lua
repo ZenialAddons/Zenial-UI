@@ -305,30 +305,56 @@ function AB.SlotShown(b)
     return (b.zuiHas or AB.grid or AB.preview or (cfg ~= nil and cfg.showEmpty == true)) and true or false
 end
 
+-- The frame of a button: the compact plate of the family (Panel:SetFamilyPlate on the background panel: edge and inner line in
+-- the material, visible also on a small button); the icon lies inside it. A family without a plate keeps the material edge of
+-- the icon frame. Returns the inset of the icon in pixels (0: no frame).
+local function buttonFrame(view)
+    local VD = ns.VisualDesigns
+    local spec = view and VD.Style(view, "borderCompact", "normal")
+    if spec and type(spec.plate) == "table" then
+        return spec, px(math.max(1, (spec.edgeWidth or 1) + 1))
+    end
+    return nil, 0
+end
+
 local function familyButton(b)
     local bg = b.zuiBg
     local panel = bg and bg.zuiPanel
     if not panel then
         return
     end
-    if AB.SlotShown(b) then
-        D.FamilyIconFrame(bg)
-    else
+    local VD = ns.VisualDesigns
+    local view = VD and AB.SlotShown(b) and VD.ViewFor() or nil
+    local spec = buttonFrame(view)
+    if spec then
         panel:SetFamilyEdge(nil)
+        panel:SetFamilyPlate(spec, {})
+    else
+        panel:SetFamilyPlate(nil)
+        if view then
+            D.FamilyIconFrame(bg)
+        else
+            panel:SetFamilyEdge(nil) -- hidden slot or legacy: no setting
+        end
     end
 end
 AB.FamilyButton = familyButton
 
 -- Safe in combat: only regions and non-protected children change.
 function AB.StyleButton(b)
+    local VD = ns.VisualDesigns
+    local _, inset = buttonFrame(VD and VD.ViewFor() or nil) -- also for a hidden slot, so the icon never jumps
+    local size = b.zuiSize or b:GetWidth()
     local t = px(1)
+    if inset > t and type(size) == "number" then
+        t = math.min(inset, math.max(t, size * 0.2)) -- a small button keeps most of its icon
+    end
     local tex = b.zuiTex
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", b.zuiBg, "TOPLEFT", t, -t)
     tex:SetPoint("BOTTOMRIGHT", b.zuiBg, "BOTTOMRIGHT", -t, t)
     layoutBorder(b.zuiBf, px(2))
     local ov = b.zuiOv
-    local size = b.zuiSize or b:GetWidth()
     local big = type(size) == "number" and size >= 44
     local key = big and "small" or "tiny"
     D.font(ov.hot, "number", key, "theme")

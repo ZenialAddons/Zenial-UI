@@ -60,31 +60,54 @@ end
 local FAMILY_OWNERS = { ["castbars"] = false, ["castbars.preview"] = true }
 local COMPACT_HEIGHT = 14
 
-local function familyView(bar)
+-- The view of the family for this bar, ignoring the art of the bar.
+local CTX_PREVIEW, CTX_LIVE = { preview = true }, { preview = false } -- no table per call on the cast path
+local function familyBase(bar)
     local preview = FAMILY_OWNERS[bar.zuiOwner]
-    if preview == nil or not ns.VisualDesigns or Art.Theme(bar) ~= nil then
+    if preview == nil or not ns.VisualDesigns then
         return nil
     end
     -- no design chosen (the common case): no view, and nothing is built on the cast hot path
     if not preview then
-        local profile = ns.DB.profile
-        local saved = profile and profile.visualDesign
-        if saved == nil or saved == "legacy" then
+        if ns.VisualDesigns.Saved() == "legacy" then
             return nil
         end
     end
-    return ns.VisualDesigns.ViewFor({ preview = preview })
+    return ns.VisualDesigns.ViewFor(preview and CTX_PREVIEW or CTX_LIVE)
+end
+
+-- Only an explicit art theme of the user wins over the family; "auto" and "plain" give way to it (Art.Theme asks familyHolds).
+Art.familyHolds = function(bar)
+    return familyBase(bar) ~= nil
+end
+
+local function familyView(bar)
+    if Art.Theme(bar) ~= nil then
+        return nil
+    end
+    return familyBase(bar)
 end
 
 -- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
--- The family is the material edge of the body panel (Panel:SetFamilyEdge); the left accent edge of the bar stays above it.
--- The interrupted state changes the colour of that edge only (warn), never a surface.
+-- The family is the compact plate of the body panel (Panel:SetFamilyPlate: edge, inner line and body in the material; the body
+-- follows the user's background transparency); the left accent edge of the bar stays above it. A family without a plate keeps
+-- the material edge. The interrupted state colours the inner line (warn), never a surface.
 function Cast.FamilyRefresh(bar)
     local view = familyView(bar)
+    -- nothing changed since the last drawing (same view, same state, same size class): nothing to do on the cast path
+    local compactNow = view and (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT) or false
+    local warnNow = view ~= nil and bar.zuiFamilyWarn == true -- without a family the state is of no interest
+    if bar.zuiFamView == (view or false) and bar.zuiFamWarn == warnNow and bar.zuiFamCompact == compactNow then
+        return
+    end
+    bar.zuiFamView, bar.zuiFamWarn, bar.zuiFamCompact = view or false, warnNow, compactNow
     local panel = bar.zuiPanel
     local ipanel = bar.zuiIcon and bar.zuiIcon.zuiPanel
     if not view then
         if panel then
+            if panel.plate ~= nil then
+                panel:SetFamilyPlate(nil) -- (it makes a table of its own: only when there is a plate to take away)
+            end
             panel:SetFamilyEdge(nil)
         end
         if ipanel then
@@ -95,9 +118,23 @@ function Cast.FamilyRefresh(bar)
     local VD = ns.VisualDesigns
     local compact = (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT)
     local state = bar.zuiFamilyWarn and "warn" or (compact and "compact" or "normal")
+    local warn = state == "warn"
+    local plateSpec = VD.Style(view, "borderCompact", "normal")
     local spec = VD.Style(view, compact and "borderCompact" or "border", state)
     if panel then
-        panel:SetFamilyEdge(spec and spec.material or nil)
+        if plateSpec and type(plateSpec.plate) == "table" then
+            panel:SetFamilyEdge(nil)
+            panel:SetFamilyPlate(plateSpec, {})
+            if warn then
+                local wr, wg, wb = D.color("warning")
+                panel:SetFamilyLineColor(wr, wg, wb, 1)
+            else
+                panel:SetFamilyLineColor(nil)
+            end
+        else
+            panel:SetFamilyPlate(nil)
+            panel:SetFamilyEdge(spec and spec.material or nil)
+        end
     end
     if ipanel then
         local ispec = VD.Style(view, "iconFrame", state == "warn" and "warn" or "normal")
@@ -119,7 +156,11 @@ end
 local familyBars = setmetatable({}, { __mode = "k" })
 E.On("ZUI_THEME_CHANGED", function()
     for bar in pairs(familyBars) do
-        Cast.FamilyRefresh(bar)
+        if bar.zuiCfg and bar.zuiCfg.art == "auto" then
+            Cast.Style(bar) -- the automatic art goes with a family and comes back without it
+        else
+            Cast.FamilyRefresh(bar)
+        end
     end
 end, "castfamily")
 
