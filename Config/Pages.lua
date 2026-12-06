@@ -81,6 +81,66 @@ local function designValues()
     return out
 end
 
+-- Preview strip: player and target in the design that is chosen but not yet applied. The frames are plain (not secure)
+-- library frames of the owner "unitframes.preview": they read the chosen design themselves (ViewFor with preview = true),
+-- nothing is written.
+local PREVIEW_UNITS = { "player", "target" }
+local PREVIEW_GAP, PREVIEW_MARGIN = 24, 10
+local PREVIEW_ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "highlight" }
+
+local function previewConfig(unit)
+    local module = ns.UnitFrames
+    return module and module.db and module.db[unit]
+end
+
+Schema.Preview("appearance", {
+    height = 96,
+    build = function(stage)
+        stage.unitFrames = {}
+    end,
+    update = function(stage)
+        local total, tallest = PREVIEW_GAP * (#PREVIEW_UNITS - 1), 0
+        for i = 1, #PREVIEW_UNITS do
+            local cfg = ns.UF and previewConfig(PREVIEW_UNITS[i])
+            if not cfg then -- the unit frame module is not loaded: an empty strip
+                for k = 1, #stage.unitFrames do
+                    stage.unitFrames[k]:Hide()
+                end
+                return
+            end
+            total = total + cfg.width
+            tallest = math.max(tallest, cfg.height)
+        end
+        for i = 1, #PREVIEW_UNITS do
+            if not stage.unitFrames[i] then
+                local unit = PREVIEW_UNITS[i]
+                local frame = CreateFrame("Button", nil, stage.canvas)
+                frame:Hide()
+                ns.UF.Adopt(frame, unit, nil, previewConfig(unit), PREVIEW_ELEMENTS, "unitframes.preview")
+                stage.unitFrames[i] = frame
+            end
+        end
+        local canvas = stage:Fit(total + 2 * PREVIEW_MARGIN, tallest + 2 * PREVIEW_MARGIN)
+        local x = PREVIEW_MARGIN
+        for i = 1, #PREVIEW_UNITS do
+            local unit, frame = PREVIEW_UNITS[i], stage.unitFrames[i]
+            local cfg = previewConfig(unit)
+            frame.zuiW, frame.zuiH = cfg.width, cfg.height
+            frame:SetSize(cfg.width, cfg.height)
+            frame:ClearAllPoints()
+            frame:SetPoint("LEFT", canvas, "LEFT", x, 0)
+            x = x + cfg.width + PREVIEW_GAP
+            local fake = {}
+            for key, value in pairs(ns.Preview.Unit(unit)) do
+                fake[key] = value
+            end
+            fake.threat = 0
+            ns.UF.SetPreview(frame, fake)
+            ns.UF.Restyle(frame, cfg)
+        end
+    end,
+})
+
 -- The design is chosen in two steps: the list only previews (nothing is written), "Übernehmen" writes the one key
 -- `visualDesign`. "Bisherige Darstellung" removes the key. Neither path touches the style values or the presets.
 Schema.Add("appearance", {
@@ -89,7 +149,10 @@ Schema.Add("appearance", {
         label = L("Design", "Design"),
         values = designValues,
         get = function()
-            return ns.VisualDesigns.Chosen()
+            -- a saved or imported design the list does not offer (v1.raid, an unknown id) renders like the previous look
+            local id = ns.VisualDesigns.Chosen()
+            local design = ns.VisualDesigns.Get(id)
+            return (design and not design.unlisted) and id or "legacy"
         end,
         set = function(id)
             ns.VisualDesigns.Preview(id)

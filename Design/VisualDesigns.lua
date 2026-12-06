@@ -29,7 +29,7 @@ local E, DB, D, L = ns.E, ns.DB, ns.D, ns.L
 --         style has no shadow), width (join seam), height (head accent line, at most 2), ring (portrait ring texture),
 --         texture/size/pennant/crest/ends/side/flipRight/fallbackWidth (barCap)
 --   Drawing helpers for these descriptions: Panel:SetFamilyEdge (Design/Widgets.lua) and D.FamilyDeco (Design/FamilyDeco.lua).
-local VisualDesigns = { designs = {}, order = {} }
+local VisualDesigns = { designs = {}, order = {}, listed = {} }
 ns.VisualDesigns = VisualDesigns
 
 local KEY = "visualDesign"
@@ -199,10 +199,14 @@ VisualDesigns.RINGS = { classic = MEDIA .. "RingClassic.tga", suess = MEDIA .. "
 
 -- Registers one design. `roles` names the intended drawing per role; `art` is true once the family has finished
 -- artwork (until then Resolve hands out the plain surface). Order of registration is the order of the list.
-local function register(id, title, family, roles, art)
-    local design = { id = id, title = title, family = family, roles = roles, art = art == true, params = PARAMS[family] }
+local function register(id, title, family, roles, art, unlisted)
+    local design = { id = id, title = title, family = family, roles = roles, art = art == true, params = PARAMS[family],
+        unlisted = unlisted == true }
     VisualDesigns.designs[id] = design
     VisualDesigns.order[#VisualDesigns.order + 1] = design
+    if not design.unlisted then
+        VisualDesigns.listed[#VisualDesigns.listed + 1] = design
+    end
 end
 
 local function family(kind)
@@ -231,7 +235,8 @@ register("v1.tactical", L("Tactical", "Tactical"), "tactical", family("notch"), 
 register("v1.alliance", L("Allianz", "Alliance"), "alliance", family("slate"), true)
 register("v1.horde", L("Horde", "Horde"), "horde", family("iron"), true)
 -- Compatibility with the old "raid" style: reads that style as a suggestion for every setting the player has not set.
-register("v1.raid", L("Raid", "Raid"), "raid", family("flat"), false)
+-- It is no longer offered in the chooser (unlisted); a saved or imported value still resolves and renders like legacy.
+register("v1.raid", L("Raid", "Raid"), "raid", family("flat"), false, true)
 
 DB.RegisterDefaults(KEY, LEGACY)
 -- A role or situation adjustment never overlays the selector: it belongs to the profile.
@@ -241,9 +246,15 @@ end
 
 -- Catalogue --------------------------------------------------------------------------------------------------------------
 
--- Designs in display order. The table is shared; do not modify it.
+-- Designs the chooser offers, in display order (without the unlisted compatibility design). Shared; do not modify it.
 function VisualDesigns.List()
-    return VisualDesigns.order
+    return VisualDesigns.listed
+end
+
+-- True for a design that exists but is not offered (v1.raid): saved or imported values of it stay valid.
+function VisualDesigns.IsUnlisted(id)
+    local design = VisualDesigns.Get(id)
+    return design ~= nil and design.unlisted
 end
 
 function VisualDesigns.Get(id)
@@ -603,7 +614,11 @@ E.On("ZUI_SETTING_CHANGED", function(_, path)
     end
 end, "design")
 E.On("ZUI_PROFILE_CHANGED", function()
+    local had = VisualDesigns.pending ~= nil
     VisualDesigns.pending = nil
+    if had then
+        E.Fire("ZUI_DESIGN_PREVIEW", nil) -- an open preview follows the design of the new profile
+    end
     D.NotifyTheme()
 end, "design")
 

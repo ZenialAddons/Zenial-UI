@@ -426,6 +426,10 @@ function Config.OnHide()
     Controls.suspended = true
     Config.HideCustom()
     Config.PreviewHide()
+    -- an unapplied design choice ends with the window (nothing was written)
+    if ns.VisualDesigns then
+        ns.VisualDesigns.Cancel()
+    end
 end
 
 -- Public API ----------------------------------------------------------------------------------------------------------------
