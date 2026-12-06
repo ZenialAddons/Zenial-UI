@@ -295,6 +295,33 @@ local function layoutBorder(bf, thickness)
     bf.right:SetWidth(thickness)
 end
 
+-- Design families (Design/VisualDesigns.lua): the visible setting of a button is a decoration child (no click area) between
+-- the background and the cooldown; the secure button itself, its icon, texts, cooldown and state border stay as they are.
+-- Legacy, raid and modern (its icon frame is the existing panel edge) draw nothing. The child frame is created out of combat
+-- only (it is anchored to a protected button); in combat an existing one is only redrawn.
+local function familyButton(b)
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor()
+    local deco = b.zuiDeco
+    local spec = view and VD.Style(view, "iconFrame", "normal")
+    if not spec or spec.native then
+        if deco then
+            deco:Hide()
+        end
+        return
+    end
+    if not deco then
+        if C.inCombat() then
+            return
+        end
+        deco = D.FamilyDeco(b)
+        deco.frame:SetFrameLevel(b:GetFrameLevel() + 1)
+    end
+    deco:Begin()
+    deco:Frame(spec, { width = b.zuiSize or b:GetWidth() })
+    deco.frame:SetAlpha(b.zuiBg and b.zuiBg:GetAlpha() or 1) -- an empty slot without background has no setting either
+end
+
 -- Safe in combat: only regions and non-protected children change.
 function AB.StyleButton(b)
     local t = px(1)
@@ -331,5 +358,6 @@ function AB.StyleButton(b)
         local show = C.guard("actionbars.cvar", GetCVarBool, "countdownForCooldowns")
         b.zuiCd:SetHideCountdownNumbers(show ~= true)
     end
+    familyButton(b)
     AB.PaintState(b)
 end

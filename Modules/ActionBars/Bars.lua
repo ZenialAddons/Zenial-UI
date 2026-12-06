@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, E, Pixel, Anim, AB, L = ns.C, ns.E, ns.Pixel, ns.Anim, ns.AB, ns.L
+local C, E, D, Pixel, Anim, AB, L = ns.C, ns.E, ns.D, ns.Pixel, ns.Anim, ns.AB, ns.L
 
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 
@@ -240,6 +240,226 @@ function AB.LayoutBar(bar)
     bar.rev = bar.rev + 1
 end
 
+-- Design families -----------------------------------------------------------------------------------------------------------
+-- The carrier of a bar (Design/VisualDesigns.lua): a decoration child of the header, a few units larger than the buttons and
+-- without a click area, behind the buttons. It carries the edge of the family and, on the main bar only, the end pieces: two
+-- griffins (classic) or one pennant (alliance, horde). End pieces lie outside the carrier, are drawn only when nothing else
+-- (another bar, the screen edge) is in their way, and go with the bar (disabled or hidden bar: nothing is drawn). On a vertical
+-- bar only a single-ended piece stays, above the bar. Legacy, raid and modern draw nothing; minimal has no carrier plate.
+-- The frame is created out of combat only (it is anchored to the protected header).
+local function screenRect(f)
+    if type(f.GetLeft) ~= "function" or type(f.GetRight) ~= "function" or type(f.GetTop) ~= "function"
+        or type(f.GetBottom) ~= "function" then
+        return nil
+    end
+    local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+    if not (l and r and t and b) then
+        return nil
+    end
+    local s = f.GetEffectiveScale and f:GetEffectiveScale() or 1
+    return l * s, r * s, t * s, b * s
+end
+
+local function overlaps(a1, a2, a3, a4, b1, b2, b3, b4)
+    return a1 < b2 and b1 < a2 and a4 < b3 and b4 < a3
+end
+
+-- Is there room for a rectangle (screen units) next to the bar: on the screen and clear of every other visible bar?
+local function roomFor(bar, l, r, t, b)
+    if l < 0 or b < 0 then
+        return false
+    end
+    if UIParent and type(UIParent.GetRight) == "function" then
+        local _, ur, ut = screenRect(UIParent)
+        if (ur and r > ur) or (ut and t > ut) then
+            return false
+        end
+    end
+    local function clear(other)
+        if other == bar or not other.active or not other.header or not other.header:IsShown() then
+            return true
+        end
+        local ol, or_, ot, ob = screenRect(other.header)
+        return not (ol and overlaps(l, r, t, b, ol, or_, ot, ob))
+    end
+    for n = 1, AB.NUM_BARS do
+        if AB.bars[n] and not clear(AB.bars[n]) then
+            return false
+        end
+    end
+    for i = 1, #AB.specials do
+        if not clear(AB.specials[i]) then
+            return false
+        end
+    end
+    return true
+end
+
+local function plainTexture(deco, name, sublevel)
+    local t = deco.lines[name]
+    if not t then
+        t = deco.frame:CreateTexture(nil, "OVERLAY", nil, sublevel)
+        t:Hide()
+        deco.lines[name] = t
+    end
+    t:SetTexture(ns.D.tex.white)
+    t:SetTexCoord(0, 1, 0, 1)
+    t:ClearAllPoints()
+    return t
+end
+
+-- One end piece: the client texture (or, if it does not load, the plain edge piece of Deco:Cap). A single-ended design gets a
+-- pennant body in the material of the family behind its emblem. `top` puts the piece above the carrier (vertical bar).
+local function drawCap(deco, plate, side, spec, body, scale, top)
+    local w, h = spec.size and spec.size[1] * scale or 0, spec.size and spec.size[2] * scale or 0
+    local loaded = deco:Cap(side, spec)
+    local t = deco.lines["cap" .. side]
+    if not t or not t:IsShown() then
+        return
+    end
+    if not loaded then
+        if top then -- the plain piece lies along the top edge instead of beside the bar
+            t:ClearAllPoints()
+            t:SetPoint("BOTTOMLEFT", plate, "TOPLEFT", 0, 0)
+            t:SetPoint("BOTTOMRIGHT", plate, "TOPRIGHT", 0, 0)
+            t:SetHeight(ns.Pixel.px(spec.fallbackWidth or 3))
+        end
+        return
+    end
+    local near, far = side == "left" and "RIGHT" or "LEFT", side == "left" and "LEFT" or "RIGHT"
+    local box
+    if spec.ends == 1 and body and body.fill then
+        local inset = ns.Pixel.px(4)
+        local function anchor(tx)
+            tx:ClearAllPoints()
+            if top then
+                tx:SetPoint("BOTTOM", plate, "TOP", 0, 0)
+            else
+                tx:SetPoint(near, plate, far, 0, 0)
+            end
+        end
+        box = plainTexture(deco, "pennant", 1)
+        box:SetVertexColor(body.fill[1], body.fill[2], body.fill[3], 1)
+        box:SetSize(w, h)
+        anchor(box)
+        box:Show()
+        local rim = plainTexture(deco, "pennantRim", 2)
+        rim:SetVertexColor(spec.edge[1], spec.edge[2], spec.edge[3], spec.edge[4])
+        rim:SetHeight(ns.Pixel.px(1))
+        rim:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, 0)
+        rim:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, 0)
+        rim:Show()
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", box, "CENTER", 0, 0)
+        t:SetSize(w - inset * 2, h - inset * 2)
+    else
+        t:SetSize(w, h)
+        if top then
+            t:ClearAllPoints()
+            t:SetPoint("BOTTOM", plate, "TOP", 0, 0)
+        end
+    end
+end
+
+local function familyBar(bar)
+    local VD = ns.VisualDesigns
+    local plate = bar.plate
+    local deco = plate and plate.zuiDeco
+    local cfg = bar.n and AB.Cfg(bar.n)
+    local view = VD and bar.active and cfg and cfg.visibility ~= "hidden" and VD.ViewFor()
+    local border = view and VD.Style(view, "border", "normal")
+    if not border or border.native or view.family == "minimal" then
+        if deco then
+            deco:Hide()
+        end
+        return
+    end
+    if not plate then
+        if C.inCombat() then
+            return
+        end
+        plate = CreateFrame("Frame", nil, bar.header)
+        plate:EnableMouse(false)
+        bar.plate = plate
+    end
+    local rim = ns.Pixel.px(border.edgeWidth or 1) + (border.hem and ns.Pixel.px(border.hem.width or 1) or 0)
+    local pad = rim + (border.ticks and ns.Pixel.px(2) or 0)
+    plate:ClearAllPoints()
+    plate:SetPoint("TOPLEFT", bar.header, "TOPLEFT", -pad, pad)
+    plate:SetPoint("BOTTOMRIGHT", bar.header, "BOTTOMRIGHT", pad, -pad)
+    deco = D.FamilyDeco(plate)
+    deco.frame:SetFrameLevel(bar.header:GetFrameLevel()) -- behind the buttons
+    deco:Begin()
+    -- the carrier surface: the body colour of the family, else the dark surface of the style
+    local body = VD.Style(view, "body", "normal")
+    local fill = body and body.fill
+    if not fill then
+        local r, g, b = D.color("bg")
+        fill = { r, g, b, (body and body.bgAlpha or 0.8) * 0.6 }
+    end
+    local surface = plainTexture(deco, "plate", 0)
+    surface:SetVertexColor(fill[1], fill[2], fill[3], fill[4])
+    surface:SetAllPoints(plate)
+    surface:Show()
+    -- the edge: ornaments that need room inside the carrier ring (rivets, stars, gloss) are left out
+    border.rivets, border.stars, border.shine = nil, nil, nil
+    if border.notch then
+        border.notch = math.min(border.notch, pad)
+    end
+    deco:Frame(border, { width = bar.w })
+
+    -- end pieces: the main bar only
+    if bar.n ~= 1 then
+        return
+    end
+    local spec = VD.Style(view, "barCap", "normal")
+    if not spec or (spec.ends or 0) <= 0 or not spec.texture then
+        return
+    end
+    local vertical = (bar.cols or 1) == 1 and (bar.rows or 1) > 1
+    local scale = math.max(0.5, math.min(1.5, (bar.size or 36) / 36))
+    local w, h = spec.size[1] * scale, spec.size[2] * scale
+    local hl, hr, ht, hb = screenRect(bar.header)
+    local es = bar.header.GetEffectiveScale and bar.header:GetEffectiveScale() or 1
+    local sides = spec.ends >= 2 and { "left", "right" } or { spec.side or "left" }
+    if vertical then
+        if spec.ends >= 2 then
+            return -- two-ended pieces do not turn: left out on a vertical bar
+        end
+        if hl and not roomFor(bar, hl, hr, ht + pad * es + h * es, ht) then
+            return
+        end
+        drawCap(deco, plate, sides[1], spec, body, scale, true)
+        return
+    end
+    local mid = hl and (ht + hb) / 2
+    for i = 1, #sides do
+        local side = sides[i]
+        if hl then
+            local l, r = hl - (pad + w) * es, hl - pad * es
+            if side == "right" then
+                l, r = hr + pad * es, hr + (pad + w) * es
+            end
+            if not roomFor(bar, l, r, mid + h * es / 2, mid - h * es / 2) then
+                side = nil
+            end
+        end
+        if side then
+            drawCap(deco, plate, side, spec, body, scale, false)
+        end
+    end
+end
+
+function AB.FamilyBars()
+    for n = 1, AB.NUM_BARS do
+        local bar = AB.bars[n]
+        if bar then
+            familyBar(bar)
+        end
+    end
+end
+AB.FamilyBar = familyBar
+
 -- The enabled flag of every button follows the bar and the button count.
 local function activate(bar, on)
     local count = bar.count
@@ -263,6 +483,7 @@ function AB.ApplyBar(n, what)
             activate(bar, false)
             AB.SetVisibility(bar.header, "hide")
             AB.ClearBindings(bar)
+            familyBar(bar)
             E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard) -- Blizzard's bar gets the keys and the place back
         end
         return
@@ -288,6 +509,7 @@ function AB.ApplyBar(n, what)
     if not wasActive then
         E.AfterCombat("zui_ab_blizzard", AB.HideBlizzard) -- switched on later: Blizzard's bar goes
     end
+    familyBar(bar)
     if fresh then
         AB.ApplyLock() -- a bar created later needs the bar lock in its header, too (zuilocked)
     end
@@ -302,6 +524,7 @@ function AB.Teardown()
             activate(bar, false)
             AB.SetVisibility(bar.header, "hide")
             AB.ClearBindings(bar)
+            familyBar(bar)
         end
     end
     AB.barsChecked = false

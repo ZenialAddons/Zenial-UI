@@ -128,6 +128,9 @@ function AB.UpdateEmpty(b)
     local cfg = AB.Cfg(b.zuiBar.n)
     local show = b.zuiHas or AB.grid or AB.preview or (cfg ~= nil and cfg.showEmpty == true)
     b.zuiBg:SetAlpha(show and 1 or 0)
+    if b.zuiDeco then
+        b.zuiDeco.frame:SetAlpha(show and 1 or 0) -- the design setting goes with the background
+    end
 end
 
 function AB.UpdateTexts(b)
@@ -453,6 +456,7 @@ function AB.RestyleAll()
         restyle(list[i])
     end
     AB.RestyleSpecial(restyle)
+    AB.FamilyBars()
 end
 
 -- Cursor and tooltip ---------------------------------------------------------------------------------------------------
