@@ -155,6 +155,7 @@ local function signature()
         parts[i + 1] = tostring(value)
     end
     local pk = Perf.k
+    parts[#parts + 1] = ns.VisualDesigns and ns.VisualDesigns.Signature() or ""
     parts[#parts + 1] = D.contrast .. D.colorVision .. Perf.profile .. tostring(pk.shadows) .. tostring(pk.corners)
         .. tostring(pk.glow) .. tostring(pk.trail) .. tostring(pk.smooth) .. tostring(pk.animLevel)
     return table.concat(parts, "|")

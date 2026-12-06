@@ -38,6 +38,7 @@ Design\Tokens.lua
 Design\Pixel.lua
 Design\Fonts.lua
 Design\Themes.lua
+Design\VisualDesigns.lua
 Design\Widgets.lua
 Design\WidgetBars.lua
 Design\Anim.lua

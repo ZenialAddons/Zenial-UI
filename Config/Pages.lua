@@ -72,37 +72,42 @@ Schema.Page({ id = "appearance", order = 20, icon = "eye",
     desc = L("Stile, Formen, Flächen und Akzente aller ZENIAL-UI-Elemente.",
         "Styles, shapes, surfaces and accents of all ZENIAL UI elements.") })
 
-local function presetValues()
+local function designValues()
     local out = {}
-    local list = Themes.List()
+    local list = ns.VisualDesigns.List()
     for i = 1, #list do
-        out[i] = { list[i].id, list[i].title, list[i].desc }
+        out[i] = { list[i].id, list[i].title }
     end
     return out
 end
 
-local DEFAULT_PRESET = "modern"
-
+-- The design is chosen in two steps: the list only previews (nothing is written), "Übernehmen" writes the one key
+-- `visualDesign`. "Bisherige Darstellung" removes the key. Neither path touches the style values or the presets.
 Schema.Add("appearance", {
-    { type = "header", label = L("Stil", "Style") },
-    { type = "select", path = "theme.preset",
-        label = L("Stil", "Style"),
-        desc = L("Wendet einen kompletten Stil an, die Werte darunter bleiben anpassbar.",
-            "Applies a complete style, the values below stay adjustable."),
-        values = presetValues,
+    { type = "header", label = L("Design", "Design") },
+    { type = "select", path = "visualDesign",
+        label = L("Design", "Design"),
+        values = designValues,
+        get = function()
+            return ns.VisualDesigns.Chosen()
+        end,
         set = function(id)
-            Themes.Apply(id)
+            ns.VisualDesigns.Preview(id)
+            Config.OnSetting("visualDesign") -- the button "Übernehmen" follows; nothing has been written
         end,
         reset = function()
-            Themes.Apply(DEFAULT_PRESET)
+            ns.VisualDesigns.Reset()
+        end,
+        isDefault = function()
+            return ns.VisualDesigns.Pending() == nil and ns.DB.IsDefault("visualDesign")
         end },
-    { type = "text", watch = "theme.",
-        text = function()
-            if Themes.IsModified() then
-                return L("Einzelne Werte weichen vom gewählten Stil ab.",
-                    "Some values differ from the chosen style.")
-            end
-            return L("Alle Werte entsprechen dem gewählten Stil.", "All values match the chosen style.")
+    { type = "action", button = L("Übernehmen", "Apply"),
+        label = L("Vorschau übernehmen", "Apply preview"),
+        disabled = function()
+            return not ns.VisualDesigns.CanCommit()
+        end,
+        run = function()
+            ns.VisualDesigns.Commit()
         end },
 
     { type = "header", label = L("Balken", "Bars") },
