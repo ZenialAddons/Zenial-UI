@@ -101,9 +101,7 @@ function Setup.ProfileHasChanges()
     return type(saved) == "table" and next(saved) ~= nil
 end
 
--- The field of "More options" (the size): the assistant determines it itself (Presets.Suggest) unless it is opened.
-local MORE_FIELDS = { "sizeStep" }
--- What the summary compares against: the field above plus the choices of the screen and module steps.
+-- What the summary compares against (the values of the suggestion): the size, the choices of the screen and module steps.
 local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules" }
 
 -- Lowers the size step until the four layouts of the choice are valid at the screen.
@@ -121,6 +119,9 @@ function Setup.Choose(field, value)
         return
     end
     c[field] = value
+    if field == "target" then
+        Setup.targetChosen = true -- a deliberate choice: "Take the suggestion" keeps it
+    end
     if field == "mode" then
         Setup.previewMode = value
     end
@@ -136,8 +137,7 @@ function Setup.SetPreviewMode(mode)
     Setup.Refresh()
 end
 
--- Opens or folds "More options". Folded, the values of the suggestion apply; the changes made while open are kept for
--- the next opening.
+-- Opens or folds "More options". Only the view changes: what was chosen inside stays in the draft, folded or not.
 function Setup.SetMore(open)
     local c = Setup.choice
     open = open == true
@@ -145,36 +145,26 @@ function Setup.SetMore(open)
         return
     end
     Setup.moreOpen = open
-    if open then
-        for field, value in pairs(Setup.stash or {}) do
-            c[field] = value
-        end
-        Setup.stash = nil
-    else
-        local stash, changed = {}, false
-        for _, field in ipairs(MORE_FIELDS) do
-            stash[field] = c[field]
-            changed = changed or c[field] ~= Setup.base[field]
-            c[field] = Setup.base[field]
-        end
-        Setup.stash = changed and stash or nil
-        Setup.Fit()
-    end
     Setup.Refresh()
 end
 
--- A fresh pending choice: the suggestion, "More options" folded, the miniature on the detected situation.
-local function newChoice()
+-- A fresh pending choice: the suggestion, "More options" folded, the miniature on the detected situation. A profile
+-- that already holds changes preselects the new profile; `keepTarget` carries a deliberate choice of the target over.
+local function newChoice(keepTarget)
     local c = Presets.Suggest()
     if Setup.ProfileHasChanges() then
         c.target = "newProfile" -- the safer target, preselected in the summary
     end
+    if keepTarget then
+        c.target = keepTarget
+    end
+    Setup.targetChosen = keepTarget ~= nil
     Setup.choice = c
     Setup.base = {}
     for _, field in ipairs(BASE_FIELDS) do
         Setup.base[field] = c[field]
     end
-    Setup.moreOpen, Setup.stash, Setup.previewMode = false, nil, c.mode
+    Setup.moreOpen, Setup.previewMode = false, c.mode
 end
 
 -- Window ------------------------------------------------------------------------------------------------------------
@@ -217,6 +207,10 @@ local function build()
     ui.sub:SetText(L("Einrichtung", "Setup"))
     ui.stepText = Kit.Text(header, "body", "small", "muted", "RIGHT")
     ui.stepText:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD, -14)
+    ui.profile = Kit.Text(header, "body", "small", "muted", "RIGHT")
+    ui.profile:SetPoint("TOPRIGHT", header, "TOPRIGHT", -PAD, -46)
+    ui.profile:SetPoint("TOPLEFT", header, "TOPLEFT", PAD + 300, -46)
+    ui.profile:SetWordWrap(false)
     ui.header = header
     local line = D.line(frame)
     line:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -HEADER_H)
@@ -274,6 +268,17 @@ function Setup.OtherSpecialFrame()
     return false
 end
 
+-- The line under the step title: which profile the setup works on and who uses it, or which profile it creates.
+function Setup.ProfileLine(c)
+    local name = DB.profileName
+    if c and c.target == "newProfile" then
+        return string.format(L("Neues Profil „%s“ · „%s“ bleibt unverändert", "New profile “%s” · “%s” stays unchanged"),
+            Presets.NewProfileName(c.style, c.visualDesign), name)
+    end
+    return string.format(L("Profil „%s“ · genutzt von %d Charakter(en)", "Profile “%s” · used by %d character(s)"),
+        name, DB.UsedBy(name))
+end
+
 -- Shows the container of the current step, building it on first use, and updates header and footer.
 function Setup.Refresh()
     if not ui or not Setup.choice then
@@ -321,6 +326,7 @@ function Setup.Refresh()
         ui.objects[id] = (start and Setup.StartPage or defs[pos].build)(container)
     end
     ui.containers[id]:Show()
+    ui.profile:SetText(start and "" or Setup.ProfileLine(Setup.choice))
     local arrived = ui.shownId ~= id -- the step is shown again (not only refreshed): it may start from its top
     ui.shownId = id
     if arrived and ui.objects[id].OnShow then
@@ -444,6 +450,8 @@ function Setup.Finish()
             ns.Print(L("Es sind höchstens 50 Layouts möglich. Lösche auf der Seite „Layouts“ nicht benötigte Layouts.",
                 "At most 50 layouts are possible. Delete layouts you do not need on the Layouts page."))
         end
+        -- the plan refuses before the first write and a failed apply puts everything back: either way nothing changed
+        ns.Print(L("Es wurde nichts geändert.", "Nothing was changed."))
         return false
     end
     local combat = C.inCombat()
@@ -477,12 +485,13 @@ function Setup.CombatHint()
         "You are in combat: the interface is activated after combat."))
 end
 
--- "Vorschlag übernehmen": the suggested values, straight to the last step (nothing is written before "Fertig").
+-- "Vorschlag übernehmen": the suggested values, straight to the last step (nothing is written before "Fertig"). A target
+-- the player chose deliberately stays.
 function Setup.TakeSuggestion()
     if not Setup.choice then
         return false
     end
-    newChoice()
+    newChoice(Setup.targetChosen and Setup.choice.target or nil)
     Setup.Go(Setup.StepCount())
     return true
 end

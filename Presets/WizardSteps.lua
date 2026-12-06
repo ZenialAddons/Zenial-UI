@@ -40,8 +40,10 @@ local function buttonRow(parent, count)
     return row
 end
 
--- 1. Style and density ------------------------------------------------------------------------------------------------------
+-- 1. Design, arrangement and density --------------------------------------------------------------------------------------
 
+-- The arrangement is the layout template (Presets.STYLES); the look is the visual design. Raid is a situation as well,
+-- the "raid" arrangement is the template that puts the raid frames at the centre.
 local STYLE_TEXT = {
     modern = L("Ausgewogen. Der Standard für alle Rollen.",
         "Balanced. The default for every role."),
@@ -53,50 +55,78 @@ local STYLE_TEXT = {
         "Compact and dense: the raid frames take centre stage."),
     classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
 }
+local ARRANGE_NAME = {
+    modern = L("Ausgewogen", "Balanced"), minimal = L("Reduziert", "Reduced"), tactical = L("PvP-Fokus", "PvP focus"),
+    raid = L("Raid-Fokus", "Raid focus"), classic = L("Klassisch", "Classic"),
+}
+Setup.ARRANGE_NAME = ARRANGE_NAME
 
--- The situation in which the five arrangements differ most (the same one for every card).
-local STYLE_SITUATION = "party"
+-- The name of a design as the Appearance page shows it.
+function Setup.DesignTitle(id)
+    local def = ns.VisualDesigns.Get(id)
+    return def and def.title or "-"
+end
+
+local DESIGN_W, DESIGN_GAP = 84, 7
+local COLUMN_X = 492 -- the right column of the step: the preview
 
 local function situationNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
 end
 
 local function styleStep(parent)
-    Cards.Heading(parent, L("Stil und Dichte", "Style and density"),
-        L("Der Stil bestimmt das Aussehen, die Dichte, wie viel zu sehen ist.",
-            "The style sets the look, the density how much is shown."))
-    local step = { frame = parent, cards = {} }
-    for i, id in ipairs(Presets.STYLES) do
-        local card = Cards.New(parent, { id = id, w = 152, h = 254, preview = { w = 140, h = 150, style = true },
-            onClick = pick("style", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 165, -64)
-        step.cards[id] = card
+    Cards.Heading(parent, L("Design, Anordnung und Dichte", "Design, arrangement and density"),
+        L("Das Design bestimmt das Aussehen, die Anordnung die Plätze, die Dichte wie viel zu sehen ist.",
+            "The design sets the look, the arrangement the places, the density how much is shown."))
+    local step = { frame = parent, cards = {}, arrangement = {}, designs = ns.VisualDesigns.List() }
+    step.designTitle = Cards.Line(parent, 0, -58, 400, "strong", "label", "text")
+    step.designTitle:SetText(L("Design", "Design"))
+    local n = #step.designs
+    local pitch = n > 1 and math.min(DESIGN_W + DESIGN_GAP, math.floor((812 - DESIGN_W) / (n - 1))) or 0
+    for i, def in ipairs(step.designs) do
+        local card = Cards.New(parent, { id = def.id, w = DESIGN_W, h = 116, compact = true,
+            preview = { w = 72, h = 64, design = true }, onClick = pick("visualDesign", def.id) })
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * pitch, -80)
+        step.cards[def.id] = card
     end
-    step.densityTitle = Cards.Line(parent, 0, -330, 300, "strong", "label", "text")
+    step.arrangeTitle = Cards.Line(parent, 0, -208, 400, "strong", "label", "text")
+    step.arrangeTitle:SetText(L("Anordnung", "Arrangement"))
+    for i, id in ipairs(Presets.STYLES) do
+        local button = Kit.Button(parent)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 98, -230)
+        step.arrangement[id] = button
+    end
+    step.arrangeDesc = Cards.Line(parent, 0, -266, 480, "body", "small", "muted")
+    step.densityTitle = Cards.Line(parent, 0, -306, 300, "strong", "label", "text")
     step.densityTitle:SetText(L("Dichte", "Density"))
     step.density = buttonRow(parent, 3)
     for i, button in ipairs(step.density) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -352)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -328)
     end
-    step.densityDesc = Cards.Line(parent, 0, -388, 424, "body", "small", "muted")
-    step.densityCustom = Cards.Line(parent, 0, -434, 424, "body", "small", "warning")
-    step.previewTitle = Cards.Line(parent, 0, -458, 424, "strong", "label", "text")
+    step.densityDesc = Cards.Line(parent, 0, -364, 480, "body", "small", "muted")
+    step.densityCustom = Cards.Line(parent, 0, -410, 480, "body", "small", "warning")
+    step.previewTitle = Cards.Line(parent, COLUMN_X, -208, 320, "strong", "label", "text")
     step.previewTitle:SetText(L("Vorschau", "Preview"))
     step.modes = buttonRow(parent, 4)
     for i, button in ipairs(step.modes) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -478)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X + (i - 1) * 80, -424)
     end
     step.preview = Preview.New(parent, 320, 180)
-    step.preview.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -334)
+    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X, -234)
     function step:Refresh()
         local c = choice()
         local names = situationNames()
-        for _, id in ipairs(Presets.STYLES) do
-            local card = self.cards[id]
-            card:SetText(ns.Themes.presets[id].title, STYLE_TEXT[id])
-            card:SetSelected(c.style == id)
-            card.preview:Set(id, key(c, id, STYLE_SITUATION, c.role or "DAMAGER"), options(c))
+        for _, def in ipairs(self.designs) do
+            local card = self.cards[def.id]
+            card:SetText(def.title)
+            card:SetSelected(c.visualDesign == def.id)
+            card.preview:Set(def.id)
         end
+        for _, id in ipairs(Presets.STYLES) do
+            self.arrangement[id]:Configure({ label = ARRANGE_NAME[id], width = 94, primary = c.style == id,
+                run = pick("style", id) })
+        end
+        self.arrangeDesc:SetText(STYLE_TEXT[c.style] or "")
         for i, def in ipairs(Presets.DENSITIES) do
             self.density[i]:Configure({ label = def.title, width = 100, primary = c.density == def.key,
                 run = pick("density", def.key) })
@@ -107,12 +137,12 @@ local function styleStep(parent)
         self.densityCustom:SetText(c.densityCustom and L("Deine eigene Auswahl wird ersetzt.",
             "Your own selection will be replaced.") or "")
         for i, id in ipairs(Presets.SITUATIONS) do
-            self.modes[i]:Configure({ label = names[id], width = 100, primary = Setup.previewMode == id,
+            self.modes[i]:Configure({ label = names[id], width = 76, primary = Setup.previewMode == id,
                 run = function()
                     Setup.SetPreviewMode(id)
                 end })
         end
-        self.preview:Set(key(c, nil, Setup.previewMode), options(c, { labels = true }))
+        self.preview:Set(key(c, nil, Setup.previewMode), options(c, { labels = true, design = c.visualDesign }))
     end
     return step
 end
@@ -247,8 +277,13 @@ end
 
 -- 3. Done --------------------------------------------------------------------------------------------------------------------------
 
+-- The text of every group of Presets.Overwrites; the same plan (Presets.Plan) decides what Apply writes.
 local OVERWRITE_TEXT = {
-    style = function()
+    style = function(c)
+        if c.visualDesign ~= nil then
+            return L("Design der Oberfläche (deine Farben, Schrift und Größen bleiben)",
+                "Interface design (your colours, font and sizes stay)")
+        end
         return L("Stil und Farben der Oberfläche", "Style and colours of the interface")
     end,
     density = function()
@@ -266,8 +301,12 @@ local OVERWRITE_TEXT = {
     pvp = function()
         return L("PvP-Hervorhebungen an Castbars, Auren, Plaketten", "PvP emphasis on cast bars, auras, nameplates")
     end,
-    layouts = function()
-        return L("Zuordnung der Layouts je Situation und Rolle", "Assignment of layouts per situation and role")
+    layouts = function(c)
+        if c.autoSwitch == true then
+            return L("Zuordnung der Layouts je Situation und Rolle", "Assignment of layouts per situation and role")
+        end
+        return L("Zuordnung der Layouts je Situation und Rolle (Automatik bleibt aus)",
+            "Assignment of layouts per situation and role (switching stays off)")
     end,
     modules = function(c)
         return string.format(L("Modulschalter: %d geändert", "Module switches: %d changed"), #Presets.ModulesDiffering(c))
@@ -286,24 +325,139 @@ function Setup.SmartText(smart)
 end
 
 -- The lines of the block "This will be overwritten": { { keys = { group keys of Presets.Overwrites }, text } }, one line
--- per group, at most eight.
-function Setup.OverwriteRows(c)
+-- per group, at most eight. Read from the plan, like Apply.
+function Setup.OverwriteRows(c, plan)
     local rows = {}
-    for _, k in ipairs(Presets.Overwrites(c)) do
+    for _, k in ipairs((plan or Presets.Plan(c)).overwrites) do
         rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c) }
     end
     return rows
 end
 
-local LINES = 11 -- style, density, role, situation, switch, Smart Layout, modules, size, performance level, HUD width, changed modules
+-- The lines of the block "This will be created": the new profile and the layouts of the plan (new ones and reused ones).
+function Setup.CreateRows(c, plan)
+    plan = plan or Presets.Plan(c)
+    local rows = {}
+    if plan.fresh then
+        rows[#rows + 1] = string.format(L("Neues Profil „%s“", "New profile “%s”"), plan.profile)
+    end
+    if #plan.layouts > 0 then
+        if plan.reused > 0 then
+            rows[#rows + 1] = string.format(L("Layouts: %d neu, %d vorhandene werden genutzt",
+                "Layouts: %d new, %d existing ones are used"), plan.created, plan.reused)
+        else
+            rows[#rows + 1] = string.format(L("Layouts: %d neu", "Layouts: %d new"), plan.created)
+        end
+        local names = {}
+        for _, l in ipairs(plan.layouts) do
+            if l.created then
+                names[#names + 1] = l.name
+            end
+        end
+        if #names > 0 then
+            rows[#rows + 1] = Kit.Short(table.concat(names, ", "), 58)
+        end
+    end
+    return rows
+end
+
+-- The sentence for a plan that Apply would refuse; "" for one it would take.
+function Setup.PlanProblem(plan)
+    if plan.ok then
+        return ""
+    elseif plan.error == "layoutlimit" then
+        return L("Es sind höchstens 50 Layouts möglich. Lösche auf der Seite „Layouts“ nicht benötigte Layouts.",
+            "At most 50 layouts are possible. Delete layouts you do not need on the Layouts page.")
+    end
+    return L("Diese Auswahl lässt sich nicht anwenden. Wähle eine andere Größe oder Anordnung.",
+        "This choice cannot be applied. Pick another size or arrangement.")
+end
+
+-- The lines on the left of the summary, all read from the same choice that Apply gets.
+function Setup.SummaryRows(c)
+    local density = c.density
+    for _, def in ipairs(Presets.DENSITIES) do
+        if def.key == density then
+            density = def.title
+        end
+    end
+    local base = Setup.base or {}
+    local rows = {
+        string.format(L("Design: %s", "Design: %s"), c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-"),
+        string.format(L("Anordnung: %s", "Arrangement: %s"), ARRANGE_NAME[c.style] or "-"),
+        string.format(L("Dichte: %s", "Density: %s"), density or "-"),
+        string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
+        string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode][1]),
+        c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
+            or L("Automatisch umstellen: aus", "Switch automatically: off"),
+    }
+    if c.smart then
+        rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
+    end
+    if c.modules then
+        local on, off = 0, 0
+        for _, m in ipairs(ns.Modules.List()) do
+            local value = c.modules[m.id]
+            if value == nil then
+                value = m.default
+            end
+            if value then
+                on = on + 1
+            else
+                off = off + 1
+            end
+        end
+        rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), on, off)
+    end
+    rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
+    -- what the player changed against the suggestion
+    if c.perfProfile ~= base.perfProfile then
+        rows[#rows + 1] = string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1])
+    end
+    if c.hudAspect ~= base.hudAspect then
+        rows[#rows + 1] = string.format(L("HUD-Breite: %s", "HUD width: %s"), HUD_TEXT[c.hudAspect][1])
+    end
+    if c.modules and base.modules then
+        local titles = {}
+        for _, m in ipairs(ns.Modules.List()) do
+            local value, was = c.modules[m.id], base.modules[m.id]
+            if value ~= nil and was ~= nil and value ~= was then
+                titles[#titles + 1] = m.title
+            end
+        end
+        if #titles > 0 then
+            rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 52)
+        end
+    end
+    return rows
+end
+
+-- The caption under the HUD preview: design, role, situation, modules and Smart Layout of the choice.
+function Setup.PreviewCaption(c)
+    local on = 0
+    for _, m in ipairs(ns.Modules.List()) do
+        local value = c.modules and c.modules[m.id]
+        if value == nil then
+            value = m.default
+        end
+        on = on + (value and 1 or 0)
+    end
+    return Kit.Short(string.format(L("%s · %s · %s · %d Module · Smart Layout %s", "%s · %s · %s · %d modules · Smart Layout %s"),
+        c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-", ROLE_TEXT[c.role][1], situationNames()[c.mode], on,
+        Setup.SmartText(c.smart)), 70)
+end
+
+local LINES = 12 -- design, arrangement, density, role, situation, switch, Smart Layout, modules, size, performance level, HUD width, changed modules
 local ROWS = 8
+local CREATE_ROWS = 3
+local ROW_H = 20
 local CARDS_Y = -62 - LINES * 19 - 5
 
 local function summaryStep(parent)
     Cards.Heading(parent, L("Fertig", "Done"),
         L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt deine Oberfläche unverändert.",
             "“Done” creates everything. Until then your interface stays as it is."))
-    local step = { frame = parent, lines = {}, cards = {}, rows = {} }
+    local step = { frame = parent, lines = {}, cards = {}, rows = {}, createRows = {} }
     for i = 1, LINES do
         step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 19, 340, "body", "body", "text")
     end
@@ -315,82 +469,43 @@ local function summaryStep(parent)
     step.blockTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
     step.blockTitle:SetText(L("Das wird überschrieben", "This will be overwritten"))
     for i = 1, ROWS do
-        step.rows[i] = Cards.Line(parent, 372, -88 - (i - 1) * 22, 440, "body", "body", "text")
+        step.rows[i] = Cards.Line(parent, 372, -88 - (i - 1) * ROW_H, 440, "body", "body", "text")
     end
-    step.blockEnd = Cards.Line(parent, 372, -88 - ROWS * 22 - 6, 440, "body", "small", "muted")
+    step.blockEnd = Cards.Line(parent, 372, -88 - ROWS * ROW_H - 6, 440, "body", "small", "muted")
     step.blockEnd:SetText(L("Vorhandene Layouts und Profile bleiben erhalten.", "Existing layouts and profiles stay."))
     step.unchanged = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
     step.unchanged:SetText(L("Dein aktuelles Profil bleibt unverändert.", "Your current profile stays unchanged."))
+    step.createTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
+    step.createTitle:SetText(L("Das wird angelegt", "This will be created"))
+    for i = 1, CREATE_ROWS do
+        step.createRows[i] = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
+    end
+    step.problem = Cards.Line(parent, 0, -468, 340, "body", "small", "warning")
+    step.preview = Preview.New(parent, 440, 130)
+    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, -366)
+    step.caption = Cards.Line(parent, 372, -500, 440, "body", "small", "muted")
     function step:Refresh()
         local c = choice()
-        local density = c.density
-        for _, def in ipairs(Presets.DENSITIES) do
-            if def.key == density then
-                density = def.title
-            end
-        end
-        local base = Setup.base or {}
-        local rows = {
-            string.format(L("Stil: %s", "Style: %s"), ns.Themes.presets[c.style].title),
-            string.format(L("Dichte: %s", "Density: %s"), density or "-"),
-            string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
-            string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode][1]),
-            c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
-                or L("Automatisch umstellen: aus", "Switch automatically: off"),
-        }
-        if c.smart then
-            rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
-        end
-        if c.modules then
-            local on, off = 0, 0
-            for _, m in ipairs(ns.Modules.List()) do
-                local value = c.modules[m.id]
-                if value == nil then
-                    value = m.default
-                end
-                if value then
-                    on = on + 1
-                else
-                    off = off + 1
-                end
-            end
-            rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), on, off)
-        end
-        -- what the player changed against the suggestion
-        if c.sizeStep ~= base.sizeStep then
-            rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
-        end
-        if c.perfProfile ~= base.perfProfile then
-            rows[#rows + 1] = string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1])
-        end
-        if c.hudAspect ~= base.hudAspect then
-            rows[#rows + 1] = string.format(L("HUD-Breite: %s", "HUD width: %s"), HUD_TEXT[c.hudAspect][1])
-        end
-        if c.modules and base.modules then
-            local titles = {}
-            for _, m in ipairs(ns.Modules.List()) do
-                local value, was = c.modules[m.id], base.modules[m.id]
-                if value ~= nil and was ~= nil and value ~= was then
-                    titles[#titles + 1] = m.title
-                end
-            end
-            if #titles > 0 then
-                rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 52)
-            end
-        end
+        local rows = Setup.SummaryRows(c)
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")
         end
+        local users = ns.DB.UsedBy(ns.DB.profileName)
+        local shared = users > 1 and string.format(L(" Gilt für %d Charaktere.", " Applies to %d characters."), users) or ""
         self.cards.current:SetText(string.format(L("Aktuelles Profil „%s“", "Current profile “%s”"), ns.DB.profileName),
             L("Einstellungen und neue Layouts kommen in dieses Profil. Vorhandene Layouts bleiben unverändert.",
-                "Settings and new layouts go into this profile. Existing layouts stay as they are."),
+                "Settings and new layouts go into this profile. Existing layouts stay as they are.") .. shared,
             Setup.ProfileHasChanges() and "" or L("empfohlen", "recommended"))
-        self.cards.newProfile:SetText(string.format(L("Neues Profil „%s“", "New profile “%s”"), Presets.NewProfileName(c.style)),
+        self.cards.newProfile:SetText(string.format(L("Neues Profil „%s“", "New profile “%s”"),
+            Presets.NewProfileName(c.style, c.visualDesign)),
             L("Dein bisheriges Profil bleibt unberührt.", "Your current profile stays untouched."),
             Setup.ProfileHasChanges() and L("empfohlen", "recommended") or "")
         self.cards.current:SetSelected(c.target ~= "newProfile")
         self.cards.newProfile:SetSelected(c.target == "newProfile")
-        local block = Setup.OverwriteRows(c)
+        local plan = Presets.Plan(c)
+        self.plan = plan
+        self.problem:SetText(Setup.PlanProblem(plan))
+        local block = Setup.OverwriteRows(c, plan)
         local fresh = c.target == "newProfile"
         self.overwrites = block
         self.blockTitle:SetShown(not fresh)
@@ -400,14 +515,33 @@ local function summaryStep(parent)
             self.rows[i]:SetText(block[i] and block[i].text or "")
             self.rows[i]:SetShown(not fresh and block[i] ~= nil)
         end
-        self.blockEnd:ClearAllPoints()
-        self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, -88 - #block * 22 - 6)
+        -- the block of what is created follows the one above it
+        local y = fresh and -62 - ROW_H - 8 or -88 - #block * ROW_H - 6
+        if not fresh then
+            self.blockEnd:ClearAllPoints()
+            self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y)
+            y = y - 28
+        end
+        local create = Setup.CreateRows(c, plan)
+        self.created = create
+        self.createTitle:ClearAllPoints()
+        self.createTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y)
+        self.createTitle:SetShown(#create > 0)
+        for i = 1, #self.createRows do
+            local line = self.createRows[i]
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y - 22 - (i - 1) * ROW_H)
+            line:SetText(create[i] or "")
+            line:SetShown(create[i] ~= nil)
+        end
+        self.preview:Set(key(c), options(c, { labels = true, design = c.visualDesign, modules = c.modules, smart = c.smart }))
+        self.caption:SetText(Setup.PreviewCaption(c))
     end
     return step
 end
 
 Setup.RegisterStep({ id = "style", order = 10, build = styleStep,
-    title = function() return L("Stil und Dichte", "Style and density") end })
+    title = function() return L("Design und Anordnung", "Design and arrangement") end })
 Setup.RegisterStep({ id = "role", order = 20, build = roleStep,
     title = function() return L("Rolle und Spielweise", "Role and play") end })
 Setup.RegisterStep({ id = "summary", order = 90, build = summaryStep,

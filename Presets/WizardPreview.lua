@@ -13,6 +13,11 @@ local D, L, Presets = ns.D, ns.L, ns.Presets
 --                                     action buttons with the theme values of that style. At most MAX_SAMPLE textures.
 --   Preview.NewStyle(parent, w, h)    a style card: the arrangement of the style on top (at most MAX_STYLE_ARRANGEMENT
 --                                     textures) and a compact sample (no action buttons) below it.
+--   Preview.NewDesign(parent, w, h)   the look of a visual design (Design/VisualDesigns.lua): a frame with the body, edge,
+--                                     header and marks of the family, a cast bar and buttons. At most MAX_DESIGN textures.
+--   Preview.Look(id)                  the colours a design draws with (body, edge, header, marks); the arrangement preview
+--                                     takes them through the option `design` of Object:Set, with `modules` (items of a
+--                                     module that is off are left out) and `smart` (members of the column get an accent edge).
 
 local Preview = {}
 ns.SetupPreview = Preview
@@ -20,7 +25,8 @@ ns.SetupPreview = Preview
 local MAX_ARRANGEMENT = 224
 local MAX_SAMPLE = 72
 local MAX_STYLE_ARRANGEMENT = 120
-Preview.MAX_ARRANGEMENT, Preview.MAX_SAMPLE = MAX_ARRANGEMENT, MAX_SAMPLE
+local MAX_DESIGN = 56
+Preview.MAX_ARRANGEMENT, Preview.MAX_SAMPLE, Preview.MAX_DESIGN = MAX_ARRANGEMENT, MAX_SAMPLE, MAX_DESIGN
 Preview.MAX_STYLE_ARRANGEMENT = MAX_STYLE_ARRANGEMENT
 
 local MIN_SIDE = 3 -- an item is never drawn smaller than this in one direction (screen units of the drawing)
@@ -155,6 +161,40 @@ local function classColor(classFile)
     return { r, g, b, 1 }
 end
 
+-- Look of a design ------------------------------------------------------------------------------------------------------
+
+-- The colours of a design as the preview draws them: { body, edge, edgeWidth, header, native, shadow, segments, mark }.
+-- The previous look (and any design without artwork) is drawn with the current surface and line colours. Reads only.
+function Preview.Look(id)
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor({ design = id })
+    local look = { body = col("panel"), edge = col("line"), edgeWidth = 1, accent = col("accent") }
+    if not view then
+        return look
+    end
+    local p = view.params or {}
+    local border = VD.Style(view, "border", "normal")
+    if p.body and p.body.color then
+        local c = p.body.color
+        look.body = { c[1], c[2], c[3], 1 }
+    end
+    if border and border.edge then
+        look.edge = border.edge
+    end
+    local width = border and border.edgeWidth
+    look.edgeWidth = type(width) == "number" and max(1, min(3, floor(width + 0.5))) or 1
+    local header = p.header and p.header.color
+    look.header = header and { header[1], header[2], header[3], header[4] or 1 } or nil
+    look.native = p.native == true
+    look.segments = p.segments
+    local shadow = p.shadow and VD.Style(view, "border", "normal")
+    look.shadow = shadow and shadow.shadow and { shadow.shadow.color[1], shadow.shadow.color[2], shadow.shadow.color[3],
+        shadow.shadow.color[4] } or nil
+    local mark = (p.rivets and p.rivets.color) or (p.stars and p.stars.color) or (p.notch and p.notch.color)
+    look.mark = mark and { mark[1], mark[2], mark[3], 1 } or nil
+    return look
+end
+
 -- Drawing list of the arrangement ----------------------------------------------------------------------------------------
 
 -- Each planner returns a flat list of { x, y, w, h, c } in the order they are drawn.
@@ -215,15 +255,18 @@ local function squares(list, x, y, w, h, n, c)
 end
 
 -- One health cell: dark body with a fill of `frac` of its width.
-local function cell(list, x, y, w, h, c, frac)
-    add(list, x, y, w, h, col("line"))
+local function cell(list, x, y, w, h, c, frac, look)
+    add(list, x, y, w, h, look and look.edge or col("line"))
+    if look then
+        add(list, x + 1, y + 1, max(w - 2, 1), max(h - 2, 1), look.body)
+    end
     add(list, x + 1, y + 1, max((w - 2) * frac, 1), max(h - 2, 1), c)
 end
 
 local GROUP_FRAC = { 1, 0.8, 0.55, 0.9, 0.7 }
 
 -- A group: cells with a health fill; when the cells are too small one block of the group colour (a raid: one per column).
-local function groupCells(list, x, y, w, h, cols, rows, single)
+local function groupCells(list, x, y, w, h, cols, rows, single, look)
     local cw, ch = w / cols, h / rows
     local c = col("success", 0.85)
     if cw < DETAIL or ch < DETAIL then
@@ -240,14 +283,17 @@ local function groupCells(list, x, y, w, h, cols, rows, single)
     for cx = 0, cols - 1 do
         for cy = 0, rows - 1 do
             i = i + 1
-            cell(list, x + cx * cw, y + cy * ch, cw - 1, ch - 1, c, GROUP_FRAC[(i - 1) % 5 + 1])
+            cell(list, x + cx * cw, y + cy * ch, cw - 1, ch - 1, c, GROUP_FRAC[(i - 1) % 5 + 1], look)
         end
     end
 end
 
 -- Unit frame: dark body, health fill, thin power strip (when it is tall enough).
-local function unitFrame(list, x, y, w, h, c, frac)
-    add(list, x, y, w, h, col("line"))
+local function unitFrame(list, x, y, w, h, c, frac, look)
+    add(list, x, y, w, h, look and look.edge or col("line"))
+    if look and w >= 6 and h >= 6 then
+        add(list, x + 1, y + 1, w - 2, h - 2, look.body)
+    end
     if w < 6 or h < 6 then
         add(list, x, y, w * frac, h, c)
         return
@@ -275,8 +321,12 @@ local HAIRLINE = { xpbar = true, repbar = true, petxpbar = true }
 local KEY_MIN_W, KEY_MIN_H = 12, 8 -- the own frame and the target are the most visible things: they get room first
 local HAIRLINE_MIN = 2
 
-local function planItem(item, dw, dh)
+local SMART_MEMBER = { minimap = "minimap", tracker = "tracker", damagemeter = "damagemeter" }
+
+-- ctx (optional): { look = Preview.Look(id), smart = { enabled, members } }
+local function planItem(item, dw, dh, ctx)
     local list = {}
+    local look = ctx and ctx.look
     local id = item.id
     local unit = UNIT[id]
     local x, y, w, h = item.x * dw, item.y * dh, item.w * dw, item.h * dh
@@ -301,22 +351,33 @@ local function planItem(item, dw, dh)
             local n = 4
             local gap = h / n >= 6 and 1 or 0
             for i = 0, n - 1 do
-                unitFrame(list, x, y + i * h / n, w, h / n - gap, c, 0.65)
+                unitFrame(list, x, y + i * h / n, w, h / n - gap, c, 0.65, look)
             end
         else
-            unitFrame(list, x, y, w, h, c, unit.frac or 0.7)
+            unitFrame(list, x, y, w, h, c, unit.frac or 0.7, look)
         end
     elseif id == "party" then
         local cols, rows = gridFor(5, w, h)
-        groupCells(list, x, y, w, h, cols, rows, true)
+        groupCells(list, x, y, w, h, cols, rows, true, look)
     elseif id == "raid" then
         local cols = max(1, min(5, floor(w / (2 * (h / 5)) + 0.5)))
-        groupCells(list, x, y, w, h, cols, 5)
+        groupCells(list, x, y, w, h, cols, 5, nil, look)
     elseif BAR_COUNT[id] then
         squares(list, x, y, w, h, BAR_COUNT[id], BAR_HIGH[id] and stepHigh() or stepLow())
     elseif CAST[id] then
-        add(list, x, y, w, h, stepLow())
-        add(list, x, y, w * 0.5, h, stepHigh())
+        if look then
+            add(list, x, y, w, h, look.edge)
+            add(list, x + 1, y + 1, max(w - 2, 1), max(h - 2, 1), look.body)
+            add(list, x + 1, y + 1, max((w - 2) * 0.5, 1), max(h - 2, 1), stepHigh())
+        else
+            add(list, x, y, w, h, stepLow())
+            add(list, x, y, w * 0.5, h, stepHigh())
+        end
+    elseif SMART_MEMBER[id] and ctx and ctx.smart and ctx.smart.enabled ~= false
+        and (ctx.smart.members or {})[SMART_MEMBER[id]] == true and w >= 4 and h >= 4 then
+        -- a member of the Smart Layout column: an accent edge round the block
+        add(list, x, y, w, h, col("accent", 0.9))
+        add(list, x + 1, y + 1, w - 2, h - 2, stepLow())
     elseif PIPS[id] then
         squares(list, x, y, w, h, PIPS[id], stepLow())
     elseif HAIRLINE[id] then
@@ -372,7 +433,9 @@ function Preview.New(parent, w, h, fill, limit)
     return self
 end
 
--- key: preset key. o: { width, height, hudAspect, sizeStep, labels (bool) }: the physical screen and the settings.
+-- key: preset key. o: { width, height, hudAspect, sizeStep, labels (bool) }: the physical screen and the settings; optional
+-- design (a design id: unit frames, group cells and cast bars take its colours), modules ({ [module id] = boolean }: items
+-- of a module that is off are left out), smart ({ enabled, members }: the members of the column get an accent edge).
 function Object:Set(key, o)
     local rects, aspect, canvasL, canvasR = Presets.Schematic(key, o.width, o.height, o.hudAspect, o.sizeStep)
     local dw, dh = self.w, self.w / aspect
@@ -395,12 +458,16 @@ function Object:Set(key, o)
     local canvas = self.canvas
     canvas.n = 0
     local placed = {}
+    local ctx = { look = o.design and Preview.Look(o.design) or nil, smart = o.smart }
+    local catalogue = Presets.ITEMS or {}
     -- the own frame and the target are drawn last, on top of everything
     for pass = 1, 2 do
         for i = 1, #rects do
             local id = rects[i].id
-            if (UNIT[id] and UNIT[id].key and true or false) == (pass == 2) then
-                local list, x, y, w, h = planItem(rects[i], dw, dh)
+            local module = catalogue[id] and catalogue[id][1]
+            local off = o.modules and module and o.modules[module] == false
+            if not off and (UNIT[id] and UNIT[id].key and true or false) == (pass == 2) then
+                local list, x, y, w, h = planItem(rects[i], dw, dh, ctx)
                 if canvas.n + #list > canvas.limit then
                     list = { { x, y, w, h, stepLow() } }
                 end
@@ -414,6 +481,7 @@ function Object:Set(key, o)
     end
     canvas:finish()
     self.used = canvas.used
+    self.placed = placed
 
     -- labels on the main items
     local shown = 0
@@ -442,6 +510,11 @@ end
 -- The rectangles drawn: { { id, x, y, w, h } } in 0..1 of the screen (for tests).
 function Object:Rects()
     return self.items or {}
+end
+
+-- The items that were drawn (not left out because their module is off): { [id] = { x, y, w, h } } (for tests).
+function Object:Placed()
+    return self.placed or {}
 end
 
 -- Style sample --------------------------------------------------------------------------------------------------------
@@ -636,4 +709,82 @@ function Style:Set(style, key, o)
     self.arrangement:Set(key, o)
     self.sample:Set(style)
     self.used = self.arrangement.used + self.sample.used
+end
+
+-- Design card ------------------------------------------------------------------------------------------------------------
+
+local Design = {}
+Design.__index = Design
+
+function Preview.NewDesign(parent, w, h)
+    local self = setmetatable({ w = w, h = h, drawW = w, drawH = h, used = 0 }, Design)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(w, h)
+    self.frame = box
+    self.canvas = newCanvas(box, MAX_DESIGN)
+    self.rects = self.canvas.pool
+    return self
+end
+
+-- id: a design id. A frame, a cast bar and a row of buttons with the body, edge, header and marks of the design.
+function Design:Set(id)
+    self.key = id
+    local look = Preview.Look(id)
+    local cv, w, h = self.canvas, self.w, self.h
+    cv.n = 0
+    cv:rect(0, 0, w, h, col("bg"))
+    cv:rect(0, 0, w, floor(h * 0.45), col("lineStrong", 0.35))
+    local ew = look.edgeWidth
+    local function box(x, y, bw, bh)
+        if look.shadow then
+            cv:rect(x + 2, y + 2, bw, bh, look.shadow)
+        end
+        cv:rect(x, y, bw, bh, look.edge)
+        cv:rect(x + ew, y + ew, bw - 2 * ew, bh - 2 * ew, look.body)
+        if look.native then
+            cv:rect(x, y, 2, bh, look.accent)
+        end
+    end
+    local fx, fy, fw, fh = 4, 5, w - 10, floor(h * 0.46)
+    box(fx, fy, fw, fh)
+    local inner = fx + ew + 3
+    if look.header then
+        cv:rect(fx + ew, fy + ew, fw - 2 * ew, 2, look.header)
+    end
+    local bw = fx + fw - ew - 3 - inner
+    local by, bh = fy + ew + 5, max(fh - 2 * ew - 16, 4)
+    local dim = scaled(col("success"), 0.3)
+    cv:rect(inner, by, bw, bh, dim)
+    cv:rect(inner, by, bw * 0.7, bh, col("success"))
+    if look.segments then
+        local mark = look.edge
+        for _, f in ipairs(look.segments) do
+            cv:rect(inner + floor(bw * f), by, 1, bh, { mark[1], mark[2], mark[3], 0.8 })
+        end
+    end
+    cv:rect(inner, by + bh + 2, bw * 0.85, 3, col("MANA"))
+    if look.mark then
+        for _, cx in ipairs({ fx + 1, fx + fw - 3 }) do
+            cv:rect(cx, fy + 1, 2, 2, look.mark)
+            cv:rect(cx, fy + fh - 3, 2, 2, look.mark)
+        end
+    end
+    local cy, ch = fy + fh + 5, 10
+    box(fx, cy, fw, ch)
+    cv:rect(fx + ew + 1, cy + ew + 1, (fw - 2 * ew - 2) * 0.55, max(ch - 2 * ew - 2, 2), col("warning"))
+    local size = min(14, floor((fw - 8) / 4))
+    local by2 = cy + ch + 6
+    local x0 = fx + floor((fw - (3 * size + 2 * 3)) / 2)
+    for i = 0, 2 do
+        local x = x0 + i * (size + 3)
+        cv:rect(x, by2, size, size, look.edge)
+        cv:rect(x + 1, by2 + 1, size - 2, size - 2, look.body)
+        cv:rect(x + 3, by2 + 3, size - 6, size - 6, col(ICON_COLORS[i + 1], 0.85))
+    end
+    cv:finish()
+    self.used = cv.n
+end
+
+function Design:Rects()
+    return {}
 end

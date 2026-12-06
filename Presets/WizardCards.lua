@@ -24,7 +24,8 @@ local function paint(card)
     card.frame:SetAlpha(card.enabled and 1 or 0.45)
 end
 
--- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style; `style`: arrangement and look of a style), icon (a design icon name), onClick(card), id.
+-- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style; `style`: arrangement and look of a style; `design`: the look of a visual design), icon (a design icon name), onClick(card), id,
+-- compact (narrow card: small side margin, a small title that may wrap to two lines, no description).
 function Cards.New(parent, def)
     local card = setmetatable({ id = def.id, enabled = true, selected = false, onClick = def.onClick }, Card)
     local f = CreateFrame("Button", nil, parent)
@@ -33,7 +34,9 @@ function Cards.New(parent, def)
     card.frame = f
     local y = -12
     if def.preview then
-        if def.preview.style then
+        if def.preview.design then
+            card.preview = ns.SetupPreview.NewDesign(f, def.preview.w, def.preview.h)
+        elseif def.preview.style then
             card.preview = ns.SetupPreview.NewStyle(f, def.preview.w, def.preview.h)
         elseif def.preview.sample then
             card.preview = ns.SetupPreview.NewSample(f, def.preview.w, def.preview.h)
@@ -50,16 +53,29 @@ function Cards.New(parent, def)
         card.icon:SetVertexColor(D.color(def.iconColor or "accent"))
         y = y - 40
     end
-    card.title = Kit.Text(f, "strong", "label", "text")
-    card.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-    card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, y)
-    card.title:SetWordWrap(false)
+    local pad = def.compact and 6 or 12
+    if def.compact then
+        card.title = Kit.Text(f, "strong", "tiny", "text", "CENTER")
+        card.title:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y)
+        card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, y)
+        card.title:SetHeight(24)
+        card.title:SetJustifyV("TOP")
+        card.title:SetWordWrap(true)
+    else
+        card.title = Kit.Text(f, "strong", "label", "text")
+        card.title:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y)
+        card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, y)
+        card.title:SetWordWrap(false)
+    end
     card.desc = Kit.Text(f, "body", "small", "muted")
-    card.desc:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y - 20)
-    card.desc:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, y - 20)
+    card.desc:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y - (def.compact and 26 or 20))
+    card.desc:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, y - (def.compact and 26 or 20))
     card.desc:SetJustifyV("TOP")
+    if def.compact then
+        card.desc:SetHeight(1) -- no description on a narrow card
+    end
     card.tag = Kit.Text(f, "strong", "tiny", "accent", "RIGHT")
-    card.tag:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -10)
+    card.tag:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(def.compact and 4 or 10), -(def.compact and 4 or 10))
     card.tag:SetText("")
     f:SetScript("OnEnter", function()
         card.hot = true

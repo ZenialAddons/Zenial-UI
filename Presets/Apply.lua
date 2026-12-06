@@ -2,7 +2,10 @@ local ADDON, ns = ...
 
 -- Applying a setup: Presets.Suggest() prefills a choice from the detected situation, Presets.Apply(choice) writes it.
 -- Apply only writes settings and layouts through DB.Set and the layout operations; whatever is protected is handled
--- by the modules after the combat. It never deletes or overwrites a layout or a profile.
+-- by the modules after the combat. It never deletes or overwrites a layout or a profile of the player. Presets.Plan(choice)
+-- is the one decision about a choice (what is created, what is overwritten, whether it fits); the summary of the wizard,
+-- the block "this will be overwritten" and Apply all read it. Apply checks the plan before the first write and rolls
+-- everything back (settings, layout mapping, profile choice, a profile it created) when a later step fails.
 
 local Presets, DB, L = ns.Presets, ns.DB, ns.L
 
@@ -120,6 +123,24 @@ local function suggestModulesAndSmart(done)
     return modules, { enabled = enabled, side = side, members = members }
 end
 
+-- The roles that get layouts: those the class can take plus the chosen one; only the chosen one for a class with
+-- a single possible role.
+local function layoutRoles(c)
+    local possible = ns.Situation.PossibleRoles(c.class or ns.Situation.class)
+    if #possible < 2 then
+        return { c.role }
+    end
+    local found = false
+    for _, role in ipairs(possible) do
+        found = found or role == c.role
+    end
+    if not found then
+        possible[#possible + 1] = c.role
+    end
+    return possible
+end
+Presets.LayoutRoles = layoutRoles
+
 local function layoutNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
 end
@@ -138,7 +159,8 @@ function Presets.Suggest()
     local choice = { style = "modern", role = S.role or "DAMAGER", class = S.class, mode = S.Base(S.current or "solo"),
         sizeStep = ph < 1080 and 1 or 2, hudAspect = "16:9", perfProfile = "balanced", autoSwitch = true,
         target = "current", detectedRole = S.role or "DAMAGER", width = pw, height = ph,
-        density = current or "standard", densityCustom = done and current == nil }
+        density = current or "standard", densityCustom = done and current == nil,
+        visualDesign = ns.VisualDesigns and ns.VisualDesigns.Effective() or nil }
     choice.modules, choice.smart = suggestModulesAndSmart(done)
     if done then
         -- a re-run keeps what the player set: size, HUD width and performance level of the profile
@@ -153,7 +175,7 @@ function Presets.Suggest()
             choice.perfProfile = perf
         end
     end
-    -- never propose a size at which one of the four layouts is not valid
+    -- never propose a size at which one of the planned layouts is not valid
     local step = choice.sizeStep
     while step > 1 and not Presets.CheckChoice(choice, step) do
         step = step - 1
@@ -162,13 +184,16 @@ function Presets.Suggest()
     return choice
 end
 
--- True when the four layouts of the style and role are valid at the screen for the size step (default: the choice's).
+-- True when the layouts the choice plans (the four situations of every role that gets layouts, see layoutRoles) are valid
+-- at the screen for the size step (default: the choice's).
 function Presets.CheckChoice(choice, step)
     local pw, ph = choice.width or 1920, choice.height or 1080
-    for _, situation in ipairs(Presets.SITUATIONS) do
-        local key = Presets.Key(choice.style, situation, choice.role, choice.density)
-        if not Presets.Check(key, pw, ph, choice.hudAspect or "16:9", step or choice.sizeStep or 2) then
-            return false
+    for _, role in ipairs(layoutRoles(choice)) do
+        for _, situation in ipairs(Presets.SITUATIONS) do
+            local key = Presets.Key(choice.style, situation, role, choice.density)
+            if not Presets.Check(key, pw, ph, choice.hudAspect or "16:9", step or choice.sizeStep or 2) then
+                return false
+            end
         end
     end
     return true
@@ -192,6 +217,13 @@ local function validate(c)
         return false, "perfProfile"
     elseif c.density ~= nil and not Presets.isDensity[c.density] then
         return false, "density"
+    end
+    if c.visualDesign ~= nil then
+        -- a listed design only: the unlisted compatibility design (Raid) and unknown ids are no choice
+        local VD = ns.VisualDesigns
+        if not VD or not VD.IsKnown(c.visualDesign) or VD.IsUnlisted(c.visualDesign) then
+            return false, "visualDesign"
+        end
     end
     if c.modules ~= nil then
         if type(c.modules) ~= "table" then
@@ -283,23 +315,6 @@ local function pickName(layouts, name, base)
     end
 end
 
--- The roles that get layouts: those the class can take plus the chosen one; only the chosen one for a class with
--- a single possible role.
-local function layoutRoles(c)
-    local possible = ns.Situation.PossibleRoles(c.class or ns.Situation.class)
-    if #possible < 2 then
-        return { c.role }
-    end
-    local found = false
-    for _, role in ipairs(possible) do
-        found = found or role == c.role
-    end
-    if not found then
-        possible[#possible + 1] = c.role
-    end
-    return possible
-end
-Presets.LayoutRoles = layoutRoles
 
 -- The ids of the modules whose switch in `choice.modules` differs from the one of the active profile, in the order of
 -- Modules.List(); a module the profile does not know is skipped (Apply skips it as well).
@@ -343,7 +358,7 @@ end
 -- writing: style (theme, colours, size, performance level), density (the elements of the density), role (the settings
 -- of the role; as adjustments per role when the class can take several), class (class bar switches, only for classes
 -- with an entry), pvp (the PvP emphasis: style tactical or situation PvP), layouts (the mapping of the layouts per
--- situation and role: only with the automatic switch), modules (the module switches of the choice that differ from the
+-- situation and role: written with the automatic switch on or off), modules (the module switches of the choice that differ from the
 -- profile), smart (Smart Layout of the choice, when it differs from the profile). A new profile replaces nothing of the
 -- current one. Writes nothing.
 function Presets.Overwrites(choice)
@@ -362,9 +377,7 @@ function Presets.Overwrites(choice)
     if choice.style == "tactical" or choice.mode == "pvp" then
         out[#out + 1] = "pvp"
     end
-    if choice.autoSwitch == true then
-        out[#out + 1] = "layouts"
-    end
+    out[#out + 1] = "layouts"
     if #Presets.ModulesDiffering(choice) > 0 then
         out[#out + 1] = "modules"
     end
@@ -377,15 +390,20 @@ end
 -- Layout.Create refuses from this many layouts on (Layout/LayoutData.lua, MAX_LAYOUTS; the default layout counts).
 local LAYOUT_LIMIT = 50
 
--- How many layouts applyLayouts would create, played through on a copy of the names (a reusable layout costs nothing).
-local function newLayoutCount(c)
+-- The layouts a choice plans, in the order they are created: one per role and situation, each with its name, template
+-- and whether it is created or an untouched one is reused. `fresh`: they go into a new profile (nothing exists there).
+-- With several roles the names carry the role ("Solo (Tank)"), with one they stay plain. Returns the list and how many
+-- are new. Writes nothing.
+local function planLayouts(c, fresh)
     local names = layoutNames()
     local known = {}
-    for name, layout in pairs(DB.profile.layouts) do
-        known[name] = { base = layout.base, items = layout.items }
+    if not fresh then
+        for name, layout in pairs(DB.profile.layouts) do
+            known[name] = { base = layout.base, items = layout.items }
+        end
     end
     local roles = layoutRoles(c)
-    local count = 0
+    local list, created = {}, 0
     for _, role in ipairs(roles) do
         for _, situation in ipairs(Presets.SITUATIONS) do
             local base = Presets.Key(c.style, situation, role, c.density)
@@ -396,63 +414,20 @@ local function newLayoutCount(c)
             local name, reuse = pickName(known, plain, base)
             if not reuse then
                 known[name] = { base = base, items = { used = true } }
-                count = count + 1
+                created = created + 1
             end
+            list[#list + 1] = { role = role, situation = situation, name = name, base = base, created = not reuse }
         end
     end
-    return count
+    return list, created
 end
 
--- One layout per situation and possible role, mapped through auto.roles; auto.<situation> and the activated layout
--- follow the chosen role. With several roles the names carry the role ("Solo (Tank)"), with one they stay plain.
-local function applyLayouts(report, c)
-    local names = layoutNames()
-    local layouts = DB.profile.layouts
-    local roles = layoutRoles(c)
-    report.layouts, report.roleLayouts = {}, {}
-    local Layout = ns.Layout
-    local failed
-    for _, role in ipairs(roles) do
-        for _, situation in ipairs(Presets.SITUATIONS) do
-            local base = Presets.Key(c.style, situation, role, c.density)
-            local plain = names[situation]
-            if #roles > 1 then
-                plain = plain .. " (" .. ns.Config.Kit.RoleName(role) .. ")"
-            end
-            local name, reuse = pickName(layouts, plain, base)
-            if not reuse and not Layout.Create(name, base) then
-                failed = name
-                break
-            end
-            layouts = DB.profile.layouts
-            local entry = { name = name, base = base, created = not reuse }
-            if role == c.role then
-                report.layouts[situation] = entry
-                write(report, "auto." .. situation, name)
-            else
-                report.roleLayouts[role] = report.roleLayouts[role] or {}
-                report.roleLayouts[role][situation] = entry
-            end
-            write(report, "auto.roles." .. role .. "." .. situation, name)
-        end
-        if failed then
-            break
-        end
-    end
-    if not failed then
-        write(report, "auto.enabled", c.autoSwitch == true)
-    end
-    if failed then
-        report.ok, report.error = false, "layout:" .. failed
-        return false
-    end
-    report.activeLayout = report.layouts[c.mode].name
-    return true
-end
-
--- The name a new profile gets: the style title, numbered when taken ("ZENIAL Modern 2").
-function Presets.NewProfileName(style)
-    local title = ns.Themes.presets[style].title
+-- The name a new profile gets: the style title, numbered when taken ("ZENIAL Modern 2"). With a design (choice.visualDesign)
+-- the profile is named after it ("ZENIAL Horde"); the previous look and no design name it after the style.
+function Presets.NewProfileName(style, design)
+    local VD = ns.VisualDesigns
+    local def = design and design ~= "legacy" and VD and VD.Get(design)
+    local title = def and ("ZENIAL " .. def.title) or ns.Themes.presets[style].title
     local name, n = title, 1
     local taken = {}
     for _, existing in ipairs(DB.Profiles()) do
@@ -465,12 +440,84 @@ function Presets.NewProfileName(style)
     return name
 end
 
--- Creates a profile named after the style and switches the character to it.
-local function newProfile(report, c)
-    local name = Presets.NewProfileName(c.style)
+-- The decision about a choice, the single source for the summary, the block "this will be overwritten" and Apply:
+-- { ok, error, fresh (a new profile), profile (the name the settings go into), design, layouts = { { role, situation, name,
+-- base, created } }, created, reused, overwrites (Presets.Overwrites), mapping = { enabled }, activeLayout }.
+-- The checks of everything Apply would write run here, before anything is written: the choice itself, the layout limit
+-- (the new profile counts the default layout only), a template for every planned layout and the validity of every planned
+-- layout at the screen and size. `error` is "choice", the name of an invalid field, "layoutlimit", "template:<key>" or
+-- "size:<key>". Writes nothing.
+function Presets.Plan(choice)
+    local plan = { ok = true, layouts = {}, created = 0, reused = 0, overwrites = {} }
+    local valid, why = validate(choice)
+    if not valid then
+        plan.ok, plan.error = false, why
+        return plan
+    end
+    local fresh = choice.target == "newProfile"
+    plan.fresh = fresh
+    plan.profile = fresh and Presets.NewProfileName(choice.style, choice.visualDesign) or DB.profileName
+    plan.design = choice.visualDesign
+    plan.layouts, plan.created = planLayouts(choice, fresh)
+    plan.reused = #plan.layouts - plan.created
+    plan.overwrites = Presets.Overwrites(choice)
+    plan.mapping = { enabled = choice.autoSwitch == true }
+    for _, l in ipairs(plan.layouts) do
+        if l.role == choice.role and l.situation == choice.mode then
+            plan.activeLayout = l.name
+        end
+    end
+    local have = fresh and 1 or #ns.Layout.Names()
+    if have + plan.created > LAYOUT_LIMIT then
+        plan.ok, plan.error = false, "layoutlimit"
+        return plan
+    end
+    local pw, ph = choice.width or 1920, choice.height or 1080
+    for _, l in ipairs(plan.layouts) do
+        -- Presets.Get only reads: looking at a template does not register it with the layout system
+        if not Presets.Parse(l.base) or not Presets.Get(l.base, pw, ph, choice.hudAspect, choice.sizeStep) then
+            plan.ok, plan.error = false, "template:" .. l.base
+            return plan
+        elseif not Presets.Check(l.base, pw, ph, choice.hudAspect, choice.sizeStep) then
+            plan.ok, plan.error = false, "size:" .. l.base
+            return plan
+        end
+    end
+    return plan
+end
+
+-- The layouts of the plan, mapped through auto.roles; auto.<situation> and the activated layout follow the chosen role.
+local function applyLayouts(report, c, plan)
+    local Layout = ns.Layout
+    report.layouts, report.roleLayouts = {}, {}
+    for _, l in ipairs(plan.layouts) do
+        if l.created and not Layout.Create(l.name, l.base) then
+            report.ok, report.error = false, "layout:" .. l.name
+            return false
+        end
+        local entry = { name = l.name, base = l.base, created = l.created }
+        if l.role == c.role then
+            report.layouts[l.situation] = entry
+            write(report, "auto." .. l.situation, l.name)
+        else
+            report.roleLayouts[l.role] = report.roleLayouts[l.role] or {}
+            report.roleLayouts[l.role][l.situation] = entry
+        end
+        write(report, "auto.roles." .. l.role .. "." .. l.situation, l.name)
+    end
+    write(report, "auto.enabled", c.autoSwitch == true)
+    report.activeLayout = report.layouts[c.mode].name
+    return true
+end
+
+-- Creates the profile the plan names and switches the character to it. The name is recorded as soon as it exists
+-- (`report.createdProfile`), so a failed switch can remove it again.
+local function newProfile(report, c, plan)
+    local name = plan.profile
     if not DB.NewProfile(name) then
         return false
     end
+    report.createdProfile = name
     -- the module switches of the choice go in before the switch: the profile change reconciles every module with the
     -- new profile at once, and an empty one would start the modules the player has off (only values that differ from
     -- the default are stored)
@@ -567,34 +614,66 @@ local function writeSettings(report, choice)
     end
 end
 
--- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
--- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
--- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off } }.
--- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
--- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
--- `choice.modules` ({ [module id] = boolean }) sets those enabled flags, without it they are not touched; `choice.smart`
--- ({ enabled, side, members }) sets Smart Layout, without it only `smart.enabled = true` is written. The choice is not changed.
-function Presets.Apply(choice)
-    local report = { ok = true, set = {}, skipped = {} }
-    local valid, why = validate(choice)
-    if not valid then
-        report.ok, report.error = false, why
-        return report
+-- The design of the choice: only the key `visualDesign` is written, through the design API; the personal `theme.*` values stay.
+-- Without `choice.visualDesign` (a choice of an older caller) the theme of the style is written as before.
+local function applyDesign(report, c)
+    local VD = ns.VisualDesigns
+    if c.visualDesign == nil then
+        ns.Themes.Apply(c.style)
+        report.theme = c.style
+        return
     end
-    if choice.target == "newProfile" and not newProfile(report, choice) then
+    local id = c.visualDesign
+    if id == "legacy" then
+        if VD.Saved() ~= "legacy" then
+            VD.Reset()
+        end
+    elseif VD.Selected() ~= id then
+        VD.Preview(id)
+        VD.Commit()
+    end
+    report.design = id
+end
+
+-- What a failed apply puts back: the saved settings of the profile the character used, its profile choice and pinned role.
+local function snapshot()
+    local char = DB.Char()
+    return { name = DB.profileName, profile = DB.util.deepCopy(ZenialUIDB.profiles[DB.profileName]), role = char.role }
+end
+
+-- Puts the snapshot back: a profile the apply created is removed and the character returns to its profile; the profile
+-- it used gets its saved settings (the layouts and their mapping are part of them) and is activated again. Never throws.
+local function rollback(snap, report)
+    local Layout = ns.Layout
+    Layout.suspended = Layout.suspended + 1
+    pcall(function()
+        local created = report.createdProfile
+        if created then
+            DB.SetProfile(snap.name)
+            DB.DeleteProfile(created)
+            report.newProfile = nil
+        else
+            ZenialUIDB.profiles[snap.name] = DB.util.deepCopy(snap.profile)
+            DB.SetProfile(snap.name)
+        end
+        DB.Char().profile = snap.name
+        if DB.Char().role ~= snap.role then
+            ns.Situation.SetRole(snap.role)
+        end
+    end)
+    Layout.suspended = Layout.suspended - 1
+    report.rolledBack = true
+end
+
+-- Writes the choice. Returns false (with report.error) when a step failed; the caller rolls back.
+local function execute(report, choice, plan)
+    if choice.target == "newProfile" and not newProfile(report, choice, plan) then
         report.ok, report.error = false, "profile"
-        return report
+        return false
     end
     report.profile = DB.profileName
 
-    -- nothing is written when the layouts would not fit: Layout.Create fails late, after the settings were written
-    if #ns.Layout.Names() + newLayoutCount(choice) > LAYOUT_LIMIT then
-        report.ok, report.error = false, "layoutlimit"
-        return report
-    end
-
-    ns.Themes.Apply(choice.style)
-    report.theme = choice.style
+    applyDesign(report, choice)
     write(report, "general.sizeStep", choice.sizeStep)
     write(report, "general.hudAspect", choice.hudAspect)
     write(report, "general.perfProfile", choice.perfProfile)
@@ -611,7 +690,7 @@ function Presets.Apply(choice)
     local Layout = ns.Layout
     Layout.suspended = Layout.suspended + 1
     local ran, written = pcall(function()
-        if not applyLayouts(report, choice) then
+        if not applyLayouts(report, choice, plan) then
             return false
         end
         writeSettings(report, choice)
@@ -621,10 +700,41 @@ function Presets.Apply(choice)
     if not ran then
         error(written, 0)
     end
-    if not written then
-        Layout.Reevaluate()
+    return written
+end
+
+-- Applies a choice. Returns a report: { ok, error, profile, newProfile, layouts = { [situation] = { name, base,
+-- created } }, activeLayout, set = { paths }, skipped = { paths }, adjust = { [role] = { paths } } (the adjustments of a
+-- class with several roles), rolePinned, density (the key of `choice.density`), modulesOff = { module ids left off },
+-- design (the applied `choice.visualDesign`), rolledBack (a step failed and everything was put back) }.
+-- Presets.Plan(choice) runs first and nothing is written when it refuses (error "layoutlimit", "template:<key>",
+-- "size:<key>" or the invalid field). A failure after the first write (error "profile" or "layout:<name>", or a thrown
+-- error) restores the settings of the profile, the profile choice and the pinned role, and removes a profile created for
+-- the choice.
+-- `choice.visualDesign` (a listed design id): only the key `visualDesign` is written, the personal `theme.*` values stay;
+-- without it the theme of `choice.style` is written as before. `choice.style` is the arrangement of the layouts.
+-- `choice.density` ("compact" | "standard" | "extended"): the layouts come from the templates of version 2 (four-part keys)
+-- and the settings of the density are written; without it the three-part templates of version 1 and nothing else.
+-- `choice.modules` ({ [module id] = boolean }) sets those enabled flags, without it they are not touched; `choice.smart`
+-- ({ enabled, side, members }) sets Smart Layout, without it only `smart.enabled = true` is written. The choice is not changed.
+function Presets.Apply(choice)
+    local report = { ok = true, set = {}, skipped = {} }
+    local plan = Presets.Plan(choice)
+    if not plan.ok then
+        report.ok, report.error = false, plan.error
         return report
     end
-    Layout.Activate(report.activeLayout)
+    local snap = snapshot()
+    local ran, done = pcall(execute, report, choice, plan)
+    if not ran or not done then
+        rollback(snap, report)
+        ns.Layout.Reevaluate()
+        if not ran then
+            error(done, 0)
+        end
+        report.ok = false
+        return report
+    end
+    ns.Layout.Activate(report.activeLayout)
     return report
 end
