@@ -73,34 +73,26 @@ function Art.Chosen(isPlayer, value)
 end
 
 -- Size of the channel in root units (the status bar's rectangle, as Cast lays it out); width nil when not known.
-local function channelSize(bar)
-    local h = (bar.zuiH or 0) - 2 * px(1)
+-- `width`/`height` are the bar's size, `icon` its icon side.
+local function channelSize(width, height, icon)
+    local h = (height or 0) - 2 * px(1)
     local w
-    if bar.zuiW then
-        local icon = bar.zuiCfg and bar.zuiCfg.icon
-        w = bar.zuiW - ((icon == "left" or icon == "right") and (bar.zuiH or 0) or 0) - px(4)
+    if width then
+        w = width - ((icon == "left" or icon == "right") and (height or 0) or 0) - px(4)
     end
     return w, h
 end
 
--- Set by Cast.lua: does a visual design family (Design/VisualDesigns.lua) take this bar? The "auto" art is no explicit
--- choice: it gives way to the family. A theme id the user picked stays in charge.
-Art.familyHolds = nil
-
--- The theme this bar wears now: its choice, unless the channel is too small.
-function Art.Theme(bar)
-    local cfg = bar.zuiCfg
-    if not cfg then
-        return nil
-    end
-    if cfg.art == "auto" and Art.familyHolds and Art.familyHolds(bar) then
-        return nil
-    end
-    local id = Art.Chosen(bar.unit == "player", cfg.art)
+-- The one decision about the art: the theme a setting value gives a bar of this size, or nil (plain). A theme id the user
+-- picked and "auto" (by class and talents) both stay in charge over a visual design family; only when nothing resolves
+-- ("plain", "auto" on a bar that is not the player's, an unknown id, no art data, performance profile, a channel too
+-- small) does the family get the bar. Used by the drawing, the preview and the colour rows of the settings page.
+function Art.ThemeFor(isPlayer, value, width, height, icon)
+    local id = Art.Chosen(isPlayer, value)
     if not id then
         return nil
     end
-    local w, h = channelSize(bar)
+    local w, h = channelSize(width, height, icon)
     local K = Pixel.K()
     if h * K < MIN_HEIGHT or (w and w * K < MIN_WIDTH) then
         return nil
@@ -108,10 +100,31 @@ function Art.Theme(bar)
     return id
 end
 
+-- Set by Cast.lua: the view of a visual design family (Design/VisualDesigns.lua) for this bar, or nil.
+Art.familyBase = nil
+
+-- The theme this bar wears now: its choice, unless the channel is too small.
+function Art.Theme(bar)
+    local cfg = bar.zuiCfg
+    if not cfg then
+        return nil
+    end
+    return Art.ThemeFor(bar.unit == "player", cfg.art, bar.zuiW, bar.zuiH, cfg.icon)
+end
+
+-- What the bar wears: (theme id, nil) when art is in charge, else (nil, family view or nil). Never both.
+function Art.Effective(bar)
+    local theme = Art.Theme(bar)
+    if theme then
+        return theme, nil
+    end
+    return nil, Art.familyBase and Art.familyBase(bar) or nil
+end
+
 -- Scale of the art on this bar: channel height / channel height of the art.
 local function scaleOf(bar)
     local g = ns.CastArt.geometry
-    local _, h = channelSize(bar)
+    local _, h = channelSize(bar.zuiW, bar.zuiH, bar.zuiCfg and bar.zuiCfg.icon)
     return h / (g.channel.b - g.channel.t)
 end
 

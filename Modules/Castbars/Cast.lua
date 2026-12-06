@@ -76,16 +76,12 @@ local function familyBase(bar)
     return ns.VisualDesigns.ViewFor(preview and CTX_PREVIEW or CTX_LIVE)
 end
 
--- Only an explicit art theme of the user wins over the family; "auto" and "plain" give way to it (Art.Theme asks familyHolds).
-Art.familyHolds = function(bar)
-    return familyBase(bar) ~= nil
-end
+-- Art.Effective decides between the art and the family (art first: an explicit theme and "auto" both beat the family).
+Art.familyBase = familyBase
 
 local function familyView(bar)
-    if Art.Theme(bar) ~= nil then
-        return nil
-    end
-    return familyBase(bar)
+    local _, view = Art.Effective(bar)
+    return view
 end
 
 -- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
@@ -157,7 +153,7 @@ local familyBars = setmetatable({}, { __mode = "k" })
 E.On("ZUI_THEME_CHANGED", function()
     for bar in pairs(familyBars) do
         if bar.zuiCfg and bar.zuiCfg.art == "auto" then
-            Cast.Style(bar) -- the automatic art goes with a family and comes back without it
+            Cast.Style(bar) -- the family or the art, as Art.Effective decides
         else
             Cast.FamilyRefresh(bar)
         end

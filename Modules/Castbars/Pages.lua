@@ -46,7 +46,10 @@ end
 local function controls(key)
     local base = "modules.castbars." .. key .. "."
     local function themed()
-        return CB.Art.Chosen(key == "player", ns.Controls.Value(base .. "art")) ~= nil
+        -- the same decision as the drawing (CB.Art.ThemeFor): a bar too small for art wears none, so its colours apply
+        local V = ns.Controls.Value
+        return CB.Art.ThemeFor(key == "player", V(base .. "art"), key ~= "boss" and V(base .. "width") or nil,
+            V(base .. "height"), V(base .. "icon")) ~= nil
     end
     local out = {
         { type = "header", label = L("Anzeige", "Display") },
