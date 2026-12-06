@@ -153,7 +153,7 @@ function UF.Geometry(frame)
     geo.mirror = mirror
     geo.twoLine = frame.zuiH >= 40
     geo.round, geo.medal, geo.design = pill, medal, view
-    geo.plated, geo.header, geo.inset, geo.portraitTop, geo.padLeft, geo.padRight = nil, nil, nil, nil, nil, nil
+    geo.plated, geo.header, geo.headCut, geo.inset, geo.portraitTop, geo.padLeft, geo.padRight = nil, nil, nil, nil, nil, nil, nil
     local style = UF.PortraitStyle(frame)
     if pill then
         -- bars in a pill; the medallion reaches over the pill end, a square portrait stands beside the pill
@@ -228,6 +228,9 @@ function UF.LayoutBars(frame)
     local ph = 0
     if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
         ph = height
+        if UF.Family then
+            ph = UF.Family.PowerRoom(frame, ph) -- a small plated frame: the power bar gives way to the health bar (setting unchanged)
+        end
     end
     geo.powerH = ph
     -- two text lines need a health bar of at least 30; a 40 high frame with a power bar has one line

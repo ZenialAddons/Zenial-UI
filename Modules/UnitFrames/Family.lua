@@ -22,6 +22,8 @@ local UNITS = { player = true, target = true, targettarget = true }
 local PREVIEW_OWNER = "unitframes.preview"
 local OVERLAP = 6 -- px of the bars that lie under a round portrait
 Family.OVERLAP = OVERLAP
+Family.MIN_HEALTH = 4 -- px the health bar keeps at least
+Family.MIN_HEAD = 8 -- px a head row needs at least (less: it is gone)
 
 -- The view of the active design for this frame, or nil: another unit, a legacy, raid or unknown selection. The preview frames
 -- of the settings read the chosen but not yet applied design (Resolve with preview = true).
@@ -62,6 +64,28 @@ function Family.Inset(border)
     return (line.start or 0) + (line.show ~= false and 1 or 0)
 end
 
+-- The power bar the settings ask for (px incl. the gap above it; 0 without), whether or not it has room: UF.LayoutBars shrinks it
+-- when the frame is too small (Family.PowerRoom), the stored height stays.
+function Family.PowerWanted(frame)
+    local cfg = frame.zuiCfg
+    local height = cfg.powerHeight
+    if cfg.power and cfg.power.enabled and type(height) == "number" and height > 0 then
+        return height + px(1)
+    end
+    return 0
+end
+
+-- The power bar height a plated frame can show: what is left under the head row after MIN_HEALTH px of health bar; nil when
+-- the frame is not plated (the bar keeps its set height). 0 hides the bar.
+function Family.PowerRoom(frame, ph)
+    local geo = frame.zuiGeo
+    if not (geo and geo.plated) or ph <= 0 then
+        return ph
+    end
+    local room = frame.zuiH - geo.top - geo.bottom - Family.MIN_HEALTH - px(1)
+    return math.max(0, math.min(ph, room))
+end
+
 -- Geometry of a plated frame (called by UF.Geometry; nil when this frame is not plated). Returns the inset of the chrome panel
 -- (a round portrait: the plate begins at its centre).
 function Family.Geometry(frame, view, style, medal, mirror)
@@ -73,15 +97,22 @@ function Family.Geometry(frame, view, style, medal, mirror)
     local H = frame.zuiH
     local I = Family.Inset(border)
     local cfg = frame.zuiCfg
-    local head = 0
+    local head, cut = 0, false
     local nameOn = cfg.name ~= nil and cfg.name.enabled == true
     local levelOn = cfg.level == true and H >= 40
     if (nameOn or levelOn) and border.header and border.header.height then
         -- sizes follow the frame: the stock values are 240 x 52 and 120 x 28
-        local scaled = math.floor(border.header.height * H / (compact and 28 or 52) + 0.5)
-        head = math.max(10, math.min(scaled, H - 2 * I - 8)) -- at least 8 px stay for the bars
+        local scaled = math.max(10, math.floor(border.header.height * H / (compact and 28 or 52) + 0.5))
+        -- the health bar keeps Family.MIN_HEALTH px under the power bar (as set) and the head row: the head row gives way first,
+        -- smaller and from MIN_HEAD px down not at all (then name and level sit where they do without a family)
+        local room = H - 2 * I - Family.PowerWanted(frame) - Family.MIN_HEALTH
+        head = math.min(scaled, room)
+        if head < Family.MIN_HEAD then
+            head = 0
+        end
+        cut = head < scaled
     end
-    geo.plated, geo.inset, geo.header = true, I, head
+    geo.plated, geo.inset, geo.header, geo.headCut = true, I, head, cut
     geo.top, geo.bottom, geo.portraitTop = I + head, I, I
     -- a slanted far end (comic) cuts into the content area: the bars end where the slant is deepest, half the width of the end sprite
     local far = I
@@ -329,10 +360,13 @@ function Family.Layout(frame)
     art(frame, "divider1")
     -- the star on the far top corner (suess), the gloss line on the health bar, the short gloss of the compact tactical frame, the
     -- scale marks: decorative, the first to go on a compact frame
-    deco:Frame(border, { onEdge = true, mirror = mirror, free = px(3) })
-    deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
-    deco:TopShine(border, 4, 4, 0, mirror)
-    deco:Segments(frame.zuiHealth, border and border.segments, border, geo.barWidth)
+    -- a head row that had to shrink or go takes the ornaments with it
+    if not geo.headCut then
+        deco:Frame(border, { onEdge = true, mirror = mirror, free = px(3) })
+        deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
+        deco:TopShine(border, 4, 4, 0, mirror)
+        deco:Segments(frame.zuiHealth, border and border.segments, border, geo.barWidth)
+    end
     frame.zuiPanel.zuiFamLineSig = nil
     Family.PaintLine(frame)
 end
