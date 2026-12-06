@@ -93,9 +93,9 @@ local function apply(frame, kind)
     if not frame.zuiClassOn then
         kind = nil
     end
-    -- the pill look shows the kind through its shape (inner line of the pill, ring of the medallion), not through a
-    -- rectangle around the whole frame
-    local pill = frame.zuiGeo ~= nil and frame.zuiGeo.round ~= nil
+    -- the pill look shows the kind through its shape (inner line of the pill, ring of the medallion), a family plate through its
+    -- inner line and the bevel of the socket (UF.Family), not through a rectangle around the whole frame
+    local pill = frame.zuiGeo ~= nil and (frame.zuiGeo.round ~= nil or (UF.Family ~= nil and UF.Family.Plated(frame)))
     if frame.zuiClassKind == kind and frame.zuiClassShown == (kind ~= nil) and frame.zuiClassPill == pill then
         return
     end

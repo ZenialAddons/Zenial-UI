@@ -134,6 +134,34 @@ UF.Element("name", {
         if badge then
             badge:ClearAllPoints()
         end
+        if geo.header and geo.header > 0 then
+            -- the head row of a family plate: name left, level right (badge before it), centred in the row above the bars
+            local y = -(geo.inset + geo.header / 2)
+            local left, right = geo.barLeft + (geo.padLeft or pad), geo.barRight + (geo.padRight or pad)
+            name:SetJustifyH("LEFT")
+            level:SetJustifyH("RIGHT")
+            name:SetPoint("LEFT", frame, "TOPLEFT", left, y)
+            level:SetPoint("RIGHT", frame, "TOPRIGHT", -right, y)
+            local last
+            if badge then
+                if frame.zuiLevelOn then
+                    badge:SetPoint("RIGHT", level, "LEFT", -2, 0)
+                else
+                    badge:SetPoint("RIGHT", frame, "TOPRIGHT", -right, y)
+                end
+                last = badge
+            elseif frame.zuiLevelOn then
+                last = level
+            end
+            if last then
+                -- the name has the room up to what stands behind it, whatever width the level has
+                name:SetWidth(0)
+                name:SetPoint("RIGHT", last, "LEFT", -4, 0)
+            else
+                name:SetWidth(math.max(geo.barWidth - (geo.padLeft or pad) - (geo.padRight or pad), 20))
+            end
+            return
+        end
         name:SetJustifyH(lead)
         if geo.twoLine then
             level:SetPoint("TOP" .. trail, hb, "TOP" .. trail, -pad * sign, -3)

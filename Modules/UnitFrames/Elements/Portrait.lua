@@ -99,29 +99,29 @@ local function setMasked(frame, on)
     return on
 end
 
--- The ring texture of the active design family (Design/VisualDesigns.lua RINGS), or nil: legacy, raid, modern, another unit.
-local function familyRing(frame)
+-- The socket art of the active design family (Design/VisualDesigns.lua Style(...).socket), or nil: legacy, raid, another unit.
+-- Second value: whether the family has a plate of its own (not modern); modern only swaps the dark rim for its socket ring.
+local function socketOf(frame)
     local geo, VD = frame.zuiGeo, ns.VisualDesigns
     local view = geo and geo.design
     if not view or not VD then
         return nil
     end
     local spec = VD.Style(view, "border", "normal")
-    return spec and spec.ring or nil
+    if not spec or not spec.socket or type(spec.socket.texture) ~= "string" then
+        return nil
+    end
+    return spec.socket, view.family ~= "modern"
 end
 
--- The standard ring, or the one of the family; a family ring the client cannot load gives the standard one back.
+-- The standard ring (accent, class); the family has its socket instead.
 local function ringTexture(frame)
     local tex = frame.zuiPortraitRingTex
-    local want = familyRing(frame) or D.tex.PortraitRing
+    local want = D.tex.PortraitRing
     if frame.zuiPortraitRingPath == want then
         return
     end
     tex:SetTexture(want)
-    if want ~= D.tex.PortraitRing and (tex:GetTexture() == nil or tex:GetTexture() == false) then
-        want = D.tex.PortraitRing
-        tex:SetTexture(want)
-    end
     frame.zuiPortraitRingPath = want
     frame.zuiPortraitRingSig = nil -- paint again
 end
@@ -133,9 +133,7 @@ local function paintRing(frame, mode)
     -- beside the pill the ring takes the colour of an elite, rare or boss unit, so the medallion and the inner line
     -- of the pill read as one piece (the rectangular outline of the classification is not drawn there)
     local kind = frame.zuiGeo and frame.zuiGeo.round and frame.zuiClassKind or nil
-    -- the ring of a family has its own material colours: only an explicit colour (class, classification) tints it
-    local material = frame.zuiPortraitRingPath ~= D.tex.PortraitRing
-    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or (material and "material" or "theme")
+    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or "theme"
     if sig == frame.zuiPortraitRingSig then
         return
     end
@@ -145,23 +143,79 @@ local function paintRing(frame, mode)
         r, g, b = UF.Class.Colors(kind)
     elseif class then
         r, g, b = D.classColor(class)
-    elseif material then
-        r, g, b = 1, 1, 1
     else
         r, g, b = D.color("accent")
     end
     frame.zuiPortraitRingTex:SetVertexColor(r, g, b, 1)
 end
 
--- The ring again after the classification of the unit changed (the colour signature decides whether anything is done).
--- Also called by the family layout after a design change: the ring takes the texture of the family or the standard one.
+-- The socket of a family plate: always visible with a round portrait. The ring setting only colours its inner bevel: the class
+-- colour ("class"), the accent ("theme"), else the line colour of the family; a classification (elite, rare, boss) colours it in
+-- every setting. The socket sprite itself keeps its colours.
+local function paintSocket(frame, ring, spec)
+    local line = frame.zuiPortraitSockLine
+    if not spec.line then
+        return
+    end
+    local key = frame.zuiPortraitKey
+    local kind = frame.zuiClassKind
+    local class = ring == "class" and key ~= nil and key ~= "neutral" and key or nil
+    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or ("ring|" .. ring)
+    if sig == frame.zuiPortraitSockSig then
+        return
+    end
+    frame.zuiPortraitSockSig = sig
+    local r, g, b, a
+    if kind then
+        r, g, b = UF.Class.Colors(kind)
+    elseif class then
+        r, g, b = D.classColor(class)
+    elseif ring == "theme" then
+        r, g, b = D.color("accent")
+    else
+        local c = spec.lineColor or { 1, 1, 1, 1 }
+        r, g, b, a = c[1], c[2], c[3], c[4]
+    end
+    line:SetVertexColor(r, g, b, a or 1)
+end
+
+-- The ring (or the socket of a family) again after the classification of the unit changed or a design change: the socket takes
+-- the place of the dark rim, the family needs no ring of the standard kind.
 function UF.RefreshPortraitRing(frame)
     local holder = frame.zuiPortraitRingFrame
-    if holder and holder:IsShown() then
-        local ring = UF.PortraitRing(frame)
-        if ring ~= "off" then
-            paintRing(frame, ring)
+    if not (holder and holder:IsShown()) then
+        return
+    end
+    local spec, plated = socketOf(frame)
+    local sock, line = frame.zuiPortraitSock, frame.zuiPortraitSockLine
+    frame.zuiPortraitRimTex:SetShown(spec == nil)
+    if spec then
+        if frame.zuiPortraitSockPath ~= spec.texture then
+            frame.zuiPortraitSockPath = spec.texture
+            sock:SetTexture(spec.texture)
         end
+        sock:Show()
+        local lineOn = plated and type(spec.line) == "string"
+        if lineOn then
+            if frame.zuiPortraitSockLinePath ~= spec.line then
+                frame.zuiPortraitSockLinePath = spec.line
+                line:SetTexture(spec.line)
+                frame.zuiPortraitSockSig = nil
+            end
+            line:Show()
+        else
+            line:Hide()
+        end
+    else
+        sock:Hide()
+        line:Hide()
+    end
+    local ring = UF.PortraitRing(frame)
+    frame.zuiPortraitRingTex:SetShown(ring ~= "off" and not plated)
+    if plated and spec then
+        paintSocket(frame, ring, spec)
+    elseif ring ~= "off" then
+        paintRing(frame, ring)
     end
 end
 
@@ -174,9 +228,14 @@ local function look(frame)
     end
     local mode = frame.zuiPortraitMode or (style == "model" and "model" or "icon")
     local round = shape and mode ~= "model" or false
+    -- a square portrait on a family plate has no frame of its own either: the plate and its divider are the frame
+    local bare = round or (frame.zuiGeo ~= nil and frame.zuiGeo.plated == true)
+    if frame.zuiPortraitBare ~= bare then
+        frame.zuiPortraitBare = bare
+        box.zuiPanel:SetBodyShown(not bare)
+    end
     if frame.zuiPortraitRound ~= round then
         frame.zuiPortraitRound = round
-        box.zuiPanel:SetBodyShown(not round)
         local disc = frame.zuiPortraitDisc
         if disc then
             local r, g, b = D.color("raised")
@@ -202,14 +261,18 @@ local function look(frame)
         local tex = holder:CreateTexture(nil, "OVERLAY", nil, 1)
         tex:SetAllPoints(holder)
         tex:SetTexture(D.tex.PortraitRing)
+        -- the socket of a family plate (instead of the rim) and its tintable inner bevel
+        local sock = holder:CreateTexture(nil, "OVERLAY", nil, 0)
+        sock:SetAllPoints(holder)
+        sock:Hide()
+        local sockLine = holder:CreateTexture(nil, "OVERLAY", nil, 1)
+        sockLine:SetAllPoints(holder)
+        sockLine:Hide()
         frame.zuiPortraitRingFrame, frame.zuiPortraitRingTex, frame.zuiPortraitRimTex = holder, tex, rim
+        frame.zuiPortraitSock, frame.zuiPortraitSockLine = sock, sockLine
     end
     frame.zuiPortraitRingFrame:Show()
-    local ring = UF.PortraitRing(frame)
-    frame.zuiPortraitRingTex:SetShown(ring ~= "off")
-    if ring ~= "off" then
-        paintRing(frame, ring)
-    end
+    UF.RefreshPortraitRing(frame)
 end
 
 -- Exactly one of model, 2D portrait and icon is visible.
@@ -452,7 +515,7 @@ UF.Element("portrait", {
             end
             frame.zuiPortraitFace:Hide()
         end
-        frame.zuiPortraitRound, frame.zuiPortraitRingSig = nil, nil -- colours may have changed: paint again
+        frame.zuiPortraitRound, frame.zuiPortraitRingSig, frame.zuiPortraitSockSig, frame.zuiPortraitBare = nil, nil, nil, nil -- colours may have changed: paint again
         look(frame)
     end,
 
@@ -471,6 +534,16 @@ UF.Element("portrait", {
                 frame.zuiPortraitRingFrame:SetFrameLevel(level + 2)
             end
         end
+        -- the inner offset of the picture: one px for the frame of the portrait, none where the plate is the frame
+        local inner = geo.plated and not geo.medal and 0 or px(1)
+        if frame.zuiPortraitInner ~= inner then
+            frame.zuiPortraitInner = inner
+            for _, tex in ipairs({ frame.zuiPortraitIcon, frame.zuiPortraitFace }) do
+                tex:ClearAllPoints()
+                tex:SetPoint("TOPLEFT", box, "TOPLEFT", inner, -inner)
+                tex:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -inner, inner)
+            end
+        end
         if geo.portraitW > 0 then
             local mirror = geo.mirror
             local inset = mirror and -geo.portraitInset or geo.portraitInset
@@ -479,7 +552,7 @@ UF.Element("portrait", {
                 box:SetPoint(point, frame, point, inset, 0) -- centred on the frame height
             else
                 local point = mirror and "TOPRIGHT" or "TOPLEFT"
-                box:SetPoint(point, frame, point, inset, -geo.top)
+                box:SetPoint(point, frame, point, inset, -(geo.portraitTop or geo.top))
             end
             box:SetSize(geo.portraitW, geo.portraitW)
         end

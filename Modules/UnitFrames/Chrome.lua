@@ -91,6 +91,13 @@ function UF.Medallion(frame)
     if ns.Theme.portraitShape ~= "round" or style == "none" or style == "model" or frame.zuiOwner == "groupframes" then
         return nil
     end
+    -- a family plate: a disc of the height of the frame, flush with the frame, the bars run under its inner side
+    if UF.Family and UF.PillFrame(frame) == nil then
+        local view = UF.Family.View(frame)
+        if view and view.family ~= "modern" then
+            return { diameter = frame.zuiH, overlap = UF.Family.OVERLAP }
+        end
+    end
     -- beside the pill the medallion is a little larger than the frame and sits deeper over the pill end, so the two
     -- read as one piece; beside rectangular bars it stays as it was
     local pill = UF.PillFrame(frame) ~= nil
@@ -146,6 +153,7 @@ function UF.Geometry(frame)
     geo.mirror = mirror
     geo.twoLine = frame.zuiH >= 40
     geo.round, geo.medal, geo.design = pill, medal, view
+    geo.plated, geo.header, geo.inset, geo.portraitTop, geo.padLeft, geo.padRight = nil, nil, nil, nil, nil, nil
     local style = UF.PortraitStyle(frame)
     if pill then
         -- bars in a pill; the medallion reaches over the pill end, a square portrait stands beside the pill
@@ -166,6 +174,14 @@ function UF.Geometry(frame)
         return
     end
 
+    if view and view.family ~= "modern" then
+        -- a family plate: content area inside the edge, head row, divider or socket (Family.lua)
+        local inset = UF.Family.Geometry(frame, view, style, medal, mirror)
+        if inset then
+            anchorChrome(frame, side, inset)
+            return
+        end
+    end
     local lead = PAD
     if theme.edge == true then
         lead = lead + px(clamp(theme.edgeWidth, 1, 4))
@@ -270,7 +286,7 @@ local function classEdge(frame)
     return false
 end
 
-function UF.UpdateChrome(frame)
+local function updateChrome(frame)
     local theme = ns.Theme
     if classEdge(frame) then
         return
@@ -297,7 +313,7 @@ function UF.RefreshEdge(frame)
     end
 end
 
-function UF.UpdateChromePreview(frame, fake)
+local function updateChromePreview(frame, fake)
     local theme = ns.Theme
     if classEdge(frame) then
         return
@@ -306,5 +322,20 @@ function UF.UpdateChromePreview(frame, fake)
         setEdge(frame, D.classColor(fake.class))
     else
         setEdge(frame, nil)
+    end
+end
+
+-- The edge colour; a family plate takes it on its inner line and divider as well (Family.PaintLine).
+function UF.UpdateChrome(frame)
+    updateChrome(frame)
+    if UF.Family then
+        UF.Family.PaintLine(frame)
+    end
+end
+
+function UF.UpdateChromePreview(frame, fake)
+    updateChromePreview(frame, fake)
+    if UF.Family then
+        UF.Family.PaintLine(frame)
     end
 end

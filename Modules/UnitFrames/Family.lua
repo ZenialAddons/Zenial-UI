@@ -1,23 +1,27 @@
 local ADDON, ns = ...
 
 local D, UF = ns.D, ns.UF
+local px = ns.Pixel.px
 
--- The visual design families (Design/VisualDesigns.lua) on player, target and target of target. A family is the edge material
--- of the frame, not a second outline: UF.Geometry asks for the view (UF.Family.View) and keeps it in geo.design, UF.LayoutBars
--- calls Layout. The contour is the material edge of the chrome panel (Panel:SetFamilyEdge); the panel already starts at the
--- real surface (beside the medallion, not under it), keeps the accent and classification edge above the material and takes
--- the near edge with it. D.FamilyDeco (Design/FamilyDeco.lua) adds only what is not an edge: the join seam, sprite ornaments in
--- a free outer margin, the gloss line, scale marks. The round portrait takes the ring of the family (Elements/Portrait.lua).
--- Nothing here writes a setting, fills a surface or tints one; the decoration is one child frame without a click area.
---   modern:   portrait and bars end in one seam (one join edge in the accent colour), the existing panel edge
---   classic / suess / comic / minimal / tactical / alliance / horde: edge material, ornaments of the family
--- Compact frames (target of target, or a low one) get the slim edge and no ornaments. The pill look (rounded frame) keeps its
--- own round rim, which takes the colour of the family; no ornament there.
+-- The visual design families (Design/VisualDesigns.lua) on player, target and target of target. UF.Geometry asks for the view
+-- (UF.Family.View) and keeps it in geo.design, UF.LayoutBars calls Layout. A family is a frame plate (Panel:SetFamilyPlate): the
+-- edge, the inner line and the body of the family sit in one 9-slice on the chrome panel, 1 texel = 1 screen pixel. The content
+-- area lies inside the edge (Family.Inset), above it a head row (name left, level right, the user's font and colours; both off:
+-- no row), below it the health bar and the power bar. A square portrait is followed by a divider, a round one is a medallion of the
+-- height of the frame whose socket (Elements/Portrait.lua) stands over the plate that begins at its centre.
+-- Nothing here writes a setting, fills a surface or tints one; the decoration is children without a click area.
+--   modern:   the geometry and the panel edge as before; portrait and bars end in one seam (accent colour), the socket ring of the
+--             round portrait replaces its dark rim
+--   classic / suess / comic / minimal / tactical / alliance / horde: plate, head row, divider or socket, ornaments of the family
+-- The classification (elite, rare, boss) and the class edge colour only the inner line (and the inner bevel of the socket); the
+-- accent colours the divider. Rounded frames (pill) keep their geometry and wear the plate on the pill panel.
 local Family = {}
 UF.Family = Family
 
 local UNITS = { player = true, target = true, targettarget = true }
 local PREVIEW_OWNER = "unitframes.preview"
+local OVERLAP = 6 -- px of the bars that lie under a round portrait
+Family.OVERLAP = OVERLAP
 
 -- The view of the active design for this frame, or nil: another unit, a legacy, raid or unknown selection. The preview frames
 -- of the settings read the chosen but not yet applied design (Resolve with preview = true).
@@ -32,21 +36,245 @@ function Family.View(frame)
     return ns.VisualDesigns.ViewFor({ preview = preview })
 end
 
--- The family edge on the panel that is shown and none on the others (the chrome of the other side, the pill).
-local function setEdge(frame, material)
-    local active = frame.zuiPanel
+-- A design with a plate of its own (every family except modern).
+function Family.Plated(frame)
+    local geo = frame.zuiGeo
+    local view = geo and geo.design
+    return view ~= nil and view.family ~= "modern"
+end
+
+local function isCompact(frame, view)
+    return frame.zuiKey == "targettarget" or frame.zuiH < view.params.compactHeight
+end
+
+-- The border description (plate, line, divider, socket, head row) the frame wears, and whether it is the compact one.
+function Family.Border(frame, view)
+    local compact = isCompact(frame, view)
+    return ns.VisualDesigns.Style(view, compact and "borderCompact" or "border", compact and "compact" or "normal"), compact
+end
+
+-- Depth of the edge in px: where the content area begins (the inner line is part of the edge).
+function Family.Inset(border)
+    local line = border and border.line
+    if not line then
+        return 1
+    end
+    return (line.start or 0) + (line.show ~= false and 1 or 0)
+end
+
+-- Geometry of a plated frame (called by UF.Geometry; nil when this frame is not plated). Returns the inset of the chrome panel
+-- (a round portrait: the plate begins at its centre).
+function Family.Geometry(frame, view, style, medal, mirror)
+    local geo = frame.zuiGeo
+    local border, compact = Family.Border(frame, view)
+    if not border or not border.plate then
+        return nil
+    end
+    local H = frame.zuiH
+    local I = Family.Inset(border)
+    local cfg = frame.zuiCfg
+    local head = 0
+    local nameOn = cfg.name ~= nil and cfg.name.enabled == true
+    local levelOn = cfg.level == true and H >= 40
+    if (nameOn or levelOn) and border.header and border.header.height then
+        -- sizes follow the frame: the stock values are 240 x 52 and 120 x 28
+        local scaled = math.floor(border.header.height * H / (compact and 28 or 52) + 0.5)
+        head = math.max(10, math.min(scaled, H - 2 * I - 8)) -- at least 8 px stay for the bars
+    end
+    geo.plated, geo.inset, geo.header = true, I, head
+    geo.top, geo.bottom, geo.portraitTop = I + head, I, I
+    -- a slanted far end (comic) cuts into the content area: the bars end where the slant is deepest, half the width of the end sprite
+    local far = I
+    if border.plate.endTexture and border.plate.endWidth then
+        far = math.max(I, math.floor(border.plate.endWidth / 2))
+    end
+    geo.far = far
+    if medal then
+        local d = medal.diameter
+        local outer = d - medal.overlap
+        geo.portraitW, geo.portraitInset = d, 0
+        geo.barLeft, geo.barRight = mirror and far or outer, mirror and outer or far
+        geo.padLeft, geo.padRight = mirror and 4 or 4 + medal.overlap, mirror and 4 + medal.overlap or 4
+        geo.pad = 4 + medal.overlap
+        geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+        return math.floor(d / 2)
+    end
+    local portrait = style ~= "none" and math.max(0, H - 2 * I) or 0
+    local divider = border.divider and border.divider.width or 1
+    local gap = portrait > 0 and divider or 0
+    geo.portraitW, geo.portraitInset = portrait, I
+    geo.barLeft = mirror and far or I + portrait + gap
+    geo.barRight = mirror and I + portrait + gap or far
+    geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+    geo.pad, geo.padLeft, geo.padRight = 4, 4, 4
+    return 0
+end
+
+-- The panels: the plate on the one that is shown and none on the others (the chrome of the other side, the pill).
+local function panelsOf(frame)
+    local list = {}
     for _, chrome in pairs(frame.zuiChromes) do
-        local panel = chrome.zuiPanel
-        if panel and panel ~= active then
-            panel:SetFamilyEdge(nil)
+        if chrome.zuiPanel then
+            list[#list + 1] = chrome.zuiPanel
         end
     end
     local pill = frame.zuiPill and frame.zuiPill.zuiPanel
-    if pill and pill ~= active then
-        pill:SetFamilyEdge(nil)
+    if pill then
+        list[#list + 1] = pill
+    end
+    return list
+end
+
+local function setPlate(frame, border, opts)
+    local active = frame.zuiPanel
+    for _, panel in ipairs(panelsOf(frame)) do
+        if panel ~= active then
+            panel:SetFamilyPlate(nil)
+        end
     end
     if active then
-        active:SetFamilyEdge(material)
+        active:SetFamilyPlate(border, opts)
+        active.zuiFamLineSig = nil
+    end
+end
+
+-- The accent edge strip of the panel gives way to the plate of a family (the accent colours the divider and the socket instead);
+-- it comes back with the other designs.
+local function accentEdge(frame, on)
+    for _, panel in ipairs(panelsOf(frame)) do
+        if on then
+            if panel.zuiEdgeHeld then
+                panel.edgeTex, panel.zuiEdgeHeld = panel.zuiEdgeHeld, nil
+                panel:SetEdgeColor(panel.er, panel.eg, panel.eb)
+            end
+        elseif panel.edgeTex then
+            panel.zuiEdgeHeld = panel.edgeTex
+            panel.edgeTex:Hide()
+            panel.edgeTex = nil
+        end
+    end
+end
+
+-- Own textures of the family art on the decoration frame (the divider), created once.
+local function art(frame, name)
+    local pool = frame.zuiFamilyArt
+    if not pool then
+        pool = {}
+        frame.zuiFamilyArt = pool
+    end
+    local t = pool[name]
+    if not t then
+        t = frame.zuiFamily.frame:CreateTexture(nil, "OVERLAY", nil, 3)
+        t:SetTexture(D.tex.white)
+        t:Hide()
+        pool[name] = t
+    end
+    return t
+end
+
+local function hideArt(frame)
+    frame.zuiDividerSig = nil
+    if frame.zuiFamilyArt then
+        for _, t in pairs(frame.zuiFamilyArt) do
+            t:Hide()
+        end
+    end
+end
+
+-- The colour the edge of the legacy look would have: classification, class colour (both only with the accent edge on) or accent.
+local function classColor(frame)
+    local fake = frame.zuiPreview
+    local class
+    if fake then
+        class = fake.class and not fake.hostile and fake.class or nil
+    else
+        local secret = ns.C.secret
+        local _, value = UnitClass(frame.unit)
+        local isPlayer = UnitIsPlayer(frame.unit)
+        if not secret(value) and not secret(isPlayer) and value and isPlayer then
+            class = value
+        end
+    end
+    if class then
+        return D.classColor(class)
+    end
+    return nil
+end
+
+-- Divider between a square portrait and the bars: width and colours of the family; the accent edge (or the class and classification
+-- colour on it) takes the place of the family colours, never as a second stripe.
+local function drawDivider(frame, border)
+    local geo, spec = frame.zuiGeo, border.divider
+    if not spec or geo.portraitW <= 0 or geo.medal then
+        return
+    end
+    local mirror = geo.mirror == true
+    local accent
+    if ns.Theme.edge == true then
+        local r, g, b
+        if frame.zuiClassKind then
+            r, g, b = UF.Class.Colors(frame.zuiClassKind)
+        elseif ns.Theme.classColorEdge == true then
+            r, g, b = classColor(frame)
+        end
+        if not r then
+            r, g, b = D.color("accent")
+        end
+        accent = { r, g, b, 1 }
+    end
+    local at = geo.portraitInset + geo.portraitW
+    local key = at .. (mirror and "m" or "l") .. (accent and (accent[1] + accent[2] * 3 + accent[3] * 7) or "f") .. "|" .. geo.inset .. "|" .. (geo.portraitTop or 0)
+    if frame.zuiDividerSig == key then
+        return
+    end
+    frame.zuiDividerSig = key
+    for i = 1, spec.width or 1 do
+        local color = accent or (i == 1 and spec.color) or spec.color2 or spec.color
+        local t = art(frame, "divider" .. i)
+        t:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+        t:ClearAllPoints()
+        local x = at + px(i - 1)
+        if mirror then
+            t:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -x, -geo.portraitTop)
+            t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -x, geo.inset)
+        else
+            t:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -geo.portraitTop)
+            t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, geo.inset)
+        end
+        t:SetWidth(px(1))
+        t:Show()
+    end
+end
+
+-- The inner line of the plate and the divider take the colour of the classification (two px wide) or, with the class edge on, the
+-- class. Called after every change of the edge colour.
+function Family.PaintLine(frame)
+    local geo, panel = frame.zuiGeo, frame.zuiPanel
+    if not panel or not Family.Plated(frame) then
+        return
+    end
+    local r, g, b, w
+    if frame.zuiClassKind then
+        r, g, b = UF.Class.Colors(frame.zuiClassKind)
+        w = 2
+    elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
+        r, g, b = classColor(frame)
+    end
+    local sig = r and (r + g * 3 + b * 7) .. "|" .. tostring(w) or "-"
+    if panel.zuiFamLineSig ~= sig then
+        panel.zuiFamLineSig = sig
+        if r then
+            panel:SetFamilyLineColor(r, g, b, 1, w)
+        else
+            panel:SetFamilyLineColor(nil)
+        end
+    end
+    local view = geo.design
+    if geo.plated and view then
+        local border = Family.Border(frame, view)
+        if border and frame.zuiFamilyArt then
+            drawDivider(frame, border)
+        end
     end
 end
 
@@ -55,7 +283,7 @@ function Family.Layout(frame)
     local view = geo and geo.design
     local deco = frame.zuiFamily
     if UF.RefreshPortraitRing then
-        UF.RefreshPortraitRing(frame) -- the ring of the family, or the standard ring again
+        UF.RefreshPortraitRing(frame) -- the socket of the family, or the standard ring again
     end
     if frame.zuiOwner == "groupframes" then
         return -- group and raid frames wear their own family (Modules/GroupFrames/Style.lua) and its edge on the same panel
@@ -63,37 +291,48 @@ function Family.Layout(frame)
     if not view then
         if deco then
             deco:Hide()
+            hideArt(frame)
         end
-        setEdge(frame, nil)
+        setPlate(frame, nil)
+        accentEdge(frame, true)
         return
     end
     local VD = ns.VisualDesigns
     deco = D.FamilyDeco(frame)
     frame.zuiFamily = deco
     deco:Begin()
-    local params = view.params
+    hideArt(frame)
     local mirror = geo.mirror == true
-    local compact = frame.zuiKey == "targettarget" or frame.zuiH < params.compactHeight
-    local state = compact and "compact" or "normal"
-    local border = VD.Style(view, compact and "borderCompact" or "border", state)
-    setEdge(frame, border and border.material or nil)
+    local border, compact = Family.Border(frame, view)
+    local plated = view.family ~= "modern"
+    setPlate(frame, plated and border or nil, { mirror = mirror, round = geo.medal ~= nil and geo.round == nil })
+    accentEdge(frame, not plated)
 
-    -- the seam between a square portrait and the bars: one inner edge, never on the accent edge of the panel
-    if geo.portraitW > 0 and not geo.medal and not geo.round then
-        local at = geo.portraitInset + geo.portraitW
-        local accent = ns.Theme.edge == true and ns.Pixel.px(math.max(1, math.min(ns.Theme.edgeWidth or 2, 4))) or 0
-        if at > accent then
-            deco:Seam(VD.Style(view, mirror and "joinRight" or "joinLeft", state), at, geo.top, geo.bottom, mirror)
-        end
-    end
     if geo.round then
+        Family.PaintLine(frame)
+        return -- the pill keeps its own geometry: no divider, no ornament
+    end
+
+    if not plated then
+        -- modern: the seam between a square portrait and the bars, one inner edge in the accent colour
+        if geo.portraitW > 0 and not geo.medal then
+            local at = geo.portraitInset + geo.portraitW
+            local accent = ns.Theme.edge == true and px(math.max(1, math.min(ns.Theme.edgeWidth or 2, 4))) or 0
+            if at > accent then
+                deco:Seam(VD.Style(view, mirror and "joinRight" or "joinLeft", compact and "compact" or "normal"), at, geo.top, geo.bottom, mirror)
+            end
+        end
         return
     end
-    -- sprite ornaments sit in the free outer margin only: the margin between the frame edge and the bars (the corner of the
-    -- far end); the offset shadow of comic needs room next to the frame that nothing here can prove, so none is named
-    local free = math.min(geo.top, mirror and geo.barLeft or geo.barRight)
-    deco:Frame(border, { mirror = mirror, medal = geo.medal ~= nil, width = frame.zuiW, free = free })
-    -- the gloss line on the health bar and the segment marks: decorative, the first to go on a compact frame
+
+    -- the divider of a square portrait is drawn by PaintLine (its colour follows the edge colour)
+    art(frame, "divider1")
+    -- the star on the far top corner (suess), the gloss line on the health bar, the short gloss of the compact tactical frame, the
+    -- scale marks: decorative, the first to go on a compact frame
+    deco:Frame(border, { onEdge = true, mirror = mirror, free = px(3) })
     deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
+    deco:TopShine(border, 4, 4, 0, mirror)
     deco:Segments(frame.zuiHealth, border and border.segments, border, geo.barWidth)
+    frame.zuiPanel.zuiFamLineSig = nil
+    Family.PaintLine(frame)
 end
