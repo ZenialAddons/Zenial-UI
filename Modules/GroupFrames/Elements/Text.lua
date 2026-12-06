@@ -73,6 +73,10 @@ local function renderMain(frame)
         return
     end
     local fake = frame.zuiPreview
+    if not fake and frame.unit == nil then
+        -- a button the secure header has just created: no unit yet, the first update after Retarget fills the line
+        return
+    end
     if kind == "name" then
         if fake then
             fs:SetText(cut(fake.name or "", frame.zuiNameChars))
@@ -93,6 +97,9 @@ end
 
 local function renderSub(frame)
     local fs, fake = frame.zuiSub, frame.zuiPreview
+    if not fake and frame.unit == nil then
+        return
+    end
     local kind = SUB[frame.zuiTextMode] or "deficit"
     if fake then
         fs:SetText(Text.Plain(kind, fake.health, 50000))
