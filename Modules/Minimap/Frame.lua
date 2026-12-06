@@ -88,6 +88,111 @@ function MM.Build()
     return true
 end
 
+-- Design family ----------------------------------------------------------------------------------------------------
+
+-- The visual design families (Design/VisualDesigns.lua) draw the setting of the map and the head band of the zone bar: the
+-- map content and its mask stay the client's, zoom, tracking, the button collector and every click stay as they are. The
+-- setting is one child frame of the own panel (no click area, a few units above the map's level, below the zone bar) that
+-- follows the scale of the panel, so Edit Mode's size and the smart column scale it with the map. Its pieces lie in the
+-- margin of the panel (MM.PAD) or just outside it: the ornaments are held small so that they never cover map or zone bar.
+-- A round map gets a plain edge without ornaments (the panel behind it stays square). Legacy, raid and modern draw nothing
+-- here (modern keeps the own panel); nothing is written to a setting.
+local ZONE_BAND_MAX = 3 -- the head band of the zone bar stays a band: the text stays readable
+
+local function hideFamily()
+    local rim, zone = frames.rim, frames.zone
+    if rim and rim.zuiDeco then
+        rim.zuiDeco:Hide()
+    end
+    if zone and zone.zuiDeco then
+        zone.zuiDeco:Hide()
+    end
+end
+
+-- The border description for this map: ornaments of the family held to the margin of the panel, none on a round map.
+local function mapSpec(border, round)
+    local px = ns.Pixel.px
+    local width = px(border.edgeWidth or 1)
+    if round then
+        return { edge = border.edge, edgeWidth = border.edgeWidth, ornament = false }, width
+    end
+    local spec = {}
+    for key, value in pairs(border) do
+        spec[key] = value
+    end
+    local depth = width + (border.hem and px(border.hem.width or 1) or 0)
+    if border.ornament then
+        local ornaments = depth
+        if border.rivets then
+            spec.rivets = { size = math.min(border.rivets.size, 2), color = border.rivets.color, inset = 0 }
+            ornaments = math.max(ornaments, depth + px(spec.rivets.size))
+        end
+        if border.stars then
+            spec.stars = { size = math.min(border.stars.size, 3), color = border.stars.color, inset = 0 }
+            ornaments = math.max(ornaments, depth + px(spec.stars.size))
+        end
+        depth = ornaments
+    end
+    return spec, depth
+end
+
+function MM.LayoutFamily()
+    local back, zone, map = frames.back, frames.zone, _G.Minimap
+    local VD = ns.VisualDesigns
+    if not back or not map or not VD then
+        return
+    end
+    local view = VD.ViewFor({})
+    local border = view and VD.Style(view, "border", "normal")
+    if not view or not border or border.native then
+        hideFamily()
+        return
+    end
+    local cfg = MM.Cfg()
+    local round = cfg ~= nil and cfg.shape == "round"
+    local spec, depth = mapSpec(border, round)
+    local out = max(0, depth - MM.PAD)
+    local rim = frames.rim
+    if not rim then
+        rim = CreateFrame("Frame", nil, back)
+        rim:EnableMouse(false)
+        rim:SetFrameLevel(back:GetFrameLevel())
+        rim:SetScript("OnSizeChanged", function(self, width)
+            if self.zuiTicks and type(width) == "number" and math.abs(width - (self.zuiWidth or 0)) > 0.5 then
+                MM.LayoutFamily()
+            end
+        end)
+        frames.rim = rim
+    end
+    if rim.zuiOut ~= out then
+        rim.zuiOut = out
+        rim:ClearAllPoints()
+        rim:SetPoint("TOPLEFT", back, "TOPLEFT", -out, out)
+        rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", out, -out)
+    end
+    local width = back:GetWidth()
+    if type(width) ~= "number" or C.secret(width) or width <= 0 then
+        local mapWidth = map:GetWidth()
+        width = type(mapWidth) == "number" and not C.secret(mapWidth) and mapWidth + 2 * MM.PAD or nil
+    end
+    width = width and width + 2 * out or nil
+    rim.zuiWidth, rim.zuiTicks = width, spec.ticks ~= nil
+    local deco = D.FamilyDeco(rim)
+    deco.frame:SetFrameLevel(max(map:GetFrameLevel() + 1, 0))
+    deco:Begin()
+    deco:Frame(spec, { width = width })
+
+    -- the head band of the zone bar (not on the bare bar over the map)
+    local zdeco = D.FamilyDeco(zone)
+    local head = VD.Style(view, "header", "normal")
+    if zone.zuiBare or not head or not head.fill then
+        zdeco:Hide()
+    else
+        zdeco:Begin()
+        zdeco:Header(head, { height = math.min(head.height or 2, ZONE_BAND_MAX) })
+    end
+end
+
 -- Zone text --------------------------------------------------------------------------------------------------------
 
 -- Colour by zone type, the same split as the client's own text (Mainline/Minimap.lua, Minimap_Update).
@@ -186,6 +291,7 @@ function MM.LayoutZone()
     barePanel(zone, mode == "inside")
     zone:EnableMouse(mode == "top" or mode == "bottom")
     MM.ShowZone(mode == "top" or mode == "bottom" or mode == "inside")
+    MM.LayoutFamily() -- the head band and the setting follow the bare state and the shape
 end
 
 function MM.ShowZone(shown)

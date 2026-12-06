@@ -335,6 +335,167 @@ local function failedStyle(style)
         or style == colors.TimeLeft or style == colors.TimeLeftHighlight)
 end
 
+-- Design family ---------------------------------------------------------------------------------------------------------
+
+-- The visual design families (Design/VisualDesigns.lua) add a drawing layer on the tracker: a head band on the module and
+-- container headers (a texture of the header under its text; a filled band gets dark ink text), the colour of the dashes,
+-- an edge and scale marks on the progress bars, an edge and body tint on the own background panel, and wrapping titles.
+-- The accent, fonts, sizes and colours of the player stay; legacy, raid and modern draw nothing. The view is read once per
+-- pass (apply) and kept until the next one. A member of the smart column gets no own panel decoration: the column owns the
+-- panel. Hidden backgrounds and a hidden header stay hidden.
+local famCache = { id = false }
+local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, ticks }
+local INK = { 0.1, 0.08, 0.05 }
+local FULL_BAND = 6 -- bands this high fill the header, thinner ones are a strip above the hairline
+
+local function family()
+    local VD = ns.VisualDesigns
+    if not VD then
+        return nil
+    end
+    local id = VD.Selected()
+    if famCache.id ~= id then
+        famCache.id = id
+        famCache.view = VD.ViewFor({})
+    end
+    return famCache.view
+end
+
+local function luminance(c)
+    return 0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3]
+end
+
+local function familyHeader(header, view)
+    local rec = famHeaders[header]
+    local VD = ns.VisualDesigns
+    local spec = view and VD.Style(view, "header", "normal")
+    local fill = spec and spec.fill
+    if not fill or view.family == "modern" then
+        if rec then
+            rec.band:Hide()
+            for _, t in ipairs(rec.ticks) do
+                t:Hide()
+            end
+        end
+        return
+    end
+    if not rec then
+        if C.inCombat() then
+            return defer()
+        end
+        rec = { band = header:CreateTexture(nil, "BACKGROUND", nil, 1), ticks = {} }
+        famHeaders[header] = rec
+    end
+    local band = rec.band
+    local full = (spec.height or 2) >= FULL_BAND
+    local h = Kit.Px(header, spec.height or 2)
+    band:SetColorTexture(fill[1], fill[2], fill[3], fill[4])
+    band:ClearAllPoints()
+    if full then
+        band:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
+        band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 3)
+        if luminance(fill) > 0.5 and type(header.Text) == "table" then
+            paint(header.Text, INK[1], INK[2], INK[3])
+        end
+    else
+        band:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 3)
+        band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 3)
+        band:SetHeight(h)
+    end
+    band:Show()
+    -- short scale marks at the right end of the strip (tactical)
+    local border = VD.Style(view, "border", "normal")
+    local marks = (not full and border and border.ticks and border.ornament) and 6 or 0
+    for i = 1, math.max(marks, #rec.ticks) do
+        local t = rec.ticks[i]
+        if i <= marks then
+            if not t then
+                t = header:CreateTexture(nil, "BACKGROUND", nil, 2)
+                rec.ticks[i] = t
+            end
+            local c = border.segmentColor or border.edge
+            t:SetColorTexture(c[1], c[2], c[3], c[4])
+            t:ClearAllPoints()
+            local step = Kit.Px(header, 6)
+            t:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", -step * (i - 1), 3 + h)
+            t:SetSize(Kit.Px(header, 1), Kit.Px(header, 4))
+            t:Show()
+        elseif t then
+            t:Hide()
+        end
+    end
+end
+
+-- Dash colour: the family edge material (a dark edge takes the head colour); minimal has no dashes.
+local function familyDash(dash, view)
+    if type(dash) ~= "table" then
+        return false
+    end
+    local VD = ns.VisualDesigns
+    if view and view.family == "minimal" then
+        Kit.HideArt(dash)
+        return true
+    end
+    Kit.RestoreArt(dash)
+    local border = view and view.family ~= "modern" and VD.Style(view, "border", "normal")
+    if not border or not border.edge then
+        return false
+    end
+    local c = border.edge
+    if luminance(c) < 0.2 then
+        local head = VD.Style(view, "header", "normal")
+        c = head and head.fill or c
+    end
+    paint(dash, c[1], c[2], c[3])
+    return true
+end
+
+-- Tint of a panel with the body of the family (alliance, horde, minimal); taken back when it goes.
+local function familyTint(panelHost, body)
+    local panel = panelHost.zuiPanel
+    if not panel then
+        return
+    end
+    local fill, scale = body and body.fill, body and body.fillScale
+    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
+    if not fill and not scale then
+        key = nil
+    end
+    if panelHost.zuiFamilyTintKey == key then
+        return
+    end
+    panelHost.zuiFamilyTintKey = key
+    if fill then
+        panel:SetColor(fill[1], fill[2], fill[3])
+    else
+        panel:SetColor(nil)
+    end
+    if scale then
+        panel:SetBackgroundAlpha(body.bgAlpha * scale)
+    else
+        panel:SetBackgroundAlpha(nil)
+    end
+end
+
+-- Edge, ornaments and tint of the own background panel; off = the panel is not drawn or belongs to the smart column.
+local function familyPanel(host, off)
+    local view = (not off) and family() or nil
+    local VD = ns.VisualDesigns
+    local border = view and VD.Style(view, "border", "normal")
+    if not view or not border then
+        if host.zuiDeco then
+            host.zuiDeco:Hide()
+        end
+        familyTint(host, nil)
+        return
+    end
+    local deco = D.FamilyDeco(host)
+    deco:Begin()
+    local width = host:GetWidth()
+    deco:Frame(border, { width = type(width) == "number" and not C.secret(width) and width > 0 and width or nil })
+    familyTint(host, VD.Style(view, "body", "normal"))
+end
+
 local function paintLine(line, objective)
     local text = line.Text
     if type(text) == "table" then
@@ -350,6 +511,7 @@ local function paintLine(line, objective)
     end
     if type(line.Dash) == "table" then
         paint(line.Dash, D.color("muted"))
+        familyDash(line.Dash, family())
     end
 end
 
@@ -385,6 +547,10 @@ local function blockFont(block)
     if type(title) == "table" then
         local size = type(line) == "table" and type(line.GetFont) == "function" and select(2, line:GetFont())
         Kit.SetFont(title, "strong", type(size) == "number" and size or nil)
+        -- a family wraps a long title inside the room it has (the client lays the block out by the height it reports)
+        if family() and type(title.SetWordWrap) == "function" then
+            title:SetWordWrap(true)
+        end
     end
 end
 
@@ -415,6 +581,7 @@ local function styleHeader(header)
             texture:SetHeight(px)
         end, "line")
     end
+    familyHeader(header, family())
 end
 
 -- Progress bars --------------------------------------------------------------------------------------------------------
@@ -439,6 +606,34 @@ local function hideBarBackground(bar)
             and region:GetObjectType() == "Texture" then
             Kit.HideArt(region)
         end
+    end
+end
+
+-- Edge colour of the family on the bar's panel, scale marks at 25/50/75 % (tactical): positions from the width only.
+local function familyBar(progress, bar)
+    local host = bars[progress]
+    local VD = ns.VisualDesigns
+    if not host then
+        return
+    end
+    local view = family()
+    local border = view and view.family ~= "modern" and VD.Style(view, "border", "normal")
+    local panel = host.zuiPanel
+    if panel then
+        if border and border.edge then
+            local e = border.edge
+            panel:SetBorderColor(e[1], e[2], e[3], e[4])
+        else
+            panel:SetBorderColor(nil, nil, nil, nil)
+        end
+    end
+    if border and border.segments then
+        local deco = D.FamilyDeco(host)
+        deco:Begin()
+        local width = bar:GetWidth()
+        deco:Segments(bar, border.segments, border, type(width) == "number" and not C.secret(width) and width or nil)
+    elseif host.zuiDeco then
+        host.zuiDeco:Hide()
     end
 end
 
@@ -467,6 +662,7 @@ local function styleBar(progress)
         -- colours and the panel behind it
         bars[progress] = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
     end
+    familyBar(progress, bar)
 end
 
 -- Modules ------------------------------------------------------------------------------------------------------------------
@@ -665,6 +861,7 @@ function background(container)
     if plan == "client" then
         if own.container then
             own.container:Hide()
+            familyPanel(own.container, true)
         end
         if Kit.RestoreArt(nine) then
             local manager = _G.ObjectiveTrackerManager
@@ -696,8 +893,11 @@ function background(container)
         end
         own.container:SetAlpha(alpha)
         own.container:Show()
+        -- the smart column owns the panel of its members: the family only decorates a panel of the player's own choice
+        familyPanel(own.container, ns.Stack ~= nil and ns.Stack.IsMember("tracker") == true)
     elseif own.container then
         own.container:Hide()
+        familyPanel(own.container, true)
     end
     Kit.HideArt(nine)
 end
@@ -765,6 +965,7 @@ end
 -- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
 function apply()
     local container = _G.ObjectiveTrackerFrame
+    famCache.id = false -- the design is read again once per pass
     fonts()
     styleHeader(container.Header)
     for _, module in ipairs(modules()) do
@@ -805,6 +1006,24 @@ local function restore()
         if SK.Auto then
             SK.Auto.Restore()
         end
+        famCache.id = false
+        for _, rec in pairs(famHeaders) do
+            rec.band:Hide()
+            for _, t in ipairs(rec.ticks) do
+                t:Hide()
+            end
+        end
+        for progress, host in pairs(bars) do
+            if host.zuiPanel then
+                host.zuiPanel:SetBorderColor(nil, nil, nil, nil)
+            end
+            if host.zuiDeco then
+                host.zuiDeco:Hide()
+            end
+        end
+        if own.container then
+            familyPanel(own.container, true)
+        end
         for header, line in pairs(headers) do
             for _, key in ipairs({ "Background", "Shine", "Glow" }) do
                 Kit.RestoreArt(header[key])
@@ -825,6 +1044,13 @@ local function restore()
         end
         for block in pairs(blocks) do
             Kit.RestoreFont(block.HeaderText)
+            if type(block.usedLines) == "table" then
+                for _, line in pairs(block.usedLines) do
+                    if type(line) == "table" then
+                        Kit.RestoreArt(line.Dash)
+                    end
+                end
+            end
         end
     end
     Kit.RestoreFont(_G.ObjectiveTrackerLineFont)

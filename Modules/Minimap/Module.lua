@@ -368,5 +368,8 @@ end
 
 function M:OnTheme()
     MM.UpdateZone()
+    if MM.LayoutFamily then
+        C.guard("minimap.family", MM.LayoutFamily)
+    end
 end
 M.OnPerf = M.OnTheme
