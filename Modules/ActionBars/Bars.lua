@@ -514,9 +514,24 @@ local function activate(bar, on)
     end
 end
 
+-- Another bar switched on or off, or changed its size, button count or spacing: it may now reach (or leave) the place of the
+-- main bar's end pieces, so the main bar checks its room again. Queued for after combat inside familyBar.
+local function neighbourChanged(n)
+    local main = AB.bars[1]
+    if n ~= 1 and main and main.header then
+        familyBar(main)
+    end
+end
+AB.NeighbourChanged = neighbourChanged
+
 -- Applies one bar from its settings. `what` selects the work: "geometry", "visibility", or nil for everything.
 -- Out of combat only (callers go through AB.Defer).
 function AB.ApplyBar(n, what)
+    AB.ApplyBarOnly(n, what)
+    neighbourChanged(n)
+end
+
+function AB.ApplyBarOnly(n, what)
     local cfg = AB.Cfg(n)
     if not cfg then
         return

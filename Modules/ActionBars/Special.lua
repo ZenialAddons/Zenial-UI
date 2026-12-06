@@ -515,6 +515,7 @@ for i = 1, #AB.SPECIAL_KEYS do
                 AB.ApplySpecialBar(key, "visibility")
             end
         end
+        AB.NeighbourChanged(0) -- the pet/stance bar may now reach (or leave) the place of the main bar's end pieces
     end
 end
 
