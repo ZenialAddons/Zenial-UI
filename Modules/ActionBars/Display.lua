@@ -125,11 +125,12 @@ end
 -- Contents -----------------------------------------------------------------------------------------------------------
 
 function AB.UpdateEmpty(b)
-    local cfg = AB.Cfg(b.zuiBar.n)
-    local show = b.zuiHas or AB.grid or AB.preview or (cfg ~= nil and cfg.showEmpty == true)
+    local show = AB.SlotShown(b)
     b.zuiBg:SetAlpha(show and 1 or 0)
-    if b.zuiDeco then
-        b.zuiDeco.frame:SetAlpha(show and 1 or 0) -- the design setting goes with the background
+    AB.FamilyButton(b) -- the design setting goes with the background
+    local bar = b.zuiBar
+    if bar and bar.n == 1 then
+        AB.FamilyBarFollow(bar) -- the end pieces sit at the outermost visible buttons
     end
 end
 

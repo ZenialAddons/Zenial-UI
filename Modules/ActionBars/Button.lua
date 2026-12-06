@@ -295,32 +295,29 @@ local function layoutBorder(bf, thickness)
     bf.right:SetWidth(thickness)
 end
 
--- Design families (Design/VisualDesigns.lua): the visible setting of a button is a decoration child (no click area) between
--- the background and the cooldown; the secure button itself, its icon, texts, cooldown and state border stay as they are.
--- Legacy, raid and modern (its icon frame is the existing panel edge) draw nothing. The child frame is created out of combat
--- only (it is anchored to a protected button); in combat an existing one is only redrawn.
+-- Design families (Design/VisualDesigns.lua): the setting of a button is the family edge of its background panel (the
+-- panel edge, drawn by Design/Widgets.lua); no frame is created and the secure button, its icon, texts, cooldown and state
+-- border stay as they are. A slot that shows nothing (empty, "hide empty" on) has no setting either. Legacy, raid and modern
+-- take the edge back. Only regions of an existing panel change, so this is safe in combat.
+function AB.SlotShown(b)
+    local bar = b.zuiBar
+    local cfg = bar and AB.Cfg(bar.n)
+    return (b.zuiHas or AB.grid or AB.preview or (cfg ~= nil and cfg.showEmpty == true)) and true or false
+end
+
 local function familyButton(b)
-    local VD = ns.VisualDesigns
-    local view = VD and VD.ViewFor()
-    local deco = b.zuiDeco
-    local spec = view and VD.Style(view, "iconFrame", "normal")
-    if not spec or spec.native then
-        if deco then
-            deco:Hide()
-        end
+    local bg = b.zuiBg
+    local panel = bg and bg.zuiPanel
+    if not panel then
         return
     end
-    if not deco then
-        if C.inCombat() then
-            return
-        end
-        deco = D.FamilyDeco(b)
-        deco.frame:SetFrameLevel(b:GetFrameLevel() + 1)
+    if AB.SlotShown(b) then
+        D.FamilyIconFrame(bg)
+    else
+        panel:SetFamilyEdge(nil)
     end
-    deco:Begin()
-    deco:Frame(spec, { width = b.zuiSize or b:GetWidth() })
-    deco.frame:SetAlpha(b.zuiBg and b.zuiBg:GetAlpha() or 1) -- an empty slot without background has no setting either
 end
+AB.FamilyButton = familyButton
 
 -- Safe in combat: only regions and non-protected children change.
 function AB.StyleButton(b)

@@ -3,42 +3,59 @@ local ADDON, ns = ...
 local D = ns.D
 local px = ns.Pixel.px
 
--- Drawing helpers of the visual design families (Design/VisualDesigns.lua). A module asks VisualDesigns.Style for the
--- description of a role and hands it to one of these helpers; nothing here reads a setting or writes one.
---   local deco = D.FamilyDeco(owner)   one per owner (cached in owner.zuiDeco): a child frame of the owner without a click
---                                      area, so decoration can neither enlarge the click area nor swallow clicks
+-- Ornament and end pieces of the visual design families (Design/VisualDesigns.lua). The contour is NOT drawn here: it is the
+-- material edge of the panel (Panel:SetFamilyEdge in Design/Widgets.lua, fed with `spec.material` of a border role). A module
+-- asks VisualDesigns.Style for the description of a role and hands it to one of these helpers; nothing here reads a setting
+-- or writes one, and nothing here fills a surface.
+--   local deco = D.FamilyDeco(owner, opts)   one per owner (cached in owner.zuiDeco): a child frame of the owner without a
+--                                      click area, so decoration can neither enlarge the click area nor swallow clicks.
+--                                      opts.level: frame level above the owner (default 9: above the bars, below the
+--                                      medallion and the texts; a window of the Blizzard UI wants 0 or below so the
+--                                      decoration never lies over its content). A new level is applied on the next call.
 --   deco:Begin()                       call first on every layout: shows the frame, hides every texture of the last drawing
---   deco:Frame(spec, opts)             edge (top, bottom, far, near), fine hem, notched corners, rivets, stars and the
---                                      offset shadow of a border description. opts: mirror (the portrait is on the right),
---                                      lead (the top and bottom edge start after it: the apex of a medallion), medal (the
---                                      portrait covers the near end: no near edge), pill (rounded frame keeps its own rim: draws nothing),
---                                      width (owner width: needed for the scale marks)
+--   deco:Frame(spec, opts)             the ornament sprites of a border description (rivets, stars, notch marks, scale marks) and
+--                                      the offset shadow. Ornaments are drawn in the corners only, at least 8 px big, and drop
+--                                      out when the frame is too small for them or opts.free (free outer margin in px, as
+--                                      known by the caller) is smaller than the sprite. The shadow (comic) is drawn only when
+--                                      opts.room (free room right and below in px, known by the caller) holds it. opts: mirror
+--                                      (the portrait is on the right), medal (the portrait covers the near end: no near
+--                                      ornaments), pill (round frame: draws nothing), width (owner width, for the scale marks),
+--                                      free, room. A native edge (modern) draws nothing.
 --   deco:Seam(spec, at, top, bottom, mirror)  the join between a portrait and the bars (a joinLeft / joinRight description)
 --   deco:Shine(spec, left, right, top) gloss line on a health bar (border.shine)
 --   deco:Segments(bar, fractions, spec, width) marks at fractions of the bar width (pure positions from the width)
---   deco:Header(spec, opts)            head band (header description); opts: height, inset
---   deco:Cap(side, spec)               end piece of a bar strip, side "left" | "right"; true when the client texture loaded,
---                                      false with the plain edge piece instead (or nothing at all for a single-ended design
---                                      on the other side); the right end of a mirrored design is flipped
+--   deco:Header(spec, opts)            head accent: a line of at most 2 px (header description); opts: height, inset
+--   deco:Cap(side, spec)               end piece of a bar strip, side "left" | "right": the client texture (griffin) with a plain
+--                                      edge piece instead when it does not load, or a pennant sprite (spec.pennant) with the
+--                                      crest of the client on it. true when the client texture loaded, false with the
+--                                      fallback (the pennant stays without its crest); a single-ended design draws nothing on
+--                                      the other side; the right end of a mirrored design is flipped
 --   deco:Hide()                        hides frame and textures (the owner draws as before)
---   D.FamilyIconFrame(icon)            the icon frame of the family on an aura or cooldown icon (or takes it back: no view)
---   D.FamilyTint(frame, body, slot)    body tint of a family on the panel of a frame (fill colour, thinner surface); `slot` names
---                                      the fields that remember it on the frame (slot, slot .. "Key"); no body: taken back
+--   D.FamilyIconFrame(icon)            the family edge on the panel of an aura or cooldown icon (or takes it back: no view);
+--                                      an icon without a panel gets none
+--   D.FamilyTint                       gone: a family changes no surface colour. Stays as an empty function for callers not yet cleaned.
 -- Textures live in a pool by name, created once; deco.lines is the pool (name -> texture).
 local Deco = {}
 Deco.__index = Deco
 local LEVEL = 9 -- above the bars (up to +5) and the square portrait (+2), below the medallion (+10) and the texts (+20)
+local MIN_SIZE = 8 -- no ornament below 8 px
 
-function D.FamilyDeco(owner)
+function D.FamilyDeco(owner, opts)
     local deco = owner.zuiDeco
+    local level = opts and opts.level
     if deco then
+        if level ~= nil and deco.level ~= level then
+            deco.level = level
+            deco.frame:SetFrameLevel(math.max(0, owner:GetFrameLevel() + level))
+        end
         return deco
     end
+    level = level or LEVEL
     local frame = CreateFrame("Frame", nil, owner)
     frame:SetAllPoints(owner)
-    frame:SetFrameLevel(owner:GetFrameLevel() + LEVEL)
+    frame:SetFrameLevel(math.max(0, owner:GetFrameLevel() + level))
     frame:EnableMouse(false)
-    deco = setmetatable({ owner = owner, frame = frame, lines = {} }, Deco)
+    deco = setmetatable({ owner = owner, frame = frame, lines = {}, level = level }, Deco)
     owner.zuiDeco = deco
     return deco
 end
@@ -88,14 +105,21 @@ local function strip(self, name, color, p1, x1, y1, p2, x2, y2, width, height, s
     return t
 end
 
-local function square(self, name, color, point, x, y, size, sublevel)
+-- A sprite of a file in a corner of the owner. flipX / flipY mirror it (sprites are drawn for the top left). False when the
+-- file did not load (the texture stays hidden).
+local function sprite(self, name, path, color, point, x, y, size, flipX, flipY, sublevel)
     local t = tex(self, name, sublevel)
-    solid(t, color)
+    if not loads(t, path) then
+        t:Hide()
+        return false
+    end
+    t:SetTexCoord(flipX and 1 or 0, flipX and 0 or 1, flipY and 1 or 0, flipY and 0 or 1)
+    t:SetVertexColor(color[1], color[2], color[3], color[4])
     t:ClearAllPoints()
     t:SetPoint(point, self.owner, point, x, y)
     t:SetSize(size, size)
     t:Show()
-    return t
+    return true
 end
 
 function Deco:Begin()
@@ -124,36 +148,17 @@ function Deco:Seam(spec, at, top, bottom, mirror)
     end
 end
 
--- One line of the border along an edge of the owner, `inset` units inside it.
-local function ring(self, prefix, color, width, inset, opts)
-    local lead = opts.lead or 0
-    local mirror, medal = opts.mirror == true, opts.medal == true
-    local o = inset
-    if mirror then
-        strip(self, prefix .. "top", color, "TOPLEFT", o, -o, "TOPRIGHT", -lead - o, -o, nil, width)
-        strip(self, prefix .. "bottom", color, "BOTTOMLEFT", o, o, "BOTTOMRIGHT", -lead - o, o, nil, width)
-        strip(self, prefix .. "far", color, "TOPLEFT", o, -o, "BOTTOMLEFT", o, o, width, nil)
-        if not medal then
-            strip(self, prefix .. "near", color, "TOPRIGHT", -o, -o, "BOTTOMRIGHT", -o, o, width, nil)
-        end
-    else
-        strip(self, prefix .. "top", color, "TOPLEFT", lead + o, -o, "TOPRIGHT", -o, -o, nil, width)
-        strip(self, prefix .. "bottom", color, "BOTTOMLEFT", lead + o, o, "BOTTOMRIGHT", -o, o, nil, width)
-        strip(self, prefix .. "far", color, "TOPRIGHT", -o, -o, "BOTTOMRIGHT", -o, o, width, nil)
-        if not medal then
-            strip(self, prefix .. "near", color, "TOPLEFT", o, -o, "BOTTOMLEFT", o, o, width, nil)
-        end
-    end
-end
-
-local function shadow(self, spec)
+-- The offset shadow of the comic frame: one offset L right of and below the owner, behind the ink. Only with room for it.
+local function shadow(self, spec, opts)
     local s = spec.shadow
-    if not s then
+    if not s or type(opts.room) ~= "number" then
         return
     end
     local dx, dy = px(s.dx), px(s.dy)
+    if opts.room < math.max(dx, dy) then
+        return
+    end
     local owner = self.owner
-    -- below and right of the frame, behind the ink: one offset L (textures do not change the click area)
     local bottom = tex(self, "shadowBottom", 1)
     solid(bottom, s.color)
     bottom:ClearAllPoints()
@@ -168,74 +173,66 @@ local function shadow(self, spec)
     far:Show()
 end
 
+-- Whether an ornament of `size` px fits: not smaller than the minimum, the frame at least four sprites wide and three high,
+-- and, when the caller named the free margin, that margin at least as big as the sprite.
+local function fits(self, size, opts)
+    if type(opts.free) == "number" and opts.free < size then
+        return false
+    end
+    local w, h = self.owner:GetWidth(), self.owner:GetHeight()
+    if type(w) == "number" and type(h) == "number" and not (issecretvalue and (issecretvalue(w) or issecretvalue(h))) then
+        if w > 0 and h > 0 and (w < 4 * size or h < 3 * size) then
+            return false
+        end
+    end
+    return true
+end
+
 function Deco:Frame(spec, opts)
     if not spec or spec.native then
         return
     end
     opts = opts or {}
-    if opts.pill or not spec.edge then
+    if opts.pill then
+        return
+    end
+    shadow(self, spec, opts)
+    if spec.ornament == false then
         return
     end
     local mirror, medal = opts.mirror == true, opts.medal == true
-    local width = px(spec.edgeWidth or 1)
-    shadow(self, spec)
-    ring(self, "", spec.edge, width, 0, opts)
-    if spec.hem and spec.hem.color then
-        ring(self, "hem", spec.hem.color, px(spec.hem.width or 1), width, opts)
-    end
-    if spec.ornament == false then
-        if not spec.notch then
+    local near = mirror and "RIGHT" or "LEFT"
+    local far = mirror and "LEFT" or "RIGHT"
+    local sides = medal and { far } or { far, near }
+    local pad = px((spec.edgeWidth or 1) + 0)
+    -- one sprite per corner on the given sides: rivets and stars in the corner of the frame, notch marks at the inner corner
+    local function corners(kind, def, inner)
+        if not def or not def.texture or not def.color then
             return
         end
-    end
-    -- notched corners: a cut square, the near ones go where the medallion covers the end
-    if spec.notch and spec.cut then
-        local n = px(spec.notch)
-        local near = mirror and "RIGHT" or "LEFT"
-        local far = mirror and "LEFT" or "RIGHT"
-        square(self, "cutTop" .. far, spec.cut, "TOP" .. far, 0, 0, n, 4)
-        square(self, "cutBottom" .. far, spec.cut, "BOTTOM" .. far, 0, 0, n, 4)
-        if not medal then
-            square(self, "cutTop" .. near, spec.cut, "TOP" .. near, 0, 0, n, 4)
-            square(self, "cutBottom" .. near, spec.cut, "BOTTOM" .. near, 0, 0, n, 4)
+        local size = math.max(px(MIN_SIZE), px(def.size or MIN_SIZE))
+        if not fits(self, size, opts) then
+            return
         end
-    end
-    if spec.ornament == false then
-        return
-    end
-    local pad = width + (spec.hem and px(spec.hem.width or 1) or 0)
-    if spec.rivets then
-        local r = spec.rivets
-        local size, at = px(r.size), pad + px(r.inset or 1)
-        local near = mirror and "RIGHT" or "LEFT"
-        local far = mirror and "LEFT" or "RIGHT"
-        local sx = function(side) return side == "LEFT" and at or -at end
-        square(self, "rivetTop" .. far, r.color, "TOP" .. far, sx(far), -at, size, 3)
-        square(self, "rivetBottom" .. far, r.color, "BOTTOM" .. far, sx(far), at, size, 3)
-        if not medal then
-            square(self, "rivetTop" .. near, r.color, "TOP" .. near, sx(near), -at, size, 3)
-            square(self, "rivetBottom" .. near, r.color, "BOTTOM" .. near, sx(near), at, size, 3)
-        end
-    end
-    if spec.stars then
-        local s = spec.stars
-        local size, at = px(s.size), pad + px(s.inset or 1)
-        local far = mirror and "LEFT" or "RIGHT"
-        local x = far == "LEFT" and at or -at
-        for _, side in ipairs({ "TOP", "BOTTOM" }) do
-            local t = tex(self, "star" .. side, 3)
-            if loads(t, D.tex.Diamond) then
-                t:SetTexCoord(0, 1, 0, 1)
-                t:SetVertexColor(s.color[1], s.color[2], s.color[3], s.color[4])
-                t:ClearAllPoints()
-                t:SetPoint(side .. far, self.owner, side .. far, x, side == "TOP" and -at or at)
-                t:SetSize(size, size)
-                t:Show()
-            else
-                t:Hide() -- no star texture: the plain edge stays
+        local at = pad + px(def.inset or 0)
+        for _, side in ipairs(sides) do
+            for _, v in ipairs({ "TOP", "BOTTOM" }) do
+                local x = side == "LEFT" and at or -at
+                local y = v == "TOP" and -at or at
+                local flipX, flipY = side == "RIGHT", v == "BOTTOM"
+                sprite(self, kind .. v .. side, def.texture, def.color, v .. side, x, y, size, inner and flipX, inner and flipY, 3)
             end
         end
     end
+    corners("rivet", spec.rivets)
+    -- the star sits at the outer end only
+    if spec.stars then
+        local saved = sides
+        sides = { far }
+        corners("star", spec.stars)
+        sides = saved
+    end
+    corners("notch", spec.notch, true)
     if spec.ticks and spec.ticks > 1 and opts.width then
         -- short scale marks above the bottom edge, evenly spread over the width (positions only)
         local count = spec.ticks
@@ -281,101 +278,109 @@ function Deco:Segments(bar, fractions, spec, width)
     end
 end
 
+-- A head accent is a line (2 px at most), never a band: the existing hairline of the head takes the colour, nothing is filled.
 function Deco:Header(spec, opts)
     if not spec or not spec.fill then
         return
     end
     opts = opts or {}
     local inset = opts.inset or 0
-    local h = px(opts.height or spec.height or 2)
+    local h = px(math.min(opts.height or spec.height or 2, 2))
     strip(self, "header", spec.fill, "TOPLEFT", inset, -inset, "TOPRIGHT", -inset, -inset, nil, h, 1)
+end
+
+local function capSprite(self, name, path, w, h, point, rel, x, y, flip)
+    local t = tex(self, name, 3)
+    t:ClearAllPoints()
+    if not loads(t, path) then
+        t:Hide()
+        return nil
+    end
+    t:SetTexCoord(flip and 1 or 0, flip and 0 or 1, 0, 1)
+    t:SetVertexColor(1, 1, 1, 1)
+    t:SetSize(w, h)
+    t:SetPoint(point, self.owner, rel, x, y)
+    t:Show()
+    return t
 end
 
 function Deco:Cap(side, spec)
     local name = "cap" .. side
     if not spec or (spec.ends or 0) <= 0 or (spec.ends == 1 and spec.side and side ~= spec.side) then
-        if self.lines[name] then
-            self.lines[name]:Hide()
+        for _, n in ipairs({ name, "crest" .. side }) do
+            if self.lines[n] then
+                self.lines[n]:Hide()
+            end
         end
         return false
     end
-    local t = tex(self, name, 3)
-    t:ClearAllPoints()
-    if loads(t, spec.texture) then
+    local inner, outer = side == "left" and "RIGHT" or "LEFT", side == "left" and "LEFT" or "RIGHT"
+    local pennant = spec.pennant
+    if pennant and pennant.texture then
+        -- pennant: cloth sprite attached to the end of the strip (its attached end towards the strip), the crest of the client
+        -- on it; without the crest texture the plain cloth stays
+        local size = pennant.size or { 96, 48 }
+        local w, h = math.max(px(MIN_SIZE), px(size[1])), math.max(px(MIN_SIZE), px(size[2]))
+        local cloth = capSprite(self, name, pennant.texture, w, h, inner, outer, 0, 0, side == "right")
+        if cloth then
+            local crest = spec.crest
+            local c = self.lines["crest" .. side] or tex(self, "crest" .. side, 4)
+            if crest and loads(c, crest.texture) then
+                local cs = crest.size or { 32, 32 }
+                c:SetTexCoord(0, 1, 0, 1)
+                c:SetVertexColor(1, 1, 1, 1)
+                c:SetSize(math.max(px(MIN_SIZE), px(cs[1])), math.max(px(MIN_SIZE), px(cs[2])))
+                c:ClearAllPoints()
+                -- the cloth body lies towards the strip: the crest sits a little off its middle
+                c:SetPoint("CENTER", cloth, "CENTER", (side == "left" and 1 or -1) * w * 0.1, 0)
+                c:Show()
+                return true
+            end
+            c:Hide()
+            return false
+        end
+    else
         local size = spec.size or { 32, 32 }
         local flip = side == "right" and spec.flipRight == true
-        t:SetTexCoord(flip and 1 or 0, flip and 0 or 1, 0, 1)
-        t:SetVertexColor(1, 1, 1, 1)
-        t:SetSize(px(size[1]), px(size[2]))
-        t:SetPoint(side == "left" and "RIGHT" or "LEFT", self.owner, side == "left" and "LEFT" or "RIGHT", 0, 0)
-        t:Show()
-        t.zuiFallback = nil
-        return true
+        local t = capSprite(self, name, spec.texture, px(size[1]), px(size[2]), inner, outer, 0, 0, flip)
+        if t then
+            t.zuiFallback = nil
+            return true
+        end
     end
     -- the client texture did not load: a plain piece of the edge material
+    local t = tex(self, name, 3)
     local color = spec.edge or { 0.6, 0.6, 0.6, 1 }
     solid(t, color)
+    t:ClearAllPoints()
     t:SetWidth(px(spec.fallbackWidth or 3))
     t:SetPoint("TOP", self.owner, "TOP", 0, 0)
     t:SetPoint("BOTTOM", self.owner, "BOTTOM", 0, 0)
-    t:SetPoint(side == "left" and "RIGHT" or "LEFT", self.owner, side == "left" and "LEFT" or "RIGHT", 0, 0)
+    t:SetPoint(inner, self.owner, outer, 0, 0)
     t:Show()
     t.zuiFallback = true
     return false
 end
 
--- The icon frame of the visual design family: a thin frame in the material of the family over the icon edge, a child frame
--- without a click area. No view (legacy, raid): nothing is drawn and a drawn frame goes.
+-- The family edge on the panel of an icon (aura, cooldown): no view (legacy, raid) takes it back. An icon without a panel gets none.
 function D.FamilyIconFrame(icon)
     local VD = ns.VisualDesigns
-    local view = VD and VD.ViewFor({})
-    if not view then
-        local deco = icon.zuiDeco
-        if deco then
-            deco:Hide()
-        end
+    local view = VD and VD.ViewFor()
+    local panel = icon.zuiPanel
+    local deco = icon.zuiDeco
+    if deco then
+        deco:Hide()
+    end
+    if not panel or not panel.SetFamilyEdge then
         return
     end
-    local deco = D.FamilyDeco(icon)
-    deco:Begin()
-    deco:Frame(VD.Style(view, "iconFrame", "normal"), {})
+    if not view then
+        panel:SetFamilyEdge(nil)
+        return
+    end
+    local spec = VD.Style(view, "iconFrame", "normal")
+    panel:SetFamilyEdge(spec and spec.material or nil)
 end
 
--- Body tint of a family on the panel of a frame (alliance, horde: fill colour; minimal: thinner surface); restored when it goes.
-function D.FamilyTint(frame, body, slot)
-    local keySlot = slot .. "Key"
-    local panel = frame.zuiPanel
-    local old = frame[slot]
-    if old and old ~= panel then
-        old:SetColor(nil)
-        old:SetBackgroundAlpha(nil)
-        frame[slot], frame[keySlot] = nil, nil
-    end
-    if not panel then
-        return
-    end
-    local fill, scale = body and body.fill, body and body.fillScale
-    if not fill and not scale then
-        if frame[slot] == panel then
-            panel:SetColor(nil)
-            panel:SetBackgroundAlpha(nil)
-            frame[slot], frame[keySlot] = nil, nil
-        end
-        return
-    end
-    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
-    if frame[slot] == panel and frame[keySlot] == key then
-        return
-    end
-    frame[slot], frame[keySlot] = panel, key
-    if fill then
-        panel:SetColor(fill[1], fill[2], fill[3])
-    else
-        panel:SetColor(nil)
-    end
-    if scale then
-        panel:SetBackgroundAlpha(body.bgAlpha * scale)
-    else
-        panel:SetBackgroundAlpha(nil)
-    end
-end
+-- A family changes no surface colour or transparency any more. Empty on purpose: callers that are not cleaned yet keep working.
+function D.FamilyTint() end

@@ -216,6 +216,139 @@ local function layoutLines(lines, frame, t)
     right:SetWidth(t)
 end
 
+-- Family edge ---------------------------------------------------------------------------------------------------
+-- The material edge of a visual design family (Design/VisualDesigns.lua, role border): eight textures cut from an atlas in the
+-- layout of a Backdrop edgeFile (Media/Families/Edge*.tga, made by _dev/tools/make_zui_family_media.py): eight cells of 32
+-- texels (left, right, top, bottom, top-left, top-right, bottom-left, bottom-right), the art in the inner 28 x 28 of a cell, edges
+-- repeating along the 32 texels of the height, top and bottom stored rotated. The band (`band` texels) lies at the outer side
+-- of the cell, so edgeSize = width * 28 / band puts it exactly on the frame edge. The pieces sit on BORDER level 1: above the
+-- plain outline (0), below the accent / classification edge (2).
+local FAM_CELL = { left = 0, right = 1, top = 2, bottom = 3, tl = 4, tr = 5, bl = 6, br = 7 }
+local FAM_ORDER = { "tl", "tr", "bl", "br", "left", "right", "top", "bottom" }
+local ATLAS_W, ATLAS_H = 256, 32
+
+local function secret(value)
+    return type(value) ~= "number" or (issecretvalue ~= nil and issecretvalue(value))
+end
+
+-- The size of one corner piece in root units, snapped to whole pixels; nil without a material.
+local function famEdgeSize(p, m)
+    local width = m.width or 1
+    local unit = p.ownScale and Pixel.pxOn(p.frame, width) or px(width)
+    return unit * 28 / (m.band or 7)
+end
+
+local function famCoords(p, w, h)
+    local m, parts = p.fam, p.famParts
+    if not m or not parts then
+        return
+    end
+    local e = p.famSize
+    local repsV = math.max(1, (h - 2 * e) / e)
+    local repsH = math.max(1, (w - 2 * e) / e)
+    for _, name in ipairs(FAM_ORDER) do
+        local t, cell = parts[name], FAM_CELL[name]
+        local u0, u1 = (cell * 32 + 2) / ATLAS_W, (cell * 32 + 30) / ATLAS_W
+        if cell >= 4 then
+            t:SetTexCoord(u0, u1, 2 / ATLAS_H, 30 / ATLAS_H)
+        elseif name == "left" or name == "right" then
+            t:SetTexCoord(u0, u1, 0, repsV)
+        else
+            -- rotated by 90 degrees: along the edge runs the texture height, from high to low
+            t:SetTexCoord(u0, repsH, u1, repsH, u0, 0, u1, 0)
+        end
+    end
+end
+
+local function famLayout(p, m)
+    local frame, parts = p.frame, p.famParts
+    if not parts then
+        parts = {}
+        for _, name in ipairs(FAM_ORDER) do
+            local t = frame:CreateTexture(nil, "BORDER", nil, 1)
+            if t.SetSnapToPixelGrid then
+                t:SetSnapToPixelGrid(false)
+                t:SetTexelSnappingBias(0)
+            end
+            parts[name] = t
+        end
+        p.famParts = parts
+    end
+    local e = famEdgeSize(p, m)
+    p.famSize = e
+    local key = m.texture .. "|" .. e
+    if p.famKey ~= key then
+        p.famKey, p.famW, p.famH = key, nil, nil
+        for _, name in ipairs(FAM_ORDER) do
+            local t = parts[name]
+            t:SetTexture(m.texture, FAM_CELL[name] < 4 and "REPEAT" or nil, FAM_CELL[name] < 4 and "REPEAT" or nil)
+            t:ClearAllPoints()
+        end
+        parts.tl:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        parts.tr:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+        parts.bl:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+        parts.br:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        for _, name in ipairs({ "tl", "tr", "bl", "br" }) do
+            parts[name]:SetSize(e, e)
+        end
+        parts.left:SetPoint("TOPLEFT", parts.tl, "BOTTOMLEFT", 0, 0)
+        parts.left:SetPoint("BOTTOMRIGHT", parts.bl, "TOPRIGHT", 0, 0)
+        parts.right:SetPoint("TOPLEFT", parts.tr, "BOTTOMLEFT", 0, 0)
+        parts.right:SetPoint("BOTTOMRIGHT", parts.br, "TOPRIGHT", 0, 0)
+        parts.top:SetPoint("TOPLEFT", parts.tl, "TOPRIGHT", 0, 0)
+        parts.top:SetPoint("BOTTOMRIGHT", parts.tr, "BOTTOMLEFT", 0, 0)
+        parts.bottom:SetPoint("TOPLEFT", parts.bl, "TOPRIGHT", 0, 0)
+        parts.bottom:SetPoint("BOTTOMRIGHT", parts.br, "BOTTOMLEFT", 0, 0)
+        local w, h = frame:GetWidth(), frame:GetHeight()
+        if secret(w) or secret(h) or w <= 0 or h <= 0 then
+            w, h = 4 * e, 4 * e -- size not known yet (the hook corrects it)
+        end
+        famCoords(p, w, h)
+    end
+    local tint = m.tint or { 1, 1, 1, 1 }
+    for _, name in ipairs(FAM_ORDER) do
+        parts[name]:SetVertexColor(tint[1], tint[2], tint[3], tint[4] or 1)
+    end
+end
+
+local function same4(a, b)
+    if a == nil or b == nil then
+        return a == b
+    end
+    return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and (a[4] or 1) == (b[4] or 1)
+end
+
+local function famShow(p, shown)
+    local parts = p.famParts
+    if parts then
+        for _, t in pairs(parts) do
+            t:SetShown(shown)
+        end
+    end
+end
+
+-- A frame too small for two corner pieces on each axis gives the edge back to the plain outline.
+local function famFit(p)
+    local m, frame = p.fam, p.frame
+    if not m or not p.famSize then
+        return
+    end
+    local w, h = frame:GetWidth(), frame:GetHeight()
+    if secret(w) or secret(h) or w <= 0 or h <= 0 then
+        return -- size not resolved yet: the hook comes again
+    end
+    local small = w < 2 * p.famSize or h < 2 * p.famSize
+    if small ~= (p.famSmall == true) then
+        p.famSmall = small or nil
+        registry[p](p)
+        return
+    end
+    if p.famParts and w > 0 and h > 0 and (p.famW ~= w or p.famH ~= h) then
+        p.famW, p.famH = w, h
+        famCoords(p, w, h)
+    end
+end
+
 local function restylePanel(p)
     local theme, frame = ns.Theme, p.frame
     local pill = p.pill -- a corner radius of D.PILL_RADII: the pill shape of a round unit frame (SetPill)
@@ -249,6 +382,7 @@ local function restylePanel(p)
         if p.roundBorder then
             p.roundBorder:SetShown(false)
         end
+        famShow(p, false)
         return
     end
 
@@ -274,7 +408,15 @@ local function restylePanel(p)
         p.fill:Show()
     end
 
-    -- border
+    -- border: the family material replaces the straight outline of a frame with square corners and no border colour of the
+    -- caller; rounded panels and pills keep their own round edge (in the colour of the material), and a pill with its rim
+    -- keeps the rim. A border colour of the caller wins over the material.
+    local fam = p.fam
+    local famRound = fam and rounded and not (pill and p.rim)
+    local famStraight = fam and not rounded and p.br == nil and not p.famSmall
+    if not famStraight then
+        famShow(p, false)
+    end
     if p.lines then
         local lr, lg, lb = D.color("line")
         local la = D.surfaceAlpha(theme.borderAlpha)
@@ -283,6 +425,12 @@ local function restylePanel(p)
         end
         if p.ba then
             la = p.ba
+        end
+        if famRound and p.br == nil then
+            local c = fam.round or fam.tint
+            if c then
+                lr, lg, lb, la = c[1], c[2], c[3], c[4] or 1
+            end
         end
         if pill and theme.edge == true then
             -- no straight accent edge on a pill: the outline carries the edge colour
@@ -324,10 +472,19 @@ local function restylePanel(p)
             if p.roundBorder then
                 p.roundBorder:SetShown(false)
             end
-            layoutLines(p.lines, frame, p.ownScale and Pixel.pxOn(frame, 1) or px(1))
-            for _, line in pairs(p.lines) do
-                line:SetColorTexture(lr, lg, lb, la)
-                line:Show()
+            if famStraight then
+                for _, line in pairs(p.lines) do
+                    line:Hide()
+                end
+                famLayout(p, fam)
+                famShow(p, true)
+                famFit(p)
+            else
+                layoutLines(p.lines, frame, p.ownScale and Pixel.pxOn(frame, 1) or px(1))
+                for _, line in pairs(p.lines) do
+                    line:SetColorTexture(lr, lg, lb, la)
+                    line:Show()
+                end
             end
         end
     end
@@ -397,6 +554,35 @@ function D.panel(frame, opts)
     registry[p] = restylePanel
     restylePanel(p)
     return p
+end
+
+-- The material edge of a visual design family (Design/VisualDesigns.lua, Style(view, "border").material), or nil for the
+-- plain edge again (nothing of the material stays behind). material: texture (atlas), band (texels of the band, 7), width
+-- (root units on screen), tint { r, g, b, a } (vertex colour, white for atlases with their own colours), round { r, g, b, a }
+-- (colour of the round edge that rounded panels and pills keep). The accent / classification edge stays above it, a
+-- border colour set with SetBorderColor and a frame that is too small win over it. Writes no setting.
+function Panel:SetFamilyEdge(material)
+    if type(material) ~= "table" or type(material.texture) ~= "string" then
+        material = nil
+    end
+    local old = self.fam
+    if material == nil and old == nil then
+        return
+    end
+    if material and old and old.texture == material.texture and old.band == material.band and old.width == material.width
+        and same4(old.tint, material.tint) and same4(old.round, material.round) then
+        return
+    end
+    self.fam = material
+    if material == nil then
+        self.famSmall, self.famKey = nil, nil
+    elseif not self.famHooked and self.frame.HookScript then
+        self.famHooked = true
+        self.frame:HookScript("OnSizeChanged", function()
+            famFit(self)
+        end)
+    end
+    restylePanel(self)
 end
 
 -- Passing nil for r clears the override.

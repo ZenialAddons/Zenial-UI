@@ -20,7 +20,7 @@ local art = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
 local roles = setmetatable({}, { __mode = "k" }) -- object -> { role, size, flags } as Kit.SetFont got them
 local hosts = setmetatable({}, { __mode = "k" }) -- own frame -> the Blizzard frame it decorates
-local familyHosts = setmetatable({}, { __mode = "k" }) -- own frame -> "border" | "window" (draws the visual design family)
+local familyHosts = setmetatable({}, { __mode = "k" }) -- own frame -> { panel, alpha } (draws the visual design family)
 
 -- Art -----------------------------------------------------------------------------------------------------------------
 
@@ -166,53 +166,72 @@ function Kit.Px(frame, n)
     return Pixel.px(n or 1) * Kit.Scale(frame)
 end
 
--- Visual design family (Design/VisualDesigns.lua) on an own frame: the border role and, for a window, the header band. One central
--- place for the surfaces that hang on a frame of ours (tooltips, chat windows, data bars, the class bar, hosts of Blizzard windows).
--- legacy, raid and an unknown id give no view: nothing is drawn. The modern family keeps the existing surface (its border is the
--- native one): nothing is added either. Nothing here writes a setting. The deco frame has no click area.
+-- Visual design family (Design/VisualDesigns.lua) on an own frame: the family edge goes on the ZenialUI panel of the frame (the panel
+-- draws it in place of its plain line, Panel:SetFamilyEdge) and ornament sprites on a deco frame. No head band, no fill: a
+-- surface stays what the style says. One central place for the surfaces that hang on a frame of ours (tooltips, chat windows,
+-- data bars, hosts of Blizzard windows). legacy, raid and an unknown id give no view: nothing is drawn and the panel edge is
+-- given back. The modern family keeps the existing edge. Nothing here writes a setting. The deco frame has no click area; on
+-- a host it lies at the level of the host, so below the content of the Blizzard window (close button, title, scroll).
 --   opts.compact   the compact border role (thin edge, no ornaments)
---   opts.header    also the head band, as thin as a strip inside the padding of the frame (never covers a text line)
+--   opts.panel     the panel that takes the edge (default owner.zuiPanel); opts.edgeOnly: no ornament frame at all
 --   opts.rgb       { r, g, b }: colour of the edge chosen elsewhere (item quality) wins over the colour of the family
 --   opts.preview   the choice of the settings that is not applied yet
 --   opts.width     width of the owner in units (scale marks only)
+--   opts.alpha     transparency of the surface the frame carries: 0 draws nothing (the edge follows the surface)
 -- Returns true when the family was drawn.
-local HEADER_MAX = 4
-
 function Kit.FamilyView(preview)
     return ns.VisualDesigns and ns.VisualDesigns.ViewFor({ preview = preview == true }) or nil
 end
 
+local function familyOff(owner, panel)
+    if owner.zuiDeco then
+        owner.zuiDeco:Hide()
+    end
+    if panel then
+        panel:SetFamilyEdge(nil)
+    end
+    return false
+end
+
 function Kit.Family(owner, opts)
     opts = opts or {}
+    local panel = opts.panel or owner.zuiPanel
+    if opts.alpha ~= nil and opts.alpha <= 0 then
+        return familyOff(owner, panel)
+    end
     local view = Kit.FamilyView(opts.preview)
-    local deco = owner.zuiDeco
     local VD = ns.VisualDesigns
     local spec = view and VD.Style(view, opts.compact and "borderCompact" or "border", opts.compact and "compact" or "normal")
     if not spec or spec.native then
-        if deco then
-            deco:Hide()
-        end
-        return false
+        return familyOff(owner, panel)
+    end
+    if panel then
+        panel:SetFamilyEdge(spec.material)
+    end
+    if opts.edgeOnly then
+        return true
     end
     if opts.rgb and spec.edge then
         spec.edge = { opts.rgb[1], opts.rgb[2], opts.rgb[3], spec.edge[4] }
     end
-    deco = D.FamilyDeco(owner)
+    local deco = D.FamilyDeco(owner, hosts[owner] and { level = 0 } or nil)
     deco:Begin()
-    deco:Frame(spec, { width = opts.width })
-    if opts.header then
-        local head = VD.Style(view, "header", "normal")
-        if head and head.fill then
-            local rim = Pixel.px(spec.edgeWidth or 1)
-            deco:Header(head, { height = math.min(head.height or 2, HEADER_MAX), inset = rim })
-        end
-    end
+    deco:Frame(spec, { width = opts.width, free = true })
     return true
 end
 
+-- A host takes a new transparency of its surface: the family edge follows it (nothing at 0).
+function Kit.FamilyAlpha(host, alpha)
+    local rec = familyHosts[host]
+    if rec then
+        rec.alpha = alpha
+        Kit.Family(host, rec)
+    end
+end
+
 ns.E.On("ZUI_THEME_CHANGED", function()
-    for host, mode in pairs(familyHosts) do
-        Kit.Family(host, { header = mode == "window" })
+    for host, rec in pairs(familyHosts) do
+        Kit.Family(host, rec)
     end
 end, "kitfamily")
 
@@ -245,8 +264,8 @@ function Kit.Host(parent, opts)
     hosts[host] = parent
     host:SetScale(Kit.Scale(parent))
     if opts.family then
-        familyHosts[host] = opts.family
-        Kit.Family(host, { header = opts.family == "window" })
+        familyHosts[host] = { panel = panel, alpha = opts.familyAlpha }
+        Kit.Family(host, familyHosts[host])
     end
     return host, panel
 end

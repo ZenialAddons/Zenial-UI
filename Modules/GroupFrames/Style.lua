@@ -84,8 +84,8 @@ end
 -- compatibility design give no view: the frame is drawn as before.
 --   party        a normal frame (edge, ornaments); below the compact height the slim edge
 --   raid         up to 10: as the party; up to 25: the slim edge; more: only the edge (no ornaments, notches or shadow)
--- The target (target highlight) and a threat outline put the state edge of the family (accent / warning colour) on the
--- edge; the outlines of the module itself stay.
+-- The target (target highlight) and a threat outline put the state colour of the family (accent / warning) on its edge only; the
+-- outlines of the module itself stay. A family tints no surface.
 local Family = {}
 GF.Family = Family
 
@@ -118,11 +118,27 @@ function Family.Mode(frame, view)
     return small and "compact" or "normal"
 end
 
-local function tint(frame, body)
-    D.FamilyTint(frame, body, "zuiGFTint")
+-- The family edge on the panel that is shown and none on the others (the chrome of the other side, the pill).
+local function setEdge(frame, material)
+    local active = frame.zuiPanel
+    for _, chrome in pairs(frame.zuiChromes or {}) do
+        local panel = chrome.zuiPanel
+        if panel and panel ~= active then
+            panel:SetFamilyEdge(nil)
+        end
+    end
+    local pill = frame.zuiPill and frame.zuiPill.zuiPanel
+    if pill and pill ~= active then
+        pill:SetFamilyEdge(nil)
+    end
+    if active then
+        active:SetFamilyEdge(material)
+    end
 end
 
--- Draws (or takes back) the decoration of one frame. `view` is optional: a state change reuses the one of the last layout.
+-- Draws (or takes back) the family of one frame: the material edge of the panel (the accent edge stays above it; the target and a
+-- threat only change the colour of that edge), and sprite ornaments in a free margin. No tint, no fill. `view` is optional: a state
+-- change reuses the one of the last layout.
 function Family.Layout(frame, view)
     local geo = frame.zuiGeo
     local deco = frame.zuiGroupFamily
@@ -132,7 +148,7 @@ function Family.Layout(frame, view)
         if deco then
             deco:Hide()
         end
-        tint(frame, nil)
+        setEdge(frame, nil)
         return
     end
     local VD = ns.VisualDesigns
@@ -141,27 +157,16 @@ function Family.Layout(frame, view)
     deco:Begin()
     local mode = Family.Mode(frame, view)
     local state = frame.zuiFamWarn and "warn" or (frame.zuiFamTarget and "target") or (mode == "normal" and "normal" or "compact")
-    tint(frame, VD.Style(view, "body", mode == "normal" and "normal" or "compact"))
-    if geo.round then
-        return
-    end
     local border = VD.Style(view, mode == "normal" and "border" or "borderCompact", state)
-    if not border then
-        return
+    setEdge(frame, border and border.material or nil)
+    if geo.round or not border or mode == "simple" then
+        return -- a pill keeps its round edge; 40 raid frames wear only the edge
     end
-    if mode == "simple" then
-        border.notch, border.cut, border.rivets, border.stars = nil, nil, nil, nil
-    end
-    -- the offset shadow of a family reaches beyond the frame: only where the gap to the neighbour holds it
-    local shadow = border.shadow
-    if shadow then
-        local gs = frame.zuiGS
-        local gap = gs and gs.spacing
-        if frame.zuiKind ~= "party" or type(gap) ~= "number" or gap < math.max(shadow.dx, shadow.dy) then
-            border.shadow = nil
-        end
-    end
-    deco:Frame(border, { mirror = geo.mirror == true, width = frame.zuiW })
+    -- the offset shadow of a family reaches beyond the frame: only where the gap to the neighbour holds it (`room`)
+    local gs = frame.zuiGS
+    local gap = gs and gs.spacing
+    local room = frame.zuiKind == "party" and type(gap) == "number" and gap or nil
+    deco:Frame(border, { mirror = geo.mirror == true, width = frame.zuiW, room = room })
     if mode == "normal" then
         deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
         deco:Segments(frame.zuiHealth, border.segments, border, geo.barWidth)

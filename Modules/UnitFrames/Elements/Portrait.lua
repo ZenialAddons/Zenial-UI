@@ -99,13 +99,43 @@ local function setMasked(frame, on)
     return on
 end
 
+-- The ring texture of the active design family (Design/VisualDesigns.lua RINGS), or nil: legacy, raid, modern, another unit.
+local function familyRing(frame)
+    local geo, VD = frame.zuiGeo, ns.VisualDesigns
+    local view = geo and geo.design
+    if not view or not VD then
+        return nil
+    end
+    local spec = VD.Style(view, "border", "normal")
+    return spec and spec.ring or nil
+end
+
+-- The standard ring, or the one of the family; a family ring the client cannot load gives the standard one back.
+local function ringTexture(frame)
+    local tex = frame.zuiPortraitRingTex
+    local want = familyRing(frame) or D.tex.PortraitRing
+    if frame.zuiPortraitRingPath == want then
+        return
+    end
+    tex:SetTexture(want)
+    if want ~= D.tex.PortraitRing and (tex:GetTexture() == nil or tex:GetTexture() == false) then
+        want = D.tex.PortraitRing
+        tex:SetTexture(want)
+    end
+    frame.zuiPortraitRingPath = want
+    frame.zuiPortraitRingSig = nil -- paint again
+end
+
 local function paintRing(frame, mode)
+    ringTexture(frame)
     local key = frame.zuiPortraitKey
     local class = mode == "class" and key ~= nil and key ~= "neutral" and key or nil
     -- beside the pill the ring takes the colour of an elite, rare or boss unit, so the medallion and the inner line
     -- of the pill read as one piece (the rectangular outline of the classification is not drawn there)
     local kind = frame.zuiGeo and frame.zuiGeo.round and frame.zuiClassKind or nil
-    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or "theme"
+    -- the ring of a family has its own material colours: only an explicit colour (class, classification) tints it
+    local material = frame.zuiPortraitRingPath ~= D.tex.PortraitRing
+    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or (material and "material" or "theme")
     if sig == frame.zuiPortraitRingSig then
         return
     end
@@ -115,6 +145,8 @@ local function paintRing(frame, mode)
         r, g, b = UF.Class.Colors(kind)
     elseif class then
         r, g, b = D.classColor(class)
+    elseif material then
+        r, g, b = 1, 1, 1
     else
         r, g, b = D.color("accent")
     end
@@ -122,6 +154,7 @@ local function paintRing(frame, mode)
 end
 
 -- The ring again after the classification of the unit changed (the colour signature decides whether anything is done).
+-- Also called by the family layout after a design change: the ring takes the texture of the family or the standard one.
 function UF.RefreshPortraitRing(frame)
     local holder = frame.zuiPortraitRingFrame
     if holder and holder:IsShown() then

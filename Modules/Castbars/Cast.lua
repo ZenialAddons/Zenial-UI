@@ -55,7 +55,7 @@ end
 -- Visual design family (Design/VisualDesigns.lua) ---------------------------------------------------------------------------------
 -- The bars of the castbars module (and their preview) wear the frame of the active family when no art theme is on them: the choice of
 -- the cast bar art ("auto" included) stays in charge, a bar that wears a theme draws as before. The family draws a frame around the
--- body and the icon (a child frame without a click area) and tints the body; the interrupted state takes the warn edge. Progress,
+-- body and the icon (the edge of their panels); no tint, no fill; the interrupted state takes the warn colour on the edge. Progress,
 -- direction and times are not touched. legacy and raid give no view: nothing is drawn.
 local FAMILY_OWNERS = { ["castbars"] = false, ["castbars.preview"] = true }
 local COMPACT_HEIGHT = 14
@@ -76,43 +76,19 @@ local function familyView(bar)
     return ns.VisualDesigns.ViewFor({ preview = preview })
 end
 
-local function familyTint(bar, body)
-    local panel = bar.zuiPanel
-    local fill, scale = body and body.fill, body and body.fillScale
-    if not fill and not scale then
-        if bar.zuiFamilyTint then
-            panel:SetColor(nil)
-            panel:SetBackgroundAlpha(nil)
-            bar.zuiFamilyTint = nil
-        end
-        return
-    end
-    bar.zuiFamilyTint = true
-    if fill then
-        panel:SetColor(fill[1], fill[2], fill[3])
-    else
-        panel:SetColor(nil)
-    end
-    if scale then
-        panel:SetBackgroundAlpha(body.bgAlpha * scale)
-    else
-        panel:SetBackgroundAlpha(nil)
-    end
-end
-
 -- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
+-- The family is the material edge of the body panel (Panel:SetFamilyEdge); the left accent edge of the bar stays above it.
+-- The interrupted state changes the colour of that edge only (warn), never a surface.
 function Cast.FamilyRefresh(bar)
     local view = familyView(bar)
-    local deco, ideco = bar.zuiFamily, bar.zuiFamilyIcon
+    local panel = bar.zuiPanel
+    local ipanel = bar.zuiIcon and bar.zuiIcon.zuiPanel
     if not view then
-        if deco then
-            deco:Hide()
+        if panel then
+            panel:SetFamilyEdge(nil)
         end
-        if ideco then
-            ideco:Hide()
-        end
-        if bar.zuiFamilyTint then
-            familyTint(bar, nil)
+        if ipanel then
+            ipanel:SetFamilyEdge(nil)
         end
         return
     end
@@ -120,19 +96,13 @@ function Cast.FamilyRefresh(bar)
     local compact = (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT)
     local state = bar.zuiFamilyWarn and "warn" or (compact and "compact" or "normal")
     local spec = VD.Style(view, compact and "borderCompact" or "border", state)
-    familyTint(bar, VD.Style(view, "body", compact and "compact" or "normal"))
-    deco = D.FamilyDeco(bar.zuiBody)
-    bar.zuiFamily = deco
-    deco:Begin()
-    if spec and state == "warn" and spec.edgeWidth then
-        spec.edgeWidth = spec.edgeWidth * 2 -- a clear edge for the interrupted state
+    if panel then
+        panel:SetFamilyEdge(spec and spec.material or nil)
     end
-    deco:Frame(spec, { width = bar.zuiW })
-    local ispec = VD.Style(view, "iconFrame", state == "warn" and "warn" or "normal")
-    ideco = D.FamilyDeco(bar.zuiIcon)
-    bar.zuiFamilyIcon = ideco
-    ideco:Begin()
-    ideco:Frame(ispec, {})
+    if ipanel then
+        local ispec = VD.Style(view, "iconFrame", state == "warn" and "warn" or "normal")
+        ipanel:SetFamilyEdge(ispec and ispec.material or nil)
+    end
 end
 
 local function familyWarn(bar, on)
@@ -141,7 +111,7 @@ local function familyWarn(bar, on)
         return
     end
     bar.zuiFamilyWarn = on
-    if bar.zuiFamily or on then
+    if FAMILY_OWNERS[bar.zuiOwner] ~= nil then
         Cast.FamilyRefresh(bar)
     end
 end

@@ -16,19 +16,17 @@ local function makePanel(tooltip)
     return D.panel(tooltip, { surface = "panel", ownScale = true })
 end
 
--- Visual design family (Design/VisualDesigns.lua): border and a thin head band on an overlay of the tooltip (Kit.Overlay keeps the pixel
--- size whatever scale the tooltip has). The text sits on the tooltip itself, so the band stays inside the padding. The border colour
--- the client or the module chose (item quality, rec.rgb) wins over the colour of the family. legacy, raid and modern draw nothing.
+-- Visual design family (Design/VisualDesigns.lua): the family edge goes on the panel of the tooltip (Kit.Family, edge only: no head
+-- band, no frame over the text). The border colour the client or the module chose (item quality, rec.rgb) wins over the edge
+-- of the family. legacy, raid and modern draw nothing; with legacy selected no design is resolved at all.
 local function familyRefresh(rec, tooltip, force)
     local Kit = ns.Kit
     if not Kit or not rec.panel then
         return
     end
-    if not rec.family then
-        if not Kit.FamilyView(false) then
-            return
-        end
-        rec.family = Kit.Overlay(tooltip, { level = 1 })
+    local VD = ns.VisualDesigns
+    if not VD or (not rec.familyOn and not force and VD.Selected() == "legacy") then
+        return
     end
     local rgb = rec.tinted and rec.rgb or nil
     local key = rgb and (rgb[1] .. ":" .. rgb[2] .. ":" .. rgb[3]) or ""
@@ -36,8 +34,7 @@ local function familyRefresh(rec, tooltip, force)
         return
     end
     rec.familyKey = key
-    rec.family:SetScale(Kit.Scale(tooltip))
-    Kit.Family(rec.family, { header = true, rgb = rgb })
+    rec.familyOn = Kit.Family(tooltip, { panel = rec.panel, edgeOnly = true, rgb = rgb })
 end
 
 local function nineAlpha(slice, alpha)

@@ -337,16 +337,14 @@ end
 
 -- Design family ---------------------------------------------------------------------------------------------------------
 
--- The visual design families (Design/VisualDesigns.lua) add a drawing layer on the tracker: a head band on the module and
--- container headers (a texture of the header under its text; a filled band gets dark ink text), the colour of the dashes,
--- an edge and scale marks on the progress bars, an edge and body tint on the own background panel, and wrapping titles.
--- The accent, fonts, sizes and colours of the player stay; legacy, raid and modern draw nothing. The view is read once per
+-- The visual design families (Design/VisualDesigns.lua) add a drawing layer on the tracker: the existing header hairline in the
+-- header colour of the family (a line of at most 2 px, never a band; the header text keeps its colour), the colour of the dashes,
+-- the family edge and scale marks on the progress bars, the family edge on the own background panel, and wrapping titles. The
+-- accent, fonts, sizes and colours of the player stay and nothing is tinted; legacy, raid and modern draw nothing. The view is read once per
 -- pass (apply) and kept until the next one. A member of the smart column gets no own panel decoration: the column owns the
 -- panel. Hidden backgrounds and a hidden header stay hidden.
 local famCache = { id = false }
 local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, ticks }
-local INK = { 0.1, 0.08, 0.05 }
-local FULL_BAND = 6 -- bands this high fill the header, thinner ones are a strip above the hairline
 
 local function family()
     local VD = ns.VisualDesigns
@@ -365,6 +363,7 @@ local function luminance(c)
     return 0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3]
 end
 
+-- The header accent of the family: a line (at most 2 px) over the hairline the tracker already has under its header.
 local function familyHeader(header, view)
     local rec = famHeaders[header]
     local VD = ns.VisualDesigns
@@ -383,41 +382,32 @@ local function familyHeader(header, view)
         if C.inCombat() then
             return defer()
         end
-        rec = { band = header:CreateTexture(nil, "BACKGROUND", nil, 1), ticks = {} }
+        rec = { band = header:CreateTexture(nil, "ARTWORK", nil, 1), ticks = {} }
         famHeaders[header] = rec
     end
     local band = rec.band
-    local full = (spec.height or 2) >= FULL_BAND
-    local h = Kit.Px(header, spec.height or 2)
+    local h = Kit.Px(header, math.min(spec.height or 1, 2))
     band:SetColorTexture(fill[1], fill[2], fill[3], fill[4])
     band:ClearAllPoints()
-    if full then
-        band:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
-        band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 3)
-        if luminance(fill) > 0.5 and type(header.Text) == "table" then
-            paint(header.Text, INK[1], INK[2], INK[3])
-        end
-    else
-        band:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 3)
-        band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 3)
-        band:SetHeight(h)
-    end
+    band:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 2)
+    band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 2)
+    band:SetHeight(h)
     band:Show()
-    -- short scale marks at the right end of the strip (tactical)
+    -- short scale marks at the right end of the line (tactical)
     local border = VD.Style(view, "border", "normal")
-    local marks = (not full and border and border.ticks and border.ornament) and 6 or 0
+    local marks = (border and border.ticks and border.ornament) and 6 or 0
     for i = 1, math.max(marks, #rec.ticks) do
         local t = rec.ticks[i]
         if i <= marks then
             if not t then
-                t = header:CreateTexture(nil, "BACKGROUND", nil, 2)
+                t = header:CreateTexture(nil, "ARTWORK", nil, 2)
                 rec.ticks[i] = t
             end
             local c = border.segmentColor or border.edge
             t:SetColorTexture(c[1], c[2], c[3], c[4])
             t:ClearAllPoints()
             local step = Kit.Px(header, 6)
-            t:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", -step * (i - 1), 3 + h)
+            t:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", -step * (i - 1), 2 + h)
             t:SetSize(Kit.Px(header, 1), Kit.Px(header, 4))
             t:Show()
         elseif t then
@@ -450,50 +440,29 @@ local function familyDash(dash, view)
     return true
 end
 
--- Tint of a panel with the body of the family (alliance, horde, minimal); taken back when it goes.
-local function familyTint(panelHost, body)
-    local panel = panelHost.zuiPanel
-    if not panel then
-        return
-    end
-    local fill, scale = body and body.fill, body and body.fillScale
-    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
-    if not fill and not scale then
-        key = nil
-    end
-    if panelHost.zuiFamilyTintKey == key then
-        return
-    end
-    panelHost.zuiFamilyTintKey = key
-    if fill then
-        panel:SetColor(fill[1], fill[2], fill[3])
-    else
-        panel:SetColor(nil)
-    end
-    if scale then
-        panel:SetBackgroundAlpha(body.bgAlpha * scale)
-    else
-        panel:SetBackgroundAlpha(nil)
-    end
-end
-
--- Edge, ornaments and tint of the own background panel; off = the panel is not drawn or belongs to the smart column.
+-- Family edge on the own background panel (the plain panel edge of the tracker is the border the family replaces), sprite
+-- ornaments in the free outer margin; off = the panel is not drawn or belongs to the smart column.
 local function familyPanel(host, off)
     local view = (not off) and family() or nil
     local VD = ns.VisualDesigns
     local border = view and VD.Style(view, "border", "normal")
+    local panel = host.zuiPanel
     if not view or not border then
         if host.zuiDeco then
             host.zuiDeco:Hide()
         end
-        familyTint(host, nil)
+        if panel then
+            panel:SetFamilyEdge(nil)
+        end
         return
+    end
+    if panel then
+        panel:SetFamilyEdge(border.material)
     end
     local deco = D.FamilyDeco(host)
     deco:Begin()
     local width = host:GetWidth()
-    deco:Frame(border, { width = type(width) == "number" and not C.secret(width) and width > 0 and width or nil })
-    familyTint(host, VD.Style(view, "body", "normal"))
+    deco:Frame(border, { free = true, width = type(width) == "number" and not C.secret(width) and width > 0 and width or nil })
 end
 
 local function paintLine(line, objective)
@@ -542,14 +511,23 @@ local function fonts()
 end
 
 -- The title is a font string of its own (a bold font), at the size of the line font: it follows the player's choice.
+local wrapKept = setmetatable({}, { __mode = "k" }) -- title -> word wrap before the family took it
 local function blockFont(block)
     local title, line = block.HeaderText, _G.ObjectiveTrackerLineFont
     if type(title) == "table" then
         local size = type(line) == "table" and type(line.GetFont) == "function" and select(2, line:GetFont())
         Kit.SetFont(title, "strong", type(size) == "number" and size or nil)
         -- a family wraps a long title inside the room it has (the client lays the block out by the height it reports)
-        if family() and type(title.SetWordWrap) == "function" then
-            title:SetWordWrap(true)
+        if type(title.SetWordWrap) == "function" then
+            if family() then
+                if wrapKept[title] == nil then
+                    wrapKept[title] = type(title.CanWordWrap) == "function" and title:CanWordWrap() or false
+                end
+                title:SetWordWrap(true)
+            elseif wrapKept[title] ~= nil then
+                title:SetWordWrap(wrapKept[title])
+                wrapKept[title] = nil
+            end
         end
     end
 end
@@ -609,7 +587,7 @@ local function hideBarBackground(bar)
     end
 end
 
--- Edge colour of the family on the bar's panel, scale marks at 25/50/75 % (tactical): positions from the width only.
+-- Family edge on the bar's panel (the accent of the bar stays), scale marks at 25/50/75 % (tactical): positions from the width only.
 local function familyBar(progress, bar)
     local host = bars[progress]
     local VD = ns.VisualDesigns
@@ -618,14 +596,10 @@ local function familyBar(progress, bar)
     end
     local view = family()
     local border = view and view.family ~= "modern" and VD.Style(view, "border", "normal")
+    local compact = border and VD.Style(view, "borderCompact", "compact")
     local panel = host.zuiPanel
     if panel then
-        if border and border.edge then
-            local e = border.edge
-            panel:SetBorderColor(e[1], e[2], e[3], e[4])
-        else
-            panel:SetBorderColor(nil, nil, nil, nil)
-        end
+        panel:SetFamilyEdge(compact and compact.material or nil)
     end
     if border and border.segments then
         local deco = D.FamilyDeco(host)
@@ -1015,7 +989,7 @@ local function restore()
         end
         for progress, host in pairs(bars) do
             if host.zuiPanel then
-                host.zuiPanel:SetBorderColor(nil, nil, nil, nil)
+                host.zuiPanel:SetFamilyEdge(nil)
             end
             if host.zuiDeco then
                 host.zuiDeco:Hide()

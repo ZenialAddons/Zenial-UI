@@ -94,7 +94,8 @@ local function makeWindow(frame, rec)
     if not rec.host then
         local relative = type(frame.Background) == "table" and frame.Background or frame
         -- the frame of the visual design family goes round the window only (not the edit box, the tabs or the buttons)
-        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg", family = "border" })
+        -- the edge follows the transparency of the window: at 0 there is no surface and no edge
+        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg", family = "border", familyAlpha = CH.Cfg().bgAlpha })
     end
 end
 
@@ -261,6 +262,7 @@ function CH.Style(frame)
     CH.ApplyFonts(frame, rec)
     if rec.panel then
         rec.panel:SetBackgroundAlpha(CH.Cfg().bgAlpha)
+        Kit.FamilyAlpha(rec.host, CH.Cfg().bgAlpha)
     end
     return rec
 end
@@ -287,6 +289,7 @@ function CH.SetBackground()
     for _, rec in pairs(CH.styled) do
         if rec.panel and cfg then
             rec.panel:SetBackgroundAlpha(cfg.bgAlpha)
+            Kit.FamilyAlpha(rec.host, cfg.bgAlpha)
         end
     end
 end

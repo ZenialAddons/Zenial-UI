@@ -16,9 +16,7 @@ local D, Pixel, L = ns.D, ns.Pixel, ns.L
 --   view:Layout(width, height, gap, max)      sizes the holder and the parts
 --   view:Value(count)                         plain or secret, passed on untouched (nil = 0)
 --   view:Color(r, g, b)                       plain numbers
---   view:Family(on, preview)                  the class bar and its preview opt in to the edge of the visual design family
---                                             (compact border role, segment bar only: dots, diamonds, strokes and the digit are
---                                             own graphics and stay as they are). The plate part never opts in.
+-- The class bar keeps its own look: no edge of a visual design family is drawn on the holder or the segments.
 local ComboStyle = {}
 ns.ComboStyle = ComboStyle
 
@@ -178,41 +176,6 @@ end
 
 -- View -----------------------------------------------------------------------------------------------------------------------------
 
--- The compact border of the family round the segment bar; nothing for another style, for a view that did not opt in, and for
--- legacy, raid and modern (no view or a native border).
-local function familyEdge(view)
-    local Kit = ns.Kit
-    if not Kit or view.family == nil then
-        return
-    end
-    if view.style == "segments" then
-        Kit.Family(view.frame, { compact = true, preview = view.family == "preview", width = view.w })
-    elseif view.frame.zuiDeco then
-        view.frame.zuiDeco:Hide()
-    end
-end
-
-local familyViews = setmetatable({}, { __mode = "k" })
-ns.E.On("ZUI_THEME_CHANGED", function()
-    for view in pairs(familyViews) do
-        familyEdge(view)
-    end
-end, "combofamily")
-
-function View:Family(on, preview)
-    if on == true then
-        self.family = preview == true and "preview" or "live"
-        familyViews[self] = true
-    else
-        self.family = nil
-        familyViews[self] = nil
-        if self.frame.zuiDeco then
-            self.frame.zuiDeco:Hide()
-        end
-    end
-    familyEdge(self)
-end
-
 local function hideOthers(view)
     local style = view.style
     local segments = style == "segments"
@@ -241,7 +204,6 @@ local function arrange(view)
     elseif style ~= "segments" then
         placePoints(view)
     end
-    familyEdge(view)
 end
 
 local function paint(view)

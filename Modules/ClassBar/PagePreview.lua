@@ -23,7 +23,6 @@ local build = {}
 
 function build.combo(stage)
     local view = ns.ComboStyle.New(stage.canvas)
-    view:Family(true, true)
     return { frame = view.frame, view = view, bar = view.bar, lines = view.dividers }
 end
 

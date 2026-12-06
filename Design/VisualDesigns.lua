@@ -11,17 +11,24 @@ local E, DB, D, L = ns.E, ns.DB, ns.D, ns.L
 -- Central family API (modules draw only through it; nothing here writes a setting):
 --   VisualDesigns.ViewFor(context)       -> the view of the design to draw, or nil (legacy, raid, unknown id, a design
 --                                           without artwork): the module then draws as before. context as for Resolve
---                                           ({ preview = true } reads the chosen but not yet applied design).
+--                                           ({ preview = true } reads the chosen but not yet applied design). Without a
+--                                           preview in force and with legacy selected it answers nil at once, without
+--                                           allocating or resolving anything. The view is cached per design and dropped on
+--                                           ZUI_THEME_CHANGED, a preview change, a performance change, a profile change and
+--                                           a changed style value: callers read it only and do not keep it across those.
 --   VisualDesigns.Style(view, role, state) -> flat drawing description of one role, or nil without a view
 --       role:  body | joinLeft | joinRight | border | borderCompact | header | iconFrame | barCap
 --       state: normal | target | warn | compact (anything else counts as normal)
 --       fields (all optional, colours { r, g, b, a } with the transparency of the style already in a):
 --         family, role, state, kind, accent (the user accent, never replaced by the family), outline (style value hudOutline)
---         edge, edgeWidth, hem { color, width }, fill, fillScale, native (the existing panel edge is the border)
---         ornament (false on compact frames and in the performance profile), rivets { size, color, inset }, stars, notch,
---         cut, segments { fractions }, segmentColor, ticks, shine { height, color }, shadow { dx, dy, color } (nil when the
---         style has no shadow), soft, width (join seam), height (header band), texture/size/ends/side/flipRight/fallbackWidth (barCap)
---   Drawing helpers for these descriptions: D.FamilyDeco (Design/FamilyDeco.lua).
+--         material { texture, band, width, tint, round } (border roles: hand it to Panel:SetFamilyEdge; nil on modern, whose
+--         existing panel edge stays), native (the existing panel edge is the border), edge (family colour of lines), edgeWidth,
+--         bgAlpha (body: the transparency of the style, which wins; the family never changes a surface)
+--         ornament (false on compact frames and in the performance profile), rivets / stars / notch { texture, size, color, inset },
+--         segments { fractions }, segmentColor, ticks, shine { height, color }, shadow { dx, dy, color } (nil when the
+--         style has no shadow), width (join seam), height (head accent line, at most 2), ring (portrait ring texture),
+--         texture/size/pennant/crest/ends/side/flipRight/fallbackWidth (barCap)
+--   Drawing helpers for these descriptions: Panel:SetFamilyEdge (Design/Widgets.lua) and D.FamilyDeco (Design/FamilyDeco.lua).
 local VisualDesigns = { designs = {}, order = {} }
 ns.VisualDesigns = VisualDesigns
 
@@ -39,61 +46,83 @@ local function flatRole()
 end
 
 -- Named parameters of the families (colours r, g, b, a; sizes in root units, the drawing converts them to pixels).
+-- The look of a family is material, not tint: the border role carries an atlas (Media/Families/Edge*.tga, made by
+-- _dev/tools/make_zui_family_media.py) that the panel draws as its edge (Widgets.lua Panel:SetFamilyEdge), the ornaments
+-- are sprites of the same folder, end pieces are sprites too. Nothing here changes a surface colour or a transparency.
 --   joinGap: the room between the portrait and the bars (the seam of the join is drawn in it)
---   rim / rimCompact: width of the frame edge on a normal and on a compact frame; compactHeight: below it a frame is compact
---   edge: colour of the edge material; hem: fine second line inside the edge; join: colour of the join seam
---   fill: body colour (nil keeps the surface of the style); fillScale: factor on the transparency of the style (minimal)
---   rivets / stars / notch / segments / ticks: ornaments, only on normal frames (never on compact ones or the performance profile)
---   shine: gloss line on the health bar; shadow: offset colour shadow (comic); header: colour and height of the head band
---   cap: end piece of a bar strip (client texture with a plain-edge fallback); targetEdge: "accent" = the target state takes the accent
+--   material: the edge atlas { texture, band (texels of the band), width / compactWidth (pixels on a normal / compact frame),
+--             tint (vertex colour: white for atlases with their own colours), round (colour of the round edge of rounded
+--             panels and pills, which keep their own shape) }; compactHeight: below it a frame is compact
+--   edge: colour of the family for lines (seams, scale marks, plain end piece); join: colour of the join seam
+--   rivets / stars / notch: ornament sprites { texture, size (at least 8 px), color, inset }, normal frames in free outer margin only
+--   segments / ticks: scale marks as lines; shine: gloss line on the health bar; shadow: offset colour shadow (comic, needs room)
+--   header: colour and height (a line of at most 2 px) of the head accent; targetEdge: "accent" = the target state takes the accent
+--   cap: end piece of a bar strip: a client texture with a plain-edge fallback, or a pennant sprite with a client crest on it
+local MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
 local ASSET_DWARF = "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf"
 local ASSET_ALLIANCE = "Interface\\TargetingFrame\\UI-PVP-Alliance"
 local ASSET_HORDE = "Interface\\TargetingFrame\\UI-PVP-Horde"
+local WHITE = { 1, 1, 1, 1 }
 local PARAMS = {
-    modern = { joinGap = 1, seamAlpha = 0.9, compactHeight = 36, rim = 2, rimCompact = 1, native = true,
+    modern = { joinGap = 1, seamAlpha = 0.9, compactHeight = 36, native = true,
         header = { color = { 0.07, 0.08, 0.1, 1 }, height = 2 } },
     classic = {
-        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, shineHeight = 1,
+        joinGap = 2, compactHeight = 36, shineHeight = 1,
         metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.95, 0.8, 0.5 }, join = { 0.62, 0.54, 0.36, 1 },
-        rivets = { size = 2, color = { 0.86, 0.76, 0.5, 1 }, inset = 1 },
-        header = { color = { 0.78, 0.7, 0.52, 1 }, height = 16 },
+        material = { texture = MEDIA .. "EdgeClassic.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
+            round = { 0.62, 0.54, 0.36, 1 } },
+        rivets = { texture = MEDIA .. "Rivet.tga", size = 8, color = WHITE, inset = 1 },
+        header = { color = { 0.78, 0.7, 0.52, 1 }, height = 2 },
         cap = { texture = ASSET_DWARF, size = { 64, 64 }, ends = 2, flipRight = true, fallbackWidth = 3 },
     },
     suess = {
-        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, edge = { 0.74, 0.66, 0.94, 1 },
-        join = { 0.74, 0.66, 0.94, 1 }, soft = true, stars = { size = 6, color = { 1, 0.86, 0.96, 1 }, inset = 1 },
-        header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 6 },
+        joinGap = 2, compactHeight = 36, edge = { 0.74, 0.66, 0.94, 1 }, join = { 0.74, 0.66, 0.94, 1 },
+        material = { texture = MEDIA .. "EdgeSuess.tga", band = 7, width = 3, compactWidth = 2, tint = { 0.86, 0.74, 0.96, 1 } },
+        stars = { texture = MEDIA .. "Star.tga", size = 10, color = { 1, 0.86, 0.96, 1 }, inset = 1 },
+        header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 2 },
         cap = { ends = 2, fallbackWidth = 3 },
     },
     comic = {
-        joinGap = 2, rim = 3, rimCompact = 2, compactHeight = 36, edge = { 0.02, 0.02, 0.03, 1 },
-        join = { 0.02, 0.02, 0.03, 1 }, shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
-        header = { color = { 1, 0.85, 0.2, 1 }, height = 8 }, cap = { ends = 2, fallbackWidth = 3 },
+        joinGap = 2, compactHeight = 36, edge = { 0.02, 0.02, 0.03, 1 }, join = { 0.02, 0.02, 0.03, 1 },
+        material = { texture = MEDIA .. "EdgeComic.tga", band = 7, width = 3, compactWidth = 2, tint = { 0.02, 0.02, 0.03, 1 } },
+        shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
+        header = { color = { 1, 0.85, 0.2, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
     },
     minimal = {
-        joinGap = 1, rim = 1, rimCompact = 1, compactHeight = 36, edge = { 0.82, 0.84, 0.88, 0.55 },
-        join = { 0.82, 0.84, 0.88, 0.4 }, fillScale = 0.45, targetEdge = "accent",
-        header = { color = { 0.82, 0.84, 0.88, 0.55 }, height = 1 }, cap = { ends = 0 },
+        joinGap = 1, compactHeight = 36, edge = { 0.82, 0.84, 0.88, 0.55 }, join = { 0.82, 0.84, 0.88, 0.4 },
+        material = { texture = MEDIA .. "EdgeMinimal.tga", band = 4, width = 1, compactWidth = 1, tint = { 0.82, 0.84, 0.88, 0.55 } },
+        targetEdge = "accent", header = { color = { 0.82, 0.84, 0.88, 0.55 }, height = 1 }, cap = { ends = 0 },
     },
     tactical = {
-        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, edge = { 0.66, 0.72, 0.78, 1 },
-        join = { 0.66, 0.72, 0.78, 1 }, notch = 4, notchCompact = 2, cut = { 0.04, 0.05, 0.06, 1 },
+        joinGap = 2, compactHeight = 36, edge = { 0.66, 0.72, 0.78, 1 }, join = { 0.66, 0.72, 0.78, 1 },
+        material = { texture = MEDIA .. "EdgeTactical.tga", band = 7, width = 2, compactWidth = 1, tint = { 0.62, 0.82, 0.74, 1 } },
+        notch = { texture = MEDIA .. "Notch.tga", size = 8, color = { 0.8, 0.85, 0.9, 0.9 }, inset = 0 },
         segments = { 0.25, 0.5, 0.75 }, segmentColor = { 0.8, 0.85, 0.9, 0.5 }, ticks = 8, targetEdge = "accent",
         header = { color = { 0.2, 0.24, 0.28, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
     },
     alliance = {
-        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, fill = { 0.11, 0.15, 0.23, 1 },
-        edge = { 0.58, 0.64, 0.72, 1 }, join = { 0.58, 0.64, 0.72, 1 }, hem = { color = { 0.26, 0.46, 0.88, 1 }, width = 1 },
-        header = { color = { 0.16, 0.24, 0.4, 1 }, height = 3 },
-        cap = { texture = ASSET_ALLIANCE, size = { 48, 48 }, ends = 1, side = "left", fallbackWidth = 3 },
+        joinGap = 2, compactHeight = 36, edge = { 0.58, 0.64, 0.72, 1 }, join = { 0.58, 0.64, 0.72, 1 },
+        material = { texture = MEDIA .. "EdgeAlliance.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
+            round = { 0.38, 0.5, 0.74, 1 } },
+        header = { color = { 0.16, 0.24, 0.4, 1 }, height = 2 },
+        cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
+            crest = { texture = ASSET_ALLIANCE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
     },
     horde = {
-        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, fill = { 0.13, 0.12, 0.12, 1 },
-        edge = { 0.72, 0.46, 0.26, 1 }, join = { 0.5, 0.22, 0.16, 1 }, rust = { 0.5, 0.22, 0.16, 1 },
-        header = { color = { 0.5, 0.22, 0.16, 1 }, height = 3 },
-        cap = { texture = ASSET_HORDE, size = { 48, 48 }, ends = 1, side = "left", fallbackWidth = 3 },
+        joinGap = 2, compactHeight = 36, edge = { 0.72, 0.46, 0.26, 1 }, join = { 0.5, 0.22, 0.16, 1 }, rust = { 0.5, 0.22, 0.16, 1 },
+        material = { texture = MEDIA .. "EdgeHorde.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
+            round = { 0.72, 0.46, 0.26, 1 } },
+        header = { color = { 0.5, 0.22, 0.16, 1 }, height = 2 },
+        cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
+            crest = { texture = ASSET_HORDE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
     },
 }
+VisualDesigns.PARAMS = PARAMS
+VisualDesigns.MEDIA = MEDIA
+-- Portrait ring of a family (128 x 128, geometry of the round portrait mask); modern and legacy have none.
+VisualDesigns.RINGS = { classic = MEDIA .. "RingClassic.tga", suess = MEDIA .. "RingSuess.tga", comic = MEDIA .. "RingComic.tga",
+    minimal = MEDIA .. "RingMinimal.tga", tactical = MEDIA .. "RingTactical.tga", alliance = MEDIA .. "RingAlliance.tga",
+    horde = MEDIA .. "RingHorde.tga" }
 
 -- Registers one design. `roles` names the intended drawing per role; `art` is true once the family has finished
 -- artwork (until then Resolve hands out the plain surface). Order of registration is the order of the list.
@@ -154,10 +183,11 @@ end
 
 -- The saved selection as written, "legacy" when none is saved. May be an unknown id (an imported or newer profile).
 function VisualDesigns.Saved()
-    if not DB.profile then
+    local profile = DB.profile
+    if not profile then
         return LEGACY
     end
-    local value = DB.Get(KEY)
+    local value = profile[KEY] -- the selector is a top-level key and no adjustment overlays it: a plain read, no allocation
     return type(value) == "string" and value or LEGACY
 end
 
@@ -278,10 +308,37 @@ local function tone(c, alpha)
     return { c[1], c[2], c[3], (c[4] or 1) * alpha }
 end
 
+local cache = {} -- id -> view, for contexts without a module
+
+local function dropCache()
+    for id in pairs(cache) do
+        cache[id] = nil
+    end
+end
+VisualDesigns.DropCache = dropCache
+
 function VisualDesigns.ViewFor(context)
-    local view = VisualDesigns.Resolve(context)
-    if view.legacy or not view.artReady or view.family == "raid" then
-        return nil
+    local id
+    if context == nil then
+        id = VisualDesigns.Saved()
+    elseif context.design ~= nil then
+        id = context.design
+    elseif context.preview and VisualDesigns.pending ~= nil then
+        id = VisualDesigns.pending
+    else
+        id = VisualDesigns.Saved()
+    end
+    local design = VisualDesigns.designs[id]
+    if design == nil or not design.art or design.family == "raid" then
+        return nil -- legacy, unknown id, raid, a design without artwork: no allocation, no Resolve
+    end
+    if context and context.module ~= nil then
+        return VisualDesigns.Resolve(context)
+    end
+    local view = cache[id]
+    if view == nil then
+        view = VisualDesigns.Resolve({ design = id })
+        cache[id] = view
     end
     return view
 end
@@ -306,8 +363,6 @@ function VisualDesigns.Style(view, role, state)
     local edge = p.metal or p.edge
     if role == "body" then
         spec.bgAlpha = D.surfaceAlpha(clamp01(settings.bgAlpha)) -- the transparency of the style, which wins
-        spec.fill = tone(p.fill, spec.bgAlpha)
-        spec.fillScale = p.fillScale
     elseif role == "joinLeft" or role == "joinRight" then
         spec.width = p.joinGap
         if p.native then
@@ -317,28 +372,42 @@ function VisualDesigns.Style(view, role, state)
         end
     elseif role == "border" or role == "borderCompact" or role == "iconFrame" then
         spec.native = p.native == true
-        spec.edgeWidth = compact and p.rimCompact or p.rim
+        local m = p.material
         spec.edge = tone(edge, alpha)
-        spec.soft = p.soft
-        if state == "target" and p.targetEdge == "accent" then
+        if m then
+            spec.edgeWidth = compact and m.compactWidth or m.width
+            local tint, round = tone(m.tint, alpha), tone(m.round or m.tint, alpha)
+            if state == "target" and p.targetEdge == "accent" then
+                tint = { ar, ag, ab, alpha }
+                round = tint
+                spec.edge = tint
+            elseif state == "warn" then
+                local wr, wg, wb = D.color("warning")
+                tint = { wr, wg, wb, alpha }
+                round = tint
+                spec.edge = tint
+            end
+            spec.material = { texture = m.texture, band = m.band, width = spec.edgeWidth, tint = tint, round = round }
+        elseif state == "target" and p.targetEdge == "accent" then
             spec.edge = { ar, ag, ab, alpha }
         elseif state == "warn" then
             local wr, wg, wb = D.color("warning")
             spec.edge = { wr, wg, wb, alpha }
         end
         if role ~= "iconFrame" then
-            spec.hem = p.hem and { color = tone(p.hem.color, alpha), width = p.hem.width } or nil
             if spec.ornament then
-                spec.rivets = p.rivets and { size = p.rivets.size, color = tone(p.rivets.color, alpha), inset = p.rivets.inset } or nil
-                spec.stars = p.stars and { size = p.stars.size, color = tone(p.stars.color, alpha), inset = p.stars.inset } or nil
-                spec.notch, spec.cut = p.notch, tone(p.cut, alpha)
+                spec.rivets = p.rivets and { texture = p.rivets.texture, size = p.rivets.size, color = tone(p.rivets.color, alpha),
+                    inset = p.rivets.inset } or nil
+                spec.stars = p.stars and { texture = p.stars.texture, size = p.stars.size, color = tone(p.stars.color, alpha),
+                    inset = p.stars.inset } or nil
+                spec.notch = p.notch and { texture = p.notch.texture, size = p.notch.size, color = tone(p.notch.color, alpha),
+                    inset = p.notch.inset } or nil
                 spec.segments, spec.segmentColor = p.segments, tone(p.segmentColor, alpha)
                 spec.ticks = p.ticks
                 spec.shine = p.shine and { height = p.shineHeight, color = tone(p.shine, alpha) } or nil
-            elseif compact and p.notchCompact and not reduced then
-                spec.notch, spec.cut = p.notchCompact, tone(p.cut, alpha)
             end
-            -- the offset colour shadow follows the style's own shadow wish and the performance budget
+            -- the offset colour shadow follows the style's own shadow wish and the performance budget; the caller says
+            -- whether there is room for it (FamilyDeco opts.room)
             if p.shadow and settings.shadow ~= false and not reduced and (not ns.Perf or ns.Perf.k.shadows ~= false) then
                 local s = p.shadow
                 spec.shadow = { dx = compact and s.compactDx or s.dx, dy = compact and s.compactDy or s.dy,
@@ -347,16 +416,20 @@ function VisualDesigns.Style(view, role, state)
         end
     elseif role == "header" then
         spec.fill = tone(p.header and p.header.color, alpha)
-        spec.height = p.header and p.header.height
+        spec.height = p.header and math.min(p.header.height or 2, 2) -- a line, never a band
         spec.edge = tone(edge, alpha)
     elseif role == "barCap" then
         local cap = p.cap or {}
         spec.texture, spec.size, spec.ends, spec.side = cap.texture, cap.size, cap.ends or 0, cap.side
         spec.flipRight, spec.fallbackWidth = cap.flipRight, cap.fallbackWidth
+        spec.pennant, spec.crest = cap.pennant, cap.crest
         spec.edge = tone(edge or p.rust, alpha)
         if reduced then
             spec.ends = 0 -- no end pieces in the performance profile
         end
+    end
+    if role == "iconFrame" or role == "border" or role == "borderCompact" then
+        spec.ring = VisualDesigns.RINGS[view.family]
     end
     return spec
 end
@@ -436,3 +509,13 @@ E.On("ZUI_PROFILE_CHANGED", function()
     VisualDesigns.pending = nil
     D.NotifyTheme()
 end, "design")
+
+-- The cached views end with everything they were made from.
+for _, message in ipairs({ "ZUI_THEME_CHANGED", "ZUI_DESIGN_PREVIEW", "ZUI_PERF_CHANGED", "ZUI_PROFILE_CHANGED" }) do
+    E.On(message, dropCache, "designCache")
+end
+E.On("ZUI_SETTING_CHANGED", function(_, path)
+    if path == KEY or (type(path) == "string" and string.sub(path, 1, 6) == "theme.") then
+        dropCache()
+    end
+end, "designCache")
