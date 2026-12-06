@@ -104,6 +104,7 @@ end
 function comp.create(parent)
     local view = ComboStyle.New(parent)
     comp.view = view
+    view:Family(true)
     comp.frame = view.frame
     comp.bar, comp.over, comp.dividers = view.bar, view.over, view.dividers
     comp.max, comp.full, comp.count = DEFAULT_MAX, false, 0

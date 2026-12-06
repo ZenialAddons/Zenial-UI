@@ -20,6 +20,7 @@ local art = setmetatable({}, { __mode = "k" })
 local fonts = setmetatable({}, { __mode = "k" })
 local roles = setmetatable({}, { __mode = "k" }) -- object -> { role, size, flags } as Kit.SetFont got them
 local hosts = setmetatable({}, { __mode = "k" }) -- own frame -> the Blizzard frame it decorates
+local familyHosts = setmetatable({}, { __mode = "k" }) -- own frame -> "border" | "window" (draws the visual design family)
 
 -- Art -----------------------------------------------------------------------------------------------------------------
 
@@ -165,6 +166,70 @@ function Kit.Px(frame, n)
     return Pixel.px(n or 1) * Kit.Scale(frame)
 end
 
+-- Visual design family (Design/VisualDesigns.lua) on an own frame: the border role and, for a window, the header band. One central
+-- place for the surfaces that hang on a frame of ours (tooltips, chat windows, data bars, the class bar, hosts of Blizzard windows).
+-- legacy, raid and an unknown id give no view: nothing is drawn. The modern family keeps the existing surface (its border is the
+-- native one): nothing is added either. Nothing here writes a setting. The deco frame has no click area.
+--   opts.compact   the compact border role (thin edge, no ornaments)
+--   opts.header    also the head band, as thin as a strip inside the padding of the frame (never covers a text line)
+--   opts.rgb       { r, g, b }: colour of the edge chosen elsewhere (item quality) wins over the colour of the family
+--   opts.preview   the choice of the settings that is not applied yet
+--   opts.width     width of the owner in units (scale marks only)
+-- Returns true when the family was drawn.
+local HEADER_MAX = 4
+
+function Kit.FamilyView(preview)
+    return ns.VisualDesigns and ns.VisualDesigns.ViewFor({ preview = preview == true }) or nil
+end
+
+function Kit.Family(owner, opts)
+    opts = opts or {}
+    local view = Kit.FamilyView(opts.preview)
+    local deco = owner.zuiDeco
+    local VD = ns.VisualDesigns
+    local spec = view and VD.Style(view, opts.compact and "borderCompact" or "border", opts.compact and "compact" or "normal")
+    if not spec or spec.native then
+        if deco then
+            deco:Hide()
+        end
+        return false
+    end
+    if opts.rgb and spec.edge then
+        spec.edge = { opts.rgb[1], opts.rgb[2], opts.rgb[3], spec.edge[4] }
+    end
+    deco = D.FamilyDeco(owner)
+    deco:Begin()
+    deco:Frame(spec, { width = opts.width })
+    if opts.header then
+        local head = VD.Style(view, "header", "normal")
+        if head and head.fill then
+            local rim = Pixel.px(spec.edgeWidth or 1)
+            deco:Header(head, { height = math.min(head.height or 2, HEADER_MAX), inset = rim })
+        end
+    end
+    return true
+end
+
+ns.E.On("ZUI_THEME_CHANGED", function()
+    for host, mode in pairs(familyHosts) do
+        Kit.Family(host, { header = mode == "window" })
+    end
+end, "kitfamily")
+
+-- A child of `parent` without a mouse that lies over it (`opts.level` frame levels above, default 1) and takes the pixel size of the
+-- root whatever scale the parent has. For decoration on a frame whose text sits on the frame itself (a tooltip).
+function Kit.Overlay(parent, opts)
+    opts = opts or {}
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:EnableMouse(false)
+    frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+    frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+    frame:SetFrameLevel(parent:GetFrameLevel() + (opts.level or 1))
+    hosts[frame] = parent
+    frame:SetScale(Kit.Scale(parent))
+    return frame
+end
+
 -- A child of `parent` anchored to the corners of `opts.relative` (the parent by default), `opts.pad` units outside,
 -- drawn below the parent's own regions (`opts.level`, default one below), with a ZenialUI panel on it.
 -- The anchors are on the own frame only; nothing is anchored on the Blizzard frame.
@@ -179,6 +244,10 @@ function Kit.Host(parent, opts)
     local panel = D.panel(host, { surface = opts.surface or "panel", alpha = opts.alpha, shadow = false, edge = opts.edge })
     hosts[host] = parent
     host:SetScale(Kit.Scale(parent))
+    if opts.family then
+        familyHosts[host] = opts.family
+        Kit.Family(host, { header = opts.family == "window" })
+    end
     return host, panel
 end
 

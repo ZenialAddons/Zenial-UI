@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D = ns.C, ns.D
+local C, D, E = ns.C, ns.D, ns.E
 local TT = ns.TT
 
 local floor, type, ipairs = math.floor, type, ipairs
@@ -14,6 +14,30 @@ local NO_NOTO = { koKR = true, zhCN = true, zhTW = true }
 local function makePanel(tooltip)
     -- the tooltips hang below UIParent, not below the root
     return D.panel(tooltip, { surface = "panel", ownScale = true })
+end
+
+-- Visual design family (Design/VisualDesigns.lua): border and a thin head band on an overlay of the tooltip (Kit.Overlay keeps the pixel
+-- size whatever scale the tooltip has). The text sits on the tooltip itself, so the band stays inside the padding. The border colour
+-- the client or the module chose (item quality, rec.rgb) wins over the colour of the family. legacy, raid and modern draw nothing.
+local function familyRefresh(rec, tooltip, force)
+    local Kit = ns.Kit
+    if not Kit or not rec.panel then
+        return
+    end
+    if not rec.family then
+        if not Kit.FamilyView(false) then
+            return
+        end
+        rec.family = Kit.Overlay(tooltip, { level = 1 })
+    end
+    local rgb = rec.tinted and rec.rgb or nil
+    local key = rgb and (rgb[1] .. ":" .. rgb[2] .. ":" .. rgb[3]) or ""
+    if not force and rec.familyKey == key then
+        return
+    end
+    rec.familyKey = key
+    rec.family:SetScale(Kit.Scale(tooltip))
+    Kit.Family(rec.family, { header = true, rgb = rgb })
 end
 
 local function nineAlpha(slice, alpha)
@@ -51,8 +75,10 @@ function TT.Skin(tooltip)
         end
     elseif rec.tinted and rec.panel then
         rec.tinted = false
+        rec.rgb = nil
         rec.panel:SetBorderColor(nil)
     end
+    C.guard("tooltip.family", familyRefresh, rec, tooltip)
     return rec.panel ~= nil
 end
 
@@ -64,7 +90,9 @@ function TT.Tint(tooltip, r, g, b)
     end
     if rec.panel then
         rec.tinted = true
+        rec.rgb = { r, g, b }
         rec.panel:SetBorderColor(r, g, b, 1)
+        C.guard("tooltip.family", familyRefresh, rec, tooltip)
     elseif type(tooltip.NineSlice) == "table" then
         rec.tinted = true
         C.guard("tooltip.nine.border", function()
@@ -73,6 +101,13 @@ function TT.Tint(tooltip, r, g, b)
         end)
     end
 end
+
+-- The design choice changed: every skinned tooltip draws (or drops) the family again.
+E.On("ZUI_THEME_CHANGED", function()
+    for tooltip, rec in pairs(TT.state.skins) do
+        C.guard("tooltip.family", familyRefresh, rec, tooltip, true)
+    end
+end, "ttfamily")
 
 function TT.SkinAll()
     for _, name in ipairs(TT.FRAMES) do

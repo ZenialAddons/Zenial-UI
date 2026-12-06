@@ -93,7 +93,8 @@ end
 local function makeWindow(frame, rec)
     if not rec.host then
         local relative = type(frame.Background) == "table" and frame.Background or frame
-        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg" })
+        -- the frame of the visual design family goes round the window only (not the edit box, the tabs or the buttons)
+        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg", family = "border" })
     end
 end
 

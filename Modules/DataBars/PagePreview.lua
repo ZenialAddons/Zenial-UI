@@ -64,6 +64,9 @@ local function paint(part, cfg, w, h)
         rest:Hide()
     end
     part.text:SetTextColor(D.color("text"))
+    if ns.Kit then
+        ns.Kit.Family(part.f, { compact = true, preview = true }) -- the chosen design, also before it is applied
+    end
     local mode = cfg.text or "none"
     if mode == "none" then
         part.text:SetText("")

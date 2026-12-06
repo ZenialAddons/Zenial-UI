@@ -184,9 +184,18 @@ function Bars.Update(b)
     Bars.Text(b)
 end
 
+-- The edge of the visual design family (Design/VisualDesigns.lua) round the bar: the compact border role, thin as the bar is. Fill,
+-- rested overlay, text and tooltip stay as they are; legacy, raid and modern draw nothing.
+function Bars.Family(b)
+    if ns.Kit then
+        ns.Kit.Family(b.f, { compact = true })
+    end
+end
+
 function Bars.Style(b)
     D.font(b.text, "strong", "tiny", "theme")
     b.text:SetTextColor(D.color("text"))
+    Bars.Family(b)
 end
 
 function Bars.SetSize(b, w, h)
