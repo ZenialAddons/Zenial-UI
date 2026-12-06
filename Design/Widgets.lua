@@ -581,7 +581,8 @@ local function plateLine(p, unit)
     local color = def.color or { 1, 1, 1, 1 }
     local width = def.width
     if custom then
-        color = { custom[1], custom[2], custom[3], custom[4] or 1 }
+        -- a classification, class or accent colour: the colour of the caller, the opacity of the edge
+        color = { custom[1], custom[2], custom[3], (custom[4] or 1) * D.surfaceAlpha(ns.Theme.borderAlpha) }
         width = custom[5] or def.width
     end
     if custom and custom[5] and def.width and custom[5] ~= def.width and def.start then
@@ -724,7 +725,8 @@ local function restylePanel(p)
     end
     if body then
         -- fill taken over
-    elseif rounded then
+    elseif rounded and not plateOn then
+        -- (a plate is the contour: its corners are baked in, a round fill of another radius would show beside it)
         if not p.round then
             p.round = newSlice(frame, "BACKGROUND", -7)
         end
@@ -835,7 +837,14 @@ local function restylePanel(p)
     -- family plate: pieces, inner line
     if plateOn then
         local L = plateLayer(p, "plate", 1)
-        plateLayout(p, L, plate.plate, unit, p.plateMirror == true, p.plateRound == true, { 1, 1, 1, 1 })
+        -- the art keeps its own colours; the user's edge opacity (high contrast: opaque) is the alpha of every slice
+        local pc = p.plateColor
+        if not pc then
+            pc = { 1, 1, 1, 1 }
+            p.plateColor = pc
+        end
+        pc[4] = D.surfaceAlpha(theme.borderAlpha)
+        plateLayout(p, L, plate.plate, unit, p.plateMirror == true, p.plateRound == true, pc)
         plateLayerShow(L, true)
         plateLine(p, unit)
     else

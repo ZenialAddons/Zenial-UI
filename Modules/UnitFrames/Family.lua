@@ -169,6 +169,25 @@ local function setPlate(frame, border, opts)
     end
 end
 
+-- The pill panel wears the edge colour of the family (in the opacity of the edges) as its border colour; every other panel and every
+-- other design gets the colour of its own back.
+local function pillEdge(frame, border)
+    local active = frame.zuiPanel
+    for _, panel in ipairs(panelsOf(frame)) do
+        local c = panel == active and border and border.edge or nil
+        if c then
+            local sig = c[1] + c[2] * 3 + c[3] * 7 + (c[4] or 1) * 11
+            if panel.zuiFamBorderSig ~= sig then
+                panel.zuiFamBorderSig = sig
+                panel:SetBorderColor(c[1], c[2], c[3], c[4] or 1)
+            end
+        elseif panel.zuiFamBorderSig ~= nil then
+            panel.zuiFamBorderSig = nil
+            panel:SetBorderColor(nil)
+        end
+    end
+end
+
 -- The accent edge strip of the panel gives way to the plate of a family (the accent colours the divider and the socket instead);
 -- it comes back with the other designs.
 local function accentEdge(frame, on)
@@ -232,15 +251,23 @@ local function classColor(frame)
     return nil
 end
 
--- Divider between a square portrait and the bars: width and colours of the family; the accent edge (or the class and classification
--- colour on it) takes the place of the family colours, never as a second stripe.
+-- The opacity of the family's edges (theme.borderAlpha; high contrast: opaque), also for the divider and the socket.
+local function edgeAlpha()
+    return D.surfaceAlpha(ns.Theme.borderAlpha)
+end
+
+-- Divider between a square portrait and the bars. With the accent edge on, the accent (or the class and classification colour on
+-- it) is drawn as ONE strip as wide as the setting says (theme.edgeWidth, 1-4 px) from the portrait edge on, opaque like the accent
+-- edge of the other looks; it takes the place of the divider colours, so there is never a second stripe, and the bars stay where they
+-- are (a wider strip lies over the first pixels of the bar, a narrower one leaves the rest of the divider in the family colour).
+-- Without the accent edge the divider has the colours of the family, in the opacity of the edges.
 local function drawDivider(frame, border)
     local geo, spec = frame.zuiGeo, border.divider
     if not spec or geo.portraitW <= 0 or geo.medal then
         return
     end
     local mirror = geo.mirror == true
-    local accent
+    local accent, width
     if ns.Theme.edge == true then
         local r, g, b
         if frame.zuiClassKind then
@@ -252,19 +279,19 @@ local function drawDivider(frame, border)
             r, g, b = D.color("accent")
         end
         accent = { r, g, b, 1 }
+        width = ns.Theme.edgeWidth
+        width = type(width) ~= "number" and 2 or (width < 1 and 1 or (width > 4 and 4 or math.floor(width)))
     end
+    local alpha = edgeAlpha()
     local at = geo.portraitInset + geo.portraitW
-    local key = at .. (mirror and "m" or "l") .. (accent and (accent[1] + accent[2] * 3 + accent[3] * 7) or "f") .. "|" .. geo.inset .. "|" .. (geo.portraitTop or 0)
+    local key = at .. (mirror and "m" or "l") .. (accent and (accent[1] + accent[2] * 3 + accent[3] * 7 .. "w" .. width) or "f") .. "|"
+        .. geo.inset .. "|" .. (geo.portraitTop or 0) .. "|" .. alpha
     if frame.zuiDividerSig == key then
         return
     end
     frame.zuiDividerSig = key
-    for i = 1, spec.width or 1 do
-        local color = accent or (i == 1 and spec.color) or spec.color2 or spec.color
-        local t = art(frame, "divider" .. i)
-        t:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+    local function place(t, x, w)
         t:ClearAllPoints()
-        local x = at + px(i - 1)
         if mirror then
             t:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -x, -geo.portraitTop)
             t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -x, geo.inset)
@@ -272,8 +299,19 @@ local function drawDivider(frame, border)
             t:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -geo.portraitTop)
             t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, geo.inset)
         end
-        t:SetWidth(px(1))
+        t:SetWidth(w)
         t:Show()
+    end
+    if accent then
+        local t = art(frame, "accent")
+        t:SetVertexColor(accent[1], accent[2], accent[3], 1)
+        place(t, at, px(width))
+    end
+    for i = (accent and width or 0) + 1, spec.width or 1 do
+        local color = (i == 1 and spec.color) or spec.color2 or spec.color
+        local t = art(frame, "divider" .. i)
+        t:SetVertexColor(color[1], color[2], color[3], (color[4] or 1) * alpha)
+        place(t, at + px(i - 1), px(1))
     end
 end
 
@@ -336,7 +374,10 @@ function Family.Layout(frame)
     local mirror = geo.mirror == true
     local border, compact = Family.Border(frame, view)
     local plated = view.family ~= "modern"
-    setPlate(frame, plated and border or nil, { mirror = mirror, round = geo.medal ~= nil and geo.round == nil })
+    -- a pill is a round contour of its own: the family gives it its edge colour instead of a square plate beside it
+    local pill = geo.round ~= nil
+    setPlate(frame, plated and not pill and border or nil, { mirror = mirror, round = geo.medal ~= nil and geo.round == nil })
+    pillEdge(frame, plated and pill and border or nil)
     accentEdge(frame, not plated)
 
     if geo.round then

@@ -160,7 +160,9 @@ local function paintSocket(frame, ring, spec)
     local key = frame.zuiPortraitKey
     local kind = frame.zuiClassKind
     local class = ring == "class" and key ~= nil and key ~= "neutral" and key or nil
-    local sig = kind and ("kind|" .. kind) or class and ("class|" .. class) or ("ring|" .. ring)
+    -- the opacity of the edges (high contrast: opaque) is the alpha of the bevel
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
+    local sig = (kind and ("kind|" .. kind) or class and ("class|" .. class) or ("ring|" .. ring)) .. "|" .. alpha
     if sig == frame.zuiPortraitSockSig then
         return
     end
@@ -176,7 +178,7 @@ local function paintSocket(frame, ring, spec)
         local c = spec.lineColor or { 1, 1, 1, 1 }
         r, g, b, a = c[1], c[2], c[3], c[4]
     end
-    line:SetVertexColor(r, g, b, a or 1)
+    line:SetVertexColor(r, g, b, (a or 1) * alpha)
 end
 
 -- The ring (or the socket of a family) again after the classification of the unit changed or a design change: the socket takes
@@ -193,6 +195,12 @@ function UF.RefreshPortraitRing(frame)
         if frame.zuiPortraitSockPath ~= spec.texture then
             frame.zuiPortraitSockPath = spec.texture
             sock:SetTexture(spec.texture)
+        end
+        -- the socket is the edge of the disc of a family: it follows the opacity of the edges (modern keeps its ring as it was)
+        local sockAlpha = plated and D.surfaceAlpha(ns.Theme.borderAlpha) or 1
+        if frame.zuiPortraitSockAlpha ~= sockAlpha then
+            frame.zuiPortraitSockAlpha = sockAlpha
+            sock:SetVertexColor(1, 1, 1, sockAlpha)
         end
         sock:Show()
         local lineOn = plated and type(spec.line) == "string"
