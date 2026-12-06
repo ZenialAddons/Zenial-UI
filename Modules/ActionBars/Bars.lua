@@ -385,7 +385,7 @@ local function familyBar(bar)
     end
     local cfg = AB.Cfg(bar.n)
     local view = VD and bar.active and cfg and cfg.visibility ~= "hidden" and VD.ViewFor()
-    local border = view and VD.Style(view, "border", "normal")
+    local border = AB.PlateVariant(view and VD.Style(view, "border", "normal"), view, "bar")
     local spec = view and VD.Style(view, "barCap", "normal")
     local ticks = border and not border.native and (border.ticks or 0) > 1
     local caps = spec and (spec.ends or 0) > 0 and (spec.texture or spec.pennant) and view.family ~= "minimal"
@@ -414,6 +414,10 @@ local function familyBar(bar)
     -- the plate lies around the span: the edge of the family encloses the buttons and does not cover them. No setting gives the
     -- bar a background of its own, so the body stays without fill (transparency 0); edge and inner line show.
     local pad = framed and math.min(ns.Pixel.px(3), ns.Pixel.px((border.edgeWidth or 2) + 1)) or 0
+    local variant = framed and view.params.variants and view.params.variants.bar
+    if variant and variant.pad then
+        pad = ns.Pixel.px(variant.pad) -- a soft pill lies clear of the square buttons
+    end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", plate, "TOPLEFT", -pad, pad)
     frame:SetPoint("BOTTOMRIGHT", plate, "BOTTOMRIGHT", pad, -pad)

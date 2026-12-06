@@ -365,11 +365,13 @@ local function luminance(c)
 end
 
 -- Head material per family (Media/Families, 128 x 32 texels: caps of 32 texels, stretching middle, art in rows 0-19). `ink` is the
--- text colour of the material (a light head carries dark text), `ribbon` the reading band that hangs from the right end.
+-- text colour of the material (a light head carries dark text), `fold` the fixed gutter of an open book in the middle (two pages),
+-- `ribbon` the reading band that hangs from the top edge beside the fold, below the head.
 local HEAD_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
 local HEADS = {
     classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", ink = { 0.165, 0.118, 0.063 } },
-    suess = { texture = HEAD_MEDIA .. "HeadBook.tga", ink = { 0.227, 0.145, 0.208 }, ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga" },
+    suess = { texture = HEAD_MEDIA .. "HeadBook.tga", ink = { 0.227, 0.145, 0.208 }, ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga",
+        fold = HEAD_MEDIA .. "HeadBookFold.tga" },
     comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", ink = { 0.043, 0.039, 0.071 } },
     tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga" },
 }
@@ -381,6 +383,9 @@ local function hideHead(rec)
         t:Hide()
     end
     rec.ribbon:Hide()
+    if rec.fold then
+        rec.fold:Hide()
+    end
 end
 
 local function headPart(header, rec, i, texture, left, right, from, to)
@@ -431,12 +436,27 @@ local function familyHeader(header, view, hidden)
         mid:ClearAllPoints()
         mid:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
         mid:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 0, 0)
+        if material.fold then
+            local fold = rec.fold
+            if not fold then
+                fold = header:CreateTexture(nil, "BACKGROUND", nil, 2)
+                rec.fold = fold
+            end
+            fold:SetTexture(material.fold)
+            fold:SetTexCoord(0, 1, 0, HEAD_ROWS / 32)
+            fold:SetDrawLayer("BACKGROUND", 2)
+            fold:ClearAllPoints()
+            fold:SetPoint("CENTER", header, "CENTER", 0, 0) -- as the page parts: centred on the header
+            fold:SetSize(Kit.Px(header, 16), h)
+            fold:Show()
+        end
         if material.ribbon then
             local ribbon = rec.ribbon
             ribbon:SetTexture(material.ribbon)
             ribbon:ClearAllPoints()
-            ribbon:SetPoint("TOPRIGHT", header, "TOPRIGHT", -Kit.Px(header, 10), -Kit.Px(header, 2))
-            ribbon:SetSize(Kit.Px(header, 10), Kit.Px(header, 20))
+            ribbon:SetPoint("TOP", rec.fold or header, "TOP", Kit.Px(header, 17), 0) -- from the top edge of the page
+            ribbon:SetSize(Kit.Px(header, 14), Kit.Px(header, 28))
+            ribbon:SetDrawLayer("BACKGROUND", 3)
             ribbon:Show()
         end
         if material.ink and type(header.Text) == "table" then

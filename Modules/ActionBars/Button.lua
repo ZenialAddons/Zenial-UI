@@ -308,9 +308,34 @@ end
 -- The frame of a button: the compact plate of the family (Panel:SetFamilyPlate on the background panel: edge and inner line in
 -- the material, visible also on a small button); the icon lies inside it. A family without a plate keeps the material edge of
 -- the icon frame. Returns the inset of the icon in pixels (0: no frame).
+-- The spec with the plate art of the family variant `name` (Design/VisualDesigns.lua params.variants), when the family has one: its
+-- plate, and the geometry of its inner line with the colour of the style. Otherwise the spec as it is.
+function AB.PlateVariant(spec, view, name)
+    local v = view and view.params and view.params.variants and view.params.variants[name]
+    if not (v and spec) then
+        return spec
+    end
+    local out = {}
+    for k, x in pairs(spec) do
+        out[k] = x
+    end
+    out.plate = v.plate
+    if v.line and spec.line then
+        local line = {}
+        for k, x in pairs(spec.line) do
+            line[k] = x
+        end
+        for k, x in pairs(v.line) do
+            line[k] = x
+        end
+        out.line = line
+    end
+    return out
+end
+
 local function buttonFrame(view)
     local VD = ns.VisualDesigns
-    local spec = view and VD.Style(view, "borderCompact", "normal")
+    local spec = AB.PlateVariant(view and VD.Style(view, "borderCompact", "normal"), view, "tile")
     if spec and type(spec.plate) == "table" then
         return spec, px(math.max(1, (spec.edgeWidth or 1) + 1))
     end

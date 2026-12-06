@@ -108,6 +108,31 @@ function Family.View(frame)
     return VD.ViewFor({ preview = stage })
 end
 
+-- The spec with the plate art of the family variant `name` (Design/VisualDesigns.lua params.variants), when the family has one: its
+-- plate, and the geometry of its inner line with the colour of the style. Otherwise the spec as it is.
+local function plateVariant(spec, view, name)
+    local v = view and view.params and view.params.variants and view.params.variants[name]
+    if not (v and spec) then
+        return spec
+    end
+    local out = {}
+    for k, x in pairs(spec) do
+        out[k] = x
+    end
+    out.plate = v.plate
+    if v.line and spec.line then
+        local line = {}
+        for k, x in pairs(spec.line) do
+            line[k] = x
+        end
+        for k, x in pairs(v.line) do
+            line[k] = x
+        end
+        out.line = line
+    end
+    return out
+end
+
 -- "normal" | "compact" | "simple"
 function Family.Mode(frame, view)
     local compactHeight = view.params.compactHeight or 36
@@ -214,14 +239,19 @@ local function plateGeometry(frame, border, mode)
     if ph > 0 then
         ph = math.max(0, math.min(ph, H - 2 * I - head - Family.MIN_HEALTH - px(1)))
     end
-    local far = I
+    local side = I
+    local variant = frame.zuiFamView and frame.zuiFamView.params.variants and frame.zuiFamView.params.variants.group
+    if variant and variant.sideInset then
+        side = math.max(I, variant.sideInset) -- the round ends of a soft plate: the bars keep clear of them
+    end
+    local far = side
     if border.plate and border.plate.endTexture and border.plate.endWidth then
         far = math.max(I, math.floor(border.plate.endWidth / 2))
     end
     local mirror = geo.mirror == true
     geo.inset, geo.header = I, head
     geo.top, geo.bottom = I + head, I
-    geo.barLeft, geo.barRight = mirror and far or I, mirror and I or far
+    geo.barLeft, geo.barRight = mirror and far or side, mirror and side or far
     geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
     geo.powerH = ph
     frame.zuiHeadRow = head > 0
@@ -250,7 +280,7 @@ function Family.Layout(frame, view)
     frame.zuiFamView = view
     local VD = ns.VisualDesigns
     local mode = view and Family.Mode(frame, view)
-    local border = view and VD.Style(view, "borderCompact", "compact") or nil
+    local border = view and plateVariant(VD.Style(view, "borderCompact", "compact"), view, "group") or nil
     if not (view and border and border.plate) then
         -- legacy, raid compatibility and modern: as before
         if view then

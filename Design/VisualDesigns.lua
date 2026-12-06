@@ -190,6 +190,28 @@ merge(PARAMS.minimal, plateArt("Minimal", { line = { 0.361, 0.396, 0.431, 0.8 },
 merge(PARAMS.tactical, plateArt("Tactical", { line = { 0.055, 0.165, 0.133, 1 }, start = 1, lineWidth = 1, round = true }))
 merge(PARAMS.alliance, plateArt("Alliance", { line = { 0.357, 0.502, 0.667, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
 merge(PARAMS.horde, plateArt("Horde", { line = { 0.576, 0.345, 0.31, 1 }, show = false, start = 2, lineWidth = 2, compactShow = false }))
+-- Variants of the plate art for one use (comic and sweet only; Media made by _dev/tools/make_zui_family_media.py). A module that finds
+-- `params.variants[name]` puts its `plate` (and the geometry fields of its `line`) in the place of the plain compact or big plate:
+--   group  the member of a group or raid frame      bar  the frame round the visible span of the main bar      tile  a button
+-- comic: pale hairline outside the ink (the ink shows on a dark ground), slanted far end on group and bar; sweet: enamel with a
+-- double line on a soft round plate (group: `sideInset` px the bars keep from the round ends), a pill (bar: `pad` px between the
+-- buttons and the plate) and a tile (button).
+local function art(texture, size, margin, endName, endWidth)
+    return { texture = MEDIA .. texture .. ".tga", size = size, margin = margin, endTexture = endName and (MEDIA .. endName .. ".tga") or nil,
+        endWidth = endWidth }
+end
+PARAMS.comic.variants = {
+    group = { plate = art("PlateComicInkCompact", 32, 8, "PlateComicInkCompactEnd", 8),
+        line = art("LineCompactComic", 32, 8, "LineComicCompactEnd", 8) },
+    bar = { plate = art("PlateComicInk", 64, 16, "PlateComicInkEnd", 16), line = art("LineComic", 64, 16, "LineComicEnd", 16) },
+    tile = { plate = art("PlateComicInkCompact", 32, 8) },
+}
+PARAMS.suess.variants = {
+    group = { plate = art("PlateSuessPillCompact", 32, 12), line = merge(art("LineSuessPillCompact", 32, 12), { start = 3, width = 1 }),
+        sideInset = 5 },
+    bar = { plate = art("PlateSuessPill", 64, 16), line = merge(art("LineSuessPill", 64, 16), { start = 3, width = 1 }), pad = 7 },
+    tile = { plate = art("PlateSuessTile", 32, 8) },
+}
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
 -- Portrait ring of a family (128 x 128, geometry of the round portrait mask); modern and legacy have none.
