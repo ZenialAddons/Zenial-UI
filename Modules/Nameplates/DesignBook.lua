@@ -774,6 +774,26 @@ function NP.StandardDesign(book)
     return NP.DEFAULT_DESIGN
 end
 
+-- Does this plate show the unedited standard plaque: a bar plate of a live unit to which no rule gave a design (P.designId; a rule
+-- that names "legacy" gives the design the profile uses anyway and leaves it nil), in a book that holds no fallback of its own (nothing or "legacy") and no edit of the default
+-- template. Only such a plate takes the look of a global visual design family; every other plate keeps its own design. Reads only.
+function NP.IsPlainStandard(P)
+    if P.mode ~= "bar" or P.preview == true or P.designId ~= nil then
+        return false
+    end
+    local book = NP.Book()
+    if type(book) ~= "table" or NP.BookNewer(book) then
+        return false
+    end
+    local fallback = book.fallback
+    if fallback ~= nil and fallback ~= "legacy" then
+        return false
+    end
+    local templates = NP.Templates
+    local code = type(templates) == "table" and type(templates.Get) == "function" and templates.Get(NP.DEFAULT_DESIGN) or nil
+    return code ~= nil and designOf(book, NP.DEFAULT_DESIGN) == code
+end
+
 function NP.MakeStandard(id)
     local nb, problem = editable()
     if not nb then

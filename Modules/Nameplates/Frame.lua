@@ -531,6 +531,59 @@ local function dotPlaceOf(P)
     return (P.mode == "bar" and P.hostile) and NP.DotNumberPlace() or nil
 end
 
+-- Visual design families (Design/VisualDesigns.lua) on the plain standard plaque. A family is a drawing layer over the bar: one
+-- child frame per plate without a click area (D.FamilyDeco, its textures are made once and kept in the plate's pool), drawn again
+-- only when the plate is styled. Nothing is written to the book or the settings. A plate with a rule, an own or an edited design,
+-- an own fallback, a name-only plate and the example plate keep what they have; "legacy", the raid compatibility design and an
+-- unknown id give no view. The edge never takes a threat colour: the state of a target follows the highlight of the plate (the
+-- decoration lives on P.hl and shares its alpha, which NP.UpdateTarget drives, secret flags included).
+local function familyHide(P)
+    if P.zuiDeco then
+        P.zuiDeco:Hide()
+    end
+    if P.hl and P.hl.zuiDeco then
+        P.hl.zuiDeco:Hide()
+    end
+    P.familyId = nil
+end
+
+local function familyEdge(VD, view, state)
+    local spec = VD.Style(view, "border", state)
+    if spec and spec.reduced then
+        spec.hem = nil -- the reduced performance profile draws the plain edge only
+    end
+    return spec
+end
+
+local function styleFamily(P)
+    local VD = ns.VisualDesigns
+    local view = VD and NP.IsPlainStandard(P) and VD.ViewFor({}) or nil
+    if not view then
+        return familyHide(P)
+    end
+    -- the standard plaque is 130 x 16 and cannot be resized without an edit (which keeps its own look): always a normal frame
+    local w = P.baseW
+    local border = familyEdge(VD, view, "normal")
+    if not border then
+        return familyHide(P)
+    end
+    P.familyId = view.id
+    local deco = D.FamilyDeco(P)
+    deco:Begin()
+    deco:Frame(border, { width = w })
+    deco:Shine(border, px(border.edgeWidth or 1), px(border.edgeWidth or 1), px(border.edgeWidth or 1))
+    deco:Segments(P.bar, border.segments, border, w)
+    -- the state of the target: only the families that mark it with the accent, on the frame of the target highlight
+    local hl = P.hl
+    if P.hlOn and hl and view.params.targetEdge == "accent" then
+        local tdeco = D.FamilyDeco(hl)
+        tdeco:Begin()
+        tdeco:Frame(familyEdge(VD, view, "target"), { width = w })
+    elseif hl and hl.zuiDeco then
+        hl.zuiDeco:Hide()
+    end
+end
+
 -- Applies settings, theme, scale and performance detail to one frame. Never a hot path, but it runs for every bound plate on a
 -- settings change. Distances are root units: the plan (Legacy.lua) says where every part stands, "up" counts from the upper edge
 -- of the bar, "down" from its lower edge, the sides from the side edges.
@@ -698,6 +751,7 @@ function NP.Style(P)
     P.styleVer = NP.version
     P.styledMode, P.styledHostile, P.styledDetail = mode, P.hostile, detail
     P.styledDesign = used -- (the design the plan was built from, as PlanFor used it: the frame restyles when its unit picks another)
+    styleFamily(P)
 end
 
 -- Colours the frame caches are dropped when the palette changed.
