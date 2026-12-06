@@ -301,8 +301,8 @@ end
 
 -- One end piece: the client texture (or, if it does not load, the plain edge piece of Deco:Cap). The pennant is the cloth
 -- sprite with the crest of the client. `top` puts the piece above the strip (vertical bar).
-local function drawCap(deco, plate, side, spec, scale, top)
-    local loaded = deco:Cap(side, spec)
+local function drawCap(deco, plate, side, spec, scale, top, drop)
+    local loaded = deco:Cap(side, spec, scale, drop)
     local t = deco.lines["cap" .. side]
     if not t or not t:IsShown() then
         return
@@ -316,13 +316,13 @@ local function drawCap(deco, plate, side, spec, scale, top)
         end
         return
     end
-    local size = spec.pennant and spec.pennant.size or spec.size
+    local size = not spec.pennant and spec.size -- the banner is sized by Deco:Cap
     if size then
         t:SetSize(size[1] * scale, size[2] * scale)
     end
     if top then
         t:ClearAllPoints()
-        t:SetPoint("BOTTOM", plate, "TOP", 0, 0)
+        t:SetPoint("BOTTOM", plate, "TOP", 0, spec.pennant and ns.Pixel.px(D.PENNANT.gap * scale) or 0)
     end
     return loaded
 end
@@ -447,8 +447,13 @@ local function familyBar(bar)
     local vertical = (bar.cols or 1) == 1 and (bar.rows or 1) > 1
     local scale = math.max(0.5, math.min(1.5, (bar.size or 36) / 36))
     local w, h = spec.size and spec.size[1] * scale, spec.size and spec.size[2] * scale
+    local gap, drop = 0, 0
     if spec.pennant then
-        w, h = spec.pennant.size[1] * scale, spec.pennant.size[2] * scale
+        -- the hanging banner: its size is fixed by the sprite (at most 1.5 key heights), it hangs clear of the strip at its outer
+        -- end, centred on the strip when the strip is taller than the banner, else from its top edge
+        local P = D.PENNANT
+        w, h, gap = P.size[1] * scale, P.size[2] * scale, P.gap * scale
+        drop = math.max(0, ((y1 + below - y0) + 2 * pad - h) / 2)
     end
     local hl, hr, ht, hb = screenRect(bar.header)
     local es = bar.header.GetEffectiveScale and bar.header:GetEffectiveScale() or 1
@@ -461,8 +466,12 @@ local function familyBar(bar)
         if spec.ends >= 2 then
             return -- two-ended pieces do not turn: left out on a vertical bar
         end
-        if bl and not roomFor(bar, bl, br, bt + h * es, bt) then
-            return
+        if bl then
+            local mid = (bl + br) / 2
+            local half = spec.pennant and w * es / 2 or (br - bl) / 2
+            if not roomFor(bar, mid - half, mid + half, bt + (h + gap) * es, bt) then
+                return
+            end
         end
         drawCap(capDeco, frame, sides[1], spec, scale, true)
         return
@@ -471,16 +480,17 @@ local function familyBar(bar)
     for i = 1, #sides do
         local side = sides[i]
         if bl then
-            local l, r = bl - w * es, bl
+            local l, r = bl - (w + gap) * es, bl
             if side == "right" then
-                l, r = br, br + w * es
+                l, r = br, br + (w + gap) * es
             end
-            if not roomFor(bar, l, r, mid + h * es / 2, mid - h * es / 2) then
+            local top = spec.pennant and bt - drop * es or mid + h * es / 2
+            if not roomFor(bar, l, r, top, top - h * es) then
                 side = nil
             end
         end
         if side then
-            drawCap(capDeco, frame, side, spec, scale, false)
+            drawCap(capDeco, frame, side, spec, scale, false, drop)
         end
     end
 end

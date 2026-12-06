@@ -345,7 +345,16 @@ local function capSprite(self, name, path, w, h, point, rel, x, y, flip)
     return t
 end
 
-function Deco:Cap(side, spec)
+-- The hanging banner of the faction designs (Media/Families/Pennant*.tga, made by _dev/tools/make_zui_family_media.py): a 64 x 64
+-- file with the 40 x 54 banner at its top left, 1 texel = 1 px at the standard key size (36). The round plaque for the crest sits
+-- at (20, 24) with the radius 16; the crest of the client (a 39 x 51 part of its file, TexCoords below) fills it to 62 % of the
+-- banner width. The spec only names the files, the geometry lives here next to the sprite.
+D.PENNANT = {
+    file = 64, size = { 40, 54 }, gap = 3,
+    medal = { 20, 24.5 }, crest = { 25, 33 }, crestCoords = { 0, 0.609375, 0, 0.796875 },
+}
+
+function Deco:Cap(side, spec, scale, drop)
     local name = "cap" .. side
     if not spec or (spec.ends or 0) <= 0 or (spec.ends == 1 and spec.side and side ~= spec.side) then
         for _, n in ipairs({ name, "crest" .. side }) do
@@ -358,28 +367,42 @@ function Deco:Cap(side, spec)
     local inner, outer = side == "left" and "RIGHT" or "LEFT", side == "left" and "LEFT" or "RIGHT"
     local pennant = spec.pennant
     if pennant and pennant.texture then
-        -- pennant: cloth sprite attached to the end of the strip (its attached end towards the strip), the crest of the client
-        -- on it; without the crest texture the plain cloth stays
-        local size = pennant.size or { 96, 48 }
-        local w, h = math.max(px(MIN_SIZE), px(size[1])), math.max(px(MIN_SIZE), px(size[2]))
-        local cloth = capSprite(self, name, pennant.texture, w, h, inner, outer, 0, 0, side == "right")
-        if cloth then
+        -- pennant: the banner hangs beside the strip (outer end of the strip, `drop` px below its top edge, clear of it by a few
+        -- px) with the crest of the client on its plaque; without the crest texture the plain banner stays
+        local P = D.PENNANT
+        scale = scale or 1
+        local w, h = math.max(px(MIN_SIZE), px(P.size[1] * scale)), math.max(px(MIN_SIZE), px(P.size[2] * scale))
+        local cloth = tex(self, name, 3)
+        cloth:ClearAllPoints()
+        if loads(cloth, pennant.texture) then
+            local u, v = P.size[1] / P.file, P.size[2] / P.file
+            cloth:SetTexCoord(side == "right" and u or 0, side == "right" and 0 or u, 0, v)
+            cloth:SetVertexColor(1, 1, 1, 1)
+            cloth:SetSize(w, h)
+            local gap = px(P.gap * scale)
+            if side == "left" then
+                cloth:SetPoint("TOPRIGHT", self.owner, "TOPLEFT", -gap, -(drop or 0))
+            else
+                cloth:SetPoint("TOPLEFT", self.owner, "TOPRIGHT", gap, -(drop or 0))
+            end
+            cloth:Show()
             local crest = spec.crest
             local c = self.lines["crest" .. side] or tex(self, "crest" .. side, 4)
             if crest and loads(c, crest.texture) then
-                local cs = crest.size or { 32, 32 }
-                c:SetTexCoord(0, 1, 0, 1)
+                local cc = P.crestCoords
+                c:SetTexCoord(cc[1], cc[2], cc[3], cc[4])
                 c:SetVertexColor(1, 1, 1, 1)
-                c:SetSize(math.max(px(MIN_SIZE), px(cs[1])), math.max(px(MIN_SIZE), px(cs[2])))
+                c:SetSize(math.max(px(MIN_SIZE), px(P.crest[1] * scale)), math.max(px(MIN_SIZE), px(P.crest[2] * scale)))
                 c:ClearAllPoints()
-                -- the cloth body lies towards the strip: the crest sits a little off its middle
-                c:SetPoint("CENTER", cloth, "CENTER", (side == "left" and 1 or -1) * w * 0.1, 0)
+                -- the plaque lies a little above the middle of the cloth; the cloth is mirrored on the right, the plaque stays centred
+                c:SetPoint("CENTER", cloth, "CENTER", 0, (P.size[2] / 2 - P.medal[2]) * scale)
                 c:Show()
                 return true
             end
             c:Hide()
             return false
         end
+        cloth:Hide()
     else
         local size = spec.size or { 32, 32 }
         local flip = side == "right" and spec.flipRight == true
