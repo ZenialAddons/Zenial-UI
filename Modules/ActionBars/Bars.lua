@@ -310,7 +310,7 @@ end
 
 -- One end piece: the client texture (or, if it does not load, the plain edge piece of Deco:Cap). A single-ended design gets a
 -- pennant body in the material of the family behind its emblem. `top` puts the piece above the carrier (vertical bar).
-local function drawCap(deco, plate, side, spec, body, scale, top)
+local function drawCap(deco, plate, side, spec, body, scale, top, notched)
     local w, h = spec.size and spec.size[1] * scale or 0, spec.size and spec.size[2] * scale or 0
     local loaded = deco:Cap(side, spec)
     local t = deco.lines["cap" .. side]
@@ -338,20 +338,41 @@ local function drawCap(deco, plate, side, spec, body, scale, top)
                 tx:SetPoint(near, plate, far, 0, 0)
             end
         end
+        -- a notched pennant (horde): the body is shorter and two legs hang down at its ends, so the bottom edge is cut in
+        -- (swallowtail). Plain textures only: without room (a tiny bar) the piece stays a plain rectangle.
+        local cut = notched and h >= ns.Pixel.px(12) and math.floor(h * 0.22 + 0.5) or 0
         box = plainTexture(deco, "pennant", 1)
         box:SetVertexColor(body.fill[1], body.fill[2], body.fill[3], 1)
-        box:SetSize(w, h)
+        box:SetSize(w, h - cut)
         anchor(box)
         box:Show()
+        local edge = spec.edge
+        local legW = cut > 0 and math.max(ns.Pixel.px(2), math.floor(w * 0.3 + 0.5)) or 0
+        if cut > 0 then
+            for _, side2 in ipairs({ "L", "R" }) do
+                local left = side2 == "L"
+                local leg = plainTexture(deco, "pennantLeg" .. side2, 1)
+                leg:SetVertexColor(body.fill[1], body.fill[2], body.fill[3], 1)
+                leg:SetSize(legW, cut)
+                leg:SetPoint(left and "TOPLEFT" or "TOPRIGHT", box, left and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, 0)
+                leg:Show()
+                local legRim = plainTexture(deco, "pennantLegRim" .. side2, 2)
+                legRim:SetVertexColor(edge[1], edge[2], edge[3], edge[4])
+                legRim:SetHeight(ns.Pixel.px(1))
+                legRim:SetPoint("TOPLEFT", leg, "BOTTOMLEFT", 0, 0)
+                legRim:SetPoint("TOPRIGHT", leg, "BOTTOMRIGHT", 0, 0)
+                legRim:Show()
+            end
+        end
         local rim = plainTexture(deco, "pennantRim", 2)
-        rim:SetVertexColor(spec.edge[1], spec.edge[2], spec.edge[3], spec.edge[4])
+        rim:SetVertexColor(edge[1], edge[2], edge[3], edge[4])
         rim:SetHeight(ns.Pixel.px(1))
-        rim:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, 0)
-        rim:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, 0)
+        rim:SetPoint("TOPLEFT", box, "BOTTOMLEFT", legW, 0)
+        rim:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -legW, 0)
         rim:Show()
         t:ClearAllPoints()
-        t:SetPoint("CENTER", box, "CENTER", 0, 0)
-        t:SetSize(w - inset * 2, h - inset * 2)
+        t:SetPoint("TOP", box, "TOP", 0, -inset)
+        t:SetSize(w - inset * 2, h - cut - inset * 2)
     else
         t:SetSize(w, h)
         if top then
@@ -429,7 +450,7 @@ local function familyBar(bar)
         if hl and not roomFor(bar, hl, hr, ht + pad * es + h * es, ht) then
             return
         end
-        drawCap(deco, plate, sides[1], spec, body, scale, true)
+        drawCap(deco, plate, sides[1], spec, body, scale, true, view.family == "horde")
         return
     end
     local mid = hl and (ht + hb) / 2
@@ -445,7 +466,7 @@ local function familyBar(bar)
             end
         end
         if side then
-            drawCap(deco, plate, side, spec, body, scale, false)
+            drawCap(deco, plate, side, spec, body, scale, false, view.family == "horde")
         end
     end
 end

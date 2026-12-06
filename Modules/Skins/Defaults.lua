@@ -330,7 +330,7 @@ function SK.Windows(area, windows, opts)
     -- globals of insets, o.title: globals of the title text.
     function S.window(frame, o)
         o = o or {}
-        if not S.host(frame, { surface = "panel" }) then
+        if not S.host(frame, { surface = "panel", family = "window" }) then
             return false
         end
         local owner = o.owner or frame
@@ -1144,7 +1144,7 @@ do
         textureRegions(titleOwner, function(region)
             track(r, region)
         end)
-        local face = behind(r, "shell", frame, { surface = "panel" })
+        local face = behind(r, "shell", frame, { surface = "panel", family = "window" })
         if not face then
             later(r, "shell", function()
                 Window.Shell(frame, opts)

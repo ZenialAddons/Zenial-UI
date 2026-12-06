@@ -33,42 +33,8 @@ function Family.View(frame)
     return ns.VisualDesigns.ViewFor({ preview = preview })
 end
 
--- Body tint of the family on the panel of the frame (alliance, horde) and the thinner surface of minimal; restored when it goes.
 local function tint(frame, body)
-    local panel = frame.zuiPanel
-    local old = frame.zuiFamilyTint
-    if old and old ~= panel then
-        old:SetColor(nil)
-        old:SetBackgroundAlpha(nil)
-        frame.zuiFamilyTint, frame.zuiFamilyTintKey = nil, nil
-    end
-    if not panel then
-        return
-    end
-    local fill, scale = body and body.fill, body and body.fillScale
-    if not fill and not scale then
-        if frame.zuiFamilyTint == panel then
-            panel:SetColor(nil)
-            panel:SetBackgroundAlpha(nil)
-            frame.zuiFamilyTint, frame.zuiFamilyTintKey = nil, nil
-        end
-        return
-    end
-    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
-    if frame.zuiFamilyTint == panel and frame.zuiFamilyTintKey == key then
-        return
-    end
-    frame.zuiFamilyTint, frame.zuiFamilyTintKey = panel, key
-    if fill then
-        panel:SetColor(fill[1], fill[2], fill[3])
-    else
-        panel:SetColor(nil)
-    end
-    if scale then
-        panel:SetBackgroundAlpha(body.bgAlpha * scale)
-    else
-        panel:SetBackgroundAlpha(nil)
-    end
+    D.FamilyTint(frame, body, "zuiFamilyTint")
 end
 
 function Family.Layout(frame)

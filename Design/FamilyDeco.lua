@@ -21,6 +21,9 @@ local px = ns.Pixel.px
 --                                      false with the plain edge piece instead (or nothing at all for a single-ended design
 --                                      on the other side); the right end of a mirrored design is flipped
 --   deco:Hide()                        hides frame and textures (the owner draws as before)
+--   D.FamilyIconFrame(icon)            the icon frame of the family on an aura or cooldown icon (or takes it back: no view)
+--   D.FamilyTint(frame, body, slot)    body tint of a family on the panel of a frame (fill colour, thinner surface); `slot` names
+--                                      the fields that remember it on the frame (slot, slot .. "Key"); no body: taken back
 -- Textures live in a pool by name, created once; deco.lines is the pool (name -> texture).
 local Deco = {}
 Deco.__index = Deco
@@ -319,4 +322,60 @@ function Deco:Cap(side, spec)
     t:Show()
     t.zuiFallback = true
     return false
+end
+
+-- The icon frame of the visual design family: a thin frame in the material of the family over the icon edge, a child frame
+-- without a click area. No view (legacy, raid): nothing is drawn and a drawn frame goes.
+function D.FamilyIconFrame(icon)
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor({})
+    if not view then
+        local deco = icon.zuiDeco
+        if deco then
+            deco:Hide()
+        end
+        return
+    end
+    local deco = D.FamilyDeco(icon)
+    deco:Begin()
+    deco:Frame(VD.Style(view, "iconFrame", "normal"), {})
+end
+
+-- Body tint of a family on the panel of a frame (alliance, horde: fill colour; minimal: thinner surface); restored when it goes.
+function D.FamilyTint(frame, body, slot)
+    local keySlot = slot .. "Key"
+    local panel = frame.zuiPanel
+    local old = frame[slot]
+    if old and old ~= panel then
+        old:SetColor(nil)
+        old:SetBackgroundAlpha(nil)
+        frame[slot], frame[keySlot] = nil, nil
+    end
+    if not panel then
+        return
+    end
+    local fill, scale = body and body.fill, body and body.fillScale
+    if not fill and not scale then
+        if frame[slot] == panel then
+            panel:SetColor(nil)
+            panel:SetBackgroundAlpha(nil)
+            frame[slot], frame[keySlot] = nil, nil
+        end
+        return
+    end
+    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
+    if frame[slot] == panel and frame[keySlot] == key then
+        return
+    end
+    frame[slot], frame[keySlot] = panel, key
+    if fill then
+        panel:SetColor(fill[1], fill[2], fill[3])
+    else
+        panel:SetColor(nil)
+    end
+    if scale then
+        panel:SetBackgroundAlpha(body.bgAlpha * scale)
+    else
+        panel:SetBackgroundAlpha(nil)
+    end
 end

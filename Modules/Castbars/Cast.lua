@@ -65,6 +65,14 @@ local function familyView(bar)
     if preview == nil or not ns.VisualDesigns or Art.Theme(bar) ~= nil then
         return nil
     end
+    -- no design chosen (the common case): no view, and nothing is built on the cast hot path
+    if not preview then
+        local profile = ns.DB.profile
+        local saved = profile and profile.visualDesign
+        if saved == nil or saved == "legacy" then
+            return nil
+        end
+    end
     return ns.VisualDesigns.ViewFor({ preview = preview })
 end
 

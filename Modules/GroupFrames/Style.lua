@@ -118,42 +118,8 @@ function Family.Mode(frame, view)
     return small and "compact" or "normal"
 end
 
--- Body tint of the family on the panel of the frame, taken back with it.
 local function tint(frame, body)
-    local panel = frame.zuiPanel
-    local old = frame.zuiGFTint
-    if old and old ~= panel then
-        old:SetColor(nil)
-        old:SetBackgroundAlpha(nil)
-        frame.zuiGFTint, frame.zuiGFTintKey = nil, nil
-    end
-    if not panel then
-        return
-    end
-    local fill, scale = body and body.fill, body and body.fillScale
-    if not fill and not scale then
-        if frame.zuiGFTint == panel then
-            panel:SetColor(nil)
-            panel:SetBackgroundAlpha(nil)
-            frame.zuiGFTint, frame.zuiGFTintKey = nil, nil
-        end
-        return
-    end
-    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
-    if frame.zuiGFTint == panel and frame.zuiGFTintKey == key then
-        return
-    end
-    frame.zuiGFTint, frame.zuiGFTintKey = panel, key
-    if fill then
-        panel:SetColor(fill[1], fill[2], fill[3])
-    else
-        panel:SetColor(nil)
-    end
-    if scale then
-        panel:SetBackgroundAlpha(body.bgAlpha * scale)
-    else
-        panel:SetBackgroundAlpha(nil)
-    end
+    D.FamilyTint(frame, body, "zuiGFTint")
 end
 
 -- Draws (or takes back) the decoration of one frame. `view` is optional: a state change reuses the one of the last layout.

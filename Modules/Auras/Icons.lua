@@ -215,18 +215,7 @@ end
 -- The icon frame of the visual design family (Design/VisualDesigns.lua): a thin frame in the material of the family over the
 -- icon edge, a child frame without a click area; swipe, count and duration stay as they are. No view (legacy, raid): nothing.
 local function familyFrame(icon)
-    local VD = ns.VisualDesigns
-    local view = VD and VD.ViewFor({})
-    local deco = icon.zuiDeco
-    if not view then
-        if deco then
-            deco:Hide()
-        end
-        return
-    end
-    deco = D.FamilyDeco(icon)
-    deco:Begin()
-    deco:Frame(VD.Style(view, "iconFrame", "normal"), {})
+    D.FamilyIconFrame(icon)
 end
 
 local function restyleAux(aux)
