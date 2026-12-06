@@ -88,6 +88,7 @@ local function layoutFooter(W)
     local width = W.footer:GetWidth()
     local need = 24 + (count:GetStringWidth() or 0) + 24 + Controls.CHECK + 8 + (W.detailsLabel:GetStringWidth() or 0)
         + 24 + (W.resetW or (Controls.lane and RESET_LANE_W or RESET_W)) + 24
+        + (W.tabs and W.tabs.copyInFooter and (W.tabs.copyInFooter + 16) or 0)
     local showCount = count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need)
     count:SetShown(showCount)
     box:ClearAllPoints()
@@ -96,6 +97,10 @@ local function layoutFooter(W)
     else
         box:SetPoint("LEFT", W.footer, "LEFT", 24, 0)
     end
+end
+
+function Config.LayoutFooter()
+    layoutFooter(window())
 end
 
 -- "x von y Einstellungen sichtbar": the setting rows of the page that can be shown (not hidden by their own rule) and
@@ -776,8 +781,10 @@ function Config.LayoutHeadModule()
     local fixed = Controls.Switch.W + 8
     local text = W.headStateFull or ""
     local full = W.headState:GetStringWidth() or 0
+    -- the title has priority: it keeps its whole text (up to the maximum); only the state text gives way
+    local titleMin = math.max(HEAD_MIN_TITLE, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE))
     -- no room even for the title minimum and a small state text: the state text goes, the switch carries it as a tooltip
-    if avail < HEAD_MIN_TITLE + fixed + HEAD_MIN_STATE + HEAD_GAP then
+    if avail < titleMin + fixed + HEAD_MIN_STATE + HEAD_GAP then
         W.headStateHidden = true
         fixed = Controls.Switch.W
         full = 0
@@ -785,7 +792,7 @@ function Config.LayoutHeadModule()
     W.headState:SetShown(not W.headStateHidden)
     W.headStateHit:SetShown(not W.headStateHidden)
     -- the state text gives way first, down to a small room of its own; the title keeps its minimum while there is room
-    local room = math.max(0, math.min(full, math.max(avail - HEAD_MIN_TITLE - HEAD_GAP - fixed, HEAD_MIN_STATE)))
+    local room = math.max(0, math.min(full, math.max(avail - titleMin - HEAD_GAP - fixed, HEAD_MIN_STATE)))
     W.headStateCut = room < full - 0.5
     if W.headStateCut then
         local starts = {}

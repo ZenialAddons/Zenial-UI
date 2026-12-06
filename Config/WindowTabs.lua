@@ -59,6 +59,7 @@ function Config.PillRow(parent)
             widths[i] = math.max(CHIP_MIN, (chip.text:GetStringWidth() or 0) + 2 * CHIP_PAD)
             total = total + widths[i] + gap(i)
         end
+        row.natural = total -- what the chips need before they give up room
         -- more than the room: every chip gives up the same share
         local room = row.frame:GetWidth() or 0
         if room > 0 and total > room and #items > 0 then
@@ -288,14 +289,35 @@ function Config.RefreshCopyLink()
     local on = pageId ~= nil and T.pillsFrame:IsShown() and #Schema.CopySiblings(pageId) > 0
     link.frame:SetShown(on)
     local right = EDGE
+    local inFooter = false
     if on then
         link:Set(L("Auf andere übertragen", "Copy to others"))
         link.frame:SetAlpha(ns.C.inCombat() and 0.5 or 1)
-        right = EDGE + link.frame:GetWidth() + 12
+        local linkW = link.frame:GetWidth()
+        local rowW = (T.pillsFrame:GetWidth() or 0) - 2 * EDGE
+        -- the chips do not fit next to the link (narrow window, many elements): the link moves to the footer, left of the reset button
+        inFooter = rowW > 0 and (T.pills.natural or 0) + linkW + 12 > rowW and W.footer ~= nil and W.resetButton ~= nil
+        if inFooter then
+            link.frame:SetParent(W.footer)
+            link.frame:ClearAllPoints()
+            link.frame:SetPoint("RIGHT", W.resetButton, "LEFT", -16, 0)
+        else
+            link.frame:SetParent(T.pillsFrame)
+            link.frame:ClearAllPoints()
+            link.frame:SetPoint("RIGHT", T.pillsFrame, "RIGHT", -EDGE, 0)
+            right = EDGE + linkW + 12
+        end
     end
+    T.copyInFooter = inFooter and link.frame:GetWidth() or nil
     T.pills.frame:ClearAllPoints()
     T.pills.frame:SetPoint("TOPLEFT", T.pillsFrame, "TOPLEFT", EDGE, 0)
     T.pills.frame:SetPoint("BOTTOMRIGHT", T.pillsFrame, "BOTTOMRIGHT", -right, 0)
+    if T.pills.items then
+        T.pills:Set(T.pills.items) -- the room changed
+    end
+    if Config.LayoutFooter then
+        Config.LayoutFooter()
+    end
 end
 
 -- Called on every render, before the lane and the preview are placed.
@@ -397,6 +419,7 @@ local function applyElements(W, T, rootId, tabs, shownTabs, el)
     T.pillsFrame:Show()
     Config.RefreshCopyLink()
     T.pills:Set(T.build1())
+    Config.RefreshCopyLink() -- now that the chips know their natural width
     W.tabsH, W.pillsH = 0, PILLS_H
     if sub then
         placeBand(T, T.subFrame, PILLS_H)
