@@ -124,8 +124,10 @@ local PARAMS = {
         cap = { ends = 2, fallbackWidth = 3 },
     },
     comic = {
-        joinGap = 2, compactHeight = 36, edge = { 0.02, 0.02, 0.03, 1 }, join = { 0.02, 0.02, 0.03, 1 },
-        material = { texture = MEDIA .. "EdgeComic.tga", band = 7, width = 3, compactWidth = 2, tint = { 0.02, 0.02, 0.03, 1 } },
+        -- the ink never meets a dark ground bare: the atlas, plates, ends and socket carry a pale hairline outside the ink, the plain
+        -- edge colour (pill, end pieces, lines at the screen) is that hairline colour
+        joinGap = 2, compactHeight = 36, edge = { 0.9, 0.85, 0.69, 1 }, join = { 0.02, 0.02, 0.03, 1 },
+        material = { texture = MEDIA .. "EdgeComic.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE, round = { 0.9, 0.85, 0.69, 1 } },
         shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
         body = { color = { 0.133, 0.129, 0.192, 1 }, cut = 0 },
         socket = { texture = MEDIA .. "SocketComic.tga", line = MEDIA .. "SocketLineComic.tga", lineColor = { 0.949, 0.761, 0.188, 1 } },
