@@ -16,9 +16,9 @@ local function makePanel(tooltip)
     return D.panel(tooltip, { surface = "panel", ownScale = true })
 end
 
--- Visual design family (Design/VisualDesigns.lua): the family edge goes on the panel of the tooltip (Kit.Family, edge only: no head
--- band, no frame over the text). The border colour the client or the module chose (item quality, rec.rgb) wins over the edge
--- of the family. legacy, raid and modern draw nothing; with legacy selected no design is resolved at all.
+-- Visual design family (Design/VisualDesigns.lua): the family plate goes on the panel of the tooltip (Kit.Family: no head
+-- band, no frame over the text). The border colour the client or the module chose (item quality, rec.rgb) colours the inner
+-- line of the plate. legacy, raid and modern draw nothing; with legacy selected no design is resolved at all.
 local function familyRefresh(rec, tooltip, force)
     local Kit = ns.Kit
     if not Kit or not rec.panel then
@@ -34,7 +34,7 @@ local function familyRefresh(rec, tooltip, force)
         return
     end
     rec.familyKey = key
-    rec.familyOn = Kit.Family(tooltip, { panel = rec.panel, edgeOnly = true, rgb = rgb })
+    rec.familyOn = Kit.Family(tooltip, { panel = rec.panel, rgb = rgb })
 end
 
 local function nineAlpha(slice, alpha)

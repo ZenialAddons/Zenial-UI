@@ -166,18 +166,17 @@ function Kit.Px(frame, n)
     return Pixel.px(n or 1) * Kit.Scale(frame)
 end
 
--- Visual design family (Design/VisualDesigns.lua) on an own frame: the family edge goes on the ZenialUI panel of the frame (the panel
--- draws it in place of its plain line, Panel:SetFamilyEdge) and ornament sprites on a deco frame. No head band, no fill: a
--- surface stays what the style says. One central place for the surfaces that hang on a frame of ours (tooltips, chat windows,
--- data bars, hosts of Blizzard windows). legacy, raid and an unknown id give no view: nothing is drawn and the panel edge is
--- given back. The modern family keeps the existing edge. Nothing here writes a setting. The deco frame has no click area; on
--- a host it lies at the level of the host, so below the content of the Blizzard window (close button, title, scroll).
---   opts.compact   the compact border role (thin edge, no ornaments)
---   opts.panel     the panel that takes the edge (default owner.zuiPanel); opts.edgeOnly: no ornament frame at all
---   opts.rgb       { r, g, b }: colour of the edge chosen elsewhere (item quality) wins over the colour of the family
+-- Visual design family (Design/VisualDesigns.lua) on an own frame: the plate of the family (Panel:SetFamilyPlate: edge, inner line
+-- and body of the family in one 9-slice, the body follows the transparency of the panel) goes on the ZenialUI panel of the frame.
+-- No head band, no ornament frame: a surface stays what the style says. One central place for the surfaces that hang on a frame of
+-- ours (tooltips, chat windows, data bars, hosts of Blizzard windows). legacy, raid and an unknown id give no view: nothing is
+-- drawn and the panel gets its plain edge back. The modern family keeps the existing edge. Nothing here writes a setting. A host
+-- lies one level below its parent, so the plate is below the content of the Blizzard window (close button, title, scroll).
+--   opts.compact   the compact border role (thin plate)
+--   opts.panel     the panel that takes the plate (default owner.zuiPanel)
+--   opts.rgb       { r, g, b }: colour chosen elsewhere (item quality): it colours the inner line of the plate
 --   opts.preview   the choice of the settings that is not applied yet
---   opts.width     width of the owner in units (scale marks only)
---   opts.alpha     transparency of the surface the frame carries: 0 draws nothing (the edge follows the surface)
+--   opts.alpha     transparency of the surface the frame carries: 0 draws nothing (the plate follows the surface)
 -- Returns true when the family was drawn.
 function Kit.FamilyView(preview)
     return ns.VisualDesigns and ns.VisualDesigns.ViewFor({ preview = preview == true }) or nil
@@ -188,6 +187,7 @@ local function familyOff(owner, panel)
         owner.zuiDeco:Hide()
     end
     if panel then
+        panel:SetFamilyPlate(nil)
         panel:SetFamilyEdge(nil)
     end
     return false
@@ -205,22 +205,22 @@ function Kit.Family(owner, opts)
     if not spec or spec.native then
         return familyOff(owner, panel)
     end
+    if owner.zuiDeco then
+        owner.zuiDeco:Hide()
+    end
     if panel then
-        panel:SetFamilyEdge(spec.material)
+        panel:SetFamilyEdge(nil)
+        panel:SetFamilyPlate(spec, {})
+        if opts.rgb then
+            panel:SetFamilyLineColor(opts.rgb[1], opts.rgb[2], opts.rgb[3], 1)
+        else
+            panel:SetFamilyLineColor(nil)
+        end
     end
-    if opts.edgeOnly then
-        return true
-    end
-    if opts.rgb and spec.edge then
-        spec.edge = { opts.rgb[1], opts.rgb[2], opts.rgb[3], spec.edge[4] }
-    end
-    local deco = D.FamilyDeco(owner, hosts[owner] and { level = 0 } or nil)
-    deco:Begin()
-    deco:Frame(spec, { width = opts.width, free = true })
     return true
 end
 
--- A host takes a new transparency of its surface: the family edge follows it (nothing at 0).
+-- A host takes a new transparency of its surface: the plate follows it (nothing at 0).
 function Kit.FamilyAlpha(host, alpha)
     local rec = familyHosts[host]
     if rec then

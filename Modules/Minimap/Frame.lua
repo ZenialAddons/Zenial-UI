@@ -90,33 +90,77 @@ end
 
 -- Design family ----------------------------------------------------------------------------------------------------
 
--- The visual design families (Design/VisualDesigns.lua) draw the setting of the map and a head line on the zone bar: the
--- map content and its mask stay the client's, zoom, tracking, the button collector and every click stay as they are. The
--- setting is the family edge of the own panel behind the map (Panel:SetFamilyEdge, square or round map alike); sprite
--- ornaments sit on one child frame of that panel (no click area, a few units above the map's level, below the zone bar)
--- only where the free margin of the panel (MM.PAD) holds them, so they never cover map or zone bar, and not on a round map.
--- The zone bar stays without a filled band: a line of at most 2 px. Legacy, raid and modern draw nothing here (modern keeps
--- the own panel); nothing is written to a setting.
-local function hideFamily()
-    local rim, zone, back = frames.rim, frames.zone, frames.back
-    if rim and rim.zuiDeco then
-        rim.zuiDeco:Hide()
+-- The visual design families (Design/VisualDesigns.lua) draw the setting of the map in the material of the family: a square
+-- map gets the plate (Panel:SetFamilyPlate on `rim`, a frame round the own panel whose edge lies just outside the map), a round
+-- map the socket ring of the family (a sprite of Media/Families in a frame above the map, no square edge round a round map), and
+-- the zone bar the compact plate (position, text and clicks of the bar stay as the module has them; nothing on the bare bar).
+-- The map content and its mask stay the client's, zoom, tracking, the button collector and every click stay as they are; no
+-- frame has a click area. Legacy, raid and modern draw nothing here (modern keeps the own panel); nothing is written to a setting.
+local BAND = { classic = 4, suess = 2, comic = 5, minimal = 1, tactical = 2, alliance = 3, horde = 3 } -- px of the socket band
+local SOCKET_PX = 52 -- px of the portrait the socket art was made for
+
+-- The own panel gives its fill and edges to the family (it draws them again for legacy and modern).
+local function quietBack(quiet)
+    local back = frames.back
+    local panel = back and back.zuiPanel
+    if not panel or back.zuiQuiet == quiet then
+        return
     end
-    if zone and zone.zuiDeco then
-        zone.zuiDeco:Hide()
+    back.zuiQuiet = quiet
+    panel:SetBackgroundAlpha(quiet and 0 or nil)
+    if quiet then
+        panel:SetBorderColor(0, 0, 0, 0)
+    else
+        panel:SetBorderColor(nil, nil, nil, nil)
     end
-    if back and back.zuiPanel then
-        back.zuiPanel:SetFamilyEdge(nil)
+    if panel.edgeTex then
+        panel.edgeTex:SetAlpha(quiet and 0 or 1)
     end
 end
 
--- The border description for this map: no ornaments on a round map.
-local function mapSpec(border, round)
-    local width = ns.Pixel.px(border.edgeWidth or 1)
-    if round then
-        return { edge = border.edge, edgeWidth = border.edgeWidth, ornament = false }, width
+local function hideFamily()
+    local rim, zone = frames.rim, frames.zone
+    if rim then
+        if rim.zuiPanel then
+            rim.zuiPanel:SetFamilyPlate(nil)
+        end
+        rim:Hide()
+        if rim.ring then
+            rim.ring:Hide()
+        end
     end
-    return border, width
+    if zone and zone.zuiPanel then
+        zone.zuiPanel:SetFamilyPlate(nil)
+    end
+    quietBack(false)
+end
+
+-- Frame that carries the plate (or the ring) of the family; made once.
+local function ensureRim(back, map)
+    local rim = frames.rim
+    if rim then
+        return rim
+    end
+    rim = CreateFrame("Frame", nil, back)
+    rim:EnableMouse(false)
+    rim:SetFrameLevel(back:GetFrameLevel())
+    D.panel(rim, { surface = "bg", shadow = false })
+    rim:SetScript("OnSizeChanged", function(self, width)
+        if self.zuiRound and type(width) == "number" and math.abs(width - (self.zuiWidth or 0)) > 0.5 then
+            MM.LayoutFamily()
+        end
+    end)
+    local ring = CreateFrame("Frame", nil, rim)
+    ring:EnableMouse(false)
+    ring:SetFrameLevel(max(map:GetFrameLevel() + 1, 0))
+    ring.tex = ring:CreateTexture(nil, "ARTWORK")
+    ring.tex:SetAllPoints(ring)
+    ring.line = ring:CreateTexture(nil, "ARTWORK", nil, 1)
+    ring.line:SetAllPoints(ring)
+    ring:Hide()
+    rim.ring = ring
+    frames.rim = rim
+    return rim
 end
 
 function MM.LayoutFamily()
@@ -133,49 +177,61 @@ function MM.LayoutFamily()
     end
     local cfg = MM.Cfg()
     local round = cfg ~= nil and cfg.shape == "round"
-    local spec, depth = mapSpec(border, round)
-    if back.zuiPanel then
-        back.zuiPanel:SetFamilyEdge(border.material)
-    end
-    local out = max(0, depth - MM.PAD)
-    local rim = frames.rim
-    if not rim then
-        rim = CreateFrame("Frame", nil, back)
-        rim:EnableMouse(false)
-        rim:SetFrameLevel(back:GetFrameLevel())
-        rim:SetScript("OnSizeChanged", function(self, width)
-            if self.zuiTicks and type(width) == "number" and math.abs(width - (self.zuiWidth or 0)) > 0.5 then
-                MM.LayoutFamily()
+    local rim = ensureRim(back, map)
+    local ring = rim.ring
+    quietBack(true)
+    rim.zuiRound = round
+    if round then
+        -- no square edge round a round map: the ring of the family (socket band on the outside of the circle)
+        rim.zuiPanel:SetFamilyPlate(nil)
+        rim.zuiPanel:SetBackgroundAlpha(0)
+        rim.zuiPanel:SetBorderColor(0, 0, 0, 0)
+        rim:ClearAllPoints()
+        rim:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
+        rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", 0, 0)
+        rim:Show()
+        local width = map:GetWidth()
+        local socket = border.socket
+        if type(width) == "number" and not C.secret(width) and width > 0 and socket and socket.texture then
+            local band = BAND[view.family] or 2
+            local size = width * SOCKET_PX / (SOCKET_PX - 2 * band + 1) -- one pixel under the map: no gap against the mask
+            rim.zuiWidth = width
+            ring:ClearAllPoints()
+            ring:SetPoint("CENTER", map, "CENTER", 0, 0)
+            ring:SetSize(size, size)
+            ring.tex:SetTexture(socket.texture)
+            if socket.line then
+                ring.line:SetTexture(socket.line)
+                local c = socket.lineColor or { 1, 1, 1, 1 }
+                ring.line:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+                ring.line:Show()
+            else
+                ring.line:Hide()
             end
-        end)
-        frames.rim = rim
-    end
-    if rim.zuiOut ~= out then
-        rim.zuiOut = out
+            ring:Show()
+        else
+            ring:Hide()
+        end
+    else
+        ring:Hide()
+        rim.zuiPanel:SetBackgroundAlpha(nil)
+        rim.zuiPanel:SetBorderColor(nil, nil, nil, nil)
+        local line = border.line or {}
+        local depth = (line.start or 0) + (line.width or 1) -- px of the edge, from the outside in
+        local out = max(0, depth - MM.PAD)
         rim:ClearAllPoints()
         rim:SetPoint("TOPLEFT", back, "TOPLEFT", -out, out)
         rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", out, -out)
+        rim.zuiPanel:SetFamilyEdge(nil)
+        rim.zuiPanel:SetFamilyPlate(border, {})
+        rim:Show()
     end
-    local width = back:GetWidth()
-    if type(width) ~= "number" or C.secret(width) or width <= 0 then
-        local mapWidth = map:GetWidth()
-        width = type(mapWidth) == "number" and not C.secret(mapWidth) and mapWidth + 2 * MM.PAD or nil
-    end
-    width = width and width + 2 * out or nil
-    rim.zuiWidth, rim.zuiTicks = width, spec.ticks ~= nil
-    local deco = D.FamilyDeco(rim)
-    deco.frame:SetFrameLevel(max(map:GetFrameLevel() + 1, 0))
-    deco:Begin()
-    deco:Frame(spec, { width = width, free = MM.PAD })
 
-    -- the head line of the zone bar (not on the bare bar over the map)
-    local zdeco = D.FamilyDeco(zone)
-    local head = VD.Style(view, "header", "normal")
-    if zone.zuiBare or not head or not head.fill then
-        zdeco:Hide()
-    else
-        zdeco:Begin()
-        zdeco:Header(head, { height = math.min(head.height or 2, 2) })
+    -- the zone bar: the compact plate (not on the bare bar over the map)
+    local zspec = VD.Style(view, "borderCompact", "compact")
+    if zone.zuiPanel then
+        zone.zuiPanel:SetFamilyEdge(nil)
+        zone.zuiPanel:SetFamilyPlate((not zone.zuiBare and zspec and not zspec.native) and zspec or nil, {})
     end
 end
 

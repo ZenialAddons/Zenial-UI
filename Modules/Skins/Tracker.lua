@@ -337,14 +337,15 @@ end
 
 -- Design family ---------------------------------------------------------------------------------------------------------
 
--- The visual design families (Design/VisualDesigns.lua) add a drawing layer on the tracker: the existing header hairline in the
--- header colour of the family (a line of at most 2 px, never a band; the header text keeps its colour), the colour of the dashes,
--- the family edge and scale marks on the progress bars, the family edge on the own background panel, and wrapping titles. The
--- accent, fonts, sizes and colours of the player stay and nothing is tinted; legacy, raid and modern draw nothing. The view is read once per
--- pass (apply) and kept until the next one. A member of the smart column gets no own panel decoration: the column owns the
--- panel. Hidden backgrounds and a hidden header stay hidden.
+-- The visual design families (Design/VisualDesigns.lua) add a drawing layer on the tracker: the plate of the family round the own
+-- background panel (Panel:SetFamilyPlate), a head material per family on the module and container headers (3-slice sprite of
+-- Media/Families, dark text on the light ones; alliance and horde keep a 2 px line in the header colour, minimal only the title),
+-- the colour of the dashes, the compact plate and scale marks on the progress bars, and wrapping titles. The accent, fonts, sizes
+-- and colours of the player stay and nothing else is tinted; legacy, raid and modern draw nothing. The view is read once per pass
+-- (apply) and kept until the next one. A member of the smart column gets no own plate: the column owns the panel. A switched off
+-- background, a hidden container header and a hidden title stay without family art.
 local famCache = { id = false }
-local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, ticks }
+local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, parts, ribbon }
 
 local function family()
     local VD = ns.VisualDesigns
@@ -363,18 +364,50 @@ local function luminance(c)
     return 0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3]
 end
 
--- The header accent of the family: a line (at most 2 px) over the hairline the tracker already has under its header.
-local function familyHeader(header, view)
+-- Head material per family (Media/Families, 128 x 32 texels: caps of 32 texels, stretching middle, art in rows 0-19). `ink` is the
+-- text colour of the material (a light head carries dark text), `ribbon` the reading band that hangs from the right end.
+local HEAD_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
+local HEADS = {
+    classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", ink = { 0.165, 0.118, 0.063 } },
+    suess = { texture = HEAD_MEDIA .. "HeadBook.tga", ink = { 0.227, 0.145, 0.208 }, ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga" },
+    comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", ink = { 0.043, 0.039, 0.071 } },
+    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga" },
+}
+local HEAD_ROWS, HEAD_CAP = 20, 32
+
+local function hideHead(rec)
+    rec.band:Hide()
+    for _, t in ipairs(rec.parts) do
+        t:Hide()
+    end
+    rec.ribbon:Hide()
+end
+
+local function headPart(header, rec, i, texture, left, right, from, to)
+    local t = rec.parts[i]
+    if not t then
+        t = header:CreateTexture(nil, "BACKGROUND", nil, 1)
+        rec.parts[i] = t
+    end
+    t:SetTexture(texture)
+    t:SetTexCoord(from, to, 0, HEAD_ROWS / 32)
+    t:ClearAllPoints()
+    t:SetPoint("LEFT", header, "LEFT", left, 0)
+    t:Show()
+    return t
+end
+
+-- The head of the family on a header: the material (caps 1:1, middle stretched) or, for the families without one, the line of
+-- at most 2 px over the hairline the tracker already has under its header. `hidden`: the header is out of sight.
+local function familyHeader(header, view, hidden)
     local rec = famHeaders[header]
     local VD = ns.VisualDesigns
-    local spec = view and VD.Style(view, "header", "normal")
-    local fill = spec and spec.fill
-    if not fill or view.family == "modern" then
+    local spec = view and view.family ~= "modern" and VD.Style(view, "header", "normal")
+    local material = spec and HEADS[view.family]
+    local line = spec and not material and view.family ~= "minimal" and spec.fill
+    if hidden or not (material or line) then
         if rec then
-            rec.band:Hide()
-            for _, t in ipairs(rec.ticks) do
-                t:Hide()
-            end
+            hideHead(rec)
         end
         return
     end
@@ -382,38 +415,42 @@ local function familyHeader(header, view)
         if C.inCombat() then
             return defer()
         end
-        rec = { band = header:CreateTexture(nil, "ARTWORK", nil, 1), ticks = {} }
+        rec = { band = header:CreateTexture(nil, "ARTWORK", nil, 1), parts = {}, ribbon = header:CreateTexture(nil, "BACKGROUND", nil, 2) }
         famHeaders[header] = rec
     end
+    hideHead(rec)
+    if material then
+        local cap, h = Kit.Px(header, HEAD_CAP), Kit.Px(header, HEAD_ROWS)
+        local left = headPart(header, rec, 1, material.texture, 0, 0, 0, 0.25)
+        left:SetSize(cap, h)
+        local right = headPart(header, rec, 3, material.texture, 0, 0, 0.75, 1)
+        right:ClearAllPoints()
+        right:SetPoint("RIGHT", header, "RIGHT", 0, 0)
+        right:SetSize(cap, h)
+        local mid = headPart(header, rec, 2, material.texture, 0, 0, 0.25, 0.75)
+        mid:ClearAllPoints()
+        mid:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
+        mid:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 0, 0)
+        if material.ribbon then
+            local ribbon = rec.ribbon
+            ribbon:SetTexture(material.ribbon)
+            ribbon:ClearAllPoints()
+            ribbon:SetPoint("TOPRIGHT", header, "TOPRIGHT", -Kit.Px(header, 10), -Kit.Px(header, 2))
+            ribbon:SetSize(Kit.Px(header, 10), Kit.Px(header, 20))
+            ribbon:Show()
+        end
+        if material.ink and type(header.Text) == "table" then
+            paint(header.Text, material.ink[1], material.ink[2], material.ink[3])
+        end
+        return
+    end
     local band = rec.band
-    local h = Kit.Px(header, math.min(spec.height or 1, 2))
-    band:SetColorTexture(fill[1], fill[2], fill[3], fill[4])
+    band:SetColorTexture(line[1], line[2], line[3], line[4])
     band:ClearAllPoints()
     band:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 2)
     band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 2)
-    band:SetHeight(h)
+    band:SetHeight(Kit.Px(header, math.min(spec.height or 1, 2)))
     band:Show()
-    -- short scale marks at the right end of the line (tactical)
-    local border = VD.Style(view, "border", "normal")
-    local marks = (border and border.ticks and border.ornament) and 6 or 0
-    for i = 1, math.max(marks, #rec.ticks) do
-        local t = rec.ticks[i]
-        if i <= marks then
-            if not t then
-                t = header:CreateTexture(nil, "ARTWORK", nil, 2)
-                rec.ticks[i] = t
-            end
-            local c = border.segmentColor or border.edge
-            t:SetColorTexture(c[1], c[2], c[3], c[4])
-            t:ClearAllPoints()
-            local step = Kit.Px(header, 6)
-            t:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", -step * (i - 1), 2 + h)
-            t:SetSize(Kit.Px(header, 1), Kit.Px(header, 4))
-            t:Show()
-        elseif t then
-            t:Hide()
-        end
-    end
 end
 
 -- Dash colour: the family edge material (a dark edge takes the head colour); minimal has no dashes.
@@ -440,29 +477,21 @@ local function familyDash(dash, view)
     return true
 end
 
--- Family edge on the own background panel (the plain panel edge of the tracker is the border the family replaces), sprite
--- ornaments in the free outer margin; off = the panel is not drawn or belongs to the smart column.
+-- Plate of the family on the own background panel (it replaces the plain panel edge); off = the panel is not drawn, the
+-- background is the client's or the panel belongs to the smart column.
 local function familyPanel(host, off)
     local view = (not off) and family() or nil
     local VD = ns.VisualDesigns
     local border = view and VD.Style(view, "border", "normal")
     local panel = host.zuiPanel
-    if not view or not border then
-        if host.zuiDeco then
-            host.zuiDeco:Hide()
-        end
-        if panel then
-            panel:SetFamilyEdge(nil)
-        end
+    if host.zuiDeco then
+        host.zuiDeco:Hide()
+    end
+    if not panel then
         return
     end
-    if panel then
-        panel:SetFamilyEdge(border.material)
-    end
-    local deco = D.FamilyDeco(host)
-    deco:Begin()
-    local width = host:GetWidth()
-    deco:Frame(border, { free = true, width = type(width) == "number" and not C.secret(width) and width > 0 and width or nil })
+    panel:SetFamilyEdge(nil)
+    panel:SetFamilyPlate((view and not border.native) and border or nil, {})
 end
 
 local function paintLine(line, objective)
@@ -559,7 +588,8 @@ local function styleHeader(header)
             texture:SetHeight(px)
         end, "line")
     end
-    familyHeader(header, family())
+    local container = _G.ObjectiveTrackerFrame
+    familyHeader(header, family(), type(container) == "table" and header == container.Header and headerOff(container))
 end
 
 -- Progress bars --------------------------------------------------------------------------------------------------------
@@ -587,7 +617,7 @@ local function hideBarBackground(bar)
     end
 end
 
--- Family edge on the bar's panel (the accent of the bar stays), scale marks at 25/50/75 % (tactical): positions from the width only.
+-- Compact plate on the bar's panel (the accent of the bar stays), scale marks at 25/50/75 % (tactical): positions from the width only.
 local function familyBar(progress, bar)
     local host = bars[progress]
     local VD = ns.VisualDesigns
@@ -599,7 +629,8 @@ local function familyBar(progress, bar)
     local compact = border and VD.Style(view, "borderCompact", "compact")
     local panel = host.zuiPanel
     if panel then
-        panel:SetFamilyEdge(compact and compact.material or nil)
+        panel:SetFamilyEdge(nil)
+        panel:SetFamilyPlate(compact, {})
     end
     if border and border.segments then
         local deco = D.FamilyDeco(host)
@@ -782,6 +813,9 @@ local function applyHeader(container)
     hideHeaderPart(header, off, key)
     hideHeaderPart(header.MinimizeButton, off, key .. ".minimize")
     hideHeaderPart(header.FilterButton, off, key .. ".filter")
+    if famHeaders[header] then
+        familyHeader(header, family(), off)
+    end
     local isCollapsed = collapsed(container)
     if off ~= headerIsOff or isCollapsed ~= wasCollapsed then
         headerIsOff, wasCollapsed = off, isCollapsed
@@ -982,13 +1016,11 @@ local function restore()
         end
         famCache.id = false
         for _, rec in pairs(famHeaders) do
-            rec.band:Hide()
-            for _, t in ipairs(rec.ticks) do
-                t:Hide()
-            end
+            hideHead(rec)
         end
         for progress, host in pairs(bars) do
             if host.zuiPanel then
+                host.zuiPanel:SetFamilyPlate(nil)
                 host.zuiPanel:SetFamilyEdge(nil)
             end
             if host.zuiDeco then
