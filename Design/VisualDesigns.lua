@@ -27,10 +27,23 @@ local function flatRole()
     return { kind = "flat", alpha = PROVISIONAL_FLAT_ALPHA, inset = PROVISIONAL_FLAT_INSET }
 end
 
+-- PROVISIONAL named constants of the families that draw already (unit frames, plan step 3); colours and sizes are fixed
+-- after the designs are chosen. Sizes are root units, colours r, g, b, a.
+--   joinGap: the room between the portrait and the bars (the seam of the join is drawn in it)
+--   rim / rimCompact: width of the frame edge (classic) on a normal and on a compact frame; compactHeight: below it a frame is compact
+--   shineHeight: the gloss line on the health bar (classic)
+local PARAMS = {
+    modern = { joinGap = 1, seamAlpha = 0.9 },
+    classic = {
+        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, shineHeight = 1,
+        metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.95, 0.8, 0.5 },
+    },
+}
+
 -- Registers one design. `roles` names the intended drawing per role; `art` is true once the family has finished
 -- artwork (until then Resolve hands out the plain surface). Order of registration is the order of the list.
 local function register(id, title, family, roles, art)
-    local design = { id = id, title = title, family = family, roles = roles, art = art == true }
+    local design = { id = id, title = title, family = family, roles = roles, art = art == true, params = PARAMS[family] }
     VisualDesigns.designs[id] = design
     VisualDesigns.order[#VisualDesigns.order + 1] = design
 end
@@ -45,8 +58,15 @@ end
 
 -- legacy has no roles: the renderer keeps today's drawing.
 register(LEGACY, L("Bisherige Darstellung", "Previous look"), LEGACY, {}, false)
-register("v1.modern", L("Modern", "Modern"), "modern", family("obsidian"), false)
-register("v1.classic", L("Classic", "Classic"), "classic", family("metal"), false)
+-- Modern keeps the existing obsidian surfaces and ends portrait and bar in one seam; classic sets portrait and bars in one metal piece.
+register("v1.modern", L("Modern", "Modern"), "modern", {
+    body = "obsidian", joinLeft = "seam", joinRight = "seam", border = "accentEdge", borderCompact = "accentEdge",
+    header = "obsidian", iconFrame = "obsidian", barCap = "obsidian",
+}, true)
+register("v1.classic", L("Classic", "Classic"), "classic", {
+    body = "metal", joinLeft = "socket", joinRight = "socket", border = "metalRim", borderCompact = "metalRimThin",
+    header = "metal", iconFrame = "metalRing", barCap = "shine",
+}, true)
 register("v1.suess", L("Süß", "Sweet"), "suess", family("enamel"), false)
 register("v1.comic", L("Comic", "Comic"), "comic", family("ink"), false)
 register("v1.minimal", L("Minimal", "Minimal"), "minimal", family("line"), false)
@@ -178,6 +198,7 @@ function VisualDesigns.Resolve(context)
         id = design.id, requested = requested, known = known, family = design.family,
         legacy = design.id == LEGACY, artReady = design.art == true,
         roles = roles, settings = settings, suggested = suggested, module = context.module,
+        params = design.art and design.params or {},
     }
 end
 

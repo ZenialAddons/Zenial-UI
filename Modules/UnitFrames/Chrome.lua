@@ -130,6 +130,7 @@ function UF.Geometry(frame)
     local mirror = cfg.mirror == true
     local side = mirror and "RIGHT" or "LEFT"
     local pill, medal = UF.PillFrame(frame), UF.Medallion(frame)
+    local view = UF.Family and UF.Family.View(frame) -- modern / classic on player, target, target of target; else nil
     for name, chrome in pairs(frame.zuiChromes) do
         chrome:SetShown(name == side)
     end
@@ -144,7 +145,7 @@ function UF.Geometry(frame)
     frame.zuiPanel:SetEdgeColor(nil)
     geo.mirror = mirror
     geo.twoLine = frame.zuiH >= 40
-    geo.round, geo.medal = pill, medal
+    geo.round, geo.medal, geo.design = pill, medal, view
     local style = UF.PortraitStyle(frame)
     if pill then
         -- bars in a pill; the medallion reaches over the pill end, a square portrait stands beside the pill
@@ -187,7 +188,7 @@ function UF.Geometry(frame)
     geo.top, geo.bottom = PAD, PAD
     geo.portraitW = portrait
     geo.portraitInset = mirror and PAD or lead
-    local gap = portrait > 0 and PAD or 0
+    local gap = portrait > 0 and (view and view.params.joinGap or PAD) or 0
     geo.barLeft = (mirror and PAD or lead) + (mirror and 0 or portrait + gap)
     geo.barRight = (mirror and lead or PAD) + (mirror and portrait + gap or 0)
     geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
@@ -236,6 +237,9 @@ function UF.LayoutBars(frame)
         if elements[i].Layout then
             elements[i].Layout(frame)
         end
+    end
+    if UF.Family then
+        UF.Family.Layout(frame) -- the frame family's decoration (children only, no click area of its own)
     end
 end
 
