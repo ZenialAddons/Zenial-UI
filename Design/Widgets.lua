@@ -349,6 +349,321 @@ local function famFit(p)
     end
 end
 
+-- Family plate --------------------------------------------------------------------------------------------------
+-- The frame plate of a visual design family (Design/VisualDesigns.lua, Style(view, "border").plate / .line / .body, textures of
+-- Media/Families made by _dev/tools/make_zui_family_media.py). A 9-slice of eight pieces (centre transparent) with 1 texel = 1 screen
+-- pixel: the corners and edges are `margin` texels, drawn `margin` pixels big (own pieces instead of the shared Slice, whose margin is
+-- tied to the texture and would scale the art with the UI). The plate sits on BORDER level 1, the inner line on BORDER level 2 (above
+-- it, below nothing of the panel: the accent edge is created later on the same level) and tints with SetFamilyLineColor; the body
+-- (colour of the family, alpha of the user's transparency, a light gradient at the top) fills the plate on BACKGROUND level -6 in place
+-- of the panel fill. Comic ends in a 3-slice: the far end is one sprite (slanted, stretched vertically).
+local PLATE_NAMES = { "tl", "tr", "bl", "br", "top", "bottom", "left", "right", "cap" }
+local PLATE_SWAP = { tl = "tr", tr = "tl", bl = "br", br = "bl", left = "right", right = "left", top = "top", bottom = "bottom" }
+
+local function plateCoords(name, a)
+    local b = 1 - a
+    if name == "tl" then
+        return 0, a, 0, a
+    elseif name == "tr" then
+        return b, 1, 0, a
+    elseif name == "bl" then
+        return 0, a, b, 1
+    elseif name == "br" then
+        return b, 1, b, 1
+    elseif name == "top" then
+        return a, b, 0, a
+    elseif name == "bottom" then
+        return a, b, b, 1
+    elseif name == "left" then
+        return 0, a, a, b
+    end
+    return b, 1, a, b
+end
+
+local function plateUnit(p)
+    return p.ownScale and Pixel.pxOn(p.frame, 1) or px(1)
+end
+
+local function plateLayer(p, key, sublevel)
+    local layers = p.plateLayers
+    if not layers then
+        layers = {}
+        p.plateLayers = layers
+    end
+    local L = layers[key]
+    if not L then
+        L = { parts = {}, hidden = {}, sublevel = sublevel }
+        for _, name in ipairs(PLATE_NAMES) do
+            local t = p.frame:CreateTexture(nil, "BORDER", nil, sublevel)
+            t:SetDrawLayer("BORDER", sublevel)
+            if t.SetSnapToPixelGrid then
+                t:SetSnapToPixelGrid(false)
+                t:SetTexelSnappingBias(0)
+            end
+            t:Hide()
+            L.parts[name] = t
+        end
+        layers[key] = L
+    end
+    return L
+end
+
+local function plateLayerShow(L, shown)
+    if not L then
+        return
+    end
+    L.shown = shown
+    for name, t in pairs(L.parts) do
+        t:SetShown(shown and not L.hidden[name])
+    end
+end
+
+-- Lays one layer (plate or line) out for the definition `def` { texture, round, size, margin, endTexture, endWidth }.
+local function plateLayout(p, L, def, unit, mirror, round, color)
+    local parts, frame = L.parts, p.frame
+    local texture = (round and def.round) or def.texture
+    local m = def.margin * unit
+    local cap = def.endTexture ~= nil
+    local key = texture .. "|" .. m .. "|" .. tostring(mirror) .. "|" .. tostring(cap) .. "|" .. tostring(def.endTexture) .. "|"
+        .. tostring(def.size) .. "|" .. tostring(def.margin)
+    if L.key ~= key then
+        L.key = key
+        local a = def.margin / def.size
+        for _, name in ipairs(PLATE_NAMES) do
+            local t = parts[name]
+            t:ClearAllPoints()
+            if name == "cap" then
+                t:SetTexture(def.endTexture or texture)
+                t:SetTexCoord(mirror and 1 or 0, mirror and 0 or 1, 0, 1)
+            else
+                t:SetTexture(texture)
+                local u0, u1, v0, v1 = plateCoords(mirror and PLATE_SWAP[name] or name, a)
+                if mirror then
+                    u0, u1 = u1, u0
+                end
+                t:SetTexCoord(u0, u1, v0, v1)
+            end
+        end
+        for _, name in ipairs({ "tl", "tr", "bl", "br" }) do
+            parts[name]:SetSize(m, m)
+        end
+        parts.tl:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        parts.tr:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+        parts.bl:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+        parts.br:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        parts.left:SetPoint("TOPLEFT", parts.tl, "BOTTOMLEFT", 0, 0)
+        parts.left:SetPoint("BOTTOMRIGHT", parts.bl, "TOPRIGHT", 0, 0)
+        parts.right:SetPoint("TOPLEFT", parts.tr, "BOTTOMLEFT", 0, 0)
+        parts.right:SetPoint("BOTTOMRIGHT", parts.br, "TOPRIGHT", 0, 0)
+        -- top and bottom run between the corners, or between a corner and the end sprite
+        local leftTop, leftTopPoint, leftBottom, leftBottomPoint = parts.tl, "TOPRIGHT", parts.bl, "BOTTOMRIGHT"
+        local rightTop, rightTopPoint, rightBottom, rightBottomPoint = parts.tr, "BOTTOMLEFT", parts.br, "TOPLEFT"
+        local rtY, rbY = 0, 0
+        local hidden = L.hidden
+        for _, name in ipairs(PLATE_NAMES) do
+            hidden[name] = nil
+        end
+        if cap then
+            local c = parts.cap
+            c:SetWidth((def.endWidth or 16) * unit)
+            if mirror then
+                c:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+                c:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+                leftTop, leftTopPoint, leftBottom, leftBottomPoint = c, "TOPRIGHT", c, "BOTTOMRIGHT"
+                hidden.tl, hidden.bl, hidden.left = true, true, true
+            else
+                c:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+                c:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+                rightTop, rightTopPoint, rightBottom, rightBottomPoint = c, "TOPLEFT", c, "BOTTOMLEFT"
+                rtY, rbY = -m, m
+                hidden.tr, hidden.br, hidden.right = true, true, true
+            end
+        else
+            hidden.cap = true
+        end
+        parts.top:SetPoint("TOPLEFT", leftTop, leftTopPoint, 0, 0)
+        parts.top:SetPoint("BOTTOMRIGHT", rightTop, rightTopPoint, 0, rtY)
+        parts.bottom:SetPoint("BOTTOMLEFT", leftBottom, leftBottomPoint, 0, 0)
+        parts.bottom:SetPoint("TOPRIGHT", rightBottom, rightBottomPoint, 0, rbY)
+    end
+    for _, t in pairs(parts) do
+        t:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+    end
+end
+
+local function plateFill(t, color, a)
+    t:SetColorTexture(color[1], color[2], color[3], a)
+end
+
+-- The body of the plate: a plus-shaped fill (the corners cut by `cut` pixels so a rounded or chamfered corner of the plate shows no
+-- fill outside its rim) with a light gradient over the top.
+local function plateBody(p, body, a, unit)
+    local frame = p.frame
+    local B = p.plateBody
+    if not B then
+        B = {}
+        for _, name in ipairs({ "mid", "top", "bottom", "grad" }) do
+            local t = frame:CreateTexture(nil, "BACKGROUND", nil, name == "grad" and -5 or -6)
+            t:SetDrawLayer("BACKGROUND", name == "grad" and -5 or -6)
+            if t.SetSnapToPixelGrid then
+                t:SetSnapToPixelGrid(false)
+                t:SetTexelSnappingBias(0)
+            end
+            B[name] = t
+        end
+        p.plateBody = B
+    end
+    local color = body.color
+    local cut = (body.cut or 0) * unit
+    for _, name in ipairs({ "mid", "top", "bottom" }) do
+        plateFill(B[name], color, a)
+    end
+    B.mid:ClearAllPoints()
+    B.mid:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -cut)
+    B.mid:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, cut)
+    B.mid:Show()
+    B.top:ClearAllPoints()
+    B.bottom:ClearAllPoints()
+    if cut > 0 then
+        B.top:SetPoint("TOPLEFT", frame, "TOPLEFT", cut, 0)
+        B.top:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -cut, -cut)
+        B.bottom:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", cut, cut)
+        B.bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -cut, 0)
+        B.top:Show()
+        B.bottom:Show()
+    else
+        B.top:Hide()
+        B.bottom:Hide()
+    end
+    local g = B.grad
+    local lift = (body.gradient or 0) * a
+    if lift > 0 and g.SetGradient and CreateColor then
+        g:SetColorTexture(1, 1, 1, 1)
+        g:SetGradient("VERTICAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, lift))
+        g:ClearAllPoints()
+        g:SetPoint("TOPLEFT", frame, "TOPLEFT", cut, -cut)
+        g:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -cut, -cut)
+        local fh = frame:GetHeight()
+        g:SetHeight(secret(fh) and 1 or math.max(1, fh * 0.5 - cut))
+        g:Show()
+    else
+        g:Hide()
+    end
+end
+
+local function plateBodyHide(p)
+    local B = p.plateBody
+    if B then
+        for _, t in pairs(B) do
+            t:Hide()
+        end
+    end
+end
+
+-- The inner line: the tintable line sprite, or four straight strips when the caller asks for another width than the sprite has.
+local function plateLine(p, unit)
+    local spec, L = p.plate, p.plateLayers and p.plateLayers.line
+    local def = spec and spec.line
+    local strips = p.lineStrips
+    local custom = p.famLine
+    local function off()
+        plateLayerShow(L, false)
+        if strips then
+            for _, t in pairs(strips) do
+                t:Hide()
+            end
+        end
+    end
+    if not def or p.plateSmall or p.bodyHidden or not (def.show ~= false or custom ~= nil) then
+        off()
+        return
+    end
+    local color = def.color or { 1, 1, 1, 1 }
+    local width = def.width
+    if custom then
+        color = { custom[1], custom[2], custom[3], custom[4] or 1 }
+        width = custom[5] or def.width
+    end
+    if custom and custom[5] and def.width and custom[5] ~= def.width and def.start then
+        plateLayerShow(L, false)
+        if not strips then
+            strips = {}
+            for _, name in ipairs({ "top", "bottom", "left", "right" }) do
+                local t = p.frame:CreateTexture(nil, "BORDER", nil, 2)
+                t:SetDrawLayer("BORDER", 2)
+                snapTexture(t)
+                strips[name] = t
+            end
+            p.lineStrips = strips
+        end
+        local s, w = def.start * unit, width * unit
+        for _, t in pairs(strips) do
+            t:ClearAllPoints()
+            t:SetColorTexture(color[1], color[2], color[3], color[4])
+            t:Show()
+        end
+        strips.top:SetPoint("TOPLEFT", p.frame, "TOPLEFT", s, -s)
+        strips.top:SetPoint("TOPRIGHT", p.frame, "TOPRIGHT", -s, -s)
+        strips.top:SetHeight(w)
+        strips.bottom:SetPoint("BOTTOMLEFT", p.frame, "BOTTOMLEFT", s, s)
+        strips.bottom:SetPoint("BOTTOMRIGHT", p.frame, "BOTTOMRIGHT", -s, s)
+        strips.bottom:SetHeight(w)
+        strips.left:SetPoint("TOPLEFT", p.frame, "TOPLEFT", s, -(s + w))
+        strips.left:SetPoint("BOTTOMLEFT", p.frame, "BOTTOMLEFT", s, s + w)
+        strips.left:SetWidth(w)
+        strips.right:SetPoint("TOPRIGHT", p.frame, "TOPRIGHT", -s, -(s + w))
+        strips.right:SetPoint("BOTTOMRIGHT", p.frame, "BOTTOMRIGHT", -s, s + w)
+        strips.right:SetWidth(w)
+        return
+    end
+    if strips then
+        for _, t in pairs(strips) do
+            t:Hide()
+        end
+    end
+    if not L then
+        L = plateLayer(p, "line", 2)
+    end
+    plateLayout(p, L, def, unit, p.plateMirror == true, p.plateRound == true, color)
+    plateLayerShow(L, true)
+end
+
+local function plateShowAll(p, shown)
+    local layers = p.plateLayers
+    if layers then
+        plateLayerShow(layers.plate, shown)
+        if not shown then
+            plateLayerShow(layers.line, false)
+        end
+    end
+    if not shown then
+        plateBodyHide(p)
+        if p.lineStrips then
+            for _, t in pairs(p.lineStrips) do
+                t:Hide()
+            end
+        end
+    end
+end
+
+-- A frame too small for two corner pieces on each axis gives the plate back to the plain outline.
+local function plateFit(p)
+    local spec, frame = p.plate, p.frame
+    if not spec then
+        return
+    end
+    local w, h = frame:GetWidth(), frame:GetHeight()
+    if secret(w) or secret(h) or w <= 0 or h <= 0 then
+        return -- size not resolved yet: the hook comes again
+    end
+    local m = spec.plate.margin * plateUnit(p)
+    local small = w < 2 * m or h < 2 * m
+    if small ~= (p.plateSmall == true) then
+        p.plateSmall = small or nil
+        registry[p](p)
+    end
+end
+
 local function restylePanel(p)
     local theme, frame = ns.Theme, p.frame
     local pill = p.pill -- a corner radius of D.PILL_RADII: the pill shape of a round unit frame (SetPill)
@@ -383,6 +698,7 @@ local function restylePanel(p)
             p.roundBorder:SetShown(false)
         end
         famShow(p, false)
+        plateShowAll(p, false)
         return
     end
 
@@ -392,7 +708,23 @@ local function restylePanel(p)
         r, g, b = p.fr, p.fg, p.fb
     end
     local a = p.fa or D.surfaceAlpha(p.alpha or theme.bgAlpha)
-    if rounded then
+    -- a family plate with a body of its own takes the place of the fill (the transparency stays the user's)
+    local plate = p.plate
+    local plateOn = plate ~= nil and p.lines ~= nil and not p.plateSmall
+    local unit = plateOn and plateUnit(p) or 1
+    local body = plateOn and plate.body or nil
+    if body then
+        if p.round then
+            p.round:SetShown(false)
+        end
+        p.fill:Hide()
+        plateBody(p, body, a, unit)
+    elseif plateOn or p.plateBody then
+        plateBodyHide(p)
+    end
+    if body then
+        -- fill taken over
+    elseif rounded then
         if not p.round then
             p.round = newSlice(frame, "BACKGROUND", -7)
         end
@@ -412,8 +744,8 @@ local function restylePanel(p)
     -- caller; rounded panels and pills keep their own round edge (in the colour of the material), and a pill with its rim
     -- keeps the rim. A border colour of the caller wins over the material.
     local fam = p.fam
-    local famRound = fam and rounded and not (pill and p.rim)
-    local famStraight = fam and not rounded and p.br == nil and not p.famSmall
+    local famRound = fam and rounded and not (pill and p.rim) and not plateOn
+    local famStraight = fam and not rounded and p.br == nil and not p.famSmall and not plateOn
     if not famStraight then
         famShow(p, false)
     end
@@ -452,6 +784,17 @@ local function restylePanel(p)
             p.rim:Configure(D.tex.PillRim[pill], pill, texSize, 0)
             p.rim:SetColor(lr, lg, lb, la)
             p.rim:SetShown(true)
+        elseif plateOn then
+            -- the plate is the edge: plain outline, round edge and pill rim give way
+            for _, line in pairs(p.lines) do
+                line:Hide()
+            end
+            if p.rim then
+                p.rim:SetShown(false)
+            end
+            if p.roundBorder then
+                p.roundBorder:SetShown(false)
+            end
         elseif rounded then
             for _, line in pairs(p.lines) do
                 line:Hide()
@@ -487,6 +830,16 @@ local function restylePanel(p)
                 end
             end
         end
+    end
+
+    -- family plate: pieces, inner line
+    if plateOn then
+        local L = plateLayer(p, "plate", 1)
+        plateLayout(p, L, plate.plate, unit, p.plateMirror == true, p.plateRound == true, { 1, 1, 1, 1 })
+        plateLayerShow(L, true)
+        plateLine(p, unit)
+    else
+        plateShowAll(p, false)
     end
 
     -- shadow
@@ -583,6 +936,55 @@ function Panel:SetFamilyEdge(material)
         end)
     end
     restylePanel(self)
+end
+
+-- The frame plate of a visual design family (Style(view, "border" | "borderCompact") with `plate`, `line`, `body`) or nil for the
+-- plain edge again; nothing of the plate stays behind. `spec.plate` and `spec.line` already name the normal or the compact art.
+-- opts.mirror: the frame is the mirrored one (portrait on the right): the plate is flipped, the comic end sits on the left.
+-- opts.round: the round-portrait variant of the plate (far corners cut) where the family has one. The plate replaces the plain
+-- outline, the round edge and a family edge (SetFamilyEdge); a border colour of the caller gives way to it (the inner line takes
+-- colours: SetFamilyLineColor). A frame too small for two corners and a panel without border keep the plain edge. Writes no setting.
+function Panel:SetFamilyPlate(spec, opts)
+    if type(spec) ~= "table" or type(spec.plate) ~= "table" or type(spec.plate.texture) ~= "string"
+        or type(spec.plate.margin) ~= "number" or type(spec.plate.size) ~= "number" or spec.plate.size <= 0 then
+        spec = nil
+    end
+    opts = opts or {}
+    local mirror, round = opts.mirror == true, opts.round == true
+    if spec == nil and self.plate == nil then
+        return
+    end
+    self.plate, self.plateMirror, self.plateRound = spec, mirror, round
+    if spec == nil then
+        self.plateSmall, self.famLine = nil, nil
+        if self.plateLayers then
+            for _, L in pairs(self.plateLayers) do
+                L.key = nil
+            end
+        end
+    elseif not self.plateHooked and self.frame.HookScript then
+        self.plateHooked = true
+        self.frame:HookScript("OnSizeChanged", function()
+            plateFit(self)
+        end)
+    end
+    restylePanel(self)
+    if spec then
+        plateFit(self)
+    end
+end
+
+-- Colours the inner line of the family plate (the classification, class or accent colour); r = nil is the colour of the family
+-- again. The optional width (pixels) draws the line as straight strips of that width instead of the sprite of the family.
+function Panel:SetFamilyLineColor(r, g, b, a, width)
+    if r == nil then
+        self.famLine = nil
+    else
+        self.famLine = { r, g, b, a or 1, type(width) == "number" and width or nil }
+    end
+    if self.plate and not self.plateSmall and not self.bodyHidden then
+        plateLine(self, plateUnit(self))
+    end
 end
 
 -- Passing nil for r clears the override.

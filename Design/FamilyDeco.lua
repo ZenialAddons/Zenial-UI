@@ -20,9 +20,14 @@ local px = ns.Pixel.px
 --                                      opts.room (free room right and below in px, known by the caller) holds it. opts: mirror
 --                                      (the portrait is on the right), medal (the portrait covers the near end: no near
 --                                      ornaments), pill (round frame: draws nothing), width (owner width, for the scale marks),
---                                      free, room. A native edge (modern) draws nothing.
+--                                      free, room. A native edge (modern) draws nothing. `free` counts as a number of pixels only; any
+--                                      other value (true) is a margin of 0 and leaves no ornament. opts.onEdge: draws nothing but
+--                                      spec.star (suess), a 7 px star on the far top corner of the edge, at most 3 px outside the frame
+--                                      (needs free >= its overhang when free is given); no rivets, stars, notches or scale marks.
 --   deco:Seam(spec, at, top, bottom, mirror)  the join between a portrait and the bars (a joinLeft / joinRight description)
 --   deco:Shine(spec, left, right, top) gloss line on a health bar (border.shine)
+--   deco:TopShine(spec, left, right, top, mirror)  the short gloss of the compact tactical frame (spec.topShine): a line over a
+--                                      fraction of the width from the near end (the right end when mirrored)
 --   deco:Segments(bar, fractions, spec, width) marks at fractions of the bar width (pure positions from the width)
 --   deco:Header(spec, opts)            head accent: a line of at most 2 px (header description); opts: height, inset
 --   deco:Cap(side, spec)               end piece of a bar strip, side "left" | "right": the client texture (griffin) with a plain
@@ -176,7 +181,7 @@ end
 -- Whether an ornament of `size` px fits: not smaller than the minimum, the frame at least four sprites wide and three high,
 -- and, when the caller named the free margin, that margin at least as big as the sprite.
 local function fits(self, size, opts)
-    if type(opts.free) == "number" and opts.free < size then
+    if opts.free ~= nil and opts.free < size then
         return false
     end
     local w, h = self.owner:GetWidth(), self.owner:GetHeight()
@@ -194,6 +199,24 @@ function Deco:Frame(spec, opts)
     end
     opts = opts or {}
     if opts.pill then
+        return
+    end
+    -- the free outer margin counts as a number only: anything else (true) is no known margin, so no ornament has room
+    if opts.free ~= nil and type(opts.free) ~= "number" then
+        opts = setmetatable({ free = 0 }, { __index = opts })
+    end
+    if opts.onEdge then
+        -- the star of a unit frame sits on the far top corner, at most `out` px beyond the edge; nothing else is drawn
+        local star = spec.star
+        if star and star.texture and star.color and spec.ornament ~= false then
+            local size = math.max(px(MIN_SIZE - 1), px(star.size or 7))
+            local out = px(math.min(star.out or 3, 3))
+            if opts.free == nil or opts.free >= out then
+                local mirror = opts.mirror == true
+                local point = mirror and "TOPLEFT" or "TOPRIGHT"
+                sprite(self, "starEdge", star.texture, star.color, point, mirror and -out or out, out, size, mirror, false, 4)
+            end
+        end
         return
     end
     shadow(self, spec, opts)
@@ -255,6 +278,24 @@ function Deco:Shine(spec, left, right, top)
         return
     end
     strip(self, "shine", s.color, "TOPLEFT", left, -top, "TOPRIGHT", -right, -top, nil, px(s.height or 1), 3)
+end
+
+-- The short gloss of the compact tactical frame: spec.topShine over its fraction of the width, from the near end.
+function Deco:TopShine(spec, left, right, top, mirror)
+    local s = spec and spec.topShine
+    if not s then
+        return
+    end
+    local w = self.owner:GetWidth()
+    if type(w) ~= "number" or (issecretvalue and issecretvalue(w)) or w <= 0 then
+        return
+    end
+    local len = (w - left - right) * (s.fraction or 1)
+    if mirror then
+        strip(self, "topShine", s.color, "TOPRIGHT", -right, -top, "TOPRIGHT", -right, -top, len, px(s.height or 1), 3)
+    else
+        strip(self, "topShine", s.color, "TOPLEFT", left, -top, "TOPLEFT", left, -top, len, px(s.height or 1), 3)
+    end
 end
 
 function Deco:Segments(bar, fractions, spec, width)

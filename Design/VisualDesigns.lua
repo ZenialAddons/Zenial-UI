@@ -63,22 +63,63 @@ local ASSET_DWARF = "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf"
 local ASSET_ALLIANCE = "Interface\\TargetingFrame\\UI-PVP-Alliance"
 local ASSET_HORDE = "Interface\\TargetingFrame\\UI-PVP-Horde"
 local WHITE = { 1, 1, 1, 1 }
+
+-- Frame plate art of a family (Media/Families: Plate* / Line* / Socket*, made by _dev/tools/make_zui_family_media.py): 9-slice
+-- plates of 64 x 64 texels (margin 16) and compact ones of 32 x 32 (margin 8), 1 texel = 1 screen pixel. `round` is the variant
+-- for round portraits, `endTexture` the slanted far end of the comic 3-slice (16 texels wide). The inner line is white art that is
+-- tinted: `color` is the colour of the family, `show` whether it shows without a colour of the caller, `start` / `width` its depth
+-- from the outer edge and its width in px (a caller asking for another width gets straight strips).
+local function plateArt(name, opts)
+    local big, small = { texture = MEDIA .. "Plate" .. name .. ".tga", size = 64, margin = 16 },
+        { texture = MEDIA .. "Plate" .. name .. "Compact.tga", size = 32, margin = 8 }
+    local lineBig = { texture = MEDIA .. "Line" .. name .. ".tga", size = 64, margin = 16, color = opts.line, show = opts.show ~= false,
+        start = opts.start, width = opts.lineWidth }
+    local lineSmall = { texture = MEDIA .. "LineCompact" .. name .. ".tga", size = 32, margin = 8, color = opts.compactLine or opts.line,
+        show = opts.compactShow ~= false, start = opts.compactStart or opts.start, width = opts.compactLineWidth or opts.lineWidth }
+    if opts.round then
+        big.round, lineBig.round = MEDIA .. "Plate" .. name .. "Round.tga", MEDIA .. "Line" .. name .. "Round.tga"
+    end
+    if opts.comic then
+        big.endTexture, big.endWidth = MEDIA .. "PlateComicEnd.tga", 16
+        lineBig.endTexture, lineBig.endWidth = MEDIA .. "LineComicEnd.tga", 16
+        small.endTexture, small.endWidth = nil, nil
+    end
+    return { plate = big, plateCompact = small, line = lineBig, lineCompact = lineSmall }
+end
+
+local function merge(into, from)
+    for key, value in pairs(from) do
+        into[key] = value
+    end
+    return into
+end
+
 local PARAMS = {
     modern = { joinGap = 1, seamAlpha = 0.9, compactHeight = 36, native = true,
-        header = { color = { 0.07, 0.08, 0.1, 1 }, height = 2 } },
+        header = { color = { 0.07, 0.08, 0.1, 1 }, height = 2 },
+        socket = { texture = MEDIA .. "SocketModern.tga" }, divider = { width = 2, accent = true } },
     classic = {
         joinGap = 2, compactHeight = 36, shineHeight = 1,
-        metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.95, 0.8, 0.5 }, join = { 0.62, 0.54, 0.36, 1 },
+        metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.949, 0.8, 0.35 }, join = { 0.62, 0.54, 0.36, 1 },
         material = { texture = MEDIA .. "EdgeClassic.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
             round = { 0.62, 0.54, 0.36, 1 } },
         rivets = { texture = MEDIA .. "Rivet.tga", size = 8, color = WHITE, inset = 1 },
         header = { color = { 0.78, 0.7, 0.52, 1 }, height = 2 },
         cap = { texture = ASSET_DWARF, size = { 64, 64 }, ends = 2, flipRight = true, fallbackWidth = 3 },
+        body = { color = { 0.325, 0.259, 0.18, 1 }, gradient = 0.1, cut = 2 },
+        socket = { texture = MEDIA .. "SocketClassic.tga", line = MEDIA .. "SocketLineClassic.tga", lineColor = { 0.42, 0.322, 0.192, 1 } },
+        divider = { width = 2, color = { 0.706, 0.58, 0.361, 1 }, color2 = { 0.165, 0.118, 0.063, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
     },
     suess = {
         joinGap = 2, compactHeight = 36, edge = { 0.74, 0.66, 0.94, 1 }, join = { 0.74, 0.66, 0.94, 1 },
         material = { texture = MEDIA .. "EdgeSuess.tga", band = 7, width = 3, compactWidth = 2, tint = { 0.86, 0.74, 0.96, 1 } },
         stars = { texture = MEDIA .. "Star.tga", size = 10, color = { 1, 0.86, 0.96, 1 }, inset = 1 },
+        star = { texture = MEDIA .. "StarSuess.tga", size = 7, color = WHITE, out = 3 },
+        body = { color = { 0.278, 0.216, 0.31, 1 }, cut = 4 },
+        socket = { texture = MEDIA .. "SocketSuess.tga", line = MEDIA .. "SocketLineSuess.tga", lineColor = { 0.949, 0.847, 0.918, 1 } },
+        divider = { width = 1, color = { 0.949, 0.847, 0.918, 0.6 } },
+        headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 2 },
         cap = { ends = 2, fallbackWidth = 3 },
     },
@@ -86,18 +127,30 @@ local PARAMS = {
         joinGap = 2, compactHeight = 36, edge = { 0.02, 0.02, 0.03, 1 }, join = { 0.02, 0.02, 0.03, 1 },
         material = { texture = MEDIA .. "EdgeComic.tga", band = 7, width = 3, compactWidth = 2, tint = { 0.02, 0.02, 0.03, 1 } },
         shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
+        body = { color = { 0.133, 0.129, 0.192, 1 }, cut = 0 },
+        socket = { texture = MEDIA .. "SocketComic.tga", line = MEDIA .. "SocketLineComic.tga", lineColor = { 0.949, 0.761, 0.188, 1 } },
+        divider = { width = 2, color = { 0.949, 0.761, 0.188, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 1, 0.85, 0.2, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
     },
     minimal = {
         joinGap = 1, compactHeight = 36, edge = { 0.82, 0.84, 0.88, 0.55 }, join = { 0.82, 0.84, 0.88, 0.4 },
         material = { texture = MEDIA .. "EdgeMinimal.tga", band = 4, width = 1, compactWidth = 1, tint = { 0.82, 0.84, 0.88, 0.55 } },
         targetEdge = "accent", header = { color = { 0.82, 0.84, 0.88, 0.55 }, height = 1 }, cap = { ends = 0 },
+        socket = { texture = MEDIA .. "SocketMinimal.tga", line = MEDIA .. "SocketLineMinimal.tga", lineColor = { 0.788, 0.812, 0.839, 0.8 } },
+        divider = { width = 1, color = { 0.361, 0.396, 0.431, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
     },
     tactical = {
         joinGap = 2, compactHeight = 36, edge = { 0.66, 0.72, 0.78, 1 }, join = { 0.66, 0.72, 0.78, 1 },
         material = { texture = MEDIA .. "EdgeTactical.tga", band = 7, width = 2, compactWidth = 1, tint = { 0.62, 0.82, 0.74, 1 } },
         notch = { texture = MEDIA .. "Notch.tga", size = 8, color = { 0.8, 0.85, 0.9, 0.9 }, inset = 0 },
-        segments = { 0.25, 0.5, 0.75 }, segmentColor = { 0.8, 0.85, 0.9, 0.5 }, ticks = 8, targetEdge = "accent",
+        segments = { 0.25, 0.5, 0.75 }, segmentColor = { 0.624, 0.722, 0.682, 0.5 }, ticks = 8, targetEdge = "accent",
+        compactShine = { height = 1, color = { 0.624, 0.816, 0.737, 1 }, fraction = 0.25 },
+        body = { color = { 0.059, 0.149, 0.125, 1 }, cut = 3 },
+        socket = { texture = MEDIA .. "SocketTactical.tga", line = MEDIA .. "SocketLineTactical.tga", lineColor = { 0.431, 0.576, 0.518, 1 } },
+        divider = { width = 1, color = { 0.431, 0.576, 0.518, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 0.2, 0.24, 0.28, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
     },
     alliance = {
@@ -105,6 +158,10 @@ local PARAMS = {
         material = { texture = MEDIA .. "EdgeAlliance.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
             round = { 0.38, 0.5, 0.74, 1 } },
         header = { color = { 0.16, 0.24, 0.4, 1 }, height = 2 },
+        body = { color = { 0.102, 0.133, 0.188, 1 }, cut = 1 },
+        socket = { texture = MEDIA .. "SocketAlliance.tga", line = MEDIA .. "SocketLineAlliance.tga", lineColor = { 0.357, 0.502, 0.667, 1 } },
+        divider = { width = 1, color = { 0.416, 0.455, 0.502, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
             crest = { texture = ASSET_ALLIANCE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
     },
@@ -113,10 +170,26 @@ local PARAMS = {
         material = { texture = MEDIA .. "EdgeHorde.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE,
             round = { 0.72, 0.46, 0.26, 1 } },
         header = { color = { 0.5, 0.22, 0.16, 1 }, height = 2 },
+        body = { color = { 0.176, 0.137, 0.133, 1 }, cut = 1 },
+        socket = { texture = MEDIA .. "SocketHorde.tga", line = MEDIA .. "SocketLineHorde.tga", lineColor = { 0.576, 0.345, 0.31, 1 } },
+        divider = { width = 1, color = { 0.42, 0.396, 0.396, 1 } },
+        headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
             crest = { texture = ASSET_HORDE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
     },
 }
+-- the frame plates, lines and the compact variants per family (see plateArt)
+merge(PARAMS.classic, plateArt("Classic", { line = { 0.42, 0.322, 0.192, 1 }, start = 3, lineWidth = 2, compactLine = { 0.227, 0.165, 0.086, 1 },
+    compactStart = 2, compactLineWidth = 1 }))
+merge(PARAMS.suess, plateArt("Suess", { line = { 0.663, 0.506, 0.624, 1 }, start = 1, lineWidth = 1, compactShow = false, compactStart = 2,
+    compactLineWidth = 1 }))
+merge(PARAMS.comic, plateArt("Comic", { line = { 0.949, 0.761, 0.188, 1 }, show = false, start = 3, lineWidth = 2, compactShow = false,
+    comic = true }))
+merge(PARAMS.minimal, plateArt("Minimal", { line = { 0.361, 0.396, 0.431, 0.8 }, show = false, start = 1, lineWidth = 2, compactShow = false,
+    compactStart = 0, compactLineWidth = 1, round = true }))
+merge(PARAMS.tactical, plateArt("Tactical", { line = { 0.055, 0.165, 0.133, 1 }, start = 1, lineWidth = 1, round = true }))
+merge(PARAMS.alliance, plateArt("Alliance", { line = { 0.357, 0.502, 0.667, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
+merge(PARAMS.horde, plateArt("Horde", { line = { 0.576, 0.345, 0.31, 1 }, show = false, start = 2, lineWidth = 2, compactShow = false }))
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
 -- Portrait ring of a family (128 x 128, geometry of the round portrait mask); modern and legacy have none.
@@ -308,6 +381,15 @@ local function tone(c, alpha)
     return { c[1], c[2], c[3], (c[4] or 1) * alpha }
 end
 
+-- The inner line of a plate with the transparency of the edges in its colour.
+local function lineOf(def, alpha)
+    if not def then
+        return nil
+    end
+    return { texture = def.texture, size = def.size, margin = def.margin, round = def.round, endTexture = def.endTexture,
+        endWidth = def.endWidth, color = tone(def.color, alpha), show = def.show, start = def.start, width = def.width }
+end
+
 local cache = {} -- id -> view, for contexts without a module
 
 local function dropCache()
@@ -395,6 +477,19 @@ function VisualDesigns.Style(view, role, state)
             spec.edge = { wr, wg, wb, alpha }
         end
         if role ~= "iconFrame" then
+            -- frame plate: 9-slice plate, inner line, body of the family, socket of the round portrait, divider of the square one,
+            -- head row. All of it is art of the family; the user's transparency of the body (bgAlpha) is read by the panel.
+            spec.plate = compact and p.plateCompact or p.plate
+            spec.plateCompact = p.plateCompact
+            spec.line = lineOf(compact and p.lineCompact or p.line, alpha)
+            spec.lineCompact = lineOf(p.lineCompact, alpha)
+            spec.body = p.body and { color = { p.body.color[1], p.body.color[2], p.body.color[3], 1 }, gradient = p.body.gradient,
+                cut = p.body.cut } or nil
+            spec.socket, spec.divider = p.socket, p.divider
+            spec.header = p.headerRow and { height = compact and p.headerRow.compactHeight or p.headerRow.height } or nil
+            if compact and p.compactShine and not reduced then
+                spec.topShine = { height = p.compactShine.height, color = tone(p.compactShine.color, alpha), fraction = p.compactShine.fraction }
+            end
             if spec.ornament then
                 spec.rivets = p.rivets and { texture = p.rivets.texture, size = p.rivets.size, color = tone(p.rivets.color, alpha),
                     inset = p.rivets.inset } or nil
@@ -402,7 +497,9 @@ function VisualDesigns.Style(view, role, state)
                     inset = p.stars.inset } or nil
                 spec.notch = p.notch and { texture = p.notch.texture, size = p.notch.size, color = tone(p.notch.color, alpha),
                     inset = p.notch.inset } or nil
+                spec.star = p.star and { texture = p.star.texture, size = p.star.size, color = tone(p.star.color, alpha), out = p.star.out } or nil
                 spec.segments, spec.segmentColor = p.segments, tone(p.segmentColor, alpha)
+                spec.scale = p.segments and { fractions = p.segments, color = tone(p.segmentColor, alpha), width = 1 } or nil
                 spec.ticks = p.ticks
                 spec.shine = p.shine and { height = p.shineHeight, color = tone(p.shine, alpha) } or nil
             end
