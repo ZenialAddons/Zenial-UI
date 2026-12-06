@@ -41,6 +41,7 @@ Design\Themes.lua
 Design\VisualDesigns.lua
 Design\Widgets.lua
 Design\WidgetBars.lua
+Design\FamilyDeco.lua
 Design\Anim.lua
 
 # Layout

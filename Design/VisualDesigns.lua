@@ -8,6 +8,20 @@ local E, DB, D, L = ns.E, ns.DB, ns.D, ns.L
 --   * no selector or "legacy": today's renderer with the old style values and every individual value
 --   * an unknown id: renders like "legacy", the saved value stays untouched (no repair write)
 --   * Resolve builds a short-lived view of the effective settings plus the family roles; callers read it only.
+-- Central family API (modules draw only through it; nothing here writes a setting):
+--   VisualDesigns.ViewFor(context)       -> the view of the design to draw, or nil (legacy, raid, unknown id, a design
+--                                           without artwork): the module then draws as before. context as for Resolve
+--                                           ({ preview = true } reads the chosen but not yet applied design).
+--   VisualDesigns.Style(view, role, state) -> flat drawing description of one role, or nil without a view
+--       role:  body | joinLeft | joinRight | border | borderCompact | header | iconFrame | barCap
+--       state: normal | target | warn | compact (anything else counts as normal)
+--       fields (all optional, colours { r, g, b, a } with the transparency of the style already in a):
+--         family, role, state, kind, accent (the user accent, never replaced by the family), outline (style value hudOutline)
+--         edge, edgeWidth, hem { color, width }, fill, fillScale, native (the existing panel edge is the border)
+--         ornament (false on compact frames and in the performance profile), rivets { size, color, inset }, stars, notch,
+--         cut, segments { fractions }, segmentColor, ticks, shine { height, color }, shadow { dx, dy, color } (nil when the
+--         style has no shadow), soft, width (join seam), height (header band), texture/size/ends/side/flipRight/fallbackWidth (barCap)
+--   Drawing helpers for these descriptions: D.FamilyDeco (Design/FamilyDeco.lua).
 local VisualDesigns = { designs = {}, order = {} }
 ns.VisualDesigns = VisualDesigns
 
@@ -19,24 +33,65 @@ local LEGACY = "legacy"
 local ROLES = { "body", "joinLeft", "joinRight", "border", "borderCompact", "header", "iconFrame", "barCap" }
 VisualDesigns.ROLES = ROLES
 
--- Placeholder drawing for a role without finished artwork: a plain, working surface. `kind` names the drawing, the
--- numbers are PROVISIONAL values until the designs are chosen (plan step 2: fix colours and sizes afterwards).
-local PROVISIONAL_FLAT_ALPHA = 1
-local PROVISIONAL_FLAT_INSET = 0
+-- Drawing of a role without artwork (legacy, raid): a plain, working surface.
 local function flatRole()
-    return { kind = "flat", alpha = PROVISIONAL_FLAT_ALPHA, inset = PROVISIONAL_FLAT_INSET }
+    return { kind = "flat", alpha = 1, inset = 0 }
 end
 
--- PROVISIONAL named constants of the families that draw already (unit frames, plan step 3); colours and sizes are fixed
--- after the designs are chosen. Sizes are root units, colours r, g, b, a.
+-- Named parameters of the families (colours r, g, b, a; sizes in root units, the drawing converts them to pixels).
 --   joinGap: the room between the portrait and the bars (the seam of the join is drawn in it)
---   rim / rimCompact: width of the frame edge (classic) on a normal and on a compact frame; compactHeight: below it a frame is compact
---   shineHeight: the gloss line on the health bar (classic)
+--   rim / rimCompact: width of the frame edge on a normal and on a compact frame; compactHeight: below it a frame is compact
+--   edge: colour of the edge material; hem: fine second line inside the edge; join: colour of the join seam
+--   fill: body colour (nil keeps the surface of the style); fillScale: factor on the transparency of the style (minimal)
+--   rivets / stars / notch / segments / ticks: ornaments, only on normal frames (never on compact ones or the performance profile)
+--   shine: gloss line on the health bar; shadow: offset colour shadow (comic); header: colour and height of the head band
+--   cap: end piece of a bar strip (client texture with a plain-edge fallback); targetEdge: "accent" = the target state takes the accent
+local ASSET_DWARF = "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf"
+local ASSET_ALLIANCE = "Interface\\TargetingFrame\\UI-PVP-Alliance"
+local ASSET_HORDE = "Interface\\TargetingFrame\\UI-PVP-Horde"
 local PARAMS = {
-    modern = { joinGap = 1, seamAlpha = 0.9 },
+    modern = { joinGap = 1, seamAlpha = 0.9, compactHeight = 36, rim = 2, rimCompact = 1, native = true,
+        header = { color = { 0.07, 0.08, 0.1, 1 }, height = 2 } },
     classic = {
         joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, shineHeight = 1,
-        metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.95, 0.8, 0.5 },
+        metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.95, 0.8, 0.5 }, join = { 0.62, 0.54, 0.36, 1 },
+        rivets = { size = 2, color = { 0.86, 0.76, 0.5, 1 }, inset = 1 },
+        header = { color = { 0.78, 0.7, 0.52, 1 }, height = 16 },
+        cap = { texture = ASSET_DWARF, size = { 64, 64 }, ends = 2, flipRight = true, fallbackWidth = 3 },
+    },
+    suess = {
+        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, edge = { 0.74, 0.66, 0.94, 1 },
+        join = { 0.74, 0.66, 0.94, 1 }, soft = true, stars = { size = 6, color = { 1, 0.86, 0.96, 1 }, inset = 1 },
+        header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 6 },
+        cap = { ends = 2, fallbackWidth = 3 },
+    },
+    comic = {
+        joinGap = 2, rim = 3, rimCompact = 2, compactHeight = 36, edge = { 0.02, 0.02, 0.03, 1 },
+        join = { 0.02, 0.02, 0.03, 1 }, shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
+        header = { color = { 1, 0.85, 0.2, 1 }, height = 8 }, cap = { ends = 2, fallbackWidth = 3 },
+    },
+    minimal = {
+        joinGap = 1, rim = 1, rimCompact = 1, compactHeight = 36, edge = { 0.82, 0.84, 0.88, 0.55 },
+        join = { 0.82, 0.84, 0.88, 0.4 }, fillScale = 0.45, targetEdge = "accent",
+        header = { color = { 0.82, 0.84, 0.88, 0.55 }, height = 1 }, cap = { ends = 0 },
+    },
+    tactical = {
+        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, edge = { 0.66, 0.72, 0.78, 1 },
+        join = { 0.66, 0.72, 0.78, 1 }, notch = 4, notchCompact = 2, cut = { 0.04, 0.05, 0.06, 1 },
+        segments = { 0.25, 0.5, 0.75 }, segmentColor = { 0.8, 0.85, 0.9, 0.5 }, ticks = 8, targetEdge = "accent",
+        header = { color = { 0.2, 0.24, 0.28, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
+    },
+    alliance = {
+        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, fill = { 0.11, 0.15, 0.23, 1 },
+        edge = { 0.58, 0.64, 0.72, 1 }, join = { 0.58, 0.64, 0.72, 1 }, hem = { color = { 0.26, 0.46, 0.88, 1 }, width = 1 },
+        header = { color = { 0.16, 0.24, 0.4, 1 }, height = 3 },
+        cap = { texture = ASSET_ALLIANCE, size = { 48, 48 }, ends = 1, side = "left", fallbackWidth = 3 },
+    },
+    horde = {
+        joinGap = 2, rim = 2, rimCompact = 1, compactHeight = 36, fill = { 0.13, 0.12, 0.12, 1 },
+        edge = { 0.72, 0.46, 0.26, 1 }, join = { 0.5, 0.22, 0.16, 1 }, rust = { 0.5, 0.22, 0.16, 1 },
+        header = { color = { 0.5, 0.22, 0.16, 1 }, height = 3 },
+        cap = { texture = ASSET_HORDE, size = { 48, 48 }, ends = 1, side = "left", fallbackWidth = 3 },
     },
 }
 
@@ -67,12 +122,12 @@ register("v1.classic", L("Classic", "Classic"), "classic", {
     body = "metal", joinLeft = "socket", joinRight = "socket", border = "metalRim", borderCompact = "metalRimThin",
     header = "metal", iconFrame = "metalRing", barCap = "shine",
 }, true)
-register("v1.suess", L("Süß", "Sweet"), "suess", family("enamel"), false)
-register("v1.comic", L("Comic", "Comic"), "comic", family("ink"), false)
-register("v1.minimal", L("Minimal", "Minimal"), "minimal", family("line"), false)
-register("v1.tactical", L("Tactical", "Tactical"), "tactical", family("notch"), false)
-register("v1.alliance", L("Allianz", "Alliance"), "alliance", family("slate"), false)
-register("v1.horde", L("Horde", "Horde"), "horde", family("iron"), false)
+register("v1.suess", L("Süß", "Sweet"), "suess", family("enamel"), true)
+register("v1.comic", L("Comic", "Comic"), "comic", family("ink"), true)
+register("v1.minimal", L("Minimal", "Minimal"), "minimal", family("line"), true)
+register("v1.tactical", L("Tactical", "Tactical"), "tactical", family("notch"), true)
+register("v1.alliance", L("Allianz", "Alliance"), "alliance", family("slate"), true)
+register("v1.horde", L("Horde", "Horde"), "horde", family("iron"), true)
 -- Compatibility with the old "raid" style: reads that style as a suggestion for every setting the player has not set.
 register("v1.raid", L("Raid", "Raid"), "raid", family("flat"), false)
 
@@ -202,6 +257,110 @@ function VisualDesigns.Resolve(context)
     }
 end
 
+-- Style ---------------------------------------------------------------------------------------------------------------------
+
+local STATES = { normal = true, target = true, warn = true, compact = true }
+local ROLE_SET = {}
+for i = 1, #ROLES do
+    ROLE_SET[ROLES[i]] = true
+end
+
+local function clamp01(v)
+    v = type(v) == "number" and v or 1
+    return v < 0 and 0 or (v > 1 and 1 or v)
+end
+
+-- A colour of the parameters with the transparency of the style in its alpha.
+local function tone(c, alpha)
+    if not c then
+        return nil
+    end
+    return { c[1], c[2], c[3], (c[4] or 1) * alpha }
+end
+
+function VisualDesigns.ViewFor(context)
+    local view = VisualDesigns.Resolve(context)
+    if view.legacy or not view.artReady or view.family == "raid" then
+        return nil
+    end
+    return view
+end
+
+function VisualDesigns.Style(view, role, state)
+    if not view or view.legacy or not view.artReady or not ROLE_SET[role] then
+        return nil
+    end
+    local p = view.params
+    local kind = view.roles[role] and view.roles[role].kind
+    if not p or not kind then
+        return nil
+    end
+    state = STATES[state] and state or "normal"
+    local settings = view.settings
+    local alpha = D.surfaceAlpha(clamp01(settings.borderAlpha)) -- the existing transparency of edges stays in force
+    local reduced = ns.Perf and ns.Perf.profile == "performance"
+    local compact = state == "compact" or role == "borderCompact"
+    local ar, ag, ab = D.color("accent") -- the user accent: a family only colours the material roles
+    local spec = { family = view.family, role = role, state = state, kind = kind, accent = { ar, ag, ab, 1 },
+        outline = settings.hudOutline, ornament = not compact and not reduced, compact = compact, reduced = reduced }
+    local edge = p.metal or p.edge
+    if role == "body" then
+        spec.bgAlpha = D.surfaceAlpha(clamp01(settings.bgAlpha)) -- the transparency of the style, which wins
+        spec.fill = tone(p.fill, spec.bgAlpha)
+        spec.fillScale = p.fillScale
+    elseif role == "joinLeft" or role == "joinRight" then
+        spec.width = p.joinGap
+        if p.native then
+            spec.color = { ar, ag, ab, (p.seamAlpha or 1) * alpha }
+        else
+            spec.color = tone(p.join or edge, alpha)
+        end
+    elseif role == "border" or role == "borderCompact" or role == "iconFrame" then
+        spec.native = p.native == true
+        spec.edgeWidth = compact and p.rimCompact or p.rim
+        spec.edge = tone(edge, alpha)
+        spec.soft = p.soft
+        if state == "target" and p.targetEdge == "accent" then
+            spec.edge = { ar, ag, ab, alpha }
+        elseif state == "warn" then
+            local wr, wg, wb = D.color("warning")
+            spec.edge = { wr, wg, wb, alpha }
+        end
+        if role ~= "iconFrame" then
+            spec.hem = p.hem and { color = tone(p.hem.color, alpha), width = p.hem.width } or nil
+            if spec.ornament then
+                spec.rivets = p.rivets and { size = p.rivets.size, color = tone(p.rivets.color, alpha), inset = p.rivets.inset } or nil
+                spec.stars = p.stars and { size = p.stars.size, color = tone(p.stars.color, alpha), inset = p.stars.inset } or nil
+                spec.notch, spec.cut = p.notch, tone(p.cut, alpha)
+                spec.segments, spec.segmentColor = p.segments, tone(p.segmentColor, alpha)
+                spec.ticks = p.ticks
+                spec.shine = p.shine and { height = p.shineHeight, color = tone(p.shine, alpha) } or nil
+            elseif compact and p.notchCompact and not reduced then
+                spec.notch, spec.cut = p.notchCompact, tone(p.cut, alpha)
+            end
+            -- the offset colour shadow follows the style's own shadow wish and the performance budget
+            if p.shadow and settings.shadow ~= false and not reduced and (not ns.Perf or ns.Perf.k.shadows ~= false) then
+                local s = p.shadow
+                spec.shadow = { dx = compact and s.compactDx or s.dx, dy = compact and s.compactDy or s.dy,
+                    color = { ar, ag, ab, s.alpha * alpha } }
+            end
+        end
+    elseif role == "header" then
+        spec.fill = tone(p.header and p.header.color, alpha)
+        spec.height = p.header and p.header.height
+        spec.edge = tone(edge, alpha)
+    elseif role == "barCap" then
+        local cap = p.cap or {}
+        spec.texture, spec.size, spec.ends, spec.side = cap.texture, cap.size, cap.ends or 0, cap.side
+        spec.flipRight, spec.fallbackWidth = cap.flipRight, cap.fallbackWidth
+        spec.edge = tone(edge or p.rust, alpha)
+        if reduced then
+            spec.ends = 0 -- no end pieces in the performance profile
+        end
+    end
+    return spec
+end
+
 -- Chooser ------------------------------------------------------------------------------------------------------------------
 
 -- The choice made in the settings window but not yet applied; nil when none. Held in memory only.
@@ -222,11 +381,16 @@ function VisualDesigns.Preview(id)
         return false
     end
     VisualDesigns.pending = id ~= VisualDesigns.Selected() and id or nil
+    E.Fire("ZUI_DESIGN_PREVIEW", VisualDesigns.pending)
     return true
 end
 
 function VisualDesigns.Cancel()
+    local had = VisualDesigns.pending ~= nil
     VisualDesigns.pending = nil
+    if had then
+        E.Fire("ZUI_DESIGN_PREVIEW", nil)
+    end
 end
 
 function VisualDesigns.CanCommit()
@@ -248,8 +412,13 @@ end
 
 -- Removes the selection (back to "legacy") and drops a pending choice.
 function VisualDesigns.Reset()
+    local had = VisualDesigns.pending ~= nil
     VisualDesigns.pending = nil
-    return DB.Reset(KEY)
+    local result = DB.Reset(KEY)
+    if had then
+        E.Fire("ZUI_DESIGN_PREVIEW", nil)
+    end
+    return result
 end
 
 -- Part of the signature of ZUI_THEME_CHANGED (Design/Themes.lua).

@@ -487,3 +487,9 @@ function Config.PreviewJump(path, page)
         Config.HighlightControl(other, def)
     end
 end
+
+-- The chooser of the visual design only previews (it writes nothing and announces no setting): the strip follows the
+-- pending choice through its own event.
+E.On("ZUI_DESIGN_PREVIEW", function()
+    Config.PreviewSoon()
+end, "config.preview")

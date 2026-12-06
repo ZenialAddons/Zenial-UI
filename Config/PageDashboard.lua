@@ -397,7 +397,21 @@ local function build(content)
         flow:Gap(6)
     end
 
+    -- The chosen visual design (Design/VisualDesigns.lua) stands for the style; "legacy" keeps the old style preset.
+    local function designTitle()
+        local VD = ns.VisualDesigns
+        local design = VD and VD.Get(VD.Selected())
+        if design and design.id ~= "legacy" then
+            return tileTitle(design.title)
+        end
+        return nil
+    end
+
     local function styleTag()
+        local chosen = designTitle()
+        if chosen then
+            return chosen
+        end
         local current = DB.Base("theme.preset")
         local list = ns.Themes and ns.Themes.List and ns.Themes.List() or {}
         for i = 1, #list do
@@ -426,7 +440,7 @@ local function build(content)
 
     local function stateCard(flow)
         header(L("Stand", "State"))
-        local modified = ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
+        local modified = designTitle() == nil and ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
         stateRow(flow, { title = L("Stil", "Style"), tag = styleTag(), sub = modified
             and L("Einzelne Werte weichen vom gewählten Stil ab.", "Some values differ from the chosen style.") or "" },
             "appearance")

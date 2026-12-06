@@ -1,28 +1,27 @@
 local ADDON, ns = ...
 
-local D, UF, Pixel = ns.D, ns.UF, ns.Pixel
+local D, UF = ns.D, ns.UF
 
-local px = Pixel.px
-
--- The visual design families "modern" and "classic" (Design/VisualDesigns.lua) on player, target and target of target.
--- A family is a drawing layer on top of the existing frame: UF.Geometry asks for the view (UF.Family.View) and keeps it
--- in geo.design, UF.LayoutBars calls Layout. Nothing here writes a setting; the decoration is one child frame of the unit
--- frame without a click area of its own, drawn from lines that lie inside the frame (they cannot enlarge the click area
--- or cover a neighbour), and symmetric (a mirrored frame only changes sides, text and image stay as they are).
---   modern:  portrait and bars end in one seam (one join edge in the accent colour)
---   classic: portrait and bars as one metal piece: a metal edge around the frame, a slim gloss line on the health bar,
---            a metal seam in the join. The medallion (round portrait) carries the edge from its apex into the frame top.
--- On a compact frame (target of target, or a low one) the edge gets slimmer and the gloss line goes first.
--- The pill look (rounded frame) keeps its own rim: the family adds nothing there except the shape-independent seam rules.
+-- The visual design families (Design/VisualDesigns.lua) on player, target and target of target. A family is a drawing layer
+-- on top of the existing frame: UF.Geometry asks for the view (UF.Family.View) and keeps it in geo.design, UF.LayoutBars
+-- calls Layout. The descriptions come from VisualDesigns.Style, the drawing from D.FamilyDeco (Design/FamilyDeco.lua).
+-- Nothing here writes a setting; the decoration is one child frame of the unit frame without a click area of its own, drawn
+-- from strips that lie inside the frame (the offset shadow of comic reaches a few units beyond it, as a texture only), and
+-- symmetric (a mirrored frame only changes sides, text and image stay as they are).
+--   modern:   portrait and bars end in one seam (one join edge in the accent colour)
+--   classic:  one metal piece: edge, rivets in the corners, gloss line on the health bar, metal seam; a medallion carries the edge
+--             from its apex into the frame top
+--   suess / comic / minimal / tactical / alliance / horde: edge material, ornaments and body tint of their family
+-- Compact frames (target of target, or a low one) get the slim edge and no ornaments. The pill look (rounded frame) keeps its own
+-- rim: the family adds nothing there. Body tint and transparency go through the panel of the frame and are taken back with it.
 local Family = {}
 UF.Family = Family
 
 local UNITS = { player = true, target = true, targettarget = true }
 local PREVIEW_OWNER = "unitframes.preview"
-local DECO_LEVEL = 9 -- above the bars (up to +5) and the square portrait (+2), below the medallion (+10) and the texts (+20)
 
--- The view of the active design for this frame, or nil: another unit, a legacy or unknown selection, a family without
--- artwork. The preview frames of the settings read the chosen but not yet applied design (Resolve with preview = true).
+-- The view of the active design for this frame, or nil: another unit, a legacy, raid or unknown selection. The preview frames
+-- of the settings read the chosen but not yet applied design (Resolve with preview = true).
 function Family.View(frame)
     if not UNITS[frame.zuiKey] or not ns.VisualDesigns then
         return nil
@@ -31,56 +30,45 @@ function Family.View(frame)
     if frame.zuiAdopted and not preview then
         return nil
     end
-    local view = ns.VisualDesigns.Resolve({ preview = preview })
-    if view.legacy or not view.artReady or (view.family ~= "modern" and view.family ~= "classic") then
-        return nil
-    end
-    return view
+    return ns.VisualDesigns.ViewFor({ preview = preview })
 end
 
-local function line(deco)
-    local tex = deco:CreateTexture(nil, "OVERLAY")
-    tex:SetTexture(D.tex.white)
-    tex:Hide()
-    return tex
-end
-
-local function decoOf(frame)
-    local deco = frame.zuiFamily
-    if not deco then
-        deco = CreateFrame("Frame", nil, frame)
-        deco:SetAllPoints(frame)
-        deco:SetFrameLevel(frame:GetFrameLevel() + DECO_LEVEL)
-        deco:EnableMouse(false)
-        deco.lines = { top = line(deco), bottom = line(deco), far = line(deco), near = line(deco), shine = line(deco), seam = line(deco) }
-        frame.zuiFamily = deco
+-- Body tint of the family on the panel of the frame (alliance, horde) and the thinner surface of minimal; restored when it goes.
+local function tint(frame, body)
+    local panel = frame.zuiPanel
+    local old = frame.zuiFamilyTint
+    if old and old ~= panel then
+        old:SetColor(nil)
+        old:SetBackgroundAlpha(nil)
+        frame.zuiFamilyTint, frame.zuiFamilyTintKey = nil, nil
     end
-    return deco
-end
-
-local function place(frame, tex, p1, x1, y1, p2, x2, y2, width, height, r, g, b, a)
-    tex:ClearAllPoints()
-    tex:SetPoint(p1, frame, p1, x1, y1)
-    tex:SetPoint(p2, frame, p2, x2, y2)
-    if width then
-        tex:SetWidth(width)
+    if not panel then
+        return
     end
-    if height then
-        tex:SetHeight(height)
+    local fill, scale = body and body.fill, body and body.fillScale
+    if not fill and not scale then
+        if frame.zuiFamilyTint == panel then
+            panel:SetColor(nil)
+            panel:SetBackgroundAlpha(nil)
+            frame.zuiFamilyTint, frame.zuiFamilyTintKey = nil, nil
+        end
+        return
     end
-    tex:SetVertexColor(r, g, b, a)
-    tex:Show()
-end
-
-local function hideAll(deco)
-    for _, tex in pairs(deco.lines) do
-        tex:Hide()
+    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
+    if frame.zuiFamilyTint == panel and frame.zuiFamilyTintKey == key then
+        return
     end
-end
-
-local function clamp01(v)
-    v = type(v) == "number" and v or 1
-    return v < 0 and 0 or (v > 1 and 1 or v)
+    frame.zuiFamilyTint, frame.zuiFamilyTintKey = panel, key
+    if fill then
+        panel:SetColor(fill[1], fill[2], fill[3])
+    else
+        panel:SetColor(nil)
+    end
+    if scale then
+        panel:SetBackgroundAlpha(body.bgAlpha * scale)
+    else
+        panel:SetBackgroundAlpha(nil)
+    end
 end
 
 function Family.Layout(frame)
@@ -91,60 +79,32 @@ function Family.Layout(frame)
         if deco then
             deco:Hide()
         end
+        tint(frame, nil)
         return
     end
-    deco = decoOf(frame)
-    deco:Show()
-    hideAll(deco)
-    local lines, params = deco.lines, view.params
+    local VD = ns.VisualDesigns
+    deco = D.FamilyDeco(frame)
+    frame.zuiFamily = deco
+    deco:Begin()
+    local params = view.params
     local mirror = geo.mirror == true
-    local alpha = D.surfaceAlpha(clamp01(view.settings.borderAlpha)) -- the existing transparency of edges stays in force
+    local compact = frame.zuiKey == "targettarget" or frame.zuiH < params.compactHeight
+    local state = compact and "compact" or "normal"
+    local border = VD.Style(view, compact and "borderCompact" or "border", state)
+    tint(frame, VD.Style(view, "body", state))
 
     -- the seam between a square portrait and the bars: one inner edge
-    local seamed = geo.portraitW > 0 and not geo.medal and not geo.round
-    if seamed then
-        local at = geo.portraitInset + geo.portraitW
-        local r, g, b, a
-        if view.family == "classic" then
-            r, g, b, a = params.metal[1], params.metal[2], params.metal[3], alpha
-        else
-            r, g, b = D.color("accent")
-            a = params.seamAlpha * alpha
-        end
-        local gap = px(params.joinGap)
-        if mirror then
-            place(frame, lines.seam, "TOPRIGHT", -at, -geo.top, "BOTTOMRIGHT", -at, geo.bottom, gap, nil, r, g, b, a)
-        else
-            place(frame, lines.seam, "TOPLEFT", at, -geo.top, "BOTTOMLEFT", at, geo.bottom, gap, nil, r, g, b, a)
-        end
+    if geo.portraitW > 0 and not geo.medal and not geo.round then
+        deco:Seam(VD.Style(view, mirror and "joinRight" or "joinLeft", state), geo.portraitInset + geo.portraitW,
+            geo.top, geo.bottom, mirror)
     end
-
-    if view.family ~= "classic" or geo.round then
+    if geo.round then
         return
     end
-    local compact = frame.zuiKey == "targettarget" or frame.zuiH < params.compactHeight
-    local rim = px(compact and params.rimCompact or params.rim)
-    local m = params.metal
-    local lead = geo.medal and (geo.portraitInset + geo.portraitW / 2) or 0 -- the contour starts at the apex of the medallion
-    if mirror then
-        place(frame, lines.top, "TOPLEFT", 0, 0, "TOPRIGHT", -lead, 0, nil, rim, m[1], m[2], m[3], alpha)
-        place(frame, lines.bottom, "BOTTOMLEFT", 0, 0, "BOTTOMRIGHT", -lead, 0, nil, rim, m[1], m[2], m[3], alpha)
-        place(frame, lines.far, "TOPLEFT", 0, 0, "BOTTOMLEFT", 0, 0, rim, nil, m[1], m[2], m[3], alpha)
-        if not geo.medal then
-            place(frame, lines.near, "TOPRIGHT", 0, 0, "BOTTOMRIGHT", 0, 0, rim, nil, m[1], m[2], m[3], alpha)
-        end
-    else
-        place(frame, lines.top, "TOPLEFT", lead, 0, "TOPRIGHT", 0, 0, nil, rim, m[1], m[2], m[3], alpha)
-        place(frame, lines.bottom, "BOTTOMLEFT", lead, 0, "BOTTOMRIGHT", 0, 0, nil, rim, m[1], m[2], m[3], alpha)
-        place(frame, lines.far, "TOPRIGHT", 0, 0, "BOTTOMRIGHT", 0, 0, rim, nil, m[1], m[2], m[3], alpha)
-        if not geo.medal then
-            place(frame, lines.near, "TOPLEFT", 0, 0, "BOTTOMLEFT", 0, 0, rim, nil, m[1], m[2], m[3], alpha)
-        end
-    end
-    -- the gloss line on the health bar: a decorative detail, the first to go on a compact frame
-    if not compact then
-        local s = params.shine
-        place(frame, lines.shine, "TOPLEFT", geo.barLeft, -geo.top, "TOPRIGHT", -geo.barRight, -geo.top, nil, px(params.shineHeight),
-            s[1], s[2], s[3], s[4] * alpha)
-    end
+    -- the contour starts at the apex of the medallion
+    local lead = geo.medal and (geo.portraitInset + geo.portraitW / 2) or 0
+    deco:Frame(border, { mirror = mirror, lead = lead, medal = geo.medal ~= nil, width = frame.zuiW })
+    -- the gloss line on the health bar and the segment marks: decorative, the first to go on a compact frame
+    deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
+    deco:Segments(frame.zuiHealth, border and border.segments, border, geo.barWidth)
 end
