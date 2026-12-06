@@ -400,9 +400,12 @@ local function build(content)
     -- The chosen visual design (Design/VisualDesigns.lua) stands for the style; "legacy" keeps the old style preset.
     local function designTitle()
         local VD = ns.VisualDesigns
-        local design = VD and VD.Get(VD.Selected())
-        if design and design.id ~= "legacy" then
-            return tileTitle(design.title)
+        local id, title = nil, nil
+        if VD then
+            id, title = VD.Effective() -- the same design the Appearance page names (v1.raid or unknown = previous look)
+        end
+        if id and id ~= "legacy" then
+            return tileTitle(title)
         end
         return nil
     end

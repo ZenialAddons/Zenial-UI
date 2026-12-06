@@ -150,9 +150,7 @@ Schema.Add("appearance", {
         values = designValues,
         get = function()
             -- a saved or imported design the list does not offer (v1.raid, an unknown id) renders like the previous look
-            local id = ns.VisualDesigns.Chosen()
-            local design = ns.VisualDesigns.Get(id)
-            return (design and not design.unlisted) and id or "legacy"
+            return ns.VisualDesigns.Pending() or (ns.VisualDesigns.Effective())
         end,
         set = function(id)
             ns.VisualDesigns.Preview(id)

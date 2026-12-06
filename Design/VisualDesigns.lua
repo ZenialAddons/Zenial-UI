@@ -281,6 +281,18 @@ function VisualDesigns.Selected()
     return VisualDesigns.IsKnown(id) and id or LEGACY
 end
 
+-- The design both settings pages name for a profile (the active one by default): its id and display name. A saved value
+-- that is unknown or not offered (v1.raid, a newer or imported id) renders like legacy and is named so. Reads only.
+function VisualDesigns.Effective(profile)
+    profile = profile or DB.profile
+    local value = profile and profile[KEY]
+    local design = VisualDesigns.Get(value)
+    if not design or design.unlisted then
+        design = VisualDesigns.designs[LEGACY]
+    end
+    return design.id, design.title
+end
+
 -- Resolve ------------------------------------------------------------------------------------------------------------------
 
 local function same(a, b)
