@@ -150,7 +150,8 @@ function onGlobal(event, a1, a2)
     for i = 1, #frames do
         local frame = frames[i]
         local list = frame.zuiGlobal[event]
-        if list and not frame.zuiPreview and frame:IsShown() then
+        -- a group button the secure header shows before it gets its unit attribute has no unit yet: it waits for Retarget
+        if list and not frame.zuiPreview and frame.unit ~= nil and frame:IsShown() then
             for j = 1, #list do
                 local ok, err = pcall(list[j], frame, event, a1, a2)
                 if not ok then

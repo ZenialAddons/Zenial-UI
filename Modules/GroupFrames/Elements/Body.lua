@@ -120,6 +120,11 @@ end
 -- that stays shown and whose alpha follows the boolean natively; otherwise a plain show or hide.
 local function updateTarget(frame)
     local box = frame.zuiTarget
+    if frame.unit == nil then
+        box:Hide()
+        GF.Family.State(frame, "target", false)
+        return
+    end
     local same = UnitIsUnit(frame.unit, "target")
     if secret(same) then
         box:SetAlphaFromBoolean(same, ALPHA_ON, ALPHA_OFF)
