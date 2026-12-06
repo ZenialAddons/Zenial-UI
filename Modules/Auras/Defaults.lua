@@ -35,10 +35,11 @@ Auras.defaults = {
         visibility = "always" }),
     debuffs = display({ size = 36, spacing = 6, perRow = 8, max = 16, growth = "LEFT_DOWN", dispelBorder = true,
         timeBelow = true, visibility = "always" }),
-    -- target and focus: single rows on the frame (own debuffs first, then the other debuffs in the same row); they have no
-    -- perRow, max is clamped to what one row holds. The two rows of the target hang above or below the frame (position:
+    -- target and focus: rows on the frame (own debuffs first, then the other debuffs in the same row); they have no
+    -- perRow. The focus clamps max to what one row holds, the two rows of the target wrap into more lines when max asks for
+    -- them (the target debuffs ask for what one row held before: 7 at the defaults). The two rows of the target hang above or below the frame (position:
     -- "above" | "below"; a missing or unknown value is the earlier arrangement, both above, the buffs outside the debuffs)
-    target = display({ size = 22, spacing = 3, max = 16, growth = "RIGHT_UP", dispelBorder = true,
+    target = display({ size = 22, spacing = 3, max = 7, growth = "RIGHT_UP", dispelBorder = true,
         ownFirst = true, ownSize = 28, position = "above" }),
     targetBuffs = display({ size = 18, spacing = 3, max = 8, growth = "RIGHT_UP", showTime = false, position = "above" }),
     focus = display({ size = 22, spacing = 3, max = 8, growth = "RIGHT_UP", dispelBorder = true }),
@@ -84,9 +85,10 @@ function Auras.LargestIcon(cfg, withEmphasis)
 end
 
 -- The most icons the row of a display holds with its current settings: the width of its unit frame, the spacing and the
--- largest icon of the display decide (the icons of any mix share one line). nil for displays that are not one row.
+-- largest icon of the display decide (the icons of any mix share one line). nil for displays that are not one row (the two
+-- rows of the target wrap into more lines instead).
 function Auras.RowLimit(cfgName)
-    if not ROW_UNIT[cfgName] then
+    if cfgName ~= "focus" then
         return nil
     end
     local cfg = DB.Get("modules.auras." .. cfgName)
@@ -99,12 +101,15 @@ function Auras.RowLimit(cfgName)
 end
 
 -- Heights (root units) of the two rows above the target or focus frame at the defaults, largest case (pvp
--- emphasis included): the debuff row and the buff row; the focus has no buff row, its second row is as high as the
--- first. nil for other units. The layout builder keeps this space clear above both frames (the worst case of the target:
+-- emphasis included, every line of the target rows): the debuff row and the buff row; the focus has no buff row, its
+-- second row is as high as the first. nil for other units. The layout builder keeps this space clear above both frames (the worst case of the target:
 -- both rows above); the preset checker counts the rows the settings ask for (Presets.AuraRooms).
 function Auras.AttachedRows(unit)
     local d = Auras.defaults
     if unit == "target" then
+        if Auras.RowFlowHeight then
+            return Auras.RowFlowHeight("target", d.target, true), Auras.RowFlowHeight("targetBuffs", d.targetBuffs, true)
+        end
         return math.max(d.target.size, Auras.EmphasisSize(d.target)), d.targetBuffs.size
     elseif unit == "focus" then
         local h = math.max(d.focus.size, Auras.EmphasisSize(d.focus))
@@ -142,11 +147,23 @@ function Auras.RowOn(cfgName)
     return module ~= false and unit ~= false and on ~= false
 end
 
--- The height of one target row (its largest icon, with the emphasised group of the pvp setting for the debuffs).
+-- The height of one target row, all its lines (settings only): the icons of the display wrap inside the width of the target
+-- frame, so the lines follow the maximum, the sizes of its groups (with the emphasised group of the pvp setting for the
+-- debuffs) and the spacing. The flow of the spec at its maximum (Module.lua sets the spec); never an aura count.
 function Auras.RowHeightOf(cfgName)
     local _, cfg = setting(cfgName, "size")
+    if Auras.RowFlowHeight then
+        return Auras.RowFlowHeight(cfgName, cfg)
+    end
     local pvp = DB.Get("modules.auras.pvpEmphasis") == true
     return Auras.LargestIcon(cfg, pvp and cfgName ~= "targetBuffs")
+end
+
+-- The growth a row of the target really has: the horizontal part of the setting, the vertical part away from the frame (a
+-- row above grows up, a row below grows down), so its lines stack outwards.
+function Auras.RowGrowth(growth, side)
+    local h = string.find(Auras.Growth(growth), "LEFT", 1, true) and "LEFT" or "RIGHT"
+    return h .. (side == "below" and "_DOWN" or "_UP")
 end
 
 -- The room between the frame edge and the first row. Rows sit right on the visible edge: a pill-shaped frame (round
@@ -220,20 +237,26 @@ function Auras.CastbarMode()
     return "default"
 end
 
--- The room the target's cast bar gives way for the rows below the frame, root units at the scale of the target frame: the
--- room of the rows when the bar stands in its default place, else 0.
-function Auras.CastShift()
-    -- the common case first, without any lookup that allocates: no row asks for the side below
-    local db = DB.profile and DB.profile.modules and DB.profile.modules.auras
-    local t, b = db and db.target, db and db.targetBuffs
-    if not (type(t) == "table" and type(b) == "table") or (t.position ~= "below" and b.position ~= "below") then
-        return 0
-    end
+-- The room the target's cast bar keeps under the frame for the rows below it: from the frame edge to the first row, in the
+-- units of the target frame (the gap to the rows included). Only a bar in its default place (no place of its own, standing
+-- right under the frame) reserves it, enabled or not casting: it follows the layout, the settings and the scale, never an aura
+-- count or a cast, so nothing jumps. 0 without such a bar: the rows then sit right on the frame edge.
+function Auras.CastRoom()
     if Auras.CastbarMode() ~= "default" then
         return 0
     end
-    local _, below = Auras.TargetReserve()
-    return below
+    local layout = ns.Layout
+    local tl, tb, tw, _, _, _, _, _, scale = layout.Rect("target")
+    local cl, cb, cw, ch = layout.Rect("castbar_target")
+    if not (tl and cl) then
+        return 0
+    end
+    local top = cb + ch
+    -- under the frame and over the same width
+    if top > tb + 0.5 or cl >= tl + tw or tl >= cl + cw then
+        return 0
+    end
+    return math.max(0, (tb - cb) / (scale or 1)) + Auras.RowGap()
 end
 
 -- The displays in settings order; `attached` ones hang on a ZenialUI unit frame, the others own a layout item.

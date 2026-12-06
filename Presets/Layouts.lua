@@ -313,6 +313,9 @@ local function place(o)
     elseif healerRaid then
         fb = max(fb, raidTop + 4 + castH + 2 - HALF_MIN) -- room for the cast bar under the frames: they move up
     end
+    -- rows of the target below its cast bar (a setting; 0 at the defaults): the target frame, its bar and the target of the
+    -- target stand that much higher, so the rows fit in the space under the frames that the layout keeps free
+    local lift = (not o.classic and Presets.TargetBelow and Presets.TargetBelow()) or 0
     local px, tx = -(half + o.pw / 2), half + o.tw / 2
     local fhalf = half -- inner edge of the focus column
     if o.cx and not (low and healerRaid) then
@@ -337,9 +340,9 @@ local function place(o)
         bottom("castbar_player", 0, castY, { w = 260 })
     else
         at("player", px, fb, { w = o.pw, h = o.ph })
-        at("target", tx, fb, { w = o.tw, h = o.th })
-        at("targettarget", tx + o.tw / 2 + 8 + o.totW / 2, fb, { w = o.totW, h = o.totH, hidden = flag(not o.totShow) })
-        at("castbar_target", tx, fb - 2 - o.tch, { w = o.tw, h = o.tch })
+        at("target", tx, fb + lift, { w = o.tw, h = o.th })
+        at("targettarget", tx + o.tw / 2 + 8 + o.totW / 2, fb + lift, { w = o.totW, h = o.totH, hidden = flag(not o.totShow) })
+        at("castbar_target", tx, fb + lift - 2 - o.tch, { w = o.tw, h = o.tch })
         if healerRaid then
             at("castbar_player", px, fb - 2 - 22, { w = o.pw })
         elseif not (o.castFixed or o.column) then
@@ -512,11 +515,11 @@ local function place(o)
     if o.classic then
         put("boss", "BOTTOMRIGHT", "hud", -(sideW + 268), 240, { scale = scaled(wide) })
     elseif low then
-        local bossY = max(240, fb + o.th + Presets.AuraReserve("target") + 4)
+        local bossY = max(240, fb + lift + o.th + Presets.AuraReserve("target") + 4)
         local bossScale = max(0.5, min(1, snap((HALF_MIN * 2 - bossTop - bossY) / 216), wide))
         put("boss", "BOTTOMRIGHT", "hud", -(sideW + 268), bossY, { scale = scaled(bossScale) })
     else
-        local rel = fb + o.th + Presets.AuraReserve("target") + 4
+        local rel = fb + lift + o.th + Presets.AuraReserve("target") + 4
         local bossScale = max(0.5, min(1, snap((HALF_MIN - bossTop - rel) / 216), wide))
         put("boss", "RIGHT", "hud", -(sideW + 268), rel + 216 * bossScale / 2, { scale = scaled(bossScale) })
     end
@@ -702,8 +705,10 @@ local function screenOf(width, height, hudAspect, sizeStep)
     return { width, height, Presets.SIZE_FACTOR[sizeStep] and sizeStep or 2, hudAspect or "16:9" }
 end
 
+-- (a build also depends on the room the settings give the rows below the target: another room, another build)
 local function screenName(screen)
-    return screen[1] .. "x" .. screen[2] .. ":" .. screen[3] .. ":" .. screen[4]
+    local lift = Presets.TargetBelow and Presets.TargetBelow() or 0
+    return screen[1] .. "x" .. screen[2] .. ":" .. screen[3] .. ":" .. screen[4] .. (lift > 0 and (":r" .. lift) or "")
 end
 
 -- Generates the table of a key for a screen (default: the one in use) without registering it; nil for an invalid key.
@@ -815,9 +820,27 @@ rawset(Layout.presets, "default", setmetatable({}, { __index = function(_, id)
 end }))
 
 ns.E.On("ZUI_PROFILE_CHANGED", function()
-    Presets.Refresh()
+    local changed = Presets.Refresh()
     Presets.EnsureProfile()
+    if changed then
+        -- (a profile with other rows below the target gives other tables: the layout system applies them)
+        Layout.Apply()
+    end
 end, "presets")
+
+-- The rows of the target and the room they need are settings: the built keys follow them (the frame of the target stands
+-- higher for rows below its cast bar); the layout system applies the new tables.
+ns.E.On("ZUI_SETTING_CHANGED", function(_, path)
+    if type(path) == "string" and (string.find(path, "^modules%.auras%.target") or path == "modules.auras.pvpEmphasis"
+        or path == "modules.unitframes.target.width") then
+        -- the frame of the target is protected: out of combat only, else after it
+        ns.E.AfterCombat("zui_presets_rows", function()
+            if Presets.Refresh() then
+                Layout.Apply()
+            end
+        end)
+    end
+end, "presets_auras")
 
 -- The layout system follows the scale as well and may have applied the old tables already: it applies again.
 ns.E.On("ZUI_SCALE_CHANGED", function()

@@ -5,10 +5,12 @@ local L, Schema, DB, Auras = ns.L, ns.Schema, ns.DB, ns.Auras
 -- The preview strip of the aura pages: a row (or grid) of real aura icons (Auras.NewIcon, Auras.FillPreview) filled with example
 -- auras, in the size, number, spacing and direction of the settings, as many as fit in the strip. It reads no game data.
 -- The two pages of the target show the whole picture seen from its frame: a sketch of the frame, both rows on the side each
--- has (above or below), and the running cast bar of the target under the rows.
+-- has (above or below), and the running cast bar of the target directly under the frame; the rows below start under the bar
+-- and may have several lines (they grow away from the frame).
 
 local ICONS = "Interface\\Icons\\"
 local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
+local WRAPPED = { target = true, targetBuffs = true } -- these two wrap into more lines inside the width of the frame
 local PAGES = { "buffs", "debuffs", "target", "targetBuffs", "focus", "boss" }
 local DEBUFF_PAGES = { debuffs = true, target = true, focus = true, boss = true }
 local MARGIN = 4
@@ -53,8 +55,54 @@ local function limit(name, cfg)
     return max(1, min(40, type(n) == "number" and n or 8))
 end
 
+-- The lines of a row of the target (top left origin of its box): icons wrap inside `fit`; the first line is the one next to the
+-- frame, so a row above (vertical "UP") has it at the bottom and a row below at the top. places, width, height, count.
+local function planLines(cfg, fit, list, side)
+    local size, sp = cfg.size, cfg.spacing
+    local want = max(1, min(40, type(cfg.max) == "number" and cfg.max or 8))
+    local ownFirst = cfg.ownFirst and type(cfg.ownSize) == "number"
+    local dh = dirs(cfg.growth)
+    local places, lines, x, w = {}, {}, 0, 0
+    local line = { h = 0, from = 1 }
+    lines[1] = line
+    for i = 1, want do
+        local it = list[(i - 1) % #list + 1]
+        local sz = ownFirst and it.own and cfg.ownSize or size
+        if x > 0 and x + sz > fit then
+            line = { h = 0, from = i }
+            lines[#lines + 1] = line
+            x = 0
+        end
+        places[i] = { x = x, size = sz, item = it, line = #lines }
+        line.h = max(line.h, sz)
+        x = x + sz + sp
+        w = max(w, x - sp)
+    end
+    w = max(1, w)
+    local y, h = 0, 0
+    for k = 1, #lines do
+        lines[k].y = y
+        y = y + lines[k].h + sp
+    end
+    h = y - sp
+    local up = side ~= "below"
+    for i = 1, want do
+        local p, ln = places[i], lines[places[i].line]
+        -- the first line stands at the frame: at the bottom of the box above it, at the top below it
+        local offset = up and (h - ln.y - ln.h) or ln.y
+        p.y = offset + (up and (ln.h - p.size) or 0)
+        if dh == "LEFT" then
+            p.x = w - p.x - p.size
+        end
+    end
+    return places, w, h, want
+end
+
 -- Sizes and places of the icons of one display (top left origin of its box), at most `fit` wide: places, width, height, count.
-local function plan(name, cfg, fit, list, stageHeight)
+local function plan(name, cfg, fit, list, stageHeight, side)
+    if WRAPPED[name] then
+        return planLines(cfg, fit, list, side)
+    end
     local size, sp = cfg.size, cfg.spacing
     local single = SINGLE_ROW[name]
     local ownFirst = single and cfg.ownFirst and type(cfg.ownSize) == "number"
@@ -178,7 +226,7 @@ end
 -- The sketch: the target frame as a plain panel, the rows on the side each stands, the cast bar under everything.
 local function targetSpec(page)
     return {
-        height = 150,
+        height = 190,
         build = function(stage)
             local canvas = stage.canvas
             stage.rows = { target = {}, targetBuffs = {} }
@@ -203,16 +251,24 @@ local function targetSpec(page)
             end
             local frameW = Auras.RowWidth("target")
             local edge, gap = Auras.EdgeGap(), Auras.RowGap()
+            local bar = stage.bar
+            local cb = ns.Castbars and ns.Castbars.db and ns.Castbars.db.target
+            local showBar = bar ~= nil and cb ~= nil and cb.enabled ~= false
+            local barH = showBar and cb.height or 0
+            -- a bar in its default place stands directly under the frame, the rows below start under it; otherwise the rows sit
+            -- on the frame edge and the bar is drawn after them
+            local under = showBar and Auras.CastbarMode() == "default"
+            local room = under and CAST_GAP + barH + gap or edge
             -- each row: its plan and the side it stands (the side it really takes when the module knows it)
             local rows, above, below = {}, 0, 0
             for _, name in ipairs(ROWS) do
                 local cfg = db[name]
                 if cfg and cfg.enabled ~= false then
-                    local places, w, h, count = plan(name, cfg, min(frameW, stage.width - 2 * MARGIN), SIDE_LIST[name], stage.height)
                     local side = Auras.UsedSide and Auras.UsedSide(name) or Auras.SideOf(cfg)
+                    local places, w, h, count = plan(name, cfg, min(frameW, stage.width - 2 * MARGIN), SIDE_LIST[name], stage.height, side)
                     local row = { name = name, cfg = cfg, places = places, w = w, h = h, count = count, side = side }
                     if side == "below" then
-                        row.offset = below == 0 and edge or below + gap
+                        row.offset = below == 0 and room or below + gap
                         below = row.offset + h
                     else
                         row.offset = above == 0 and edge or above + gap
@@ -225,11 +281,8 @@ local function targetSpec(page)
                     end
                 end
             end
-            local bar = stage.bar
-            local cb = ns.Castbars and ns.Castbars.db and ns.Castbars.db.target
-            local showBar = bar ~= nil and cb ~= nil and cb.enabled ~= false
-            local barH = showBar and cb.height or 0
-            local total = above + FRAME_H + below + (showBar and CAST_GAP + barH or 0)
+            local belowEnd = max(below, under and CAST_GAP + barH or 0)
+            local total = above + FRAME_H + belowEnd + ((showBar and not under) and CAST_GAP + barH or 0)
             canvas = stage:Fit(frameW + 2 * MARGIN, total + 2 * MARGIN)
             local top = MARGIN + above -- the top edge of the frame sketch
             stage.panel:ClearAllPoints()
@@ -248,7 +301,7 @@ local function targetSpec(page)
                 bar:SetShown(showBar)
                 if showBar then
                     bar:ClearAllPoints()
-                    bar:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -(top + FRAME_H + below + CAST_GAP))
+                    bar:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -(top + FRAME_H + (under and 0 or below) + CAST_GAP))
                     ns.Cast.Style(bar, cb)
                     ns.Cast.SetSize(bar, frameW, barH)
                     ns.Cast.SetPreview(bar, castFake())

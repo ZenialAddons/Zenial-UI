@@ -82,8 +82,10 @@ local GROWTH = {
     { "LEFT_UP", L("Links, nach oben", "Left, up") },
 }
 
--- Displays that are one row: the number of icons per row does not apply.
+-- Displays that are one row: the number of icons per row does not apply. (The two rows of the target wrap into more lines,
+-- as many as the maximum needs.)
 local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
+local ONE_LINE = { focus = true }
 
 -- Displays whose rows may grow by a text line: the time can sit below the icons.
 local TIME_BELOW = { buffs = true, debuffs = true }
@@ -96,8 +98,8 @@ local POSITIONED = { target = true, targetBuffs = true }
 local function positionControl(name, p)
     return { type = "select", path = p .. "position",
         label = L("Position am Zielframe", "Position on the target frame"),
-        desc = L("Auf welcher Seite des Zielframes die Reihe steht. Liegen beide Reihen auf einer Seite, sitzen die Debuffs am Frame und die Buffs außen. Eine Reihe darunter schiebt die Ziel-Castbar nach unten.",
-            "Which side of the target frame the row sits on. When both rows share a side, the debuffs sit at the frame and the buffs outside. A row below moves the target cast bar down."),
+        desc = L("Auf welcher Seite des Zielframes die Reihe steht. Liegen beide Reihen auf einer Seite, sitzen die Debuffs am Frame und die Buffs außen. Darunter steht die Reihe unter der Ziel-Castbar, darüber über dem Frame. Reihen wachsen vom Frame weg und werden bei Bedarf mehrzeilig.",
+            "Which side of the target frame the row sits on. When both rows share a side, the debuffs sit at the frame and the buffs outside. Below, the row sits under the target cast bar, above, over the frame. Rows grow away from the frame and wrap into more lines when needed."),
         values = { { "above", L("Darüber", "Above") }, { "below", L("Darunter", "Below") } },
         watch = { "modules.castbars.target", "modules.unitframes.target" },
         badge = function()
@@ -152,9 +154,11 @@ local function controls(name, ownOptions)
             label = L("Symbolgröße", "Icon size") },
         { type = "slider", more = true, path = p .. "spacing", min = 0, max = 16, step = 1,
             label = L("Abstand", "Spacing") },
-        SINGLE_ROW[name] and rowMaximum(name, p) or { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
+        ONE_LINE[name] and rowMaximum(name, p) or { type = "slider", path = p .. "max", min = 1, max = 40, step = 1,
             label = L("Höchstzahl", "Maximum"),
-            desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
+            desc = SINGLE_ROW[name] and L("Höchstens so viele Symbole, die in der Breite des Zielframes in weitere Zeilen umbrechen, wobei die Leistungsstufe die Höchstzahl weiter begrenzen kann.",
+                "At most this many icons, which wrap into more lines in the width of the target frame, and the performance level may limit the maximum further.")
+                or L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level may limit the maximum further.") },
         { type = "select", more = true, path = p .. "growth", values = GROWTH,
             label = L("Wachstumsrichtung", "Growth direction") },
@@ -213,9 +217,9 @@ local PAGES = {
             "Your buffs, including weapon enchantments.") },
     { "debuffs", 20, L("Spieler-Debuffs", "Player debuffs") },
     { "target", 30, L("Ziel: Debuffs", "Target: debuffs"),
-        L("Debuffs in einer Reihe am Zielframe, deine eigenen zuerst.", "Debuffs in one row on the target frame, yours first."), true },
+        L("Debuffs am Zielframe, deine eigenen zuerst.", "Debuffs on the target frame, yours first."), true },
     { "targetBuffs", 40, L("Ziel: Buffs", "Target: buffs"),
-        L("Buffs in einer Reihe am Zielframe.", "Buffs in one row on the target frame.") },
+        L("Buffs am Zielframe.", "Buffs on the target frame.") },
     { "focus", 50, L("Fokus", "Focus"),
         L("Debuffs über dem Fokusframe.", "Debuffs above the focus frame.") },
     { "boss", 60, L("Bosse", "Bosses"),

@@ -48,18 +48,25 @@ local function common(cfg)
         dispelBorder = cfg.dispelBorder, tooltips = cfg.tooltips, timeBelow = cfg.timeBelow, kind = "unit" }
 end
 
+local pvpForced = false -- the layouts ask for the largest case (Auras.RowFlowHeight)
+
 local function pvp()
-    return M.db ~= nil and M.db.pvpEmphasis == true
+    return pvpForced or (M.db ~= nil and M.db.pvpEmphasis == true)
 end
 
--- Target and focus show ONE row above the frame (the number of icons shown cannot be read in combat, so nothing may
--- follow it). The row is as wide as the unit frame (its set width); `max` is clamped to what fits when every icon
--- has the largest size of the display, so the icons of any mix share one line. The stored `max` is not changed.
--- Returns the effective maximum.
+-- The focus shows ONE row above the frame (the number of icons shown cannot be read in combat, so nothing may follow it).
+-- The row is as wide as the unit frame (its set width); `max` is clamped to what fits when every icon has the largest size
+-- of the display, so the icons of any mix share one line. The stored `max` is not changed. Returns the effective maximum.
+-- (The two rows of the target are as wide as their frame as well, but wrap into more lines: see lineMax.)
 local function rowMax(cfgName, cfg, largest)
     local cap = Auras.RowCap(Auras.RowWidth(cfgName), cfg.spacing, largest)
     local m = type(cfg.max) == "number" and cfg.max or cap
     return math.max(1, math.min(m, cap))
+end
+
+-- The maximum of a row of the target: the setting, as many lines as it needs (the room follows the settings, not the auras).
+local function lineMax(cfg)
+    return math.max(1, type(cfg.max) == "number" and cfg.max or 1)
 end
 
 -- Crowd control and important auras as an additional larger group in front (client filters, no Lua matching),
@@ -94,7 +101,7 @@ local SPECS = {
     target = function(cfg)
         local spec, groups = common(cfg), {}
         local extra = pvp() and "|!CROWD_CONTROL" or ""
-        local rest = rowMax("target", cfg, largest(cfg, pvp()))
+        local rest = lineMax(cfg)
         spec.max, spec.rowWidth = rest, Auras.RowWidth("target")
         if pvp() then
             rest = emphasis(groups, cfg, rest)
@@ -114,7 +121,7 @@ local SPECS = {
     targetBuffs = function(cfg)
         local spec = common(cfg)
         spec.filter, spec.sort = pvp() and "HELPFUL|!IMPORTANT" or "HELPFUL", "Default"
-        spec.max, spec.rowWidth = rowMax("targetBuffs", cfg, cfg.size), Auras.RowWidth("targetBuffs")
+        spec.max, spec.rowWidth = lineMax(cfg), Auras.RowWidth("targetBuffs")
         return spec
     end,
     -- Own debuffs by the source of the aura (PLAYER) show nothing on a map with addon restrictions (a dungeon): the second
@@ -144,8 +151,25 @@ SPECS.focus = function(cfg)
     return spec
 end
 
+-- The height of a row of the target with all its lines at its maximum (settings only), for the room the layouts keep clear.
+function Auras.RowFlowHeight(name, cfg, withEmphasis)
+    pvpForced = withEmphasis == true
+    local ok, spec = pcall(function() return Auras.Normalize(SPECS[name](cfg)) end)
+    pvpForced = false
+    if not ok then
+        error(spec, 0)
+    end
+    local _, h = Auras.Flow(spec, false, nil, "max")
+    return h
+end
+
 local function specFor(name)
-    return SPECS[name](M.db[name])
+    local spec = SPECS[name](M.db[name])
+    if name == "target" or name == "targetBuffs" then
+        -- the lines of a row stack away from the frame: the vertical growth follows the side the row takes
+        spec.growth = Auras.RowGrowth(spec.growth, M.side and M.side[name] or Auras.SideOf(M.db[name]))
+    end
+    return spec
 end
 
 -- Anchoring ------------------------------------------------------------------------------------------------------------------
@@ -278,14 +302,16 @@ local function rowRect(d, cfg, side, offset, tl, tb, tr, tt, scale)
 end
 
 -- The side each row of the target takes (M.side). The wish of the settings, unless the cast bar of the target stands in
--- a place of its own and a row would meet it: then the row takes the other side when that is free of the bar. The wish
+-- a place of its own (or not under the frame) and a row would meet it: then the row takes the other side when that is free of the bar. The wish
 -- stays in the settings. Reads settings and layout only, no aura count.
 local function resolveSides()
     local out = M.side
     local want = { target = Auras.SideOf(M.db.target), targetBuffs = Auras.SideOf(M.db.targetBuffs) }
     out.target, out.targetBuffs = want.target, want.targetBuffs
     local Layout = ns.Layout
-    if not Layout or Auras.CastbarMode() ~= "manual" then
+    local mode = Auras.CastbarMode()
+    -- a bar in its default place stands directly under the frame and keeps its room: the rows below start under it
+    if not Layout or mode == "none" or (mode == "default" and Auras.CastRoom() > 0) then
         return out
     end
     local tl, tb, tw, th, _, _, _, _, scale = Layout.Rect("target")
@@ -315,19 +341,28 @@ local function resolveSides()
     return out
 end
 
--- Anchors one row of the target directly on its frame: the debuffs on the edge, the buffs outside them on the same side
--- (right on the edge when the debuffs are off or on the other side). The corner of the row that touches the frame side is
--- named here, the horizontal one follows the growth direction.
+-- Anchors one row of the target on its frame: the debuffs on the edge, the buffs outside them on the same side (right on the
+-- edge when the debuffs are off or on the other side). Below the frame the first row starts under the room of the target's
+-- cast bar (Auras.CastRoom): the bar stays directly under the frame and the rows, which may have several lines, hang under
+-- it. The corner of the row that touches the frame side is named here, the horizontal one follows the growth direction.
 local function placeTargetRow(id, def, frame)
     local d = M.displays[id]
     local sides = resolveSides()
     local side = sides[def.cfg]
+    local grow = Auras.RowGrowth(M.db[def.cfg].growth, side)
+    if d.spec.growth ~= grow then
+        d:Restyle(specFor(def.cfg))
+    end
     local offset = Auras.EdgeGap()
+    if side == "below" then
+        local room = Auras.CastRoom()
+        offset = room > 0 and room or offset
+    end
     local inner = def.stack and M.displays[def.stack]
     if inner and sides[M.cfgOf[def.stack]] == side then
         offset = offset + inner.height + Auras.RowGap()
     end
-    local h = string.find(Auras.Corner(M.db[def.cfg].growth), "LEFT", 1, true) and "LEFT" or "RIGHT"
+    local h = string.find(Auras.Corner(grow), "LEFT", 1, true) and "LEFT" or "RIGHT"
     if side == "below" then
         d:SetAnchor(frame, "BOTTOM" .. h, 0, -offset, "TOP")
     else
@@ -354,16 +389,13 @@ local function placeStacked()
     end
 end
 
--- The cast bar of the target gives way for the rows below the frame: its automatic place (Castbars/Module.lua) reads the
--- settings of the rows, so it is applied again whenever they change. Out of combat, together with the rows.
+-- The rows below the target frame start under the room of its cast bar, and the bar and the frame decide which side a row may
+-- take: the rows are placed again whenever settings, layout, scale or the bar change. Out of combat; the cast bar itself
+-- never moves for the rows.
 local function reflowCastbar()
     E.AfterCombat("zui_auras_castshift", function()
         if M.active then
             placeStacked()
-        end
-        local Layout = ns.Layout
-        if Layout and Layout.Item("castbar_target") then
-            Layout.ApplyItems({ "castbar_target" })
         end
     end)
 end
