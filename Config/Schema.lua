@@ -20,7 +20,7 @@ end
 local MAX_RESULTS = 40
 
 local CONTROL_TYPES = { header = true, text = true, toggle = true, slider = true, select = true, color = true,
-    input = true, lines = true, action = true }
+    input = true, lines = true, action = true, links = true }
 local PATH_TYPES = { toggle = true, slider = true, select = true, color = true, input = true, lines = true }
 
 -- Validation --------------------------------------------------------------------------------------------------
@@ -41,6 +41,32 @@ local function validate(ctl, where, allowFunction)
     if kind == "header" then
         if not present(ctl.label, allowFunction) then
             error(where .. ": header without label", 3)
+        end
+        -- sec = name of the section (unique on the page, for Config.OpenSection), open = true: the folded rows (`more`) of its card
+        -- start open (the player can fold them again; never stored)
+        if ctl.sec ~= nil and (type(ctl.sec) ~= "string" or ctl.sec == "") then
+            error(where .. ": header " .. tostring(ctl.label) .. " sec must be a string", 3)
+        end
+        if ctl.open ~= nil and type(ctl.open) ~= "boolean" then
+            error(where .. ": header " .. tostring(ctl.label) .. " open must be a boolean", 3)
+        end
+        return
+    end
+    -- links = a row of link chips: { type = "links", label = optional text, items = { { label, page, path }, ... } }. A chip opens
+    -- the page; with a path it jumps to that row (its card opens). The row has no setting and no search entry.
+    if kind == "links" then
+        if type(ctl.items) ~= "table" or #ctl.items == 0 then
+            error(where .. ": links without items", 3)
+        end
+        for i = 1, #ctl.items do
+            local item = ctl.items[i]
+            if type(item) ~= "table" or not present(item.label, allowFunction) or type(item.page) ~= "string" or item.page == ""
+                or (item.path ~= nil and type(item.path) ~= "string") then
+                error(where .. ": links item " .. i .. " needs a label and a page (and an optional path)", 3)
+            end
+        end
+        if ctl.label ~= nil and not present(ctl.label, allowFunction) then
+            error(where .. ": links label must be text", 3)
         end
         return
     end
@@ -104,12 +130,20 @@ end
 -- the time the page is shown, for content that depends on what is registered then). copyGroup + copyBase (both or none):
 -- the sub page is one of several alike elements; its settings can be copied to the others of the group ("Copy to others").
 -- copyBase is the path prefix of the element's settings, with the dot at the end.
+-- Main page, how the window opens it: `elements` = key of the tab whose pages are the elements of the module (player, target, bar 1 ...),
+-- `false` = none; without it the main page of a module whose first tab is "_root" takes its first other tab with at least three pages.
+-- The elements stand in the row under the header together with the other tabs ("_root" last), and a click on the main page in the
+-- sidebar opens the first element (Schema.Entry). `landing` = id of a page of the main page that this click opens instead.
 function Schema.Page(def)
     assert(type(def) == "table" and type(def.id) == "string" and def.id ~= "", "schema page needs an id")
     assert((def.copyGroup == nil) == (def.copyBase == nil), "schema page " .. def.id .. ": copyGroup and copyBase go together")
     assert(def.copyGroup == nil or (type(def.copyGroup) == "string" and def.copyGroup ~= ""
         and type(def.copyBase) == "string" and string.sub(def.copyBase, -1) == "."),
         "schema page " .. def.id .. ": copyGroup is a string, copyBase a path prefix ending with a dot")
+    assert(def.elements == nil or def.elements == false or (type(def.elements) == "string" and def.elements ~= ""),
+        "schema page " .. def.id .. ": elements is a tab key or false")
+    assert(def.landing == nil or (type(def.landing) == "string" and def.landing ~= ""),
+        "schema page " .. def.id .. ": landing is a page id")
     assert(not pages[def.id], "schema page registered twice: " .. def.id)
     assert(def.group == nil or GROUP_KNOWN[def.group], "schema page " .. def.id .. ": unknown group " .. tostring(def.group))
     seq = seq + 1
@@ -252,7 +286,7 @@ function Schema.Crumb(pageId)
 end
 
 -- Tabs of a main page ---------------------------------------------------------------------------------------------------
--- Main page: tabs = { { key, title }, ... } (order of the tabs; key "_root" is the main page itself). Sub page: tab = key of
+-- Main page: tabs = { { key, title, short }, ... } (short: optional shorter label for the chip row of the elements; order of the tabs; key "_root" is the main page itself). Sub page: tab = key of
 -- one of those tabs (pages with the same key share a tab, in page order), none = a tab of its own with its title.
 
 local MAX_TABS = 6
@@ -305,7 +339,7 @@ local function buildTabs(root)
     for i = 1, #(root.tabs or {}) do
         local key = root.tabs[i][1]
         if key ~= "_root" or hasOwnContent(root) then
-            tabFor(key, root.tabs[i][2])
+            tabFor(key, root.tabs[i][2]).short = root.tabs[i][3]
         end
     end
     if not byKey._root and hasOwnContent(root) then
@@ -378,22 +412,74 @@ function Schema.TabOf(pageId)
     end
 end
 
+-- The element tab of a main page (see Schema.Page): the tab and its index, or nil. Needs the pages of the tab to be at least
+-- three (automatic) or declared with `elements`.
+local ELEMENT_MIN = 3
+
+function Schema.ElementTab(pageId)
+    local rootId = Schema.Root(pageId)
+    local root = rootId and pages[rootId]
+    if not root or root.elements == false then
+        return nil
+    end
+    local list = tabsOf(rootId)
+    if type(root.elements) == "string" then
+        for i = 1, #list do
+            if list[i].key == root.elements and list[i].key ~= "_root" then
+                return list[i], i
+            end
+        end
+        return nil
+    end
+    if not root.module or not list[1] or list[1].key ~= "_root" then
+        return nil
+    end
+    for i = 2, #list do
+        if #list[i].pages >= ELEMENT_MIN then
+            return list[i], i
+        end
+    end
+end
+
+local function firstVisible(ids)
+    for i = 1, #ids do
+        if Schema.IsVisible(ids[i]) then
+            return ids[i]
+        end
+    end
+end
+
 -- The page a click on a main page opens: the main page itself, or the first visible page of its first tab when the main
--- page has no content of its own (no "_root" tab).
-function Schema.Landing(pageId)
+-- page has no content of its own (no "_root" tab). `exact` = the page itself (a tab, a pill and a chip name the page they mean).
+function Schema.Landing(pageId, exact)
     local page = pages[pageId]
-    if not page or page.parent then
+    if exact or not page or page.parent then
         return pageId
     end
     local first = tabsOf(pageId)[1]
     if first and first.key ~= "_root" then
-        for i = 1, #first.pages do
-            if Schema.IsVisible(first.pages[i]) then
-                return first.pages[i]
-            end
-        end
+        return firstVisible(first.pages) or pageId
     end
     return pageId
+end
+
+-- Where the sidebar takes a player who clicks a main page for the first time: its `landing` page, else the first element of its
+-- element tab (the first player frame, bar 1, the player cast bar), else Schema.Landing. The main page stays one chip of the
+-- row ("General"); a code link to the main page (Config.Select, Config.Open) still shows the main page itself.
+function Schema.Entry(pageId)
+    local page = pages[pageId]
+    if not page or page.parent then
+        return pageId
+    end
+    if page.landing and pages[page.landing] and Schema.Root(page.landing) == pageId and Schema.IsVisible(page.landing) then
+        return page.landing
+    end
+    local landing = Schema.Landing(pageId)
+    if landing ~= pageId then
+        return landing
+    end
+    local tab = Schema.ElementTab(pageId)
+    return tab and firstVisible(tab.pages) or pageId
 end
 
 -- Problems of the tab model over all pages: a sub page with a tab key its main page does not list, more than 6 tabs.
@@ -660,7 +746,7 @@ local function buildIndex()
     local function walk(page)
         for i = 1, #page.controls do
             local ctl = page.controls[i]
-            if ctl.type ~= "header" and ctl.type ~= "text" and not ctl.noSearch then
+            if ctl.type ~= "header" and ctl.type ~= "text" and ctl.type ~= "links" and not ctl.noSearch then
                 list[#list + 1] = { pageId = page.id, control = ctl, label = plain(ctl.label), desc = plain(ctl.desc),
                     page = plain(page.title), section = plain(ctl.section), seq = #list }
             end

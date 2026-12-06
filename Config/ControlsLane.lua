@@ -26,7 +26,7 @@ function Controls.CanAdjust(def)
     local memo = def.zuiAdjust
     if memo == nil then
         memo = def.path ~= nil and not def.get and not def.set and not def.reset and not def.isDefault and not def.reload
-            and not def.module and def.type ~= "action" and def.type ~= "header" and def.type ~= "text"
+            and not def.module and def.type ~= "action" and def.type ~= "header" and def.type ~= "text" and def.type ~= "links"
             and DB.Adjust.Allowed(def.path)
         def.zuiAdjust = memo
     end
@@ -307,10 +307,9 @@ function Controls.Link(parent, onClick)
     return link
 end
 
--- The link of a row with `link = { page, path }`: opens the page and, with a path, jumps to that row (its card opens, the row
--- is marked).
-function Controls.OpenLink(c)
-    local link = c.def and c.def.link
+-- Opens what a link names, `{ page, path }`: the page and, with a path, that row (its card opens, the row is marked). A link row
+-- (c.def.link) and a chip of a `links` row use it.
+function Controls.OpenTarget(link)
     local Config = ns.Config
     if not (link and Config) then
         return
@@ -323,4 +322,9 @@ function Controls.OpenLink(c)
         end
     end
     Config.Select(link.page)
+end
+
+-- The link of a row with `link = { page, path }`.
+function Controls.OpenLink(c)
+    Controls.OpenTarget(c.def and c.def.link)
 end

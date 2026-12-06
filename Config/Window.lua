@@ -8,6 +8,7 @@ local Config = ns.Config
 
 local DEFAULT_W, DEFAULT_H, MIN_W, MIN_H = 980, 640, 820, 520
 local SIDE_W, HEADER_H = 220, 64
+local EDITOR_W = 32 -- the layout button of the header is a symbol
 Config.SIDE_W, Config.HEADER_H = SIDE_W, HEADER_H
 
 local W -- window state, nil until the first Open
@@ -293,9 +294,27 @@ local function build()
     Config.BuildNav(W, side)
     Config.BuildSearch(W, side)
 
-    -- "Edit layout" left of the close button, on every page
+    -- "Edit layout" left of the close button, on every page: a symbol button with a tooltip, so that the title keeps the room
     local editor = Config.Kit.Button(header)
     editor.frame:SetPoint("RIGHT", W.close, "LEFT", -10, 0)
+    editor.icon = editor.frame:CreateTexture(nil, "OVERLAY")
+    D.setIcon(editor.icon, "layout")
+    editor.icon:SetSize(16, 16)
+    editor.icon:SetPoint("CENTER", editor.frame, "CENTER", 0, 0)
+    editor.frame:HookScript("OnEnter", function(self)
+        local tip = _G.GameTooltip
+        if tip then
+            tip:SetOwner(self, "ANCHOR_BOTTOM")
+            tip:SetText(L("Layout bearbeiten", "Edit layout"), 1, 1, 1, 1, true)
+            tip:Show()
+        end
+    end)
+    editor.frame:HookScript("OnLeave", function()
+        local tip = _G.GameTooltip
+        if tip and tip.Hide then
+            tip:Hide()
+        end
+    end)
     W.editor = editor
     -- title and subtitle stop before the button
     W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
@@ -363,9 +382,7 @@ function Config.SetSubtitle(text)
     local fs, hit = W.subtitle, W.subtitleHit
     fs:SetText(text)
     local editor = W.editor and W.editor.frame
-    local laneBox = W.laneSelect and W.laneSelect.frame
-    local lane = laneBox and laneBox:IsShown() and ((laneBox:GetWidth() or 0) + 10) or 0
-    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14) - lane
+    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14)
     if room > 60 and (fs:GetStringWidth() or 0) > room then
         local starts = {}
         for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
@@ -398,6 +415,12 @@ function Config.UpdateEditorButton()
     end
     local ok = Config.Kit.EditorState()
     button:Configure({ label = L("Layout bearbeiten", "Edit layout"), enabled = ok, run = Config.Kit.OpenEditor })
+    -- shown as the symbol only (the label stays as the name of the button and as its tooltip)
+    button.text:Hide()
+    button.frame:SetWidth(EDITOR_W)
+    if button.icon then
+        button.icon:SetAlpha(ok and 1 or 0.5)
+    end
 end
 
 function Config.OnShow()
@@ -479,9 +502,10 @@ local function remember(pageId)
     end
 end
 
--- Remembers the page; the window shows it right away when it is open.
-function Config.Select(pageId)
-    pageId = pageId and Schema.Landing(pageId)
+-- Remembers the page; the window shows it right away when it is open. A main page opens where Schema.Landing says (its first
+-- element); `exact` shows the page itself (the chip "General", a return to the page that was shown).
+function Config.Select(pageId, exact)
+    pageId = pageId and Schema.Landing(pageId, exact)
     if not usable(pageId) then
         return false
     end
@@ -499,8 +523,8 @@ function Config.Select(pageId)
     return true
 end
 
-function Config.Open(pageId)
-    pageId = pageId and Schema.Landing(pageId)
+function Config.Open(pageId, exact)
+    pageId = pageId and Schema.Landing(pageId, exact)
     if usable(pageId) then
         selected = pageId
     elseif not usable(selected) then

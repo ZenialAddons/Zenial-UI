@@ -109,7 +109,7 @@ local function updateCount(W)
     local total, visible = 0, 0
     for i = 1, #W.rows do
         local c = W.rows[i]
-        if c.kind ~= "header" and c.kind ~= "text" and not c.hiddenNow then
+        if c.kind ~= "header" and c.kind ~= "text" and c.kind ~= "links" and not c.hiddenNow then
             total = total + 1
             if not c.collapsed then
                 visible = visible + 1
@@ -307,9 +307,15 @@ local function getLink(W, k)
     return link
 end
 
+-- A card is open when the player opened it, closed when the player folded it, else as its header says (`open = true`).
 local function isOpen(sec)
     local page = Config.moreOpen[Config.GetPage()]
-    return page ~= nil and page[sec] == true
+    local value = page and page[sec]
+    if value ~= nil then
+        return value == true
+    end
+    local W = window()
+    return W ~= nil and W.secOpen ~= nil and W.secOpen[sec] == true
 end
 
 local function linkText(card)
@@ -377,6 +383,17 @@ function Config.Layout()
                 moreRows[c.sec] = list
             end
             list[#list + 1] = c
+        end
+    end
+    -- the cards that start open (header `open = true`) and the numbers of the named sections (header `sec`)
+    W.secOpen, W.secKey = {}, {}
+    for i = 1, #W.rows do
+        local c = W.rows[i]
+        if c.kind == "header" and c.def then
+            W.secOpen[c.sec] = c.def.open == true
+            if c.def.sec then
+                W.secKey[c.def.sec] = c.sec
+            end
         end
     end
     pool:Reset()
@@ -499,7 +516,7 @@ function Config.SetMoreOpen(sec, on)
         open = {}
         Config.moreOpen[page] = open
     end
-    open[sec] = on and true or nil
+    open[sec] = on == true
     Config.Layout()
     local card = cardOf(W, sec)
     if not card then
@@ -515,6 +532,18 @@ end
 
 function Config.ToggleMore(sec)
     Config.SetMoreOpen(sec, not isOpen(sec))
+end
+
+-- Opens or folds the card of the section that a header names (`sec = "visibility"`) on the shown page; false when the page has no
+-- such section.
+function Config.OpenSection(key, on)
+    local W = window()
+    local sec = W and W.secKey and W.secKey[key]
+    if not sec then
+        return false
+    end
+    Config.SetMoreOpen(sec, on ~= false)
+    return true
 end
 
 -- "Show all details": every card of every page open, without links. Stored with the window geometry.
@@ -741,9 +770,7 @@ function Config.LayoutHeadModule()
     local x0 = Config.SIDE_W + 24
     Config.RefreshHeadModule() -- the state text uncut
     local editor = W.editor and W.editor.frame
-    local laneBox = W.laneSelect and W.laneSelect.frame
-    local lane = laneBox and laneBox:IsShown() and ((laneBox:GetWidth() or 0) + 10) or 0
-    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + lane
+    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120)
     local headW = W.header:GetWidth() or 0
     local avail = headW > 0 and math.max(0, headW - x0 - zone - HEAD_SPACE) or math.huge
     local fixed = Controls.Switch.W + 8

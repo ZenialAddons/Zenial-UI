@@ -4,11 +4,12 @@ local D, DB, L, Schema, Controls = ns.D, ns.DB, ns.L, ns.Schema, ns.Controls
 local Config = ns.Config
 
 -- "Edit for": the settings window edits the default, or the adjustments of one role or situation. The choice is a
--- select in the header; while a lane is chosen a strip under the header says so and a link "Done" returns to the default.
--- It applies to the whole window until it is changed or the window closes, and is never stored.
+-- select in the scope bar under the header (and the rows of tabs); it stands there on every settings page, outside the
+-- scrolling content, and says "You are changing the default" while no lane is chosen. While a lane is chosen the strip next to the select says so
+-- and a link "Done" returns to the default. It applies to the whole window until it is changed or the window closes, and is never stored.
 
-local STRIP_H = 28
-Config.LANE_STRIP_H = STRIP_H
+local SCOPE_H, STRIP_H = 28, 40 -- height of the scope bar; with a lane it holds two lines of text
+Config.SCOPE_H, Config.LANE_STRIP_H = SCOPE_H, STRIP_H
 local SELECT_W, SELECT_LANE_W, LIST_W = 180, 250, 220 -- the box is narrower at "Default"; the list is wide enough for every entry
 local SIDE_W, HEADER_H = 220, 64
 
@@ -99,45 +100,72 @@ local function stripText()
         "You are changing values for the situation %s only. Everything else stays as in the default."), name)
 end
 
--- Header and strip -------------------------------------------------------------------------------------------------------------
+-- Scope bar -----------------------------------------------------------------------------------------------------------------
 
 function Config.BuildLane(W, frame, header)
     local Kit = Config.Kit
-    local sel = Kit.Select(header, SELECT_W)
+    local bar = CreateFrame("Frame", nil, frame)
+    bar:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1)
+    bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H - 1)
+    bar:SetHeight(SCOPE_H)
+    bar:Hide()
+    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
+    bar.bg:SetAllPoints(bar)
+    bar.line = bar:CreateTexture(nil, "BORDER")
+    bar.line:SetHeight(1)
+    bar.line:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    bar.line:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+    W.scopeBar = bar
+
+    local sel = Kit.Select(bar, SELECT_W)
     sel.selectWidth = LIST_W
-    sel.frame:SetPoint("RIGHT", W.editor.frame, "LEFT", -10, 0)
+    sel.frame:SetPoint("LEFT", bar, "LEFT", 24, 0)
     sel.frame.zuiGold = true
     W.laneSelect = sel
 
-    local strip = CreateFrame("Frame", nil, frame)
-    strip:SetPoint("TOPLEFT", frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1)
-    strip:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -HEADER_H - 1)
-    strip:SetHeight(STRIP_H)
+    -- no lane: what the window changes
+    bar.hint = D.text(bar, "body", "small")
+    bar.hint:SetJustifyH("LEFT")
+    bar.hint:SetWordWrap(false)
+    bar.hint:SetPoint("LEFT", sel.frame, "RIGHT", 14, 0)
+    bar.hint:SetPoint("RIGHT", bar, "RIGHT", -24, 0)
+    bar.hint:SetText(L("Du änderst den Standard.", "You are changing the default."))
+
+    -- a lane: the strip beside the select
+    local strip = CreateFrame("Frame", nil, bar)
+    strip:SetPoint("TOPLEFT", sel.frame, "TOPRIGHT", 14, 6)
+    strip:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
     strip:Hide()
-    strip.bg = strip:CreateTexture(nil, "BACKGROUND")
-    strip.bg:SetAllPoints(strip)
-    strip.line = strip:CreateTexture(nil, "BORDER")
-    strip.line:SetHeight(1)
-    strip.line:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
-    strip.line:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, 0)
     strip.text = D.text(strip, "body", "small")
     strip.text:SetJustifyH("LEFT")
-    strip.text:SetWordWrap(false)
-    strip.text:SetPoint("LEFT", strip, "LEFT", 24, 0)
+    strip.text:SetJustifyV("MIDDLE")
+    strip.text:SetWordWrap(true)
+    if strip.text.SetMaxLines then
+        strip.text:SetMaxLines(2)
+    end
     strip.done = Controls.Link(strip, function()
         Config.SetLane(nil)
     end)
     strip.done:Set(L("Fertig", "Done"))
     strip.done.frame:SetPoint("RIGHT", strip, "RIGHT", -24, 0)
+    strip.text:SetPoint("LEFT", strip, "LEFT", 0, 0)
     strip.text:SetPoint("RIGHT", strip.done.frame, "LEFT", -16, 0)
+    strip.text:SetHeight(SCOPE_H)
     local function paint()
+        local lane = strip:IsShown()
         local r, g, b = D.color("raised")
-        strip.bg:SetColorTexture(r, g, b, 0.7)
-        strip.line:SetColorTexture(D.color("accent"))
+        bar.bg:SetColorTexture(r, g, b, lane and 0.7 or 0.35)
+        if lane then
+            bar.line:SetColorTexture(D.color("accent"))
+        else
+            bar.line:SetColorTexture(D.color("line"))
+        end
         strip.text:SetTextColor(D.color("text"))
+        bar.hint:SetTextColor(D.color("muted"))
     end
+    bar.paint = paint
     paint()
-    D.register(strip, Controls.Deferred(strip, function()
+    D.register(bar, Controls.Deferred(bar, function()
         paint()
     end))
     W.laneStrip = strip
@@ -148,27 +176,30 @@ function Config.BuildLane(W, frame, header)
     end)
 end
 
--- The lane strip stands under the tab row and the pill row (`offset` is their height).
-function Config.PlaceLaneStrip(offset)
-    local strip = window().laneStrip
-    if not strip then
+-- The scope bar stands under the tab row and the pill row (`offset` is their height).
+function Config.PlaceScope(offset)
+    local W = window()
+    local bar = W and W.scopeBar
+    if not bar then
         return
     end
-    strip:ClearAllPoints()
-    strip:SetPoint("TOPLEFT", strip:GetParent(), "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - (offset or 0))
-    strip:SetPoint("TOPRIGHT", strip:GetParent(), "TOPRIGHT", 0, -HEADER_H - 1 - (offset or 0))
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", bar:GetParent(), "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - (offset or 0))
+    bar:SetPoint("TOPRIGHT", bar:GetParent(), "TOPRIGHT", 0, -HEADER_H - 1 - (offset or 0))
+    bar:SetHeight(W.scopeH and W.scopeH > 0 and W.scopeH or SCOPE_H)
 end
 
 -- Called on every render of the window: decides what the rows follow and shows the select and the strip as that needs.
 function Config.ApplyLane()
     local W = window()
-    local sel, strip = W.laneSelect, W.laneStrip
+    local sel, strip, bar = W.laneSelect, W.laneStrip, W.scopeBar
     if not sel then
         return
     end
     local schemaPage = not W.searching and not Config.custom[Config.GetPage()] and not Config.HeadModuleOff()
     local lane = schemaPage and Config.lane or nil
     Controls.lane = lane
+    bar:SetShown(schemaPage)
     sel.frame:SetShown(schemaPage)
     if schemaPage then
         local values = Config.LaneValues()
@@ -182,15 +213,17 @@ function Config.ApplyLane()
         Controls.StyleField(sel.frame, nil)
     end
     strip:SetShown(lane ~= nil)
+    bar.hint:SetShown(schemaPage and lane == nil)
     if lane then
         strip.text:SetText(stripText())
     end
     W.stripOn = lane ~= nil
-    -- the preview strip stands under the lane strip, the content under both
+    W.scopeH = schemaPage and (lane and STRIP_H or SCOPE_H) or 0
+    bar.paint()
+    -- the preview strip stands under the scope bar, the content under both
     Config.ApplyPreview()
-    -- the title stops before the select, or before the layout button when there is none
-    local right = schemaPage and sel.frame or W.editor.frame
-    W.headRight = right
+    -- the title stops before the layout button
+    W.headRight = W.editor.frame
     Config.LayoutHeadModule()
 end
 

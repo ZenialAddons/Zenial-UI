@@ -194,7 +194,7 @@ function Config.NavClick(pageId)
     if last and not (Schema.Root(last) == pageId and Schema.IsVisible(last)) then
         last = nil
     end
-    Config.Select(last or pageId)
+    Config.Select(last or Schema.Entry(pageId), true)
     Config.RefreshNav()
 end
 

@@ -254,7 +254,7 @@ E.On("ZUI_EDITOR", function(_, open)
     if open or not back or C.inCombat() then
         return
     end
-    if Config.Open(back.page) and back.scroll and back.scroll > 0 then
+    if Config.Open(back.page, true) and back.scroll and back.scroll > 0 then
         E.NextFrame("config.editorReturn", function()
             Config.SetScroll(back.scroll)
         end)

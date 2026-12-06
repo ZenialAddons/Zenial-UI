@@ -800,3 +800,67 @@ Controls.Class("text", {
         c.body:SetText(resolve(c.def.text))
     end,
 })
+
+-- A row of link chips (`type = "links"`): the optional text at the left, the chips behind it, each opens the page it names
+-- (Controls.OpenTarget). No setting, no reset, no search entry. The chips share the room when they do not fit.
+local LINKS_H, CHIP_H, CHIP_GAP, CHIP_PAD, CHIP_MIN = 46, 26, 6, 12, 64
+
+local function placeChips(c)
+    local def = c.def
+    local items = def and def.items
+    if not items then
+        return
+    end
+    local text = def.label and resolve(def.label) or ""
+    c.title:SetText(text)
+    c.title:SetShown(text ~= "")
+    local x = PAD + (text ~= "" and ((c.title:GetStringWidth() or 0) + 14) or 0)
+    local widths, total = {}, 0
+    for i = 1, #items do
+        local chip = c.chips[i]
+        if not chip then
+            chip = ns.Config.NewChip(c.frame, function(self)
+                Controls.OpenTarget(self.item)
+            end, CHIP_H)
+            c.chips[i] = chip
+        end
+        chip.item = items[i]
+        chip.text:SetText(resolve(items[i].label))
+        widths[i] = math.max(CHIP_MIN, (chip.text:GetStringWidth() or 0) + 2 * CHIP_PAD)
+        total = total + widths[i] + (i > 1 and CHIP_GAP or 0)
+    end
+    local room = (c.frame:GetWidth() or 0) - x - PAD
+    if room > 0 and total > room and #items > 0 then
+        local cut = (total - room) / #items
+        for i = 1, #items do
+            widths[i] = math.max(CHIP_MIN, widths[i] - cut)
+        end
+    end
+    for i = 1, #items do
+        local chip = c.chips[i]
+        chip.frame:SetWidth(widths[i])
+        chip.frame:ClearAllPoints()
+        chip.frame:SetPoint("LEFT", c.frame, "LEFT", x, 0)
+        chip.frame:Show()
+        x = x + widths[i] + CHIP_GAP
+    end
+    for i = #items + 1, #c.chips do
+        c.chips[i].frame:Hide()
+    end
+end
+
+Controls.Class("links", {
+    height = LINKS_H,
+    bare = true,
+    create = function(c)
+        c.chips = {}
+        c.title = Controls.Text(c, c.frame, "body", "small", "muted")
+        c.title:SetPoint("LEFT", c.frame, "LEFT", PAD, 0)
+        c.title:SetJustifyH("LEFT")
+        c.title:SetWordWrap(false)
+        c.frame:SetScript("OnSizeChanged", function()
+            placeChips(c)
+        end)
+    end,
+    refresh = placeChips,
+})

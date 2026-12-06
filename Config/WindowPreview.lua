@@ -7,10 +7,13 @@ local Config = ns.Config
 -- A module registers it with Schema.Preview(pageId, spec); this file builds the band, calls spec.build once (out of combat)
 -- and spec.update whenever the page is shown, a setting changes or a chip is switched. Nothing runs while the window is
 -- closed or the page is not shown. A failing call hides the strip and goes the way of every other page error.
+-- The strip folds to a thin bar ("Preview" and a button): W.previewCollapsed is true or false once the player chose, else the
+-- strip is folded while the window is low (AUTO_FOLD_H). Only UI state of the window, never stored with the profile or the settings.
 
 local SIDE_W, HEADER_H = Config.SIDE_W, Config.HEADER_H
 local PAD, GAP, CHIP_H, CHIP_GAP, CHIP_MIN, CHIP_MAX = 16, 16, 22, 4, 60, 150
 local SHADE = 0.3
+local FOLDED_H, GUTTER, AUTO_FOLD_H = 26, 26, 580 -- height of the folded bar, room of the fold button at the right, window height below which the strip starts folded
 
 local max, min = math.max, math.min
 
@@ -131,10 +134,35 @@ function Config.BuildPreview(W, frame)
     p.hint:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", PAD, 6)
     p.hint:SetText(L("Vorschau zeigt den aktuellen Stand.", "The preview shows the current state."))
     p.hint:Hide()
+    p.caption = D.text(strip, "strong", "tiny")
+    p.caption:SetPoint("LEFT", strip, "LEFT", PAD, 0)
+    p.caption:SetText(Controls.Upper(L("Vorschau", "Preview")))
+    p.caption:Hide()
+    -- the whole folded bar opens the strip
+    p.hit = CreateFrame("Button", nil, strip)
+    p.hit:SetAllPoints(strip)
+    p.hit:RegisterForClicks("LeftButtonUp")
+    p.hit:SetScript("OnClick", function()
+        Config.SetPreviewCollapsed(false)
+    end)
+    p.hit:Hide()
+    p.toggle = Config.IconButton(strip, "up", 20)
+    p.toggle:SetPoint("TOPRIGHT", strip, "TOPRIGHT", -3, -3)
+    p.toggle:SetFrameLevel(p.hit:GetFrameLevel() + 2)
+    p.toggle:SetScript("OnClick", function()
+        Config.SetPreviewCollapsed(not p.collapsed)
+    end)
+    p.toggle:HookScript("OnEnter", function(self)
+        Controls.TipOn(self, p.collapsed and L("Vorschau einblenden", "Show the preview") or L("Vorschau ausblenden", "Hide the preview"))
+    end)
+    p.toggle:HookScript("OnLeave", function()
+        Controls.TipOff()
+    end)
     local function paint()
         p.notice:SetTextColor(D.color("muted"))
         p.hint:SetTextColor(D.color("muted"))
         p.hint:SetAlpha(0.7)
+        p.caption:SetTextColor(D.color("muted"))
     end
     paint()
     D.register(strip, paint)
@@ -146,11 +174,15 @@ function Config.BuildPreview(W, frame)
         end
     end)
     W.preview = p
+    -- a window that becomes low (or high) folds (opens) a strip the player has not decided about
+    frame:HookScript("OnSizeChanged", function()
+        Config.PreviewResize()
+    end)
 end
 
 -- Placement ------------------------------------------------------------------------------------------------------------------------
 
--- Top to bottom: header, tab row, pill row, lane strip, preview strip, content view.
+-- Top to bottom: header, tab row, pill row, scope bar ("Edit for"), preview strip, content view.
 function Config.PlaceView()
     local W = window()
     local p = W and W.preview
@@ -158,14 +190,14 @@ function Config.PlaceView()
         return
     end
     local tabs = (W.tabsH or 0) + (W.pillsH or 0)
-    local lane = W.stripOn and Config.LANE_STRIP_H or 0
+    local lane = W.scopeH or 0
     local height = W.previewH or 0
     local key = tabs * 1000000 + lane * 1000 + height
     if W.viewKey == key then
         return
     end
     W.viewKey = key
-    Config.PlaceLaneStrip(tabs)
+    Config.PlaceScope(tabs)
     lane = lane + tabs
     p.frame:ClearAllPoints()
     p.frame:SetPoint("TOPLEFT", W.frame, "TOPLEFT", SIDE_W + 1, -HEADER_H - 1 - lane)
@@ -250,13 +282,13 @@ local function layoutChips(entry)
         local col = math.floor((i - 1) / perColumn) + 1
         widths[col] = max(widths[col] or 0, chipWidth(chip))
     end
-    local x = PAD
+    local x = PAD + GUTTER
     local starts = {}
     for col = 1, columns do
         starts[col] = x
         x = x + widths[col] + CHIP_GAP
     end
-    local used = columns > 0 and (x - CHIP_GAP - PAD) or 0
+    local used = columns > 0 and (x - CHIP_GAP - PAD - GUTTER) or 0
     for i = 1, #states do
         local chip = p.chips[i]
         local col = math.floor((i - 1) / perColumn) + 1
@@ -310,6 +342,29 @@ local function placeParts(entry)
     hideHits(p, n + 1)
 end
 
+-- True while the strip is folded: the choice of the player, else by the height of the window.
+local function folded(W)
+    if W.previewCollapsed ~= nil then
+        return W.previewCollapsed == true
+    end
+    local h = W.frame:GetHeight()
+    return type(h) == "number" and h > 0 and h < AUTO_FOLD_H
+end
+
+-- Hides what the strip shows besides the bar (stage, chips, parts, hints).
+local function hideBody(entry)
+    local p = window().preview
+    if entry and entry.stage then
+        entry.stage.frame:Hide()
+    end
+    for i = 1, #p.chips do
+        p.chips[i].frame:Hide()
+    end
+    hideHits(p, 1)
+    p.hint:Hide()
+    p.notice:Hide()
+end
+
 local function laneHint()
     local lane = Config.lane
     if not lane then
@@ -327,7 +382,7 @@ local function refresh(entry)
     local stage = entry.stage
     local used = layoutChips(entry)
     local total = max(1, W.frame:GetWidth() - SIDE_W - 1)
-    stage.width = max(80, total - 2 * PAD - used - (used > 0 and GAP or 0))
+    stage.width = max(80, total - 2 * PAD - GUTTER - used - (used > 0 and GAP or 0))
     stage.height = max(1, entry.spec.height - 8)
     stage.frame:ClearAllPoints()
     stage.frame:SetPoint("TOPLEFT", p.frame, "TOPLEFT", PAD, -4)
@@ -343,8 +398,18 @@ local function activate(entry)
     local W = window()
     local p = W.preview
     p.entry = entry
-    W.previewH = entry.spec.height
+    p.collapsed = folded(W)
+    D.setIcon(p.toggle.icon, p.collapsed and "down" or "up")
+    p.caption:SetShown(p.collapsed)
+    p.hit:SetShown(p.collapsed)
     p.frame:Show()
+    if p.collapsed then
+        W.previewH = FOLDED_H
+        hideBody(entry)
+        Config.PlaceView()
+        return
+    end
+    W.previewH = entry.spec.height
     if not entry.built then
         if C.inCombat() then
             p.notice:Show()
@@ -365,6 +430,28 @@ local function activate(entry)
     p.notice:Hide()
     Config.PlaceView()
     refresh(entry)
+end
+
+-- The window got another size: a strip without the player's choice follows the height.
+function Config.PreviewResize()
+    local W = window()
+    local p = W and W.preview
+    if p and p.entry and W.previewCollapsed == nil and folded(W) ~= p.collapsed and W.frame:IsShown() then
+        activate(p.entry)
+    end
+end
+
+-- The player folds the strip or opens it again (this session of the window only).
+function Config.SetPreviewCollapsed(on)
+    local W = window()
+    if not (W and W.preview) then
+        return
+    end
+    W.previewCollapsed = on == true
+    local entry = W.preview.entry
+    if entry then
+        activate(entry)
+    end
 end
 
 -- The page left, the window closed or the preview failed: the module lets go of what it holds.
@@ -433,7 +520,7 @@ end
 function Config.PreviewChip(key)
     local W = window()
     local entry = W and W.preview.entry
-    if not entry or not entry.built then
+    if not entry or not entry.built or W.preview.collapsed then
         return
     end
     entry.state = entry.state ~= key and key or nil
@@ -449,7 +536,7 @@ function Config.PreviewSoon()
     E.NextFrame("config.preview", function()
         local W2 = window()
         local entry = W2 and W2.frame:IsShown() and W2.preview.entry
-        if entry and entry.built and not entry.failed then
+        if entry and entry.built and not entry.failed and not W2.preview.collapsed then
             refresh(entry)
         end
     end)
