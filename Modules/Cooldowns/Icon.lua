@@ -65,6 +65,23 @@ local function endGlow(icon)
 end
 
 -- parent: the content frame of the group. The icon starts hidden.
+-- The icon frame of the visual design family (Design/VisualDesigns.lua): a thin frame in the material of the family over the
+-- icon edge, a child frame without a click area; swipe, number and duration stay as they are. No view (legacy, raid): nothing.
+local function familyFrame(aux)
+    local icon, VD = aux.icon, ns.VisualDesigns
+    local view = VD and VD.ViewFor({})
+    local deco = icon.zuiDeco
+    if not view then
+        if deco then
+            deco:Hide()
+        end
+        return
+    end
+    deco = D.FamilyDeco(icon)
+    deco:Begin()
+    deco:Frame(VD.Style(view, "iconFrame", "normal"), {})
+end
+
 function CD.NewIcon(parent, size)
     local icon = D.icon(parent, size)
     icon.count:SetText("")
@@ -80,6 +97,9 @@ function CD.NewIcon(parent, size)
     -- OnCooldownDone is how Blizzard's cooldown viewer notices an expired swipe (CooldownViewer.lua); a client
     -- without that script simply relies on SPELL_UPDATE_COOLDOWN.
     pcall(icon.cd.SetScript, icon.cd, "OnCooldownDone", onCooldownDone)
+    local aux = { icon = icon }
+    D.register(aux, familyFrame)
+    familyFrame(aux)
     icon:Hide()
     return icon
 end

@@ -52,6 +52,99 @@ Cast.KEYS = { own = KEY_OWN, other = KEY_OTHER }
 local function keysFor(unit)
     return OWN[unit] and KEY_OWN or KEY_OTHER
 end
+-- Visual design family (Design/VisualDesigns.lua) ---------------------------------------------------------------------------------
+-- The bars of the castbars module (and their preview) wear the frame of the active family when no art theme is on them: the choice of
+-- the cast bar art ("auto" included) stays in charge, a bar that wears a theme draws as before. The family draws a frame around the
+-- body and the icon (a child frame without a click area) and tints the body; the interrupted state takes the warn edge. Progress,
+-- direction and times are not touched. legacy and raid give no view: nothing is drawn.
+local FAMILY_OWNERS = { ["castbars"] = false, ["castbars.preview"] = true }
+local COMPACT_HEIGHT = 14
+
+local function familyView(bar)
+    local preview = FAMILY_OWNERS[bar.zuiOwner]
+    if preview == nil or not ns.VisualDesigns or Art.Theme(bar) ~= nil then
+        return nil
+    end
+    return ns.VisualDesigns.ViewFor({ preview = preview })
+end
+
+local function familyTint(bar, body)
+    local panel = bar.zuiPanel
+    local fill, scale = body and body.fill, body and body.fillScale
+    if not fill and not scale then
+        if bar.zuiFamilyTint then
+            panel:SetColor(nil)
+            panel:SetBackgroundAlpha(nil)
+            bar.zuiFamilyTint = nil
+        end
+        return
+    end
+    bar.zuiFamilyTint = true
+    if fill then
+        panel:SetColor(fill[1], fill[2], fill[3])
+    else
+        panel:SetColor(nil)
+    end
+    if scale then
+        panel:SetBackgroundAlpha(body.bgAlpha * scale)
+    else
+        panel:SetBackgroundAlpha(nil)
+    end
+end
+
+-- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
+function Cast.FamilyRefresh(bar)
+    local view = familyView(bar)
+    local deco, ideco = bar.zuiFamily, bar.zuiFamilyIcon
+    if not view then
+        if deco then
+            deco:Hide()
+        end
+        if ideco then
+            ideco:Hide()
+        end
+        if bar.zuiFamilyTint then
+            familyTint(bar, nil)
+        end
+        return
+    end
+    local VD = ns.VisualDesigns
+    local compact = (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT)
+    local state = bar.zuiFamilyWarn and "warn" or (compact and "compact" or "normal")
+    local spec = VD.Style(view, compact and "borderCompact" or "border", state)
+    familyTint(bar, VD.Style(view, "body", compact and "compact" or "normal"))
+    deco = D.FamilyDeco(bar.zuiBody)
+    bar.zuiFamily = deco
+    deco:Begin()
+    if spec and state == "warn" and spec.edgeWidth then
+        spec.edgeWidth = spec.edgeWidth * 2 -- a clear edge for the interrupted state
+    end
+    deco:Frame(spec, { width = bar.zuiW })
+    local ispec = VD.Style(view, "iconFrame", state == "warn" and "warn" or "normal")
+    ideco = D.FamilyDeco(bar.zuiIcon)
+    bar.zuiFamilyIcon = ideco
+    ideco:Begin()
+    ideco:Frame(ispec, {})
+end
+
+local function familyWarn(bar, on)
+    on = on == true
+    if bar.zuiFamilyWarn == on then
+        return
+    end
+    bar.zuiFamilyWarn = on
+    if bar.zuiFamily or on then
+        Cast.FamilyRefresh(bar)
+    end
+end
+
+local familyBars = setmetatable({}, { __mode = "k" })
+E.On("ZUI_THEME_CHANGED", function()
+    for bar in pairs(familyBars) do
+        Cast.FamilyRefresh(bar)
+    end
+end, "castfamily")
+
 local WORD_INTERRUPT = L("Unterbrochen", "Interrupted")
 local WORD_FAILED = L("Fehlgeschlagen", "Failed")
 
@@ -267,6 +360,7 @@ local function hardHide(bar, silent)
     local previous = bar.zuiState
     stopTime(bar)
     bar.zuiState, bar.castID = nil, nil
+    familyWarn(bar, false)
     shieldOff(bar) -- a reused bar (a nameplate for another unit) starts without them
     if bar.zuiExtra and Cast.Extras then
         Cast.Extras.Clear(bar)
@@ -289,6 +383,7 @@ local function present(bar, kind, duration)
     end
     local isNew = bar.zuiState ~= kind -- not a delay or an update of the cast that already shows
     bar.zuiState = kind
+    familyWarn(bar, false)
     if duration then
         local keys = keysFor(unit)
         if not C.guard(keys.timer, setTimer, bar, duration, kind) then
@@ -431,6 +526,7 @@ local function finish(bar, how)
         sb:SetValue(1)
         shieldOff(bar)
         D.barColor(sb, D.color("danger"))
+        familyWarn(bar, true)
         bar.zuiName:SetText(how == "failed" and WORD_FAILED or WORD_INTERRUPT)
         beginEnd(bar, HOLD)
     else
@@ -780,6 +876,7 @@ function Cast.Style(bar, cfg)
     layout(bar)
     styleText(bar)
     paintBorder(bar)
+    Cast.FamilyRefresh(bar)
     local state = bar.zuiState
     if state == "preview" then
         return
@@ -803,6 +900,7 @@ function Cast.SetSize(bar, w, h)
     end
     local before = bar.zuiArtTheme
     layout(bar)
+    Cast.FamilyRefresh(bar)
     if bar.zuiArtTheme ~= before then
         Cast.Style(bar) -- the size took the theme on or off: colours and texts follow
         return
@@ -829,6 +927,9 @@ function Cast.Create(parent, cfg, extra)
     extra = extra or {}
     local bar = CreateFrame("Frame", nil, parent)
     bar.zuiCfg, bar.zuiOwner, bar.zuiOnIdle = cfg, extra.owner or "castbars", extra.onIdle
+    if FAMILY_OWNERS[bar.zuiOwner] ~= nil then
+        familyBars[bar] = true
+    end
     bar.zuiH = cfg.height or 20
     bar.zuiW = cfg.width
     bar.zuiColors = { ca = { 1, 1, 1 }, ch = { 1, 1, 1 }, sh = { 1, 1, 1 } }
