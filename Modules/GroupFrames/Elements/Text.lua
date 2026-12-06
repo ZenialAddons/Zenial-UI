@@ -112,7 +112,8 @@ function GF.SyncText(frame)
     local twoLine = frame.zuiTwoLine
     local state, icon = frame.zuiState, frame.zuiCentreOn
     local showMain = kind ~= nil and not (not twoLine and (icon or state))
-    local showSub = SUB[frame.zuiTextMode] ~= nil and twoLine and not state and not icon
+    -- the head row of a family plate holds the second text on the right, whatever the height of the frame
+    local showSub = SUB[frame.zuiTextMode] ~= nil and (twoLine or frame.zuiHeadRow == true) and not state and not icon
     if kind ~= frame.zuiMainKind then
         frame.zuiMainKind = kind
         main:SetAlpha(1)
@@ -185,15 +186,44 @@ UF.Element("grouptext", {
         local shift = frame.zuiMarkShift or 0
         local main, sub = frame.zuiMain, frame.zuiSub
         local _, size = main:GetFont()
+        local head = frame.zuiHeadRow == true and geo.header or 0
+        if head > 0 then
+            -- head row of the family plate: the name on the left, the second text on the right, above the health bar
+            local room = math.max(geo.barWidth - 8 - inset, 16)
+            width = math.floor(room * (SUB[frame.zuiTextMode] and 0.62 or 1))
+        end
         frame.zuiNameChars = math.max(3, floor(width / ((type(size) == "number" and size > 0 and size or 11) * GLYPH)))
         main:ClearAllPoints()
+        sub:ClearAllPoints()
+        if head > 0 then
+            local left = geo.barLeft + 4 + inset
+            main:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -geo.inset)
+            main:SetSize(width, head)
+            main:SetJustifyH("LEFT")
+            main:SetJustifyV("MIDDLE")
+            sub:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(geo.barRight + 4), -geo.inset)
+            sub:SetSize(math.max(frame.zuiW - geo.barLeft - geo.barRight - 8 - inset - width, 12), head)
+            sub:SetJustifyH("RIGHT")
+            sub:SetJustifyV("MIDDLE")
+        else
+            main:SetJustifyH("CENTER")
+            sub:SetJustifyH("CENTER")
+            main:SetHeight(0)
+            sub:SetHeight(0)
+        end
+        if frame.zuiHeadSeen ~= (head > 0) then
+            frame.zuiHeadSeen = head > 0
+            GF.SyncText(frame)
+        end
+        if head > 0 then
+            return
+        end
         if frame.zuiTwoLine then
             main:SetPoint("TOP", hb, "TOP", shift, -2)
         else
             main:SetPoint("CENTER", hb, "CENTER", shift, 0)
         end
         main:SetWidth(width)
-        sub:ClearAllPoints()
         sub:SetPoint("BOTTOM", hb, "BOTTOM", shift, 2)
         sub:SetWidth(width)
     end,

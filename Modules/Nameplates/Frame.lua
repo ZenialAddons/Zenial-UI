@@ -531,20 +531,42 @@ local function dotPlaceOf(P)
     return (P.mode == "bar" and P.hostile) and NP.DotNumberPlace() or nil
 end
 
--- Visual design families (Design/VisualDesigns.lua) on the plain standard plaque. The edge is the material edge of the hairline
--- panel the plate already has (Panel:SetFamilyEdge; the elite/rare/boss border of P.classFrame and the target highlight lie above
--- it and stay visible); ornament sprites and scale marks are child frame textures without a click area (D.FamilyDeco, made once
--- and kept in the plate's pool). Nothing is written to the book or the settings. A plate with a rule, an own or an edited design,
--- an own fallback, a name-only plate and the example plate keep what they have; "legacy", the raid compatibility design and an
--- unknown id give no view (and no Resolve).
+-- Visual design families (Design/VisualDesigns.lua) on the plain standard plaque. The plaque wears the compact plate of the family
+-- (Panel:SetFamilyPlate on the hairline panel the plate already has: edge, inner line and the angled or bevelled ends of the
+-- material in one 9-slice; the panel keeps its transparent fill, the bar carries the tinted background). The target line sits on
+-- P.hl, the frame whose alpha follows "is the target" (NP.UpdateTarget), so it shows exactly with the user's target highlight and
+-- a secret answer keeps it off. Both are made once and kept in the plate's pool. Nothing is written to the book or the settings.
+-- A plate with a rule, an own or an edited design, an own fallback, a name-only plate and the example plate keep what they have;
+-- "legacy", the raid compatibility design and an unknown id give no view (and no Resolve).
 local function familyHide(P)
     if P.zuiDeco then
         P.zuiDeco:Hide()
     end
     if P.border and P.border.zuiPanel then
+        P.border.zuiPanel:SetFamilyPlate(nil)
         P.border.zuiPanel:SetFamilyEdge(nil)
     end
+    if P.famTarget then
+        P.famTarget:Hide()
+    end
     P.familyId = nil
+end
+
+-- The line of the target plaque: accent colour, under the bar, a child of the target highlight frame.
+local function familyTargetLine(P)
+    local line = P.famTarget
+    if not line then
+        line = P.hl:CreateTexture(nil, "OVERLAY", nil, 3)
+        P.famTarget = line
+    end
+    local r, g, b = D.color("accent")
+    line:SetColorTexture(r, g, b, 1)
+    line:ClearAllPoints()
+    local inset = px(3) -- inside the bevel of the plate
+    line:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", inset, 0)
+    line:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", -inset, 0)
+    line:SetHeight(px(2))
+    line:Show()
 end
 
 local function styleFamily(P)
@@ -553,20 +575,23 @@ local function styleFamily(P)
     if not view then
         return familyHide(P)
     end
-    -- the standard plaque is 130 x 16 and cannot be resized without an edit (which keeps its own look): always a normal frame
-    local border = VD.Style(view, "border", "normal")
+    -- the standard plaque is 130 x 16 and cannot be resized without an edit (which keeps its own look): always the compact plate
+    local border = VD.Style(view, "borderCompact", "compact")
     if not border then
         return familyHide(P)
     end
     P.familyId = view.id
-    if P.border and P.border.zuiPanel then
-        P.border.zuiPanel:SetFamilyEdge(border.material)
+    D.FamilyDeco(P):Begin() -- the pooled decoration frame stays, nothing is drawn on it: the plate is the whole family
+    local panel = P.border and P.border.zuiPanel
+    if panel then
+        panel:SetFamilyEdge(nil)
+        panel:SetFamilyPlate(border.plate and border or nil, {})
     end
-    local deco = D.FamilyDeco(P)
-    deco:Begin()
-    deco:Frame(border, { width = P.baseW, free = 0 })
-    deco:Shine(border, px(border.edgeWidth or 1), px(border.edgeWidth or 1), px(border.edgeWidth or 1))
-    deco:Segments(P.bar, border.segments, border, P.baseW)
+    if border.plate then
+        familyTargetLine(P)
+    elseif P.famTarget then
+        P.famTarget:Hide()
+    end
 end
 
 -- Applies settings, theme, scale and performance detail to one frame. Never a hot path, but it runs for every bound plate on a

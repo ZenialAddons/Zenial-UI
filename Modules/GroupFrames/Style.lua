@@ -76,20 +76,25 @@ end
 
 -- Visual design families ----------------------------------------------------------------------------------------------------
 
--- The family of the active design (Design/VisualDesigns.lua) on group and raid frames. Like the unit frame families
--- (Modules/UnitFrames/Family.lua) it is a drawing layer: one child frame of the button without a click area, drawn
--- from strips inside the frame, restyled together with the other elements (the groupbody element calls Layout), so it
--- touches child regions only and runs in combat through the usual restyle. Nothing here writes a setting, and
--- headers, attributes, grouping, clicks, range and dispel display stay as they are. Legacy and the raid
--- compatibility design give no view: the frame is drawn as before.
---   party        a normal frame (edge, ornaments); below the compact height the slim edge
---   raid         up to 10: as the party; up to 25: the slim edge; more: only the edge (no ornaments, notches or shadow)
--- The target (target highlight) and a threat outline put the state colour of the family (accent / warning) on its edge only; the
--- outlines of the module itself stay. A family tints no surface.
+-- The family of the active design (Design/VisualDesigns.lua) on group and raid frames. Every member wears the compact plate of the
+-- family (Panel:SetFamilyPlate: edge, inner line and body in one 9-slice, 1 texel = 1 screen pixel; the body follows the user's
+-- background transparency). The content area lies inside the edge. Above the health bar a head row holds the name on the left and
+-- the percentage or deficit on the right, when the text setting shows a name and the health bar keeps at least Family.MIN_HEALTH
+-- px (the head row gives way first). Everything is drawn from child regions of the button without a click area and restyled
+-- together with the other elements (the groupbody element calls Layout), so it runs in combat through the usual restyle. Nothing
+-- here writes a setting, and headers, attributes, grouping, clicks, range and dispel display stay as they are. Legacy and the raid
+-- compatibility design give no view: the frame is drawn as before. Group frames have no portrait and no class icon in a socket.
+--   party        compact plate, head row where there is room
+--   raid         up to 10: as the party; up to 25: the plate without head row; more: only the line of the plate (no body)
+-- The target (target highlight) and a threat colour the inner line of the plate (accent / warning); the outlines of the module itself
+-- stay. A family tints no surface.
 local Family = {}
 GF.Family = Family
 
 local STAGE = "zui_gf_stage_"
+Family.MIN_HEALTH = 4 -- px the health bar keeps at least
+Family.MIN_HEAD = 8 -- px a head row needs at least (less: it is gone)
+local px = ns.Pixel.px
 
 -- The view of the active design for this frame, or nil. The preview of the settings page reads the chosen but not yet
 -- applied design.
@@ -118,62 +123,176 @@ function Family.Mode(frame, view)
     return small and "compact" or "normal"
 end
 
--- The family edge on the panel that is shown and none on the others (the chrome of the other side, the pill).
-local function setEdge(frame, material)
+-- The plate on the panel that is shown and none on the others (the chrome of the other side, the pill).
+local function setPlate(frame, spec)
     local active = frame.zuiPanel
     for _, chrome in pairs(frame.zuiChromes or {}) do
         local panel = chrome.zuiPanel
         if panel and panel ~= active then
+            panel:SetFamilyPlate(nil)
             panel:SetFamilyEdge(nil)
         end
     end
     local pill = frame.zuiPill and frame.zuiPill.zuiPanel
     if pill and pill ~= active then
+        pill:SetFamilyPlate(nil)
         pill:SetFamilyEdge(nil)
     end
     if active then
-        active:SetFamilyEdge(material)
+        active:SetFamilyEdge(nil)
+        active:SetFamilyPlate(spec, { mirror = frame.zuiGeo and frame.zuiGeo.mirror == true })
+        active.zuiGFLine = nil
     end
 end
 
--- Draws (or takes back) the family of one frame: the material edge of the panel (the accent edge stays above it; the target and a
--- threat only change the colour of that edge), and sprite ornaments in a free margin. No tint, no fill. `view` is optional: a state
--- change reuses the one of the last layout.
+-- The accent edge strip of the panel gives way to the plate (the line takes the colour of the state); it comes back with the
+-- other designs.
+local function accentEdge(frame, on)
+    local list = {}
+    for _, chrome in pairs(frame.zuiChromes or {}) do
+        list[#list + 1] = chrome.zuiPanel
+    end
+    for _, panel in ipairs(list) do
+        if on then
+            if panel.zuiEdgeHeld then
+                panel.edgeTex, panel.zuiEdgeHeld = panel.zuiEdgeHeld, nil
+                panel:SetEdgeColor(panel.er, panel.eg, panel.eb)
+            end
+        elseif panel.edgeTex then
+            panel.zuiEdgeHeld = panel.edgeTex
+            panel.edgeTex:Hide()
+            panel.edgeTex = nil
+        end
+    end
+end
+
+-- The inner line of the plate: the family colour, the accent for the target, the warning colour for a threat (it wins).
+local function paintLine(frame)
+    local panel = frame.zuiPanel
+    if not panel or not frame.zuiFamPlated then
+        return
+    end
+    local key = frame.zuiFamWarn and "warn" or (frame.zuiFamTarget and "target") or "-"
+    if panel.zuiGFLine == key then
+        return
+    end
+    panel.zuiGFLine = key
+    if key == "warn" then
+        local r, g, b = D.color("warning")
+        panel:SetFamilyLineColor(r, g, b, 1)
+    elseif key == "target" then
+        local r, g, b = D.color("accent")
+        panel:SetFamilyLineColor(r, g, b, 1)
+    else
+        panel:SetFamilyLineColor(nil)
+    end
+end
+
+local function textHasName(frame)
+    local m = frame.zuiGS and frame.zuiGS.text
+    return m == "name" or m == "name-deficit" or m == "name-percent"
+end
+
+-- Content area of a plated frame: where the bars stand (absolute from the frame size, so a layout that runs again gives the same
+-- numbers) and the head row. Re-anchors the health and power bar the way UF.LayoutBars did with the plain geometry.
+local function plateGeometry(frame, border, mode)
+    local geo, hb, pb = frame.zuiGeo, frame.zuiHealth, frame.zuiPower
+    local I = (border.line and ((border.line.start or 0) + (border.line.show ~= false and 1 or 0))) or 1
+    local H = frame.zuiH
+    local wantedPower = (frame.zuiCfg.power and frame.zuiCfg.power.enabled and (frame.zuiCfg.powerHeight or 0) > 0
+        and frame.zuiPowerAvail ~= false) and (frame.zuiCfg.powerHeight + px(1)) or 0
+    local head = 0
+    local headAllowed = mode ~= "simple" and not (frame.zuiKind == "raid" and (GF.bracket or "small") ~= "small")
+    if headAllowed and textHasName(frame) and border.header and border.header.height then
+        local room = H - 2 * I - wantedPower - Family.MIN_HEALTH
+        head = math.min(border.header.height, room)
+        if head < Family.MIN_HEAD then
+            head = 0
+        end
+    end
+    local ph = geo.powerH or 0
+    if ph > 0 then
+        ph = math.max(0, math.min(ph, H - 2 * I - head - Family.MIN_HEALTH - px(1)))
+    end
+    local far = I
+    if border.plate and border.plate.endTexture and border.plate.endWidth then
+        far = math.max(I, math.floor(border.plate.endWidth / 2))
+    end
+    local mirror = geo.mirror == true
+    geo.inset, geo.header = I, head
+    geo.top, geo.bottom = I + head, I
+    geo.barLeft, geo.barRight = mirror and far or I, mirror and I or far
+    geo.barWidth = frame.zuiW - geo.barLeft - geo.barRight
+    geo.powerH = ph
+    frame.zuiHeadRow = head > 0
+    if hb then
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", frame, "TOPLEFT", geo.barLeft, -geo.top)
+        hb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom + (ph > 0 and ph + px(1) or 0))
+    end
+    if pb then
+        pb:ClearAllPoints()
+        if ph > 0 then
+            pb:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", geo.barLeft, geo.bottom)
+            pb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom)
+            pb:SetHeight(ph)
+        end
+        pb:SetShown(ph > 0)
+    end
+end
+
+-- Draws (or takes back) the family of one frame. No tint, no fill of the surfaces. `view` is optional: a state change reuses the
+-- one of the last layout.
 function Family.Layout(frame, view)
     local geo = frame.zuiGeo
     local deco = frame.zuiGroupFamily
     view = view or (geo and Family.View(frame)) or nil
     frame.zuiFamView = view
-    if not view then
-        if deco then
+    local VD = ns.VisualDesigns
+    local mode = view and Family.Mode(frame, view)
+    local border = view and VD.Style(view, "borderCompact", "compact") or nil
+    if not (view and border and border.plate) then
+        -- legacy, raid compatibility and modern: as before
+        if view then
+            deco = D.FamilyDeco(frame)
+            frame.zuiGroupFamily = deco
+            deco:Begin()
+        elseif deco then
             deco:Hide()
         end
-        setEdge(frame, nil)
+        local was = frame.zuiFamPlated
+        frame.zuiFamPlated, frame.zuiHeadRow = nil, nil
+        setPlate(frame, nil)
+        accentEdge(frame, true)
+        if was and geo and UF.Geometry and not frame.zuiFamRestoring then
+            -- the plain geometry and bars again (the plated layout had moved them)
+            frame.zuiFamRestoring = true
+            UF.Geometry(frame)
+            UF.LayoutBars(frame)
+            frame.zuiFamRestoring = nil
+        end
         return
     end
-    local VD = ns.VisualDesigns
     deco = D.FamilyDeco(frame)
     frame.zuiGroupFamily = deco
-    deco:Begin()
-    local mode = Family.Mode(frame, view)
-    local state = frame.zuiFamWarn and "warn" or (frame.zuiFamTarget and "target") or (mode == "normal" and "normal" or "compact")
-    local border = VD.Style(view, mode == "normal" and "border" or "borderCompact", state)
-    setEdge(frame, border and border.material or nil)
-    if geo.round or not border or mode == "simple" then
-        return -- a pill keeps its round edge; 40 raid frames wear only the edge
+    deco:Begin() -- no ornaments on group frames: the plate is the whole family
+    local spec = border
+    if mode == "simple" then
+        -- 40 frames: only the line of the plate, no body
+        spec = {}
+        for k, v in pairs(border) do
+            spec[k] = v
+        end
+        spec.body = nil
     end
-    -- the offset shadow of a family reaches beyond the frame: only where the gap to the neighbour holds it (`room`)
-    local gs = frame.zuiGS
-    local gap = gs and gs.spacing
-    local room = frame.zuiKind == "party" and type(gap) == "number" and gap or nil
-    deco:Frame(border, { mirror = geo.mirror == true, width = frame.zuiW, room = room })
-    if mode == "normal" then
-        deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
-        deco:Segments(frame.zuiHealth, border.segments, border, geo.barWidth)
-    end
+    frame.zuiFamPlated = true
+    setPlate(frame, spec)
+    accentEdge(frame, false)
+    plateGeometry(frame, border, mode)
+    paintLine(frame)
 end
 
--- `which`: "target" | "warn". Only the family edge changes with it; a frame without a view just remembers it.
+-- `which`: "target" | "warn". Only the inner line of the plate changes with it; a frame without a view just remembers it.
 function Family.State(frame, which, on)
     on = on == true
     local key = which == "warn" and "zuiFamWarn" or "zuiFamTarget"
@@ -181,9 +300,7 @@ function Family.State(frame, which, on)
         return
     end
     frame[key] = on or nil
-    if frame.zuiFamView then
-        Family.Layout(frame, frame.zuiFamView)
-    end
+    paintLine(frame)
 end
 
 -- A new size of the frame (root units). The caller resizes the button itself (protected, out of combat).
