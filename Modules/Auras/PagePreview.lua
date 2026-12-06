@@ -1,9 +1,11 @@
 local ADDON, ns = ...
 
-local Schema, DB, Auras = ns.Schema, ns.DB, ns.Auras
+local L, Schema, DB, Auras = ns.L, ns.Schema, ns.DB, ns.Auras
 
 -- The preview strip of the aura pages: a row (or grid) of real aura icons (Auras.NewIcon, Auras.FillPreview) filled with example
 -- auras, in the size, number, spacing and direction of the settings, as many as fit in the strip. It reads no game data.
+-- The two pages of the target show the whole picture seen from its frame: a sketch of the frame, both rows on the side each
+-- has (above or below), and the running cast bar of the target under the rows.
 
 local ICONS = "Interface\\Icons\\"
 local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
@@ -51,11 +53,89 @@ local function limit(name, cfg)
     return max(1, min(40, type(n) == "number" and n or 8))
 end
 
-local function spec(name)
-    local function cfgOf()
-        local db = DB.profile and DB.profile.modules and DB.profile.modules.auras
-        return db and db[name], db
+-- Sizes and places of the icons of one display (top left origin of its box), at most `fit` wide: places, width, height, count.
+local function plan(name, cfg, fit, list, stageHeight)
+    local size, sp = cfg.size, cfg.spacing
+    local single = SINGLE_ROW[name]
+    local ownFirst = single and cfg.ownFirst and type(cfg.ownSize) == "number"
+    local cols = max(1, floor((fit + sp) / (size + sp)))
+    local want = limit(name, cfg)
+    local count, perRow
+    if single then
+        perRow, count = want, want
+    else
+        perRow = max(1, min(cfg.perRow or want, cols, want))
+        local rows = max(1, min(floor((stageHeight - 2 * MARGIN + sp) / (size + sp)), ceil(want / perRow)))
+        count = min(want, perRow * rows)
     end
+    -- sizes and places of the icons (top left origin of the canvas)
+    local places, w, h = {}, 0, 0
+    local dh, dv = dirs(cfg.growth)
+    if single then
+        local x = 0
+        for i = 1, count do
+            local it = list[(i - 1) % #list + 1]
+            local own = ownFirst and it.own
+            local sz = own and cfg.ownSize or size
+            if i > 1 and x + sz > fit then
+                count = i - 1
+                break
+            end
+            places[i] = { x = x, y = 0, size = sz, item = it }
+            x = x + sz + sp
+            h = max(h, sz)
+        end
+        w = max(1, x - sp)
+        if dh == "LEFT" then
+            for i = 1, count do
+                places[i].x = w - places[i].x - places[i].size
+            end
+        end
+        if dv == "UP" then
+            for i = 1, count do
+                places[i].y = h - places[i].size
+            end
+        end
+    else
+        local columns = min(perRow, count)
+        local rows = ceil(count / columns)
+        w, h = columns * size + (columns - 1) * sp, rows * size + (rows - 1) * sp
+        for i = 1, count do
+            local col, row = (i - 1) % columns, floor((i - 1) / columns)
+            places[i] = { x = dh == "RIGHT" and col * (size + sp) or w - size - col * (size + sp),
+                y = dv == "DOWN" and row * (size + sp) or h - size - row * (size + sp), size = size,
+                item = list[(i - 1) % #list + 1] }
+        end
+    end
+    return places, w, h, count
+end
+
+-- Puts the icons of a plan on `canvas` with their box at (left, top) (top left origin), reusing the icons in `icons`.
+local function paint(canvas, icons, places, count, s, left, top)
+    for i = 1, count do
+        local p = places[i]
+        local icon = icons[i]
+        if not icon then
+            icon = Auras.NewIcon(canvas, p.size)
+            icons[i] = icon
+        end
+        icon:SetParent(canvas)
+        Auras.StyleIcon(icon, s, p.size)
+        icon:ClearAllPoints()
+        icon:SetPoint("TOPLEFT", canvas, "TOPLEFT", left + p.x, -(top + p.y))
+        Auras.FillPreview(icon, p.item, s)
+    end
+    for i = count + 1, #icons do
+        icons[i]:Hide()
+    end
+end
+
+local function cfgOf(name)
+    local db = DB.profile and DB.profile.modules and DB.profile.modules.auras
+    return db and db[name], db
+end
+
+local function spec(name)
     local list = DEBUFF_PAGES[name] and DEBUFFS or BUFFS
     return {
         height = 76,
@@ -63,7 +143,7 @@ local function spec(name)
             stage.icons = {}
         end,
         update = function(stage)
-            local cfg, db = cfgOf()
+            local cfg, db = cfgOf(name)
             local icons = stage.icons
             if not cfg then
                 for i = 1, #icons do
@@ -71,77 +151,11 @@ local function spec(name)
                 end
                 return
             end
-            local size, sp = cfg.size, cfg.spacing
-            local single = SINGLE_ROW[name]
-            local ownFirst = single and cfg.ownFirst and type(cfg.ownSize) == "number"
-            local fit = stage.width - 2 * MARGIN
-            local cols = max(1, floor((fit + sp) / (size + sp)))
-            local want = limit(name, cfg)
-            local count, perRow
-            if single then
-                perRow, count = want, want
-            else
-                perRow = max(1, min(cfg.perRow or want, cols, want))
-                local rows = max(1, min(floor((stage.height - 2 * MARGIN + sp) / (size + sp)), ceil(want / perRow)))
-                count = min(want, perRow * rows)
-            end
             local s = copy(cfg)
             s.expiry = db.expiry
-            -- sizes and places of the icons (top left origin of the canvas)
-            local places, w, h = {}, 0, 0
-            local dh, dv = dirs(cfg.growth)
-            if single then
-                local x = 0
-                for i = 1, count do
-                    local it = list[(i - 1) % #list + 1]
-                    local own = ownFirst and it.own
-                    local sz = own and cfg.ownSize or size
-                    if i > 1 and x + sz > fit then
-                        count = i - 1
-                        break
-                    end
-                    places[i] = { x = x, y = 0, size = sz, item = it }
-                    x = x + sz + sp
-                    h = max(h, sz)
-                end
-                w = max(1, x - sp)
-                if dh == "LEFT" then
-                    for i = 1, count do
-                        places[i].x = w - places[i].x - places[i].size
-                    end
-                end
-                if dv == "UP" then
-                    for i = 1, count do
-                        places[i].y = h - places[i].size
-                    end
-                end
-            else
-                local columns = min(perRow, count)
-                local rows = ceil(count / columns)
-                w, h = columns * size + (columns - 1) * sp, rows * size + (rows - 1) * sp
-                for i = 1, count do
-                    local col, row = (i - 1) % columns, floor((i - 1) / columns)
-                    places[i] = { x = dh == "RIGHT" and col * (size + sp) or w - size - col * (size + sp),
-                        y = dv == "DOWN" and row * (size + sp) or h - size - row * (size + sp), size = size,
-                        item = list[(i - 1) % #list + 1] }
-                end
-            end
+            local places, w, h, count = plan(name, cfg, stage.width - 2 * MARGIN, list, stage.height)
             local canvas = stage:Fit(w + 2 * MARGIN, h + 2 * MARGIN)
-            for i = 1, count do
-                local p = places[i]
-                local icon = icons[i]
-                if not icon then
-                    icon = Auras.NewIcon(canvas, p.size)
-                    icons[i] = icon
-                end
-                Auras.StyleIcon(icon, s, p.size)
-                icon:ClearAllPoints()
-                icon:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN + p.x, -(MARGIN + p.y))
-                Auras.FillPreview(icon, p.item, s)
-            end
-            for i = count + 1, #icons do
-                icons[i]:Hide()
-            end
+            paint(canvas, icons, places, count, s, MARGIN, MARGIN)
         end,
         parts = function(stage)
             local first = stage.icons[1]
@@ -150,8 +164,106 @@ local function spec(name)
     }
 end
 
+-- The two pages of the target ---------------------------------------------------------------------------------------------------
+
+local ROWS = { "target", "targetBuffs" } -- the debuffs stand closer to the frame
+local FRAME_H, CAST_GAP = 30, 2
+local SIDE_LIST = { target = DEBUFFS, targetBuffs = BUFFS }
+
+local function castFake()
+    return { name = L("Feuerball", "Fireball"), icon = ICONS .. "Spell_Fire_FlameBolt", duration = 3, progress = 0.55,
+        interruptible = true }
+end
+
+-- The sketch: the target frame as a plain panel, the rows on the side each stands, the cast bar under everything.
+local function targetSpec(page)
+    return {
+        height = 150,
+        build = function(stage)
+            local canvas = stage.canvas
+            stage.rows = { target = {}, targetBuffs = {} }
+            stage.icons = stage.rows[page] -- the icons of the row this page is about
+            local panel = canvas:CreateTexture(nil, "BACKGROUND")
+            panel:SetColorTexture(ns.D.color("raised"))
+            stage.panel = panel
+            stage.label = ns.D.text(canvas, "body", "small")
+            stage.label:SetTextColor(ns.D.color("muted"))
+            stage.label:SetText(L("Zielframe", "Target frame"))
+            local cast, cb = ns.Cast, ns.Castbars and ns.Castbars.db and ns.Castbars.db.target
+            if cast and cb then
+                stage.bar = cast.Create(canvas, cb, { owner = "auras.preview" })
+                stage.bar.unit = nil
+            end
+        end,
+        update = function(stage)
+            local db = DB.profile and DB.profile.modules and DB.profile.modules.auras
+            local canvas = stage.canvas
+            if not db then
+                return
+            end
+            local frameW = Auras.RowWidth("target")
+            local edge, gap = Auras.EdgeGap(), Auras.RowGap()
+            -- each row: its plan and the side it stands (the side it really takes when the module knows it)
+            local rows, above, below = {}, 0, 0
+            for _, name in ipairs(ROWS) do
+                local cfg = db[name]
+                if cfg and cfg.enabled ~= false then
+                    local places, w, h, count = plan(name, cfg, min(frameW, stage.width - 2 * MARGIN), SIDE_LIST[name], stage.height)
+                    local side = Auras.UsedSide and Auras.UsedSide(name) or Auras.SideOf(cfg)
+                    local row = { name = name, cfg = cfg, places = places, w = w, h = h, count = count, side = side }
+                    if side == "below" then
+                        row.offset = below == 0 and edge or below + gap
+                        below = row.offset + h
+                    else
+                        row.offset = above == 0 and edge or above + gap
+                        above = row.offset + h
+                    end
+                    rows[#rows + 1] = row
+                else
+                    for i = 1, #stage.rows[name] do
+                        stage.rows[name][i]:Hide()
+                    end
+                end
+            end
+            local bar = stage.bar
+            local cb = ns.Castbars and ns.Castbars.db and ns.Castbars.db.target
+            local showBar = bar ~= nil and cb ~= nil and cb.enabled ~= false
+            local barH = showBar and cb.height or 0
+            local total = above + FRAME_H + below + (showBar and CAST_GAP + barH or 0)
+            canvas = stage:Fit(frameW + 2 * MARGIN, total + 2 * MARGIN)
+            local top = MARGIN + above -- the top edge of the frame sketch
+            stage.panel:ClearAllPoints()
+            stage.panel:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -top)
+            stage.panel:SetSize(frameW, FRAME_H)
+            stage.label:ClearAllPoints()
+            stage.label:SetPoint("CENTER", stage.panel, "CENTER", 0, 0)
+            for _, row in ipairs(rows) do
+                local s = copy(row.cfg)
+                s.expiry = db.expiry
+                local left = MARGIN + (string.find(row.cfg.growth, "LEFT", 1, true) == 1 and frameW - row.w or 0)
+                local y = row.side == "below" and top + FRAME_H + row.offset or top - row.offset - row.h
+                paint(canvas, stage.rows[row.name], row.places, row.count, s, left, y)
+            end
+            if bar then
+                bar:SetShown(showBar)
+                if showBar then
+                    bar:ClearAllPoints()
+                    bar:SetPoint("TOPLEFT", canvas, "TOPLEFT", MARGIN, -(top + FRAME_H + below + CAST_GAP))
+                    ns.Cast.Style(bar, cb)
+                    ns.Cast.SetSize(bar, frameW, barH)
+                    ns.Cast.SetPreview(bar, castFake())
+                end
+            end
+        end,
+        parts = function(stage)
+            local first = stage.rows[page][1]
+            return { { frame = first, path = "modules.auras." .. page .. ".size" } }
+        end,
+    }
+end
+
 for _, name in ipairs(PAGES) do
     if Schema.GetPage("auras." .. name) then
-        Schema.Preview("auras." .. name, spec(name))
+        Schema.Preview("auras." .. name, (name == "target" or name == "targetBuffs") and targetSpec(name) or spec(name))
     end
 end

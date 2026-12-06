@@ -88,6 +88,27 @@ local SINGLE_ROW = { target = true, targetBuffs = true, focus = true }
 -- Displays whose rows may grow by a text line: the time can sit below the icons.
 local TIME_BELOW = { buffs = true, debuffs = true }
 
+-- The two rows of the target hang above or below its frame (modules.auras.<name>.position).
+local POSITIONED = { target = true, targetBuffs = true }
+
+-- The select for the side. The note says so when the row stands on the other side than asked (the target's cast bar has a
+-- place of its own that the row would meet); what is stored stays what the player chose.
+local function positionControl(name, p)
+    return { type = "select", path = p .. "position",
+        label = L("Position am Zielframe", "Position on the target frame"),
+        desc = L("Auf welcher Seite des Zielframes die Reihe steht. Liegen beide Reihen auf einer Seite, sitzen die Debuffs am Frame und die Buffs außen. Eine Reihe darunter schiebt die Ziel-Castbar nach unten.",
+            "Which side of the target frame the row sits on. When both rows share a side, the debuffs sit at the frame and the buffs outside. A row below moves the target cast bar down."),
+        values = { { "above", L("Darüber", "Above") }, { "below", L("Darunter", "Below") } },
+        watch = { "modules.castbars.target", "modules.unitframes.target" },
+        badge = function()
+            local used = ns.Auras.UsedSide and ns.Auras.UsedSide(name)
+            if used and used ~= ns.Auras.SideOf(DB.Get("modules.auras." .. name)) then
+                return used == "above" and L("Weicht der Castbar aus (oben)", "Avoids the cast bar (above)")
+                    or L("Weicht der Castbar aus (unten)", "Avoids the cast bar (below)"), "muted"
+            end
+        end }
+end
+
 -- The unit frame whose width the row of a one-row display has.
 local ROW_UNIT = { target = "target", targetBuffs = "target", focus = "focus" }
 
@@ -147,6 +168,9 @@ local function controls(name, ownOptions)
         table.insert(list, TIME_BELOW[name] and 7 or 6, { type = "slider", more = true, path = p .. "perRow", min = 1, max = 20, step = 1,
             label = L("Symbole pro Zeile", "Icons per row") })
     end
+    if POSITIONED[name] then
+        table.insert(list, 5, positionControl(name, p))
+    end
     local show = {
         { type = "header", label = L("Inhalt und Text", "Content and text") },
         { type = "toggle", more = true, path = p .. "showTime",
@@ -189,9 +213,9 @@ local PAGES = {
             "Your buffs, including weapon enchantments.") },
     { "debuffs", 20, L("Spieler-Debuffs", "Player debuffs") },
     { "target", 30, L("Ziel: Debuffs", "Target: debuffs"),
-        L("Debuffs in einer Reihe über dem Zielframe, deine eigenen zuerst.", "Debuffs in one row above the target frame, yours first."), true },
+        L("Debuffs in einer Reihe am Zielframe, deine eigenen zuerst.", "Debuffs in one row on the target frame, yours first."), true },
     { "targetBuffs", 40, L("Ziel: Buffs", "Target: buffs"),
-        L("Buffs in einer Reihe über den Debuffs des Zielframes.", "Buffs in one row above the debuffs of the target frame.") },
+        L("Buffs in einer Reihe am Zielframe.", "Buffs in one row on the target frame.") },
     { "focus", 50, L("Fokus", "Focus"),
         L("Debuffs über dem Fokusframe.", "Debuffs above the focus frame.") },
     { "boss", 60, L("Bosse", "Bosses"),

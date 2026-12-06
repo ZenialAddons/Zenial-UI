@@ -52,11 +52,6 @@ local function pvp()
     return M.db ~= nil and M.db.pvpEmphasis == true
 end
 
-local function gap()
-    local g = ns.Theme and ns.Theme.gap
-    return type(g) == "number" and g or GAP
-end
-
 -- Target and focus show ONE row above the frame (the number of icons shown cannot be read in combat, so nothing may
 -- follow it). The row is as wide as the unit frame (its set width); `max` is clamped to what fits when every icon
 -- has the largest size of the display, so the icons of any mix share one line. The stored `max` is not changed.
@@ -155,22 +150,22 @@ end
 
 -- Anchoring ------------------------------------------------------------------------------------------------------------------
 
--- Where the display sits on its unit frame: above (target and focus: nothing is placed below the frame, that is
--- where the cast bars hang) or beside (bosses). "below" is still understood for a mode a caller asks for.
-local function anchorFor(mode, growth, stackGap)
+-- Where the display sits on its unit frame: above (focus) or beside (bosses). "below" is still understood for a mode a
+-- caller asks for. The two rows of the target have their own place (placeTargetRow).
+local function anchorFor(mode, growth)
     local corner = Auras.Corner(growth)
     local left = string.find(corner, "LEFT", 1, true) ~= nil
     local top = string.find(corner, "TOP", 1, true) ~= nil
     if mode == "above" then
-        return left and "TOPLEFT" or "TOPRIGHT", 0, stackGap or GAP
+        return left and "TOPLEFT" or "TOPRIGHT", 0, GAP
     elseif mode == "below" then
         return left and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -GAP
     end
     return (top and "TOP" or "BOTTOM") .. (left and "RIGHT" or "LEFT"), left and GAP or -GAP, 0
 end
 
--- `stack` names the display this one sits on top of: the target's buffs stack above its debuffs (own debuffs
--- directly above the frame, the other debuffs in the same row, the buffs in a row above it, a theme gap between).
+-- `stack` names the display that is closer to the frame on the same side: the target's buffs sit outside its debuffs, which
+-- stand right on the frame edge (the buffs take the edge itself when the debuffs are off or on the other side).
 local ATTACH = {
     { id = "target", cfg = "target", unit = "target", mode = "above" },
     { id = "targetBuffs", cfg = "targetBuffs", unit = "target", mode = "above", stack = "target" },
@@ -260,21 +255,122 @@ end
 
 -- Attached displays (on the ZenialUI unit frames) ----------------------------------------------------------------------
 
-local function placeAttached(id, def, frame)
-    local d = M.displays[id]
-    local below = def.stack and M.displays[def.stack]
-    local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth, below and gap() or nil)
-    d:SetAnchor(below and below.frame or frame, rel, x, y)
+-- The sides of the two target rows --------------------------------------------------------------------------------------------
+
+M.side = {} -- settings key (target, targetBuffs) -> the side the row really takes: "above" or "below"
+local OPPOSITE = { above = "below", below = "above" }
+
+local function rectsMeet(al, ab, ar, at, bl, bb, br, bt)
+    return al < br and bl < ar and ab < bt and bb < at
 end
 
--- The displays that stack on another one follow it when it appears or goes away.
+-- Where a row of the target stands, root units: `offset` from the frame edge on `side`, as wide and high as its frame.
+local function rowRect(d, cfg, side, offset, tl, tb, tr, tt, scale)
+    local w, h = d.width * scale, d.height * scale
+    -- (the corner of a growth is the one the row starts at: LEFT, the row starts at the left edge)
+    local left = string.find(Auras.Corner(cfg.growth), "LEFT", 1, true) and tl or tr - w
+    if side == "below" then
+        local top = tb - offset * scale
+        return left, top - h, left + w, top
+    end
+    local bottom = tt + offset * scale
+    return left, bottom, left + w, bottom + h
+end
+
+-- The side each row of the target takes (M.side). The wish of the settings, unless the cast bar of the target stands in
+-- a place of its own and a row would meet it: then the row takes the other side when that is free of the bar. The wish
+-- stays in the settings. Reads settings and layout only, no aura count.
+local function resolveSides()
+    local out = M.side
+    local want = { target = Auras.SideOf(M.db.target), targetBuffs = Auras.SideOf(M.db.targetBuffs) }
+    out.target, out.targetBuffs = want.target, want.targetBuffs
+    local Layout = ns.Layout
+    if not Layout or Auras.CastbarMode() ~= "manual" then
+        return out
+    end
+    local tl, tb, tw, th, _, _, _, _, scale = Layout.Rect("target")
+    local cl, cb, cw, ch = Layout.Rect("castbar_target")
+    if not (tl and cl) then
+        return out
+    end
+    local tr, tt, cr, ct = tl + tw, tb + th, cl + cw, cb + ch
+    local edge, gap = Auras.EdgeGap(), Auras.RowGap()
+    local used = {}
+    for i = 1, #Auras.TARGET_ROWS do
+        local name = Auras.TARGET_ROWS[i]
+        local d = M.displays[name]
+        if d then
+            local function meets(side)
+                local l, b, r, t = rowRect(d, M.db[name], side, used[side] or edge, tl, tb, tr, tt, scale)
+                return rectsMeet(l, b, r, t, cl, cb, cr, ct)
+            end
+            local side = want[name]
+            if meets(side) and not meets(OPPOSITE[side]) then
+                side = OPPOSITE[side]
+            end
+            out[name] = side
+            used[side] = (used[side] or edge) + d.height + gap
+        end
+    end
+    return out
+end
+
+-- Anchors one row of the target directly on its frame: the debuffs on the edge, the buffs outside them on the same side
+-- (right on the edge when the debuffs are off or on the other side). The corner of the row that touches the frame side is
+-- named here, the horizontal one follows the growth direction.
+local function placeTargetRow(id, def, frame)
+    local d = M.displays[id]
+    local sides = resolveSides()
+    local side = sides[def.cfg]
+    local offset = Auras.EdgeGap()
+    local inner = def.stack and M.displays[def.stack]
+    if inner and sides[M.cfgOf[def.stack]] == side then
+        offset = offset + inner.height + Auras.RowGap()
+    end
+    local h = string.find(Auras.Corner(M.db[def.cfg].growth), "LEFT", 1, true) and "LEFT" or "RIGHT"
+    if side == "below" then
+        d:SetAnchor(frame, "BOTTOM" .. h, 0, -offset, "TOP")
+    else
+        d:SetAnchor(frame, "TOP" .. h, 0, offset, "BOTTOM")
+    end
+end
+
+local function placeAttached(id, def, frame)
+    if def.cfg == "target" or def.cfg == "targetBuffs" then
+        return placeTargetRow(id, def, frame)
+    end
+    local d = M.displays[id]
+    local rel, x, y = anchorFor(def.mode, M.db[def.cfg].growth)
+    d:SetAnchor(frame, rel, x, y)
+end
+
+-- The two rows of the target follow each other: one appears, goes away or changes its size, the other moves.
 local function placeStacked()
     for _, def in ipairs(ATTACH) do
-        local d = def.stack and M.displays[def.id]
+        local d = (def.cfg == "target" or def.cfg == "targetBuffs") and M.displays[def.id]
         if d and M.attachedFrame[def.id] then
             placeAttached(def.id, def, M.attachedFrame[def.id])
         end
     end
+end
+
+-- The cast bar of the target gives way for the rows below the frame: its automatic place (Castbars/Module.lua) reads the
+-- settings of the rows, so it is applied again whenever they change. Out of combat, together with the rows.
+local function reflowCastbar()
+    E.AfterCombat("zui_auras_castshift", function()
+        if M.active then
+            placeStacked()
+        end
+        local Layout = ns.Layout
+        if Layout and Layout.Item("castbar_target") then
+            Layout.ApplyItems({ "castbar_target" })
+        end
+    end)
+end
+
+-- The side a row of the target really takes ("above" | "below"), nil without the row. For the settings page.
+function Auras.UsedSide(cfgName)
+    return M.active and M.displays[cfgName] and M.side[cfgName] or nil
 end
 
 local function createAttached(id, def, frame)
@@ -434,7 +530,9 @@ local function previewFor(id)
     local active = ns.Preview and ns.Preview.active
     local cfgName = M.cfgOf[id]
     if M.attachedFrame[id] then
-        if not (active and active.auras == true) then
+        -- the editor shows the two rows of the target next to its cast bar, wherever they stand now
+        local inEditor = M.editorOpen and (cfgName == "target" or cfgName == "targetBuffs")
+        if not (inEditor or (active and active.auras == true)) then
             return nil
         end
         if cfgName == "boss" then
@@ -519,6 +617,10 @@ local function onSettingElsewhere(_, path)
     if type(path) ~= "string" then
         return
     end
+    -- the target's cast bar and its frame decide where the rows may stand and how much room they reserve
+    if string.find(path, "^modules%.castbars%.target") or string.find(path, "^modules%.unitframes%.target") then
+        reflowCastbar()
+    end
     if string.find(path, "^modules%.unitframes%.[^%.]+%.enabled$") then
         E.AfterCombat("zui_auras_sync_attached", syncAttached)
         return
@@ -552,12 +654,15 @@ function M:OnEnable()
     self:On("PLAYER_FOCUS_CHANGED", onFocus)
     self:On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", onEngage)
     self:On("ZUI_SETTING_CHANGED", onSettingElsewhere)
+    self:On("ZUI_LAYOUT_CHANGED", reflowCastbar)
+    self:On("ZUI_SCALE_CHANGED", reflowCastbar)
     -- expiry warning and missing buffs (Warn.lua): its own events, owner is this module
     Auras.Warn.Enable(self)
     -- the editor or a preview may already be up when the module starts
     self.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
     refreshAll()
+    reflowCastbar()
     self.needsReload = false
 end
 
@@ -566,6 +671,7 @@ end
 function M:OnDisable()
     Auras.Warn.Disable()
     releaseAll()
+    reflowCastbar()
     self.needsReload = true
 end
 
@@ -575,6 +681,7 @@ function M:OnSettings(path)
         for _, cfgName in ipairs(Auras.displays) do
             applyEnabled(cfgName)
         end
+        reflowCastbar()
         return
     end
     local key, rest = string.match(path, "^modules%.auras%.([^%.]+)%.?(.*)$")
@@ -588,20 +695,38 @@ function M:OnSettings(path)
         restyle("target")
         restyle("focus")
         restyle("targetBuffs")
+        reflowCastbar()
     elseif M.db[key] ~= nil and type(M.db[key]) == "table" then
+        local rows = key == "target" or key == "targetBuffs"
         if rest == "" or rest == "enabled" then
             applyEnabled(key)
         end
-        if rest ~= "enabled" then
+        if rows and rest == "position" then
+            -- only the side changes: nothing to restyle, the rows and the cast bar move together, out of combat
+            reflowCastbar()
+        elseif rest ~= "enabled" then
             restyle(key)
+        end
+        if rows and rest ~= "position" then
+            reflowCastbar()
         end
     end
 end
 
+-- A theme or performance change can change the corners of the frames, which sets how close the rows sit: the cast bar follows.
+-- (the unit frames take their new corners a frame later: the rows and the bar are set once more then)
+local function reflowLater()
+    E.NextFrame("zui_auras_corners", reflowCastbar)
+end
+
 function M:OnTheme()
     restyleAll()
+    reflowCastbar()
+    reflowLater()
 end
 
 function M:OnPerf()
     restyleAll()
+    reflowCastbar()
+    reflowLater()
 end

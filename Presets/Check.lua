@@ -20,9 +20,11 @@ local function overlap(a, b)
     return a[1] < b[3] - EPS and b[1] < a[3] - EPS and a[2] < b[4] - EPS and b[2] < a[4] - EPS
 end
 
--- The attached aura rows of target and focus are no layout items, yet they take room above the frame: a rectangle as
--- wide as the frame and two rows high (debuff row and buff row, the row heights from the auras module; a gap of 4
--- above the frame and between the rows). The fallback is the same numbers for a build without the auras module.
+-- The attached aura rows of target and focus are no layout items, yet they take room on the frame: a rectangle as wide
+-- as the frame and as high as its rows (debuff row and buff row, the row heights from the auras module; a gap of 4 to the
+-- frame and between the rows). The rows of the focus hang above. The two rows of the target hang above or below its
+-- frame as the settings say (Presets.AuraRooms); the worst case (both above) is Presets.AuraReserve, which the layout
+-- builder keeps clear. The fallback is the same numbers for a build without the auras module.
 local AURA_GAP = 4
 local AURA_ROWS = { target = { 28, 18 }, focus = { 28, 28 } }
 
@@ -40,20 +42,40 @@ function Presets.AuraReserve(id)
     end
 end
 
+-- The room of the aura rows of one unit as the settings say: above and below the frame (root units at scale 1). Rows
+-- below the frame move the target's cast bar down by their room (Auras.CastShift), which the checker counts as well:
+-- the layout puts the bar under the frame, where it stands in its default place.
+function Presets.AuraRooms(id)
+    if id == "target" and ns.Auras and ns.Auras.TargetReserve then
+        return ns.Auras.TargetReserve()
+    end
+    return Presets.AuraReserve(id) or 0, 0
+end
+
 -- Rectangles of every visible item; `bracket` picks the size of the raid holder. The aura reserves of target and
 -- focus follow the items. A group frame place on standby (shown only in a group joined in a fight, until the layout of
 -- that group takes over) is left out.
 local function rects(preset, role, bracket, W, H, CW)
     local out = {}
+    -- the cast bar of the target in its default place gives way for the rows below the target frame
+    local _, belowTarget = Presets.AuraRooms("target")
+    local target = preset.target
+    local shift = target and not target.hidden and belowTarget * (target.scale or 1) or 0
     for _, id in ipairs(Presets.ORDER) do
         local e = preset[id]
         if e and not e.hidden and not e.standby then
             local w, h = Presets.Size(id, role, bracket)
             local l, b, r, t = Presets.Rect(e, w, h, W, H, CW)
+            if id == "castbar_target" then
+                b, t = b - shift, t - shift
+            end
             out[#out + 1] = { l, b, r, t, id = id, entry = e }
-            local reserve = Presets.AuraReserve(id)
-            if reserve then
-                out[#out + 1] = { l, t, r, t + reserve * (e.scale or 1), id = id .. "_auras", entry = e, owner = id }
+            local above, below = Presets.AuraRooms(id)
+            if above > 0 then
+                out[#out + 1] = { l, t, r, t + above * (e.scale or 1), id = id .. "_auras", entry = e, owner = id }
+            end
+            if below > 0 then
+                out[#out + 1] = { l, b - below * (e.scale or 1), r, b, id = id .. "_aurasbelow", entry = e, owner = id }
             end
         end
     end

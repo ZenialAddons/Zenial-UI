@@ -211,6 +211,10 @@ local function applyAnchor(d)
     if a and a.rel then
         d.frame:ClearAllPoints()
         local corner = Auras.Corner(d.spec.growth)
+        if a.vertical then
+            -- the row names the side that touches its anchor: the horizontal part still follows the growth
+            corner = a.vertical .. (string.find(corner, "LEFT", 1, true) and "LEFT" or "RIGHT")
+        end
         d.frame:SetPoint(corner, a.rel, a.point, a.x, a.y)
     end
 end
@@ -259,14 +263,15 @@ function Display:Size()
     return self.width, self.height
 end
 
--- Anchors the display at the corner its growth direction starts from. Remembered, so a growth change keeps it.
-function Display:SetAnchor(relativeTo, relativePoint, x, y)
+-- Anchors the display at the corner its growth direction starts from. Remembered, so a growth change keeps it. `vertical`
+-- ("TOP" | "BOTTOM") names the side of the display that touches the anchor instead of the one the growth gives.
+function Display:SetAnchor(relativeTo, relativePoint, x, y, vertical)
     local a = self.anchor
     if not a then
         a = {}
         self.anchor = a
     end
-    a.rel, a.point, a.x, a.y = relativeTo, relativePoint, x or 0, y or 0
+    a.rel, a.point, a.x, a.y, a.vertical = relativeTo, relativePoint, x or 0, y or 0, vertical
     applyAnchor(self)
 end
 

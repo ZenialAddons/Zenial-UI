@@ -346,6 +346,10 @@ local function applyEnabled(key)
     elseif M.bars[key] and not M.bars[key].zuiSuspended then
         suspend(M.bars[key])
     end
+    -- the bar of the target makes room for the aura rows below its frame only while it exists
+    if key == "target" and ns.Layout and ns.Layout.Item(LAYOUT_ID.target) then
+        ns.Layout.ApplyItems({ LAYOUT_ID.target })
+    end
 end
 
 local function applySize(key)
@@ -363,6 +367,49 @@ local function all()
             applySize(key)
         end
     end
+end
+
+-- Automatic place of the target's cast bar (Layout.RegisterAuto): in its default place, under the frame, it moves down by the
+-- room the aura rows below the frame reserve (Auras.CastShift: from the settings and the scale of the frame, never from the
+-- auras shown), so the bar stands under the rows and the reserve does not jump. A bar with a place of its own, or one
+-- attached to another element, keeps what the layout stores; so does a bar when no row hangs below the frame. A companion:
+-- the editor still moves it (the first move stores a place of its own).
+local Reserve = {}
+local reserveState = {}
+local reservePeers = { LAYOUT_ID.target }
+local noPeers = {}
+
+function Reserve.StateOf(id, env, ov)
+    local Layout, Auras = ns.Layout, ns.Auras
+    if id ~= LAYOUT_ID.target or not (Auras and Auras.CastShift) then
+        return nil
+    end
+    local shift = Auras.CastShift()
+    local item = shift > 0 and Layout.Item(id)
+    if not item then
+        return nil
+    end
+    local point, anchor, x, y, w, h, scale = Layout.Get(id)
+    local _, tscale
+    _, _, _, _, _, _, _, _, tscale = Layout.Rect("target", env, ov)
+    local rw, rh
+    _, _, _, _, _, _, rw, rh = Layout.Resolve(item, point, anchor, x, y, w, h, scale, env)
+    reserveState.point, reserveState.anchor, reserveState.w, reserveState.h, reserveState.scale = point, anchor, rw, rh, scale
+    reserveState.x, reserveState.y = x, y - shift * (tscale or 1)
+    reserveState.companion = true
+    return reserveState
+end
+
+-- The target frame moves or is scaled: the bar under it is placed again.
+function Reserve.Peers(id)
+    if id == "target" then
+        return reservePeers
+    end
+    return noPeers
+end
+
+if ns.Layout and ns.Layout.RegisterAuto then
+    ns.Layout.RegisterAuto("targetcast", Reserve)
 end
 
 -- What the bars call without a guard. A client (or test double) that lacks one of these gets a clear reason on the
