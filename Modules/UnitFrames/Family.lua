@@ -237,7 +237,8 @@ local function classColor(frame)
     local class
     if fake then
         class = fake.class and not fake.hostile and fake.class or nil
-    else
+    elseif frame.unit then
+        -- frames without a unit yet (settings page previews, fresh frames) have no class colour
         local secret = ns.C.secret
         local _, value = UnitClass(frame.unit)
         local isPlayer = UnitIsPlayer(frame.unit)
