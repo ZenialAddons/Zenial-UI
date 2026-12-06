@@ -346,13 +346,22 @@ local function capSprite(self, name, path, w, h, point, rel, x, y, flip)
 end
 
 -- The hanging banner of the faction designs (Media/Families/Pennant*.tga, made by _dev/tools/make_zui_family_media.py): a 64 x 64
--- file with the 40 x 54 banner at its top left, 1 texel = 1 px at the standard key size (36). The round plaque for the crest sits
--- at (20, 24) with the radius 16; the crest of the client (a 39 x 51 part of its file, TexCoords below) fills it to 62 % of the
--- banner width. The spec only names the files, the geometry lives here next to the sprite.
+-- file with the 40 x 54 banner at its top left, 1 texel = 1 px at the standard key size (36). The round plaque for the crest sits at
+-- `medal` (centre x, y and radius in texels, rim `rim` texels wide). The crest (a file of the client, see the chain in
+-- Design/VisualDesigns.lua) is drawn square with its centre of mass on the middle of the plaque and its farthest pixel at `fill`
+-- of the plaque radius, so it fills the plaque to about 80 %. The spec only names the files, the geometry lives here next to the sprite.
 D.PENNANT = {
     file = 64, size = { 40, 54 }, gap = 3,
-    medal = { 20, 24.5 }, crest = { 25, 33 }, crestCoords = { 0, 0.609375, 0, 0.796875 },
+    medal = { 20, 24, 17 }, rim = 2.5, fill = 0.8,
 }
+
+-- Side of the square crest file in texels of the banner, and its offset from the middle of the cloth (x right, y up): centre of
+-- mass on the middle of the plaque. The cloth is mirrored on the right, the plaque lies on its middle line, so the offset stays.
+function D.CrestPlace(candidate)
+    local P = D.PENNANT
+    local side = P.fill * P.medal[3] / candidate.reach
+    return side, (0.5 - candidate.mass[1]) * side, P.size[2] / 2 - P.medal[2] + (candidate.mass[2] - 0.5) * side
+end
 
 function Deco:Cap(side, spec, scale, drop)
     local name = "cap" .. side
@@ -388,14 +397,20 @@ function Deco:Cap(side, spec, scale, drop)
             cloth:Show()
             local crest = spec.crest
             local c = self.lines["crest" .. side] or tex(self, "crest" .. side, 4)
-            if crest and loads(c, crest.texture) then
-                local cc = P.crestCoords
-                c:SetTexCoord(cc[1], cc[2], cc[3], cc[4])
+            -- the first file of the chain that loads; none: the plain banner stays
+            local candidate = crest
+            local chain, n = crest and crest.fallbacks or {}, 0
+            while candidate and not loads(c, candidate.texture) do
+                n = n + 1
+                candidate = chain[n]
+            end
+            if candidate then
+                local edge, dx, dy = D.CrestPlace(candidate)
+                c:SetTexCoord(0, 1, 0, 1)
                 c:SetVertexColor(1, 1, 1, 1)
-                c:SetSize(math.max(px(MIN_SIZE), px(P.crest[1] * scale)), math.max(px(MIN_SIZE), px(P.crest[2] * scale)))
+                c:SetSize(math.max(px(MIN_SIZE), px(edge * scale)), math.max(px(MIN_SIZE), px(edge * scale)))
                 c:ClearAllPoints()
-                -- the plaque lies a little above the middle of the cloth; the cloth is mirrored on the right, the plaque stays centred
-                c:SetPoint("CENTER", cloth, "CENTER", 0, (P.size[2] / 2 - P.medal[2]) * scale)
+                c:SetPoint("CENTER", cloth, "CENTER", dx * scale, dy * scale)
                 c:Show()
                 return true
             end

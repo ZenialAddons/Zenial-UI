@@ -60,8 +60,28 @@ end
 --   cap: end piece of a bar strip: a client texture with a plain-edge fallback, or a pennant sprite with a client crest on it
 local MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
 local ASSET_DWARF = "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf"
-local ASSET_ALLIANCE = "Interface\\TargetingFrame\\UI-PVP-Alliance"
-local ASSET_HORDE = "Interface\\TargetingFrame\\UI-PVP-Horde"
+
+-- The faction crests of the pennants: the big clean logos of the client, in a chain (the first file that loads is used). All of them
+-- exist in the Forever build 1.60.1.70205 (file data ids from the public listfile, fetched from the CASC of that build; see
+-- _dev/tools/measure_zui_crests.py). `mass` is the centre of mass of the alpha mask in file units (x right, y down): the pennant
+-- puts it on the middle of the medallion, so the logo sits there by its pixels and not by the middle of its file. `reach` is the
+-- farthest opaque pixel from `mass` in file widths: the pennant scales the file so that this point lies at a fixed part of the
+-- medallion radius. The older UI-PVP files (a round token with a lot of empty file) are the last link.
+local function crest(chain)
+    local first = table.remove(chain, 1)
+    first.fallbacks = chain
+    return first
+end
+local CREST_ALLIANCE = crest({
+    { texture = "Interface\\Timer\\Alliance-Logo", mass = { 0.4978, 0.4770 }, reach = 0.3778 },
+    { texture = "Interface\\FriendsFrame\\PlusManz-Alliance", mass = { 0.4960, 0.4624 }, reach = 0.5159 },
+    { texture = "Interface\\TargetingFrame\\UI-PVP-Alliance", mass = { 0.3216, 0.2974 }, reach = 0.2904 },
+})
+local CREST_HORDE = crest({
+    { texture = "Interface\\Timer\\Horde-Logo", mass = { 0.5026, 0.4478 }, reach = 0.4202 },
+    { texture = "Interface\\FriendsFrame\\PlusManz-Horde", mass = { 0.5190, 0.4202 }, reach = 0.5594 },
+    { texture = "Interface\\TargetingFrame\\UI-PVP-Horde", mass = { 0.3222, 0.3031 }, reach = 0.2757 },
+})
 local WHITE = { 1, 1, 1, 1 }
 
 -- Frame plate art of a family (Media/Families: Plate* / Line* / Socket*, made by _dev/tools/make_zui_family_media.py): 9-slice
@@ -165,7 +185,7 @@ local PARAMS = {
         divider = { width = 1, color = { 0.416, 0.455, 0.502, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
-            crest = { texture = ASSET_ALLIANCE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
+            crest = CREST_ALLIANCE, ends = 1, side = "left", fallbackWidth = 3 },
     },
     horde = {
         joinGap = 2, compactHeight = 36, edge = { 0.72, 0.46, 0.26, 1 }, join = { 0.5, 0.22, 0.16, 1 }, rust = { 0.5, 0.22, 0.16, 1 },
@@ -177,7 +197,7 @@ local PARAMS = {
         divider = { width = 1, color = { 0.42, 0.396, 0.396, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
-            crest = { texture = ASSET_HORDE, size = { 32, 32 } }, ends = 1, side = "left", fallbackWidth = 3 },
+            crest = CREST_HORDE, ends = 1, side = "left", fallbackWidth = 3 },
     },
 }
 -- the frame plates, lines and the compact variants per family (see plateArt)
