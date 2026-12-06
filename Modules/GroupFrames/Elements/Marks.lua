@@ -385,6 +385,7 @@ local function setStatus(frame, status)
         return
     end
     frame.zuiThreatStatus = status
+    GF.Family.State(frame, "warn", status ~= 0)
     local box = frame.zuiThreat
     if status == 0 then
         box:Hide()
@@ -455,6 +456,7 @@ UF.Element("groupthreat", {
         frame.zuiThreatStatus = nil
         if frame.zuiGS.threat ~= true then
             frame.zuiThreat:Hide()
+            GF.Family.State(frame, "warn", false)
         end
     end,
 

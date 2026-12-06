@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local UF = ns.UF
+local D, UF = ns.D, ns.UF
 local GF = ns.GroupFrames
 
 local type = type
@@ -72,6 +72,147 @@ function GF.Restyle(frame)
     frame.zuiGS = gs
     map(frame)
     UF.Restyle(frame, frame.zuiCfg)
+end
+
+-- Visual design families ----------------------------------------------------------------------------------------------------
+
+-- The family of the active design (Design/VisualDesigns.lua) on group and raid frames. Like the unit frame families
+-- (Modules/UnitFrames/Family.lua) it is a drawing layer: one child frame of the button without a click area, drawn
+-- from strips inside the frame, restyled together with the other elements (the groupbody element calls Layout), so it
+-- touches child regions only and runs in combat through the usual restyle. Nothing here writes a setting, and
+-- headers, attributes, grouping, clicks, range and dispel display stay as they are. Legacy and the raid
+-- compatibility design give no view: the frame is drawn as before.
+--   party        a normal frame (edge, ornaments); below the compact height the slim edge
+--   raid         up to 10: as the party; up to 25: the slim edge; more: only the edge (no ornaments, notches or shadow)
+-- The target (target highlight) and a threat outline put the state edge of the family (accent / warning colour) on the
+-- edge; the outlines of the module itself stay.
+local Family = {}
+GF.Family = Family
+
+local STAGE = "zui_gf_stage_"
+
+-- The view of the active design for this frame, or nil. The preview of the settings page reads the chosen but not yet
+-- applied design.
+function Family.View(frame)
+    local VD = ns.VisualDesigns
+    if not VD or frame.zuiOwner ~= "groupframes" then
+        return nil
+    end
+    local key = frame.zuiKey
+    local stage = type(key) == "string" and key:sub(1, #STAGE) == STAGE
+    return VD.ViewFor({ preview = stage })
+end
+
+-- "normal" | "compact" | "simple"
+function Family.Mode(frame, view)
+    local compactHeight = view.params.compactHeight or 36
+    local small = frame.zuiH < compactHeight
+    if frame.zuiKind == "raid" then
+        local bracket = GF.bracket or "small"
+        if bracket == "large" then
+            return "simple"
+        elseif bracket == "medium" then
+            return "compact"
+        end
+    end
+    return small and "compact" or "normal"
+end
+
+-- Body tint of the family on the panel of the frame, taken back with it.
+local function tint(frame, body)
+    local panel = frame.zuiPanel
+    local old = frame.zuiGFTint
+    if old and old ~= panel then
+        old:SetColor(nil)
+        old:SetBackgroundAlpha(nil)
+        frame.zuiGFTint, frame.zuiGFTintKey = nil, nil
+    end
+    if not panel then
+        return
+    end
+    local fill, scale = body and body.fill, body and body.fillScale
+    if not fill and not scale then
+        if frame.zuiGFTint == panel then
+            panel:SetColor(nil)
+            panel:SetBackgroundAlpha(nil)
+            frame.zuiGFTint, frame.zuiGFTintKey = nil, nil
+        end
+        return
+    end
+    local key = (fill and (fill[1] + fill[2] * 3 + fill[3] * 7) or 0) .. ":" .. (scale and body.bgAlpha * scale or 0)
+    if frame.zuiGFTint == panel and frame.zuiGFTintKey == key then
+        return
+    end
+    frame.zuiGFTint, frame.zuiGFTintKey = panel, key
+    if fill then
+        panel:SetColor(fill[1], fill[2], fill[3])
+    else
+        panel:SetColor(nil)
+    end
+    if scale then
+        panel:SetBackgroundAlpha(body.bgAlpha * scale)
+    else
+        panel:SetBackgroundAlpha(nil)
+    end
+end
+
+-- Draws (or takes back) the decoration of one frame. `view` is optional: a state change reuses the one of the last layout.
+function Family.Layout(frame, view)
+    local geo = frame.zuiGeo
+    local deco = frame.zuiGroupFamily
+    view = view or (geo and Family.View(frame)) or nil
+    frame.zuiFamView = view
+    if not view then
+        if deco then
+            deco:Hide()
+        end
+        tint(frame, nil)
+        return
+    end
+    local VD = ns.VisualDesigns
+    deco = D.FamilyDeco(frame)
+    frame.zuiGroupFamily = deco
+    deco:Begin()
+    local mode = Family.Mode(frame, view)
+    local state = frame.zuiFamWarn and "warn" or (frame.zuiFamTarget and "target") or (mode == "normal" and "normal" or "compact")
+    tint(frame, VD.Style(view, "body", mode == "normal" and "normal" or "compact"))
+    if geo.round then
+        return
+    end
+    local border = VD.Style(view, mode == "normal" and "border" or "borderCompact", state)
+    if not border then
+        return
+    end
+    if mode == "simple" then
+        border.notch, border.cut, border.rivets, border.stars = nil, nil, nil, nil
+    end
+    -- the offset shadow of a family reaches beyond the frame: only where the gap to the neighbour holds it
+    local shadow = border.shadow
+    if shadow then
+        local gs = frame.zuiGS
+        local gap = gs and gs.spacing
+        if frame.zuiKind ~= "party" or type(gap) ~= "number" or gap < math.max(shadow.dx, shadow.dy) then
+            border.shadow = nil
+        end
+    end
+    deco:Frame(border, { mirror = geo.mirror == true, width = frame.zuiW })
+    if mode == "normal" then
+        deco:Shine(border, geo.barLeft, geo.barRight, geo.top)
+        deco:Segments(frame.zuiHealth, border.segments, border, geo.barWidth)
+    end
+end
+
+-- `which`: "target" | "warn". Only the family edge changes with it; a frame without a view just remembers it.
+function Family.State(frame, which, on)
+    on = on == true
+    local key = which == "warn" and "zuiFamWarn" or "zuiFamTarget"
+    if (frame[key] == true) == on then
+        return
+    end
+    frame[key] = on or nil
+    if frame.zuiFamView then
+        Family.Layout(frame, frame.zuiFamView)
+    end
 end
 
 -- A new size of the frame (root units). The caller resizes the button itself (protected, out of combat).

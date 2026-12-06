@@ -22,6 +22,11 @@ local function noop() end
 -- gives the hairline panel with the accent edge and no shadow.
 UF.Element("groupbody", {
     Update = noop,
+
+    -- the decoration of the visual design family (Style.lua); draws child regions only
+    Layout = function(frame)
+        GF.Family.Layout(frame)
+    end,
 })
 
 -- Range ------------------------------------------------------------------------------------------------------------
@@ -119,9 +124,11 @@ local function updateTarget(frame)
     if secret(same) then
         box:SetAlphaFromBoolean(same, ALPHA_ON, ALPHA_OFF)
         box:Show()
+        GF.Family.State(frame, "target", false) -- a secret comparison cannot be read: the family edge stays quiet
     else
         box:SetAlpha(ALPHA_ON)
         box:SetShown(same == true)
+        GF.Family.State(frame, "target", same == true)
     end
 end
 
@@ -151,12 +158,15 @@ UF.Element("grouptarget", {
     Style = function(frame)
         if frame.zuiGS.targetHighlight ~= true then
             frame.zuiTarget:Hide()
+            GF.Family.State(frame, "target", false)
         end
     end,
 
     -- the preview marks one frame (frame.zuiPrevTarget, set by the preview) as the target
     Preview = function(frame)
         frame.zuiTarget:SetAlpha(ALPHA_ON)
-        frame.zuiTarget:SetShown(frame.zuiGS.targetHighlight == true and frame.zuiPrevTarget == true)
+        local marked = frame.zuiGS.targetHighlight == true and frame.zuiPrevTarget == true
+        frame.zuiTarget:SetShown(marked)
+        GF.Family.State(frame, "target", marked)
     end,
 })
