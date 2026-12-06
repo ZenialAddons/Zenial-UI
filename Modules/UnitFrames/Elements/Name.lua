@@ -135,9 +135,35 @@ UF.Element("name", {
             badge:ClearAllPoints()
         end
         if geo.header and geo.header > 0 then
-            -- the head row of a family plate: name left, level right (badge before it), centred in the row above the bars
+            -- the head row of a family plate: name left, level right (badge before it), centred in the row above the bars;
+            -- the mirrored frame (target) has the level left and the name right, the text itself stays upright; the compact
+            -- target of target keeps its name on the left (mockup) whatever side the portrait is on
             local y = -(geo.inset + geo.header / 2)
             local left, right = geo.barLeft + (geo.padLeft or pad), geo.barRight + (geo.padRight or pad)
+            if mirror and frame.zuiKey ~= "targettarget" then
+                name:SetJustifyH("RIGHT")
+                level:SetJustifyH("LEFT")
+                name:SetPoint("RIGHT", frame, "TOPRIGHT", -right, y)
+                level:SetPoint("LEFT", frame, "TOPLEFT", left, y)
+                local first
+                if badge then
+                    if frame.zuiLevelOn then
+                        badge:SetPoint("LEFT", level, "RIGHT", 2, 0)
+                    else
+                        badge:SetPoint("LEFT", frame, "TOPLEFT", left, y)
+                    end
+                    first = badge
+                elseif frame.zuiLevelOn then
+                    first = level
+                end
+                if first then
+                    name:SetWidth(0)
+                    name:SetPoint("LEFT", first, "RIGHT", 4, 0)
+                else
+                    name:SetWidth(math.max(geo.barWidth - (geo.padLeft or pad) - (geo.padRight or pad), 20))
+                end
+                return
+            end
             name:SetJustifyH("LEFT")
             level:SetJustifyH("RIGHT")
             name:SetPoint("LEFT", frame, "TOPLEFT", left, y)

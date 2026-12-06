@@ -172,6 +172,16 @@ UF.Element("health", {
         local pad = geo.pad or 4
         fs:SetPoint(point, hb, point, mirror and pad or -pad, geo.twoLine and 3 or 0)
         fs:SetJustifyH(mirror and "LEFT" or "RIGHT")
+        -- a family plate with a head row: the text has to fit into the health bar (its font size plus the outline), else it
+        -- would run into the name above (the compact target of target); the setting stays, the text is only not shown
+        local fits = true
+        if geo.plated and geo.header and geo.header > 0 then
+            local _, size = fs:GetFont()
+            local power = (geo.powerH or 0) > 0 and geo.powerH + 1 or 0
+            fits = frame.zuiH - geo.top - geo.bottom - power >= (tonumber(size) or 11) + 2
+        end
+        frame.zuiHealthTextFits = fits
+        fs:SetShown(frame.zuiHealthShowText == true and fits)
     end,
 
     Preview = function(frame, fake)
