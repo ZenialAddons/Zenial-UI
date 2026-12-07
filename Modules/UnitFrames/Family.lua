@@ -768,7 +768,12 @@ function Family.LayoutIdentity(frame, view)
         local border = ns.VisualDesigns.Style(view, compact and "borderCompact" or "border", compact and "compact" or "normal")
         if border and border.shadow ~= nil then
             shadowOn = true
-            sr, sg, sb = D.color("accent")
+            local fixed = id.shadow
+            if fixed then
+                sr, sg, sb = fixed[1], fixed[2], fixed[3] -- comic: fixed yellow, the accent colours only the line
+            else
+                sr, sg, sb = D.color("accent")
+            end
         end
     end
 
