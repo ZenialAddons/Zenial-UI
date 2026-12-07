@@ -220,6 +220,15 @@ function Kit.Family(owner, opts)
     return true
 end
 
+-- An own frame with a panel of ours (a window, a card, a bar background) that wears the family and follows the design: drawn now and
+-- again on every theme and design change. `opts` stays in use (made once, at layout): { panel, alpha, compact, rgb }. Layout only,
+-- never the update path.
+function Kit.FamilyTrack(owner, opts)
+    opts = opts or {}
+    familyHosts[owner] = opts
+    return Kit.Family(owner, opts)
+end
+
 -- A host takes a new transparency of its surface: the plate follows it (nothing at 0).
 function Kit.FamilyAlpha(host, alpha)
     local rec = familyHosts[host]
@@ -234,6 +243,253 @@ ns.E.On("ZUI_THEME_CHANGED", function()
         Kit.Family(host, rec)
     end
 end, "kitfamily")
+
+-- Head of a window ----------------------------------------------------------------------------------------------------
+-- The head material of a visual design family on a header frame (the tracker's module headers, the title row of a bag window or a
+-- Blizzard window). One drawing for all of them. Textures of Media/Families, drawn on the header frame itself below its text.
+local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, parts, ribbon, fold }
+
+-- Head material per family (Media/Families, 128 x 32 texels, 1 texel = 1 px: caps of 32 texels, stretching middle, art in rows
+-- 0 to `rows` - 1). The band is cut in nine cells: the four top and four bottom rows and the caps stay 1:1, only the middle row
+-- cells stretch, so the band grows with the title (the title of the player can be big). `inset` is the border of the material
+-- (rows at the top and at the bottom) that does not carry text, `ink` the text colour of a light material (dark text only where it
+-- lies completely on light ground), `base` the colour of a dark material (a title colour of too little contrast gets a light one),
+-- `fold` the fixed gutter of an open book in the middle (two pages), `ribbon` the reading band that hangs from the top edge beside
+-- the fold, below the head.
+local HEAD_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
+local HEADS = {
+    classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", rows = 20, inset = { 4, 4 }, ink = { 0.165, 0.118, 0.063 } },
+    suess = { texture = HEAD_MEDIA .. "HeadBook.tga", rows = 18, inset = { 2, 3 }, ink = { 0.227, 0.145, 0.208 },
+        ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga", fold = HEAD_MEDIA .. "HeadBookFold.tga" },
+    comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", rows = 20, inset = { 2, 4 }, ink = { 0.043, 0.039, 0.071 } },
+    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 } },
+}
+local HEAD_CAP, HEAD_SLICE, HEAD_PAD, TEXT_CONTRAST = 32, 4, 3, 4.5
+
+local function hideHead(rec)
+    rec.band:Hide()
+    for _, t in pairs(rec.parts) do
+        t:Hide()
+    end
+    rec.ribbon:Hide()
+    if rec.fold then
+        rec.fold:Hide()
+    end
+end
+
+-- One cell of the band: texture rectangle (u0..u1, v0..v1), corners as offsets from the left or right edge of the header (x1, x2
+-- with their side p1, p2) and from the vertical centre of the header (y1 top, y2 bottom).
+local function headCell(header, rec, i, texture, u0, u1, v0, v1, p1, x1, p2, x2, y1, y2)
+    local t = rec.parts[i]
+    if not t then
+        t = header:CreateTexture(nil, "BACKGROUND", nil, 1)
+        rec.parts[i] = t
+    end
+    t:SetTexture(texture)
+    t:SetTexCoord(u0, u1, v0, v1)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", header, p1, x1, y1)
+    t:SetPoint("BOTTOMRIGHT", header, p2, x2, y2)
+    t:Show()
+    return t
+end
+
+-- Size of the title in units: the font size of the title (the font object of the module headers without an own font).
+local function titleSize(text, fontObject)
+    local size
+    if type(text) == "table" and type(text.GetFont) == "function" then
+        local _, s = text:GetFont()
+        size = s
+    end
+    if (type(size) ~= "number" or size <= 0) and type(fontObject) == "table" and type(fontObject.GetFont) == "function" then
+        local _, s = fontObject:GetFont()
+        size = s
+    end
+    return type(size) == "number" and size > 0 and size or 14
+end
+
+-- Height of the vertical centre of the title above (positive) or below (negative) the vertical centre of the header: the offset of
+-- its anchor, otherwise measured. The band follows the title, not the header.
+local function titleLift(header, text)
+    if type(text) ~= "table" then
+        return 0
+    end
+    if type(text.GetNumPoints) == "function" and text:GetNumPoints() == 1 then
+        local point, rel, relPoint, _, y = text:GetPoint(1)
+        if point == "LEFT" and rel == header and (relPoint == "LEFT" or relPoint == "CENTER" or relPoint == "RIGHT") and type(y) == "number" then
+            return y
+        end
+    end
+    if type(text.GetCenter) == "function" and type(header.GetCenter) == "function" then
+        local _, ty = text:GetCenter()
+        local _, hy = header:GetCenter()
+        if type(ty) == "number" and type(hy) == "number" then
+            return ty - hy
+        end
+    end
+    return 0
+end
+
+-- Contrast of two colours (WCAG): (lighter + 0.05) / (darker + 0.05).
+local function channel(v)
+    return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4
+end
+local function relative(r, g, b)
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+end
+local function contrast(a, b)
+    local x, y = relative(a[1], a[2], a[3]), relative(b[1], b[2], b[3])
+    if x < y then
+        x, y = y, x
+    end
+    return (x + 0.05) / (y + 0.05)
+end
+
+-- The head of the family on a header: the material or, for the families without one, the line of at most 2 px over the hairline the
+-- tracker already has under its header. `hidden`: the header is out of sight.
+function Kit.FamilyHead(header, view, opts)
+    opts = opts or {}
+    local hidden, text = opts.hidden, opts.text
+    local rec = famHeaders[header]
+    local VD = ns.VisualDesigns
+    local spec = view and view.family ~= "modern" and VD.Style(view, "header", "normal")
+    local material = spec and HEADS[view.family]
+    local line = spec and not material and view.family ~= "minimal" and spec.fill
+    if hidden or not (material or line) then
+        if rec then
+            hideHead(rec)
+            if rec.inked and opts.reset then
+                opts.reset(text)
+            end
+            rec.inked = nil
+        end
+        return
+    end
+    if not rec then
+        if opts.noCreate then
+            return "defer"
+        end
+        rec = { band = header:CreateTexture(nil, "ARTWORK", nil, 1), parts = {}, ribbon = header:CreateTexture(nil, "BACKGROUND", nil, 2) }
+        famHeaders[header] = rec
+    end
+    hideHead(rec)
+    if rec.inked then
+        -- the title is dyed again below where the material wants it
+        if opts.reset then
+            opts.reset(text)
+        end
+        rec.inked = nil
+    end
+    if material then
+        local u = Kit.Px(header, 1)
+        local rows, texture = material.rows, material.texture
+        local size = titleSize(text, opts.fontObject)
+        -- text height + 2 x 3 px at least, never lower than the art; the interior is centred on the title
+        local height = math.max(rows * u, size + 2 * HEAD_PAD * u)
+        local lift = (opts.lift or titleLift(header, text)) - (material.inset[2] - material.inset[1]) * u / 2
+        local top, bottom = lift + height / 2, lift - height / 2
+        local slice = HEAD_SLICE * u
+        local cap = HEAD_CAP * u
+        local y = { top, top - slice, bottom + slice, bottom }
+        local v = { 0, HEAD_SLICE / 32, (rows - HEAD_SLICE) / 32, rows / 32 }
+        local cols = {
+            { 0, 0.25, "LEFT", 0, "LEFT", cap },
+            { 0.25, 0.75, "LEFT", cap, "RIGHT", -cap },
+            { 0.75, 1, "RIGHT", -cap, "RIGHT", 0 },
+        }
+        for c = 1, 3 do
+            local col = cols[c]
+            for r = 1, 3 do
+                headCell(header, rec, (c - 1) * 3 + r, texture, col[1], col[2], v[r], v[r + 1], col[3], col[4], col[5], col[6], y[r], y[r + 1])
+            end
+        end
+        if material.fold then
+            local fold = rec.fold
+            if not fold then
+                fold = header:CreateTexture(nil, "BACKGROUND", nil, 2)
+                rec.fold = fold
+            end
+            fold:SetTexture(material.fold)
+            fold:SetTexCoord(0, 1, 0, rows / 32)
+            fold:SetDrawLayer("BACKGROUND", 2)
+            fold:ClearAllPoints()
+            fold:SetPoint("CENTER", header, "CENTER", 0, lift) -- as the page parts: centred on the band
+            fold:SetSize(16 * u, height)
+            fold:Show()
+        end
+        if material.ribbon then
+            local ribbon = rec.ribbon
+            ribbon:SetTexture(material.ribbon)
+            ribbon:ClearAllPoints()
+            ribbon:SetPoint("TOP", rec.fold or header, "TOP", 17 * u, 0) -- from the top edge of the page
+            ribbon:SetSize(14 * u, 28 * u)
+            ribbon:SetDrawLayer("BACKGROUND", 3)
+            ribbon:Show()
+        end
+        if type(text) == "table" and type(text.SetTextColor) == "function" then
+            if material.ink then
+                text:SetTextColor(material.ink[1], material.ink[2], material.ink[3])
+                rec.inked = true
+            elseif material.base then
+                local r, g, b = D.color("text")
+                if type(r) == "number" and contrast({ r, g, b }, material.base) < TEXT_CONTRAST then
+                    text:SetTextColor(0.93, 0.95, 0.94)
+                    rec.inked = true
+                end
+            end
+        end
+        return "material", material.ink
+    end
+    local band = rec.band
+    band:SetColorTexture(line[1], line[2], line[3], line[4])
+    band:ClearAllPoints()
+    band:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 2)
+    band:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, 2)
+    band:SetHeight(Kit.Px(header, math.min(spec.height or 1, 2)))
+    band:Show()
+    return "line"
+end
+
+-- Hides the head of one header (nothing of it stays) or of all.
+-- A head that follows the design: drawn now and again on every theme and design change. `opts` as Kit.FamilyHead; opts.after
+-- (optional) is called with the result ("material", "line" or nil) and the dark ink of a light material so the caller can set what depends on it (title colour). Layout only.
+local trackedHeads = setmetatable({}, { __mode = "k" })
+
+function Kit.FamilyHeadTrack(header, opts)
+    trackedHeads[header] = opts
+    local kind, ink = Kit.FamilyHead(header, Kit.FamilyView(), opts)
+    if opts.after then
+        opts.after(kind, ink)
+    end
+    return kind
+end
+
+ns.E.On("ZUI_THEME_CHANGED", function()
+    for header, opts in pairs(trackedHeads) do
+        local kind, ink = Kit.FamilyHead(header, Kit.FamilyView(), opts)
+        if opts.after then
+            opts.after(kind, ink)
+        end
+    end
+end, "kitfamilyhead")
+
+function Kit.FamilyHeadOff(header)
+    local rec = header and famHeaders[header]
+    if rec then
+        hideHead(rec)
+    end
+end
+
+function Kit.FamilyHeadAllOff()
+    for _, rec in pairs(famHeaders) do
+        hideHead(rec)
+    end
+end
+
+function Kit.HasFamilyHead(header)
+    return famHeaders[header] ~= nil
+end
+
 
 -- A child of `parent` without a mouse that lies over it (`opts.level` frame levels above, default 1) and takes the pixel size of the
 -- root whatever scale the parent has. For decoration on a frame whose text sits on the frame itself (a tooltip).

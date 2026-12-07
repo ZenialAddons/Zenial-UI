@@ -1165,6 +1165,26 @@ do
         if not opts.noClose then
             skinClose(r, opts.close or closeButtonOf(frame))
         end
+        -- visual design family: the head material of the family on the title bar (the same drawing as the quest tracker's headers:
+        -- parchment, book, caption, head bar, hem line, only the title for minimal). On a light material the title is dark; the
+        -- client's colour of the title comes back with another design. The raised surface of the bar gives way to a material.
+        local bar = r.own.bar
+        if not bar.head then
+            bar.head = true
+            local tr, tg, tb
+            if type(title) == "table" and type(title.GetTextColor) == "function" then
+                tr, tg, tb = title:GetTextColor()
+            end
+            Kit.FamilyHeadTrack(bar.host, { text = title,
+                reset = function(text)
+                    if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
+                        text:SetTextColor(tr, tg, tb)
+                    end
+                end,
+                after = function(kind)
+                    bar.panel:SetBodyShown(kind ~= "material")
+                end })
+        end
         return true
     end
 

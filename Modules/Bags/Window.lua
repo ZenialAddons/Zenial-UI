@@ -22,7 +22,7 @@ local C, E, D, L = ns.C, ns.E, ns.D, ns.L
 ns.Bags = ns.Bags or {}
 local Bags = ns.Bags
 local Data, Buttons = Bags.Data, Bags.Buttons
-local DB, Config = ns.DB, ns.Config
+local DB, Config, Kit = ns.DB, ns.Config, ns.Kit
 
 -- Like C.guard without the session breaker: one odd item or unit must not switch the function off for everybody. The first
 -- failures per key are logged, the count stays for the diagnosis page.
@@ -50,6 +50,8 @@ local max, min, floor, pairs = math.max, math.min, math.floor, pairs
 
 Window.GAP = 4
 Window.PAD = 10
+local HEAD_INSET, HEAD_TOP, HEAD_H = 4, 5, 30 -- the head band of the visual design family: frame of the title row
+local HEAD_TITLE_LIFT = -1                    -- the title row is 22 high from PAD down: its centre is 1 below the centre of the band
 Window.HEADER = 70    -- the head above the bar (Bar.lua sets it from its rows)
 Window.BAR_GAP = 8    -- between the bar and the buttons
 Window.HEAD = 20      -- a section header
@@ -178,9 +180,18 @@ function Window.New(kind)
     frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
     frame:Hide()
     D.panel(frame)
-    local title = D.text(frame, "strong")
-    title:SetPoint("TOPLEFT", frame, "TOPLEFT", Window.PAD, -Window.PAD)
+    -- visual design family: plate, inner line and body of the family on the window, the head material of the family behind the
+    -- title (the title is a child of the head frame: a frame draws above the regions of its parent). Drawn here and on a design change.
+    Kit.FamilyTrack(frame, {})
+    local head = CreateFrame("Frame", nil, frame)
+    head:EnableMouse(false)
+    head:SetPoint("TOPLEFT", frame, "TOPLEFT", HEAD_INSET, -HEAD_TOP)
+    head:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -HEAD_INSET, -HEAD_TOP)
+    head:SetHeight(HEAD_H)
+    local title = D.text(head, "strong")
+    title:SetPoint("LEFT", head, "LEFT", Window.PAD - HEAD_INSET, HEAD_TITLE_LIFT)
     title:SetText(TITLES[kind])
+    head.Text = title
     local close = ns.Config.IconButton(frame, "close", 22)
     close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
     close:SetScript("OnClick", function()
@@ -188,6 +199,7 @@ function Window.New(kind)
     end)
     local scroll = Config.NewScroll(frame)
     win.frame, win.title, win.close, win.scroll, win.content = frame, title, close, scroll, scroll.child
+    win.head = head -- the texts of the title row hang on it (a head material of the family would cover those of the window frame)
     -- closing: everything counts as seen (as Blizzard's bag window); the next opening reads the slots again. Hidden with its
     -- holder (the layout) the window itself stays shown: no closing sound then.
     frame:SetScript("OnHide", function()
@@ -197,6 +209,20 @@ function Window.New(kind)
         end
     end)
     Bags.Bar.Build(win)
+    -- the head material of the family; the other texts of the title row take the dark ink of a light material as well
+    Kit.FamilyHeadTrack(head, { text = title, lift = HEAD_TITLE_LIFT,
+        reset = function(text)
+            text:SetTextColor(D.color("text"))
+        end,
+        after = function(_, ink)
+            if ink then
+                win.freeText:SetTextColor(ink[1], ink[2], ink[3])
+                win.note:SetTextColor(ink[1], ink[2], ink[3])
+            else
+                win.freeText:SetTextColor(D.color("muted"))
+                win.note:SetTextColor(D.color("warning"))
+            end
+        end })
     return win
 end
 

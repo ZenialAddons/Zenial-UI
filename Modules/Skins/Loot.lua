@@ -103,7 +103,7 @@ end
 local function panel()
     local frame = lootFrame()
     if not state.host then
-        state.host = Kit.Host(frame, { surface = "panel" })
+        state.host = Kit.Host(frame, { surface = "panel", family = true })
     end
     state.host:Show()
     for _, key in ipairs(PANEL_ART) do

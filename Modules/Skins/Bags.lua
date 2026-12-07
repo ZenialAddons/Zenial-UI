@@ -192,7 +192,7 @@ local function styleFrame(frame)
             return defer()
         end
         rec = {}
-        rec.host = Kit.Host(frame, { surface = "panel" })
+        rec.host = Kit.Host(frame, { surface = "panel", family = true })
         state.frames[frame] = rec
     end
     rec.host:Show()

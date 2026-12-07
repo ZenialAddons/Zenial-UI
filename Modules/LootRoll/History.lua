@@ -132,9 +132,19 @@ local function create()
     f:SetPoint("CENTER", ns.Root, "CENTER", saved and saved.x or 0, saved and saved.y or 0)
     f:Hide()
     D.panel(f)
+    ns.Kit.FamilyTrack(f, {}) -- visual design family: plate, inner line and body
     f.rows = H.rows
-    f.title = D.text(f, "strong", "label")
-    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -PAD)
+    -- the head material of the family behind the title (the title hangs on the head frame: a frame draws above its parent's regions)
+    local head = CreateFrame("Frame", nil, f)
+    head:EnableMouse(false)
+    head:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4)
+    head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    head:SetHeight(32)
+    f.title = D.text(head, "strong", "label")
+    f.title:SetPoint("LEFT", head, "LEFT", PAD - 4, 0)
+    head.Text = f.title
+    ns.Kit.FamilyHeadTrack(head, { text = f.title, lift = 0,
+        reset = function(text) text:SetTextColor(D.color("text")) end })
     local close = ns.Config.IconButton(f, "close", 22)
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
     close:SetScript("OnClick", function() f:Hide() end)

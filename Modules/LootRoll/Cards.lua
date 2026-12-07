@@ -173,6 +173,11 @@ local function createAnchor()
     anchor.label = label(anchor, "strong", "small", "gold")
     anchor.label:SetText(tr("Loot-Würfe", "Loot rolls"))
     anchor.label:SetPoint("LEFT", 8, 0)
+    -- visual design family: the head material of the family on the header of the window (dark title on a light material)
+    anchor.Text = anchor.label
+    ns.Kit.FamilyHeadTrack(anchor, { text = anchor.label,
+        reset = function(text) tint(text, "gold") end,
+        after = function(kind) anchor.zuiPanel:SetBodyShown(kind ~= "material") end })
     C.anchor, C.holder = anchor, holder
     return anchor
 end
@@ -232,6 +237,9 @@ local function createCard()
     card:SetSize(WIDTH, LARGE_H)
     card:EnableMouse(true)
     D.panel(card, {surface = "panel"})
+    -- visual design family: plate, inner line and body of the family (compact plate while the card is compact: applyMode)
+    card.famOpts = {}
+    ns.Kit.FamilyTrack(card, card.famOpts)
 
     local icon = CreateFrame("Button", nil, card)
     icon:SetPoint("TOPLEFT", 8, -8)
@@ -326,6 +334,8 @@ end
 local function applyMode(card, large)
     if card.large == large then return end
     card.large = large
+    card.famOpts.compact = not large
+    ns.Kit.Family(card, card.famOpts)
     card.icon:ClearAllPoints(); card.name:ClearAllPoints(); card.sub:ClearAllPoints()
     card.barBack:ClearAllPoints(); card.barFill:ClearAllPoints(); card.seconds:ClearAllPoints()
     card.status:ClearAllPoints(); card.toggle.frame:ClearAllPoints(); card.close:ClearAllPoints()

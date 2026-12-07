@@ -122,6 +122,10 @@ local function rowFor(view, i)
     row.over = CreateFrame("Frame", nil, row.frame)
     row.over:SetAllPoints(row.frame)
     row.over:SetFrameLevel(row.bar:GetFrameLevel() + 5)
+    -- visual design family: the compact plate (edge and inner line) as the frame of the bar, above the fill; the body of the plate is the
+    -- background of the bar, so the panel itself draws no fill (alpha 0). Nothing under legacy and modern. Made once with the row.
+    D.panel(row.over, { surface = "bg", shadow = false, alpha = 0 })
+    ns.Kit.FamilyTrack(row.over, { compact = true })
     row.mark = row.over:CreateTexture(nil, "OVERLAY")
     row.mark:SetPoint("TOPLEFT", row.frame, "TOPLEFT", 0, 0)
     row.mark:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMLEFT", 0, 0)

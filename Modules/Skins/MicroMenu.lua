@@ -368,7 +368,7 @@ local function panel(cfg)
     local own = ownHolder()
     if cfg and cfg.micromenuPanel == true and SK.Switch(AREA) and not own then
         if not state.host then
-            state.host = Kit.Host(frame, { surface = "panel", pad = PAD })
+            state.host = Kit.Host(frame, { surface = "panel", pad = PAD, family = true })
         end
         if state.ownHost then
             state.ownHost:Hide()

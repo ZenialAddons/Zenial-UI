@@ -139,6 +139,7 @@ local function newFace(button, name)
     frame:SetFrameLevel(max(button:GetFrameLevel() - 1, 0))
     local rec = { button = button, frame = frame, name = name }
     rec.panel = D.panel(frame, { surface = "raised", shadow = false })
+    Kit.FamilyTrack(frame, { compact = true }) -- the compact plate of the visual design family (nothing under legacy and modern)
     rec.icon = frame:CreateTexture(nil, "ARTWORK")
     rec.icon:SetPoint("CENTER", frame, "CENTER", 0, 0)
     D.setBagIcon(rec.icon, ICONS[name])

@@ -418,7 +418,7 @@ local function styleWindow(window)
     if plan ~= "client" and window.Header ~= nil then
         if plan == "own" then
             if not rec.host then
-                rec.host = Kit.Host(window, { surface = "panel" })
+                rec.host = Kit.Host(window, { surface = "panel", family = true })
             end
             rec.host:Show()
             if not rec.line then

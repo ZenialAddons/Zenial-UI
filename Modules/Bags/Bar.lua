@@ -132,7 +132,7 @@ end
 function Bar.Build(win)
     local frame, PAD = win.frame, Window.PAD
 
-    local note = D.text(frame, "body", "small")
+    local note = D.text(win.head, "body", "small")
     note:SetPoint("LEFT", win.title, "RIGHT", 10, 0)
     note:SetText(L("Wechselt nach dem Kampf", "Changes after combat"))
     note:SetTextColor(D.color("warning"))
@@ -151,7 +151,7 @@ function Bar.Build(win)
     Controls.Button.Paint(sort)
     win.sort = sort
 
-    local free = D.text(frame, "body", "small")
+    local free = D.text(win.head, "body", "small")
     free:SetPoint("RIGHT", sort.input, "LEFT", -10, 0)
     free:SetTextColor(D.color("muted"))
     win.freeText = free

@@ -119,6 +119,7 @@ local function build()
     bg:SetPoint("TOPLEFT", content, "TOPLEFT", -PAD, PAD)
     bg:SetPoint("BOTTOMRIGHT", content, "BOTTOMRIGHT", PAD, -PAD)
     D.panel(bg, { surface = "bg", shadow = false })
+    ns.Kit.FamilyTrack(bg, {}) -- visual design family: plate, inner line and body behind the components (shown with the background)
     bg:Hide()
     state.bg = bg
 end
