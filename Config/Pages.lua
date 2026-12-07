@@ -86,6 +86,7 @@ local function portraitStyleByDesign()
     return setByDesign() and design.family == "minimal"
 end
 
+local portraitAsk = false -- the question after "Übernehmen"; memory only
 local function designNote(desc, fixed)
     return function()
         if fixed() then
@@ -313,14 +314,43 @@ Schema.Add("appearance", {
             return not ns.VisualDesigns.CanCommit()
         end,
         run = function()
-            ns.VisualDesigns.Commit()
+            local id = ns.VisualDesigns.pending
+            if ns.VisualDesigns.Commit() then
+                -- a design with a portrait in its identity shows its full shape only with a portrait: ask once per apply
+                portraitAsk = ns.Presets ~= nil and ns.Presets.PortraitMissing(id)
+                Config.OnSetting("visualDesign")
+            end
+        end },
+    -- the question after "Übernehmen" (memory only; nothing is saved): "Einschalten" writes theme.portrait, "Ohne Porträt" nothing
+    { type = "action", button = L("Einschalten", "Turn on"), key = "portraitAskOn", noSearch = true,
+        label = L("Porträt", "Portrait"),
+        desc = function()
+            return L("Mit Porträt zeigt das Design seine volle Form. Porträt einschalten?",
+                "The design shows its full shape with a portrait. Turn the portrait on?")
+        end,
+        hidden = function()
+            return not portraitAsk
+        end,
+        run = function()
+            portraitAsk = false
+            ns.DB.Set("theme.portrait", "face")
+            Config.OnSetting("visualDesign")
+        end },
+    { type = "action", button = L("Ohne Porträt", "Without portrait"), key = "portraitAskOff", noSearch = true,
+        label = L("Weiter ohne Porträt", "Continue without portrait"),
+        hidden = function()
+            return not portraitAsk
+        end,
+        run = function()
+            portraitAsk = false
+            Config.OnSetting("visualDesign")
         end },
 
     { type = "header", label = L("Rahmenform", "Frame shape") },
     { type = "select", path = "theme.corner",
         label = L("Ecken", "Corners"),
-        desc = designNote(L("In der Leistungsstufe „Performance“ immer eckig.",
-            "Always square at the performance level \"Performance\"."), setByDesign),
+        desc = designNote(L("In der Leistungsstufe „Schnell“ immer eckig.",
+            "Always square at the performance level \"Fast\"."), setByDesign),
         disabled = setByDesign,
         values = {
             { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
@@ -412,8 +442,8 @@ Schema.Add("appearance", {
     { type = "header", label = L("Flächen", "Surfaces") },
     { type = "toggle", more = true, path = "theme.shadow",
         label = L("Schatten", "Shadows"),
-        desc = L("In der Leistungsstufe „Performance“ immer aus.",
-            "Always off at the performance level \"Performance\".") },
+        desc = L("In der Leistungsstufe „Schnell“ immer aus.",
+            "Always off at the performance level \"Fast\".") },
     { type = "slider", path = "theme.bgAlpha", min = 0, max = 1, step = 0.01, format = "%.2f",
         label = L("Deckkraft der Hintergründe", "Background opacity"),
         desc = L("1 ist vollständig deckend.",

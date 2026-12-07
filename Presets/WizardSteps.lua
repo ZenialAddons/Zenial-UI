@@ -45,10 +45,9 @@ end
 -- The arrangement is the layout template (Presets.STYLES); the look is the visual design. Raid is a situation as well,
 -- the "raid" arrangement is the template that puts the raid frames at the centre.
 local STYLE_TEXT = {
-    modern = L("Ausgewogen. Der Standard für alle Rollen.",
-        "Balanced. The default for every role."),
-    minimal = L("Reduziert: wenige, kleine Elemente und viel Platz für die Spielwelt.",
-        "Reduced: few, small elements and plenty of room for the world."),
+    modern = L("Der Standard für alle Rollen.", "The default for every role."),
+    minimal = L("Wenige, kleine Elemente und viel Platz für die Spielwelt.",
+        "Few, small elements and plenty of room for the world."),
     tactical = L("Fürs PvP: große Gegner-Castbars und hoher Kontrast.",
         "For PvP: large enemy cast bars and high contrast."),
     raid = L("Kompakt und dicht: Die Raidframes stehen im Mittelpunkt.",
@@ -56,8 +55,8 @@ local STYLE_TEXT = {
     classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
 }
 local ARRANGE_NAME = {
-    modern = L("Ausgewogen", "Balanced"), minimal = L("Reduziert", "Reduced"), tactical = L("PvP-Fokus", "PvP focus"),
-    raid = L("Raid-Fokus", "Raid focus"), classic = L("Klassisch", "Classic"),
+    modern = L("Standard", "Standard"), minimal = L("Freie Sicht", "Clear view"), tactical = L("PvP-Fokus", "PvP focus"),
+    raid = L("Raid-Fokus", "Raid focus"), classic = L("Original-nah", "Near original"),
 }
 Setup.ARRANGE_NAME = ARRANGE_NAME
 
@@ -172,11 +171,11 @@ local SIZE_TEXT = { { L("Klein", "Small"), "85 %" }, { L("Normal", "Normal"), "1
     { L("Sehr groß", "Very large"), "130 %" } }
 local PERF = { "performance", "balanced", "visual" }
 local PERF_TEXT = {
-    performance = { L("Performance", "Performance"), L("Keine Animationen und Schatten, für schwächere Rechner.",
+    performance = { L("Schnell", "Fast"), L("Keine Animationen und Schatten, für schwächere Rechner.",
         "No animations or shadows, for weaker machines.") },
-    balanced = { L("Balanced", "Balanced"), L("Weiche Balken und Übergänge an Spieler und Ziel. Der Standard.",
+    balanced = { L("Ausgewogen", "Balanced"), L("Weiche Balken und Übergänge an Spieler und Ziel. Der Standard.",
         "Smooth bars and transitions on player and target. The default.") },
-    visual = { L("Visual", "Visual"), L("Zusätzlich Leuchteffekte und Animationen überall.",
+    visual = { L("Mit Effekten", "Effects"), L("Zusätzlich Leuchteffekte und Animationen überall.",
         "Adds glow effects and animations everywhere.") },
 }
 
@@ -410,6 +409,9 @@ function Setup.SummaryRows(c)
         rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), on, off)
     end
     rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
+    if c.visualDesign and Presets.PortraitMissing(c.visualDesign) then
+        rows[#rows + 1] = L("Porträt: 2D-Porträt", "Portrait: 2D portrait")
+    end
     -- what the player changed against the suggestion
     if c.perfProfile ~= base.perfProfile then
         rows[#rows + 1] = string.format(L("Leistungsstufe: %s", "Performance level: %s"), PERF_TEXT[c.perfProfile][1])
@@ -447,7 +449,7 @@ function Setup.PreviewCaption(c)
         Setup.SmartText(c.smart)), 70)
 end
 
-local LINES = 12 -- design, arrangement, density, role, situation, switch, Smart Layout, modules, size, performance level, HUD width, changed modules
+local LINES = 13 -- design, arrangement, density, role, situation, switch, Smart Layout, modules, size, portrait, performance level, HUD width, changed modules
 local ROWS = 8
 local CREATE_ROWS = 3
 local ROW_H = 20

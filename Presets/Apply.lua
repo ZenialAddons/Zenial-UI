@@ -623,6 +623,21 @@ end
 
 -- The design of the choice: only the key `visualDesign` is written, through the design API; the personal `theme.*` values stay.
 -- Without `choice.visualDesign` (a choice of an older caller) the theme of the style is written as before.
+-- True when design `id` has a portrait in its identity (not legacy, modern, raid or minimal) while the player frame shows none:
+-- the theme says "none" and the player frame follows the theme (or has no value of its own). Reads only.
+function Presets.PortraitMissing(id)
+    local design = ns.VisualDesigns.Get(id)
+    local identity = design and design.params and design.params.identity
+    if not (identity and identity.P and identity.P.portrait) then
+        return false
+    end
+    local own = DB.Get("modules.unitframes.player.portrait")
+    if own ~= nil and own ~= "theme" then
+        return false
+    end
+    return DB.Get("theme.portrait") == "none"
+end
+
 local function applyDesign(report, c)
     local VD = ns.VisualDesigns
     if c.visualDesign == nil then
@@ -642,6 +657,10 @@ local function applyDesign(report, c)
         VD.Commit()
     end
     report.design = id
+    -- the design shows its full shape only with a portrait; the plan names this line (Setup.SummaryRows)
+    if Presets.PortraitMissing(id) then
+        write(report, "theme.portrait", "face")
+    end
 end
 
 -- What a failed apply puts back: the saved settings of the profile the character used, its profile choice and pinned role.

@@ -31,11 +31,11 @@ end
 
 -- The performance levels with their descriptions (the choice on this page, the name on "General" and "Diagnostics").
 Config.PerfLevels = {
-    { "performance", "Performance",
+    { "performance", L("Schnell", "Fast"),
         L("Keine Animationen, Schatten oder gerundete Ecken.", "No animations, shadows or rounded corners.") },
-    { "balanced", "Balanced",
+    { "balanced", L("Ausgewogen", "Balanced"),
         L("Bewegte Balken an Spieler und Ziel, Schatten an.", "Moving bars on player and target, shadows on.") },
-    { "visual", "Visual",
+    { "visual", L("Mit Effekten", "Effects"),
         L("Zusätzlich Leuchteffekte und Schadensspur an allen Frames.",
             "Adds glow effects and damage trails on all frames.") },
 }
