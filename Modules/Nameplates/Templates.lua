@@ -47,6 +47,10 @@ local function sparse(kind, options)
 end
 
 local function add(s, inst)
+    local spec = NP.Widgets.Get(inst.kind)
+    if spec and spec.Upgrade then
+        inst.sized = true -- the size of the template is meant (see the Upgrade of the kind)
+    end
     inst.options = sparse(inst.kind, inst.options)
     s.list[#s.list + 1] = inst
     return inst
@@ -315,7 +319,7 @@ BUILD.combo = function(s)
     nameRow(s, "small", "default")
     healthText(s, "percent")
     effect(s, "effectTarget")
-    zoned(s, "comboPoints", "comboPoints", 60, 8, "below", 2, "center", 0, { energy = true, energyHide = true })
+    zoned(s, "comboPoints", "comboPoints", 60, 13, "below", 2, "center", 0, { energy = true, energyHide = true })
     castBar(s, 10)
     raidMark(s, 20)
 end
@@ -351,7 +355,7 @@ local TEXTS = {
     highcontrast = { L("Hoher Kontrast", "High contrast"), L("Weißer Name, kräftige Zielmarkierung, Zahlen im Balken.",
         "White name, strong target mark, numbers in the bar.") },
     boss = { L("Boss", "Boss"), L("Großer Balken mit Absorb, Zauberleiste und Warnungen.", "Large bar with absorb, cast bar and warnings.") },
-    combo = { L("Ziel mit Kombipunkten", "Target with combo points"), L("Kombipunkte und Energie unter dem Balken des Ziels.",
+    combo = { L("Ziel mit Combopunkten", "Target with combo points"), L("Combopunkte und Energie unter dem Balken des Ziels.",
         "Combo points and energy under the bar of your target.") },
     nameonly = { L("Nur Name", "Name only"), L("Der Name im Vordergrund über einer dünnen Lebenslinie.",
         "The name up front over a thin health line.") },

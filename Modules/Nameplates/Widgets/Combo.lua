@@ -6,7 +6,7 @@ local L = ns.L
 local Widgets = NP.Widgets
 local secret = C.secret
 local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
-local floor, max = math.floor, math.max
+local floor, max, min = math.floor, math.max, math.min
 
 -- The plate part "comboPoints": the combo points of the player on the plate of the current hostile target, in one of the five styles
 -- of ClassBar/ComboStyle.lua, with an optional energy bar beside them (rogue, and the druid in cat form). The part is made on the plate
@@ -41,14 +41,16 @@ local function number(v)
     return not secret(v) and type(v) == "number"
 end
 
-local function readMax()
+-- The maximum of combo points; a secret or unreadable answer keeps `last` (the last readable value), the first time it is 5.
+local function readMax(last)
+    local keep = last or DEFAULT_MAX
     local types = pt()
     if not types or type(UnitPowerMax) ~= "function" then
-        return DEFAULT_MAX
+        return keep
     end
     local m = C.guard("plates.combo.max", UnitPowerMax, "player", types.ComboPoints)
     if not number(m) or m < 1 then
-        return DEFAULT_MAX
+        return keep
     end
     m = floor(m)
     return m > MAX_POINTS and MAX_POINTS or m
@@ -109,6 +111,7 @@ end
 
 -- The feed ------------------------------------------------------------------------------------------------------------------------
 
+local TARGET_EVENT = "COMBO_TARGET_CHANGED"
 local FEED_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
 local feedFrame
 local bound, boundCount = {}, 0
@@ -133,6 +136,7 @@ local function feedOn(el)
     end
     if not E.unitFrames[feedFrame] then
         E.UnitEvents(feedFrame, NP.OWNER, "player", FEED_EVENTS, onFeed)
+        C.event(feedFrame, TARGET_EVENT) -- (a plain event: the combo target changed; a client without it is no error)
     end
 end
 
@@ -141,6 +145,7 @@ local function feedOff(el)
         bound[el] = nil
         boundCount = boundCount - 1
         if boundCount == 0 and feedFrame then
+            pcall(feedFrame.UnregisterEvent, feedFrame, TARGET_EVENT)
             E.ReleaseUnitFrame(feedFrame)
         end
     end
@@ -161,16 +166,43 @@ local function make(P)
     return el
 end
 
-local function energyHeight(o)
-    return max(3, floor(o.size / 3))
+-- The energy bar is a quarter of the part, at least 3 units high.
+local function energyHeight(h)
+    return max(3, floor(h / 4))
 end
 
--- Width and height of the element: the points and, with the energy on, the bar beside them.
-local function fit(el, inst)
-    local o = inst.options
-    local w, h = style().Fit(o.style, o.size, o.spacing, el.zMax or DEFAULT_MAX)
-    if o.energy then
-        h = h + ENERGY_GAP + energyHeight(o)
+-- The room of the points inside a part of this height: the energy bar and its gap come off.
+local function pointsHeight(o, h)
+    if not o.energy then
+        return h
+    end
+    return max(1, h - ENERGY_GAP - energyHeight(h))
+end
+
+-- What an older version drew from the retired option `size` (the points as high as size, the row as wide as the style needed, with
+-- the energy bar a third of size below): the width and height a part needs to look the same now. Frozen: it must not follow ComboStyle.
+local function legacyFit(o, size)
+    local gap = type(o.spacing) == "number" and o.spacing or 3
+    local style = o.style
+    local n = DEFAULT_MAX
+    local w, h = n * size + (n - 1) * gap, size
+    if style == "digit" then
+        w = floor(size * 1.2 + 0.5)
+    elseif style == "segments" then
+        w = n * floor(size * 2 + 0.5)
+    elseif style == "bars" then
+        w = n * floor(size * 1.5 + 0.5) + (n - 1) * gap
+    end
+    if o.energy == true then
+        local old = ENERGY_GAP + max(3, floor(size / 3))
+        h = size + old
+        for extra = 0, 8 do -- the first height whose new energy bar leaves the points as high as before
+            local try = size + ENERGY_GAP + 3 + extra
+            if try - ENERGY_GAP - energyHeight(try) == size then
+                h = try
+                break
+            end
+        end
     end
     return w, h
 end
@@ -187,20 +219,22 @@ local function paint(el, inst)
     end
 end
 
--- Sizes and places the parts inside the element: the points on one side, the energy bar on the other.
+-- Sizes and places the parts inside the element (as big as the part is): the points on one side, the energy bar on the other. The
+-- points are as high as the room left and the row fills the width.
 local function lay(el, inst)
     local o = inst.options
     local view = el.view
-    local w, h = style().Fit(o.style, o.size, o.spacing, el.zMax or DEFAULT_MAX)
+    local w, h = max(el:GetWidth() or 0, 1), max(el:GetHeight() or 0, 1)
+    local ph = pointsHeight(o, h)
     view:Style(o.style)
-    view:Layout(w, h, o.spacing, el.zMax or DEFAULT_MAX)
+    view:Layout(w, ph, o.spacing, el.zMax or DEFAULT_MAX)
     paint(el, inst)
     local energy = el.energy
     view.frame:ClearAllPoints()
     energy:ClearAllPoints()
     local above = o.energyPos == "above"
     if o.energy then
-        energy:SetSize(w, energyHeight(o))
+        energy:SetSize(w, energyHeight(h))
         energy:SetPoint(above and "TOP" or "BOTTOM", el, above and "TOP" or "BOTTOM", 0, 0)
         view.frame:SetPoint(above and "BOTTOM" or "TOP", el, above and "BOTTOM" or "TOP", 0, 0)
     else
@@ -269,7 +303,7 @@ local function update(P, el, inst)
         return
     end
     local o = inst.options
-    local maximum = readMax()
+    local maximum = readMax(el.zMax)
     if maximum ~= el.zMax then
         el.zMax = maximum
         lay(el, inst)
@@ -290,13 +324,12 @@ local function clear(el)
 end
 
 Widgets.Register("comboPoints", {
-    title = L("Kombipunkte", "Combo points"),
+    title = L("Combopunkte", "Combo points"),
     minDetail = 2,
     defaults = { width = 60, height = 8, placement = { mode = "zone", zone = "below", gap = 2, align = "center" },
         bounds = { stack = "y", visual = "xy" } },
     schema = {
         style = STYLE,
-        size = { type = "number", default = 8, min = 4, max = 24 },
         spacing = { type = "number", default = 3, min = 0, max = 12 },
         color = { type = "color" },
         colorFull = { type = "color" },
@@ -304,6 +337,19 @@ Widgets.Register("comboPoints", {
         energyHide = { type = "boolean", default = false },
         energyPos = { type = "string", default = "below", values = { "below", "above" } },
     },
+    retired = { "size" },
+    -- a part without the mark `sized` was stored by an older version, whose width and height had no effect and whose points were as
+    -- high as the retired option `size` (8 when it is not stored): it gets the width and height that look the same
+    Upgrade = function(c, inst, merged)
+        if inst.sized == true then
+            return
+        end
+        local size = merged.size
+        if type(size) ~= "number" or size ~= size or size == math.huge or size == -math.huge then
+            size = 8
+        end
+        c.width, c.height = legacyFit(merged, floor(min(max(size, 4), 24) + 0.5))
+    end,
     capabilities = { "secretSafe" },
     globalEvents = { "PLAYER_TARGET_CHANGED" },
     messages = { "ZUI_COMBO" },
@@ -318,11 +364,8 @@ Widgets.Register("comboPoints", {
             el = make(P)
             P.comboEl = el
         end
-        el.zMax, el.zFull = P.preview and DEFAULT_MAX or readMax(), false
+        el.zMax, el.zFull = P.preview and DEFAULT_MAX or readMax(el.zMax), false
         return el
-    end,
-    Measure = function(P, el, inst)
-        return fit(el, inst)
     end,
     Apply = function(P, el, inst, rect, env)
         if el then

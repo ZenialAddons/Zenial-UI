@@ -97,6 +97,7 @@ local function compileInst(inst, id, spec, kind, ids, err, registry)
         c.layer = 0
     end
     c.priority = number("priority", nil, nil, 0)
+    c.sized = inst.sized == true -- the size is the player's (a kind with Upgrade turns the size of older designs into one)
 
     -- placement: an instance table replaces the kind's wholesale
     local pl = inst.placement
@@ -232,6 +233,10 @@ local function compileInst(inst, id, spec, kind, ids, err, registry)
         merged[key] = value
     end
     c.options = registry.Normalize(kind, merged)
+    -- a kind that retired an option turns what an older version stored into the new fields (the compiled copy only: nothing is written back)
+    if spec.Upgrade then
+        spec.Upgrade(c, inst, merged)
+    end
     return c
 end
 

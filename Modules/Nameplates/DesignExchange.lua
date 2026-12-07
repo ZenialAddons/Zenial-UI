@@ -33,7 +33,7 @@ local FIELDS = {
     design = { "id", "name", "revision", "schemaVersion", "zones", "widgets" },
     zones = { "above", "below", "left", "right" },
     zone = { "start" },
-    widget = { "id", "kind", "enabled", "visible", "width", "height", "layer", "priority", "placement", "point", "relativePoint",
+    widget = { "id", "kind", "enabled", "visible", "width", "height", "sized", "layer", "priority", "placement", "point", "relativePoint",
         "relativeTo", "x", "y", "bounds", "reserve", "options" },
     placement = { "mode", "zone", "gap", "offset", "align" },
     bounds = { "hit", "stack", "visual" },

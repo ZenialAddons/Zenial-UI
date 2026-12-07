@@ -614,6 +614,9 @@ function Class:Resize(id, w, h, key)
     end
     local base = inst.kind == "health"
     local new = copy(inst)
+    if NP.Widgets.Get(inst.kind).Upgrade then
+        new.sized = true -- the size is the player's now (a part of an older design had none that counted)
+    end
     if w ~= nil then
         new.width = clamp(round3(w), base and MIN_BASE_W or 0, SIZE_LIMIT)
     end
@@ -685,9 +688,11 @@ function Class:ResizeBase(w, h, key)
             end
             if wNew ~= nil and wNew ~= width then
                 new.width = clamp(wNew, 0, SIZE_LIMIT)
+                new.sized = NP.Widgets.Get(inst.kind).Upgrade and true or new.sized
             end
             if hNew ~= nil and hNew ~= height then
                 new.height = clamp(hNew, 0, SIZE_LIMIT)
+                new.sized = NP.Widgets.Get(inst.kind).Upgrade and true or new.sized
             end
             if inst.kind == "auras" then
                 local spec = NP.Widgets.Get("auras")
@@ -1004,7 +1009,7 @@ function Class:Add(kind, key)
         return nil, "single"
     end
     local id = freshId(self.design, kind)
-    local fresh = { id = id, kind = kind }
+    local fresh = { id = id, kind = kind, sized = spec.Upgrade and true or nil }
     local pl = kindDefault(spec).placement
     if type(pl) == "table" and pl.mode == "zone" then
         -- last in its row: above the highest order of the parts that stand in the same zone

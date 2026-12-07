@@ -96,7 +96,6 @@ local OPTIONS = {
     powerBar = { text = p("Text", "Text") },
     comboPoints = {
         style = p("Stil", "Style"),
-        size = p("Größe", "Size"),
         spacing = p("Abstand", "Spacing"),
         color = p("Farbe", "Colour"),
         colorFull = p("Farbe bei voller Leiste", "Colour when full"),

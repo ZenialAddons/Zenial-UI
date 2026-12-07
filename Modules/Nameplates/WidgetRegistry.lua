@@ -14,6 +14,7 @@ local sort = table.sort
 --   NP.Widgets.Normalize(kind, options)       a copy with only schema keys and valid values (the rest gets the default)
 --   NP.Widgets.CheckOptions(kind, options)    ok, errors: unknown keys and bad values, nothing is changed
 -- `spec.retired` = array of option names an older version stored: CheckOptions and Normalize skip them (no error, no copy).
+-- `spec.Upgrade(compiled, instance, options)` (optional): called when an instance is compiled, to turn what a retired option stored into the new fields of the compiled copy.
 -- Lifecycle of a kind (all optional): Acquire, Measure, Apply, Park, Release while a plate is styled; Bind(P, handle, inst) when
 -- the plate got its unit, Unbind(P, handle, inst) when it lets go of it, Update(P, handle, inst, event) for the events the kind
 -- lists (`events`: unit events, `globalEvents`: client events without a unit, `messages`: ZUI_ messages; event == nil is a full
