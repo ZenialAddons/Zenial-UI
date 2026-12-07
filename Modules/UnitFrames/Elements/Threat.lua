@@ -13,12 +13,25 @@ local px = Pixel.px
 local COLOR = { "threatHigh", "threatUnsafe", "threatAggro" }
 local SIDES = { "top", "bottom", "left", "right" }
 
+-- The colour of a threat status (1..3), for the line of the plate of a frame with an identity (Family.lua).
+function UF.ThreatColor(status)
+    return D.color(COLOR[status])
+end
+
 local function setStatus(frame, status)
     if status == frame.zuiThreatStatus then
         return
     end
     frame.zuiThreatStatus = status
     local lines = frame.zuiThreat.lines
+    local geo = frame.zuiGeo
+    if geo and geo.identity then
+        -- a frame with an identity: no rectangle over the silhouette; the line of the plate takes the colour (a recipe without a line,
+        -- minimal, shows nothing)
+        frame.zuiThreat.box:Hide()
+        UF.Family.PaintIdentityLine(frame)
+        return
+    end
     if status == 0 then
         frame.zuiThreat.box:Hide()
         return

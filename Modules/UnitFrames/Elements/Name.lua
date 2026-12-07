@@ -11,10 +11,12 @@ local L = ns.L
 
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 
--- The level of the tactical family: "LV 60", "LV 60 ELITE", "LV 60 R" (spec 4.2). Constants, no string work on an update.
+-- The level of the tactical family: "LV 60", "LV 60 R" (spec 4.2). Constants, no string work on an update. Under an identity there is
+-- no elite suffix: the elite ornament of the family says it.
 local LV = L("St.", "LV")
-local ELITE_SUFFIX = " " .. L("Elite", "ELITE")
-local SUFFIX = { elite = ELITE_SUFFIX, rareelite = ELITE_SUFFIX, boss = ELITE_SUFFIX, rare = " R" }
+local SUFFIX = { rare = " R" }
+-- the mark behind the plain level number: a frame with an identity keeps only the rare mark (the elite ornament shows elite and boss)
+local ID_MARK = { rare = "R", rareelite = "R" }
 
 local function setColor(frame, fs, key, r, g, b)
     local prev = frame[key]
@@ -38,12 +40,34 @@ local function plainName(frame, fs)
     end
 end
 
+local layoutIdentity
+
+-- The small target frame (recipe C): a name wider than its box drops the value of the health text, the name then takes its room
+-- (Health.lua decided the static part). A name whose width is not readable (secret) keeps the last state. Runs on a new name only.
+local function fitValue(frame)
+    if not frame.zuiIdValueCheck or not frame.zuiNameOn then
+        return
+    end
+    local fs = frame.zuiName
+    local w = C.guard("uf.namefit", fs.GetStringWidth, fs) -- guarded: a secret text may refuse the measure
+    if type(w) ~= "number" or secret(w) then
+        return
+    end
+    local cut = w > frame.zuiIdBox.name.w
+    if cut ~= (frame.zuiIdValueCut == true) then
+        frame.zuiIdValueCut = cut or nil
+        frame.zuiHealthText:SetShown(frame.zuiHealthShowText == true and not cut)
+        layoutIdentity(frame)
+    end
+end
+
 local function updateName(frame)
     if not frame.zuiNameOn then
         return
     end
     local unit, fs = frame.unit, frame.zuiName
     C.SetUnitName(fs, unit)
+    fitValue(frame)
     if frame.zuiNameClass then
         local _, class = UnitClass(unit)
         if not secret(class) and class and UnitIsPlayer(unit) then
@@ -95,6 +119,18 @@ local function levelColor(frame, fs, level)
     end
 end
 
+-- The plain number of the level with the mark of the classification (a frame without a recipe), "??" without a level.
+local function plainLevel(frame, fs, level, classification)
+    if level < 1 then
+        fs:SetText("??")
+    elseif frame.zuiClassKind then
+        -- the badge of the classification element says it: the level stays a plain number
+        fs:SetFormattedText("%d", level)
+    else
+        fs:SetFormattedText("%d%s", level, (frame.zuiIdArt and ID_MARK or MARK)[classification] or "")
+    end
+end
+
 local function updateLevel(frame)
     -- the elite ornament of a family with an identity follows the classification, with or without a level text
     local kind
@@ -109,13 +145,8 @@ local function updateLevel(frame)
     local level = UnitLevel(unit)
     if levelText(frame, fs, level, kind) then
         -- written
-    elseif level < 1 then
-        fs:SetText("??")
-    elseif frame.zuiClassKind then
-        -- the badge of the classification element says it: the level stays a plain number
-        fs:SetFormattedText("%d", level)
     else
-        fs:SetFormattedText("%d%s", level, MARK[UnitClassification(unit)] or "")
+        plainLevel(frame, fs, level, UnitClassification(unit))
     end
     levelColor(frame, fs, level)
 end
@@ -143,7 +174,7 @@ end
 -- dark one (Family.LayoutIdentity draws the zone). A mirrored frame swaps LEFT and RIGHT.
 local SWAP = { LEFT = "RIGHT", RIGHT = "LEFT", CENTER = "CENTER" }
 
-local function layoutIdentity(frame)
+function layoutIdentity(frame)
     local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
     local mirror = geo.mirror == true
     local name, level = frame.zuiName, frame.zuiLevel
@@ -169,6 +200,12 @@ local function layoutIdentity(frame)
         frame.zuiNameOutline = want
         D.font(name, "strong", "body", want)
     end
+    -- the level text in the name zone sits on the light zone like the name: ink, no outline
+    local wantLevel = (ink and frame.zuiIdLevelFb) and "none" or "theme"
+    if frame.zuiLevelOutline ~= wantLevel then
+        frame.zuiLevelOutline = wantLevel
+        D.font(level, "number", "small", wantLevel)
+    end
     -- the name: its box, cut at the start of the level when both are on one row
     local nameShown = frame.zuiNameOn == true and nb.shown
     name:SetShown(nameShown)
@@ -186,6 +223,12 @@ local function layoutIdentity(frame)
                 left = math.min(right, other.l + other.w + gap)
             end
         end
+    end
+    -- the value of the small frame was dropped (Health.lua): the name takes its room when both are on one row
+    local vb = box.value
+    if frame.zuiIdValueCut and vb.shown and vb.t < nb.t + nb.h and vb.t + vb.h > nb.t then
+        left = math.min(left, vb.l)
+        right = math.max(right, vb.l + vb.w)
     end
     local justify = spec and spec.justify or "LEFT"
     if mirror then
@@ -275,6 +318,7 @@ UF.Element("name", {
         local name, level = frame.zuiName, frame.zuiLevel
         if geo.identity then
             layoutIdentity(frame)
+            fitValue(frame)
             return
         end
         if frame.zuiIdSized then
@@ -289,6 +333,10 @@ UF.Element("name", {
         if frame.zuiNameOutline == "none" then
             frame.zuiNameOutline = "theme"
             D.font(name, "strong", "body", "theme")
+        end
+        if frame.zuiLevelOutline == "none" then
+            frame.zuiLevelOutline = "theme"
+            D.font(level, "number", "small", "theme")
         end
         local mirror = geo.mirror
         local pad = geo.pad or 4 -- the room the round frames keep at the pill ends
@@ -410,6 +458,7 @@ UF.Element("name", {
         end
         if frame.zuiNameOn then
             frame.zuiName:SetText(fake.name or "")
+            fitValue(frame)
             if frame.zuiNameClass and fake.class and not fake.hostile then
                 setColor(frame, frame.zuiName, "zuiNameRGB", D.classColor(fake.class))
             else
@@ -420,12 +469,8 @@ UF.Element("name", {
             local level = fake.level or 60
             if levelText(frame, frame.zuiLevel, level, kind) then
                 -- written
-            elseif level < 1 then
-                frame.zuiLevel:SetText("??")
-            elseif frame.zuiClassKind then
-                frame.zuiLevel:SetFormattedText("%d", level)
             else
-                frame.zuiLevel:SetFormattedText("%d%s", level, MARK[fake.classification] or "")
+                plainLevel(frame, frame.zuiLevel, level, fake.classification)
             end
             levelColor(frame, frame.zuiLevel, level)
         end

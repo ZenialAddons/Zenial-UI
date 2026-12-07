@@ -170,6 +170,8 @@ local function placeIdentity(frame)
     Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, topFree, want, box)
     if UF.PortraitStyle(frame) == "none" then
         UF.Family.DropPortraitBound(frame, geo.identity, box) -- spec 5.4: no portrait, no portrait ornaments
+    elseif frame.zuiIdLevelFb then
+        frame.zuiIdLevelFb, frame.zuiLevelRGB = nil, nil -- the portrait is back: the level is on its coin again
     end
     local health = box.health
     geo.top = health.t

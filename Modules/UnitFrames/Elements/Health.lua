@@ -167,6 +167,12 @@ local WIDEST = {
     deficit = { "-999.9M" },
 }
 local probe
+-- the widest text of each format as one line (built once), and six characters of the name font
+local WIDEST_LINE = {}
+for format, words in pairs(WIDEST) do
+    WIDEST_LINE[format] = table.concat(words, " ")
+end
+local NAME_ROOM = "nnnnnn"
 
 -- The largest size up to `cap` (and the height `h`) at which `sample` is not wider than `w`, measured with one font string that is reused.
 local function fitSize(sample, w, h, cap)
@@ -186,6 +192,30 @@ local function fitSize(sample, w, h, cap)
     return math.max(size, MIN_SIZE)
 end
 
+-- The small target frame (recipe C): the value is shown only when its widest text fits its box whole and the name keeps the room of
+-- six characters. Measured once per layout with the one probe font string, never on an update. Else the value goes first and the
+-- name takes its room (Name.lua, frame.zuiIdValueCut). When it passes, the name element still drops the value for a name that is
+-- wider than its box (frame.zuiIdValueCheck, Name.lua fitValue).
+local function valueFits(frame, vb, nb)
+    if not probe then
+        probe = UIParent:CreateFontString(nil, "OVERLAY")
+        probe:SetWordWrap(false)
+    end
+    D.font(probe, "number", "small", "theme")
+    probe:SetText(WIDEST_LINE[frame.zuiCfg.health.text] or WIDEST_LINE.current)
+    if probe:GetStringWidth() > vb.w then
+        return false
+    end
+    if frame.zuiNameOn and nb.shown then
+        D.font(probe, "strong", "body", "theme")
+        probe:SetText(NAME_ROOM)
+        if nb.w < probe:GetStringWidth() then
+            return false
+        end
+    end
+    return true
+end
+
 local function layoutIdentity(frame)
     local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
     local mirror = geo.mirror == true
@@ -194,6 +224,7 @@ local function layoutIdentity(frame)
     local vb, sb = box.value, box.small
     fs:ClearAllPoints()
     small:ClearAllPoints()
+    frame.zuiIdValueCut, frame.zuiIdValueCheck = nil, nil
     if not spec or not vb.shown then
         frame.zuiHealthTextFits, frame.zuiHealthReadout = false, nil
         fs:Hide()
@@ -201,6 +232,16 @@ local function layoutIdentity(frame)
         return
     end
     frame.zuiHealthSized = true
+    if frame.zuiIdLetter == "C" and not spec.readout and frame.zuiHealthShowText == true then
+        if not valueFits(frame, vb, box.name) then
+            frame.zuiIdValueCut = true
+            frame.zuiHealthTextFits, frame.zuiHealthReadout = false, nil
+            fs:Hide()
+            small:Hide()
+            return
+        end
+        frame.zuiIdValueCheck = true
+    end
     frame.zuiHealthTextFits = true
     local readout = spec.readout ~= nil
     local justify = spec.justify or "RIGHT"
@@ -276,6 +317,7 @@ UF.Element("health", {
             layoutIdentity(frame)
             return
         end
+        frame.zuiIdValueCut, frame.zuiIdValueCheck = nil, nil
         if frame.zuiHealthSized then
             -- the box of a family with an identity gave the text a size and a font: back to the standard text
             frame.zuiHealthSized, frame.zuiHealthReadout = nil, nil

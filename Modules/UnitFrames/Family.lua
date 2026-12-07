@@ -543,10 +543,16 @@ function Family.IsEliteKind(kind)
     return kind == "elite" or kind == "rareelite" or kind == "boss"
 end
 
--- The colour of the line of the plate: the classification, else the class colour with the accent edge on (the same decision as
+-- The colour of the line of the plate: a threat, else the classification, else the class colour with the accent edge on (the same decision as
 -- the older family look), else the line colour of the family (when it shows); alpha 0 = no line.
 local function lineColor(frame, view)
     local r, g, b
+    -- a threat colours the line at full opacity: it is information, not a decoration
+    local threat = frame.zuiThreatStatus
+    if type(threat) == "number" and threat >= 1 and threat <= 3 then
+        r, g, b = UF.ThreatColor(threat)
+        return r, g, b, 1
+    end
     if frame.zuiClassKind then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
     elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
@@ -667,7 +673,7 @@ end
 -- Spec 5.4: a frame without a portrait (setting none) draws nothing that is bound to the portrait: its ornaments, elite ornaments,
 -- the level ground, the crest. Only the boxes are switched off (no allocation); the layout and the text layout read them.
 -- The level text of such a recipe (a coin on the portrait) falls back to plain text at the far end of the name zone, opposite the
--- name (frame.zuiIdLevelFb: the text layout cuts the name 4 px before it, the level takes the ink of a light zone). Without a level
+-- name, inside the zone without its end pieces (frame.zuiIdLevelFb: the text layout cuts the name 4 px before it, the level takes the ink of a light zone). Without a level
 -- in the settings or without a name zone there is no level box.
 function Family.DropPortraitBound(frame, art, box)
     if not (art and art.portrait and box) then
@@ -699,6 +705,26 @@ function Family.DropPortraitBound(frame, art, box)
                 local w = math.max(10, math.floor(text[3] * (box.sy or 1) + 0.5))
                 local lb = box.level
                 lb.l = box.mirror and nb.l or nb.l + nb.w - w
+                -- inside the label: the zone without its end pieces (candy ends, stars) and a margin of 3 px
+                local zb = box.zone
+                local inner, outer = zb.l + (zb.cl or 0) + 3, zb.l + zb.w - (zb.cr or 0) - 3
+                if lb.l + w > outer then
+                    lb.l = outer - w
+                end
+                if lb.l < inner then
+                    lb.l = inner
+                end
+                -- and clear of an ornament that stands over the end of the zone (the star of suess): moved inward, never past the margin
+                for i = 1, box.nOrn or 0 do
+                    local ob = box.orn[i]
+                    if ob.shown and ob.t < nb.t + nb.h and ob.t + ob.h > nb.t and ob.l < lb.l + w and ob.l + ob.w > lb.l then
+                        if box.mirror then
+                            lb.l = math.min(ob.l + ob.w + 1, outer - w)
+                        else
+                            lb.l = math.max(ob.l - w - 1, inner)
+                        end
+                    end
+                end
                 lb.t, lb.w, lb.h, lb.shown = nb.t, w, nb.h, true
                 fallback = true
             else
