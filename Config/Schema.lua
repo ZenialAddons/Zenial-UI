@@ -617,7 +617,9 @@ local function adopt(ctl)
 end
 
 -- Preview strip of a page (Config/WindowPreview.lua). spec = { height = 56..200, build(stage), update(stage, state),
--- states = { { key, label }, ... }, parts(stage) -> { { frame, path }, ... }, release(stage) }. The window calls build once
+-- states = { { key, label }, ... }, firstState (true: the first state is the normal look, shown as chosen, and a click on the
+-- chosen chip does not switch it off; update gets nil for it), parts(stage) -> { { frame, path }, ... }, release(stage) }.
+-- The window calls build once
 -- (out of combat) and update whenever the page is shown or a setting changes; a failing call hides the strip.
 local PREVIEW_MIN, PREVIEW_MAX = 56, 200
 local previews = {}

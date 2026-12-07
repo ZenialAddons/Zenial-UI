@@ -291,12 +291,12 @@ local OVERWRITE_TEXT = {
     end,
     role = function(c)
         if #Presets.LayoutRoles(c) > 1 then
-            return L("Einstellungen der Rollen, als Anpassung je Rolle", "Role settings, as an adjustment per role")
+            return L("Einstellungen der Rollen", "Settings of the roles")
         end
         return string.format(L("Einstellungen der Rolle %s", "Settings of the %s role"), ROLE_TEXT[c.role][1])
     end,
     class = function()
-        return L("Schalter der Klassenleiste deiner Klasse", "Class bar switches of your class")
+        return L("Klassenleiste deiner Klasse", "Class bar of your class")
     end,
     pvp = function()
         return L("PvP-Hervorhebungen an Castbars, Auren, Plaketten", "PvP emphasis on cast bars, auras, nameplates")
@@ -455,8 +455,7 @@ local CARDS_Y = -62 - LINES * 19 - 5
 
 local function summaryStep(parent)
     Cards.Heading(parent, L("Fertig", "Done"),
-        L("Mit „Fertig“ wird alles angelegt. Bis dahin bleibt deine Oberfläche unverändert.",
-            "“Done” creates everything. Until then your interface stays as it is."))
+        L("Mit „Fertig“ wird alles angelegt.", "“Done” creates everything."))
     local step = { frame = parent, lines = {}, cards = {}, rows = {}, createRows = {} }
     for i = 1, LINES do
         step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 19, 340, "body", "body", "text")
@@ -473,8 +472,6 @@ local function summaryStep(parent)
     end
     step.blockEnd = Cards.Line(parent, 372, -88 - ROWS * ROW_H - 6, 440, "body", "small", "muted")
     step.blockEnd:SetText(L("Vorhandene Layouts und Profile bleiben erhalten.", "Existing layouts and profiles stay."))
-    step.unchanged = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
-    step.unchanged:SetText(L("Dein aktuelles Profil bleibt unverändert.", "Your current profile stays unchanged."))
     step.createTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
     step.createTitle:SetText(L("Das wird angelegt", "This will be created"))
     for i = 1, CREATE_ROWS do
@@ -510,13 +507,12 @@ local function summaryStep(parent)
         self.overwrites = block
         self.blockTitle:SetShown(not fresh)
         self.blockEnd:SetShown(not fresh)
-        self.unchanged:SetShown(fresh)
         for i = 1, #self.rows do
             self.rows[i]:SetText(block[i] and block[i].text or "")
             self.rows[i]:SetShown(not fresh and block[i] ~= nil)
         end
         -- the block of what is created follows the one above it
-        local y = fresh and -62 - ROW_H - 8 or -88 - #block * ROW_H - 6
+        local y = fresh and -62 or -88 - #block * ROW_H - 6
         if not fresh then
             self.blockEnd:ClearAllPoints()
             self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y)

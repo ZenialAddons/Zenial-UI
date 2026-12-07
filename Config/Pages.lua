@@ -68,9 +68,32 @@ Schema.Add("general", {
 -- Appearance ---------------------------------------------------------------------------------------------------------
 
 Schema.Page({ id = "appearance", order = 20, icon = "eye",
-    title = L("Aussehen", "Appearance"),
-    desc = L("Stile, Formen, Flächen und Akzente aller ZENIAL-UI-Elemente.",
-        "Styles, shapes, surfaces and accents of all ZENIAL UI elements.") })
+    title = L("Aussehen", "Appearance") })
+
+-- The design the page shows: the choice in the preview, else the saved one. A family with an identity (not legacy, modern
+-- or raid) fixes corners and portrait shape itself; the minimal family the portrait style as well.
+local function chosenDesign()
+    return ns.VisualDesigns.Get(ns.VisualDesigns.Chosen())
+end
+
+local function setByDesign()
+    local design = chosenDesign()
+    return design ~= nil and design.params ~= nil and design.params.identity ~= nil
+end
+
+local function portraitStyleByDesign()
+    local design = chosenDesign()
+    return setByDesign() and design.family == "minimal"
+end
+
+local function designNote(desc, fixed)
+    return function()
+        if fixed() then
+            return L("Vom Design festgelegt.", "Set by the design.")
+        end
+        return desc
+    end
+end
 
 local function designValues()
     local out = {}
@@ -135,6 +158,7 @@ end
 
 Schema.Preview("appearance", {
     height = 190,
+    firstState = true,
     states = { { "party", L("Gruppe", "Party") }, { "raid25", L("Raid 25", "Raid 25") }, { "raid40", L("Raid 40", "Raid 40") } },
     build = function(stage)
         stage.unitFrames, stage.members, stage.memberFakes = {}, {}, {}
@@ -263,7 +287,6 @@ Schema.Preview("appearance", {
 -- The design is chosen in two steps: the list only previews (nothing is written), "Übernehmen" writes the one key
 -- `visualDesign`. "Bisherige Darstellung" removes the key. Neither path touches the style values or the presets.
 Schema.Add("appearance", {
-    { type = "header", label = L("Design", "Design") },
     { type = "select", path = "visualDesign",
         label = L("Design", "Design"),
         values = designValues,
@@ -281,8 +304,11 @@ Schema.Add("appearance", {
         isDefault = function()
             return ns.VisualDesigns.Pending() == nil and ns.DB.IsDefault("visualDesign")
         end },
-    { type = "action", button = L("Übernehmen", "Apply"),
-        label = L("Vorschau übernehmen", "Apply preview"),
+    { type = "action", button = L("Übernehmen", "Apply"), key = "applyDesign", noSearch = true,
+        label = L("Design übernehmen", "Apply design"),
+        desc = function()
+            return ns.VisualDesigns.CanCommit() and L("Noch nicht übernommen.", "Not applied yet.") or ""
+        end,
         disabled = function()
             return not ns.VisualDesigns.CanCommit()
         end,
@@ -293,8 +319,9 @@ Schema.Add("appearance", {
     { type = "header", label = L("Rahmenform", "Frame shape") },
     { type = "select", path = "theme.corner",
         label = L("Ecken", "Corners"),
-        desc = L("In der Leistungsstufe „Performance“ immer eckig.",
-            "Always square at the performance level \"Performance\"."),
+        desc = designNote(L("In der Leistungsstufe „Performance“ immer eckig.",
+            "Always square at the performance level \"Performance\"."), setByDesign),
+        disabled = setByDesign,
         values = {
             { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
             { 6, L("Gerundet", "Rounded") },
@@ -314,6 +341,8 @@ Schema.Add("appearance", {
     { type = "header", label = L("Porträt", "Portrait") },
     { type = "select", path = "theme.portrait",
         label = L("Porträtstil", "Portrait style"),
+        desc = designNote(nil, portraitStyleByDesign),
+        disabled = portraitStyleByDesign,
         values = {
             { "class", L("Klassensymbol", "Class icon") },
             { "face", L("2D-Porträt", "2D portrait") },
@@ -322,7 +351,8 @@ Schema.Add("appearance", {
         } },
     { type = "select", path = "theme.portraitShape",
         label = L("Porträtform", "Portrait shape"),
-        desc = L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."),
+        desc = designNote(L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."), setByDesign),
+        disabled = setByDesign,
         values = { { "square", L("Eckig", "Square") }, { "round", L("Rund", "Round") } } },
     { type = "select", more = true, path = "theme.portraitRing",
         label = L("Porträtring", "Portrait ring"),

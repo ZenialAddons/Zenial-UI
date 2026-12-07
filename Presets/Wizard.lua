@@ -275,8 +275,8 @@ end
 function Setup.ProfileLine(c)
     local name = DB.profileName
     if c and c.target == "newProfile" then
-        return string.format(L("Neues Profil „%s“ · „%s“ bleibt unverändert", "New profile “%s” · “%s” stays unchanged"),
-            Presets.NewProfileName(c.style, c.visualDesign), name)
+        return string.format(L("Neues Profil „%s“", "New profile “%s”"),
+            Presets.NewProfileName(c.style, c.visualDesign))
     end
     return string.format(L("Profil „%s“ · genutzt von %d Charakter(en)", "Profile “%s” · used by %d character(s)"),
         name, DB.UsedBy(name))

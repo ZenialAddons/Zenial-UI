@@ -298,7 +298,11 @@ local function layoutChips(entry)
         chip.frame:ClearAllPoints()
         chip.frame:SetPoint("TOPRIGHT", p.frame, "TOPRIGHT", -starts[col], -(top + row * (CHIP_H + CHIP_GAP)))
         chip.frame:SetWidth(widths[col])
-        chip.frame.zuiGold = entry.state == chip.key
+        local on = entry.state
+        if on == nil and entry.spec.firstState then
+            on = states[1][1] -- a preview whose first state is its normal look shows it as chosen
+        end
+        chip.frame.zuiGold = on == chip.key
         paintChip(chip)
         chip.frame:Show()
     end
@@ -516,14 +520,24 @@ function Config.PreviewHide()
     end
 end
 
--- A chip was clicked: at most one state is on, a second click switches it off.
+-- A chip was clicked: at most one state is on, a second click switches it off. A preview with `firstState` always has one on:
+-- its first state is the one without a choice (state nil), and a click on the chosen chip changes nothing.
 function Config.PreviewChip(key)
     local W = window()
     local entry = W and W.preview.entry
     if not entry or not entry.built or W.preview.collapsed then
         return
     end
-    entry.state = entry.state ~= key and key or nil
+    local states = entry.spec.states
+    if entry.spec.firstState and states and states[1] then
+        local current = entry.state == nil and states[1][1] or entry.state
+        if current == key then
+            return
+        end
+        entry.state = key ~= states[1][1] and key or nil
+    else
+        entry.state = entry.state ~= key and key or nil
+    end
     refresh(entry)
 end
 
