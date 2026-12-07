@@ -30,13 +30,16 @@ function comp.applies(class)
     return CBar.Number(max) and max > 0
 end
 
+-- A secret or unreadable maximum keeps the last readable one (six or more points must not fall back to five in combat).
+local lastMax = DEFAULT_MAX
 local function readMax()
     local m = guard("classbar.combo.max", UnitPowerMax, "player", PT_COMBO)
     if not CBar.Number(m) or m < 1 then
-        return DEFAULT_MAX
+        return lastMax
     end
     m = floor(m)
-    return m > MAX_SEGMENTS and MAX_SEGMENTS or m
+    lastMax = m > MAX_SEGMENTS and MAX_SEGMENTS or m
+    return lastMax
 end
 
 local function readCount()
