@@ -113,6 +113,15 @@ local function stateWord(unit)
     end
 end
 
+-- The renderer of the health text: the format of the setting, or the percentage alone on the small target frame of a family with an
+-- identity (recipe C; frame.zuiHealthPercentOnly, set by the layout). A format of "none" stays none.
+local function renderFor(frame, format)
+    if frame.zuiHealthPercentOnly and format ~= "none" then
+        format = "percent"
+    end
+    return Text.Health(format)
+end
+
 local function updateValue(frame)
     local unit = frame.unit
     setBar(frame.zuiHealth, UnitHealth(unit), UnitHealthMax(unit))
@@ -152,7 +161,7 @@ local function full(frame)
 end
 
 -- A family with an identity (Design/Identity.lua): the health text sits in the box `value` of the recipe. A readout (tactical) shows the
--- first part of the format big and the second small (Text.Split); the sizes are fixed here, once, as the largest font whose widest
+-- percentage big and the second part small (Text.Split); a format without a percentage shows its first part big. The sizes are fixed here, once, as the largest font whose widest
 -- output of the format fits the box (the text never runs over the readout), and the texts keep their width. A mirrored frame swaps
 -- LEFT and RIGHT.
 local SWAP = { LEFT = "RIGHT", RIGHT = "LEFT", CENTER = "CENTER" }
@@ -166,6 +175,8 @@ local WIDEST = {
     ["current-max"] = { "999.9M", "999.9M" },
     deficit = { "-999.9M" },
 }
+-- The format whose Text.Split gives the absolute value first and the percentage second: the readout swaps the two.
+local PERCENT_SECOND = "current-percent"
 local probe
 -- the widest text of each format as one line (built once), and six characters of the name font
 local WIDEST_LINE = {}
@@ -202,7 +213,7 @@ local function valueFits(frame, vb, nb)
         probe:SetWordWrap(false)
     end
     D.font(probe, "number", "small", "theme")
-    probe:SetText(WIDEST_LINE[frame.zuiCfg.health.text] or WIDEST_LINE.current)
+    probe:SetText(WIDEST_LINE.percent) -- the small target frame shows the percentage alone
     if probe:GetStringWidth() > vb.w then
         return false
     end
@@ -222,6 +233,8 @@ local function layoutIdentity(frame)
     local fs, small = frame.zuiHealthText, frame.zuiHealthSmall
     local spec = art.value
     local vb, sb = box.value, box.small
+    frame.zuiHealthPercentOnly = frame.zuiIdLetter == "C" or nil
+    frame.zuiHealthRender = renderFor(frame, frame.zuiCfg.health.text)
     fs:ClearAllPoints()
     small:ClearAllPoints()
     frame.zuiIdValueCut, frame.zuiIdValueCheck = nil, nil
@@ -255,15 +268,20 @@ local function layoutIdentity(frame)
     fs:SetWordWrap(false)
     local show = frame.zuiHealthShowText == true
     if readout then
-        local words = WIDEST[frame.zuiCfg.health.text] or WIDEST.current
-        D.font(fs, "number", fitSize(words[1], vb.w, vb.h, vb.h), "theme")
+        local format = frame.zuiCfg.health.text
+        local words = WIDEST[format] or WIDEST.current
+        local bigWord, smallWord = words[1], words[2]
+        if format == PERCENT_SECOND then
+            bigWord, smallWord = smallWord, bigWord -- the percentage is the big text
+        end
+        D.font(fs, "number", fitSize(bigWord, vb.w, vb.h, vb.h), "theme")
         fs:SetTextColor(READOUT_INK[1], READOUT_INK[2], READOUT_INK[3])
         if sb.shown then
             small:SetPoint("TOPLEFT", frame, "TOPLEFT", sb.l, -sb.t)
             small:SetSize(sb.w, sb.h)
             small:SetJustifyH("CENTER")
             small:SetJustifyV("MIDDLE")
-            D.font(small, "number", fitSize(words[2] or words[1], sb.w, sb.h, D.type.tiny), "theme")
+            D.font(small, "number", fitSize(smallWord or bigWord, sb.w, sb.h, D.type.tiny), "theme")
             local c = spec.smallColor
             if c then
                 small:SetTextColor(c[1], c[2], c[3])
@@ -302,8 +320,12 @@ UF.Element("health", {
         local h = cfg.health
         frame.zuiHealthMode = h.color
         frame.zuiGradient = h.color == "gradient"
-        frame.zuiHealthRender = Text.Health(h.text)
+        frame.zuiHealthRender = renderFor(frame, h.text)
         frame.zuiHealthBig, frame.zuiHealthSmallRender = Text.Split(h.text)
+        if h.text == PERCENT_SECOND then
+            -- the readout shows the percentage big, the absolute value small
+            frame.zuiHealthBig, frame.zuiHealthSmallRender = frame.zuiHealthSmallRender, frame.zuiHealthBig
+        end
         frame.zuiHealthHasSmall = h.text == "current-percent" or h.text == "current-max"
         frame.zuiHealthShowText = h.text ~= "none" and Text.available == true
         frame.zuiHealthText:SetShown(frame.zuiHealthShowText)
@@ -318,6 +340,10 @@ UF.Element("health", {
             return
         end
         frame.zuiIdValueCut, frame.zuiIdValueCheck = nil, nil
+        if frame.zuiHealthPercentOnly then
+            frame.zuiHealthPercentOnly = nil
+            frame.zuiHealthRender = renderFor(frame, frame.zuiCfg.health.text)
+        end
         if frame.zuiHealthSized then
             -- the box of a family with an identity gave the text a size and a font: back to the standard text
             frame.zuiHealthSized, frame.zuiHealthReadout = nil, nil
@@ -366,11 +392,15 @@ UF.Element("health", {
                 fs:SetText(Text.WORD_DEAD)
             elseif frame.zuiHealthReadout then
                 local big, small = Text.PlainSplit(cfg.text, fake.health, 50000)
+                if cfg.text == PERCENT_SECOND then
+                    big, small = small, big
+                end
                 fs:SetText(big)
                 frame.zuiHealthSmall:SetAlpha(1)
                 frame.zuiHealthSmall:SetText(small)
             else
-                fs:SetText(Text.Plain(cfg.text, fake.health, 50000))
+                fs:SetText(Text.Plain(frame.zuiHealthPercentOnly and cfg.text ~= "none" and "percent" or cfg.text,
+                    fake.health, 50000))
             end
         end
     end,

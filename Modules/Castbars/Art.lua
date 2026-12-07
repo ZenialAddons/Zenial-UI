@@ -84,10 +84,14 @@ local function channelSize(width, height, icon)
 end
 
 -- The one decision about the art: the theme a setting value gives a bar of this size, or nil (plain). A theme id the user
--- picked and "auto" (by class and talents) both stay in charge over a visual design family; only when nothing resolves
--- ("plain", "auto" on a bar that is not the player's, an unknown id, no art data, performance profile, a channel too
--- small) does the family get the bar. Used by the drawing, the preview and the colour rows of the settings page.
-function Art.ThemeFor(isPlayer, value, width, height, icon)
+-- picked always stays in charge. "auto" (by class and talents) gives way to a visual design family (Design/VisualDesigns.lua)
+-- when `familyHeld` says one takes the bar: the design comes first, the class only where no family is active (legacy,
+-- modern, raid). Also nil for "plain", "auto" on a bar that is not the player's, an unknown id, no art data, performance
+-- profile and a channel too small. Used by the drawing, the preview and the colour rows of the settings page.
+function Art.ThemeFor(isPlayer, value, width, height, icon, familyHeld)
+    if value == "auto" and familyHeld then
+        return nil
+    end
     local id = Art.Chosen(isPlayer, value)
     if not id then
         return nil
@@ -100,16 +104,23 @@ function Art.ThemeFor(isPlayer, value, width, height, icon)
     return id
 end
 
+-- Does this view of a visual design take the bar? Only a family with its own look does: modern (the native look, no plate) and
+-- legacy/raid (no view) leave "auto" to the class and talents.
+function Art.HoldsAuto(view)
+    return view ~= nil and view.family ~= "modern"
+end
+
 -- Set by Cast.lua: the view of a visual design family (Design/VisualDesigns.lua) for this bar, or nil.
 Art.familyBase = nil
 
--- The theme this bar wears now: its choice, unless the channel is too small.
+-- The theme this bar wears now: its choice, unless a family takes "auto" or the channel is too small.
 function Art.Theme(bar)
     local cfg = bar.zuiCfg
     if not cfg then
         return nil
     end
-    return Art.ThemeFor(bar.unit == "player", cfg.art, bar.zuiW, bar.zuiH, cfg.icon)
+    local held = cfg.art == "auto" and Art.familyBase ~= nil and Art.HoldsAuto(Art.familyBase(bar))
+    return Art.ThemeFor(bar.unit == "player", cfg.art, bar.zuiW, bar.zuiH, cfg.icon, held)
 end
 
 -- What the bar wears: (theme id, nil) when art is in charge, else (nil, family view or nil). Never both.

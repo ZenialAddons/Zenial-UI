@@ -48,8 +48,11 @@ local function controls(key)
     local function themed()
         -- the same decision as the drawing (CB.Art.ThemeFor): a bar too small for art wears none, so its colours apply
         local V = ns.Controls.Value
+        -- the preview follows the design that is picked or pending, as the preview bar does
+        local VD = ns.VisualDesigns
+        local held = VD ~= nil and CB.Art.HoldsAuto(VD.ViewFor({ preview = true }))
         return CB.Art.ThemeFor(key == "player", V(base .. "art"), key ~= "boss" and V(base .. "width") or nil,
-            V(base .. "height"), V(base .. "icon")) ~= nil
+            V(base .. "height"), V(base .. "icon"), held) ~= nil
     end
     local out = {
         { type = "header", label = L("Anzeige", "Display") },

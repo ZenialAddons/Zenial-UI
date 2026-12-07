@@ -53,8 +53,8 @@ local function keysFor(unit)
     return OWN[unit] and KEY_OWN or KEY_OTHER
 end
 -- Visual design family (Design/VisualDesigns.lua) ---------------------------------------------------------------------------------
--- The bars of the castbars module (and their preview) wear the frame of the active family when no art theme is on them: the choice of
--- the cast bar art ("auto" included) stays in charge, a bar that wears a theme draws as before. The family draws a frame around the
+-- The bars of the castbars module (and their preview) wear the frame of the active family when no art theme is on them: an explicit theme of
+-- the cast bar art stays in charge and draws as before; "auto" (class and talents) gives way to an active family. The family draws a frame around the
 -- body and the icon (the edge of their panels); no tint, no fill; the interrupted state takes the warn colour on the edge. Progress,
 -- direction and times are not touched. legacy and raid give no view: nothing is drawn.
 local FAMILY_OWNERS = { ["castbars"] = false, ["castbars.preview"] = true }
@@ -76,7 +76,7 @@ local function familyBase(bar)
     return ns.VisualDesigns.ViewFor(preview and CTX_PREVIEW or CTX_LIVE)
 end
 
--- Art.Effective decides between the art and the family (art first: an explicit theme and "auto" both beat the family).
+-- Art.Effective decides between the art and the family (an explicit theme beats the family; "auto" gives way to it).
 Art.familyBase = familyBase
 
 local function familyView(bar)
