@@ -611,9 +611,9 @@ IDENTITY.alliance = {
             },
         },
         level = {
-            text = { 211, 1, 16, 13 },
+            text = { 211, 4, 16, 13 },
             ax = "R",
-            sprite = { file = "AlliancePLevel", rect = { 212, 1, 14, 13 }, atlas = { 16, 16 }, ax = "R" },
+            sprite = { file = "AlliancePLevel", rect = { 205, 1, 28, 19 }, atlas = { 32, 32 }, ax = "R" },
         },
         value = { text = { 120, 22, 106, 16 }, justify = "RIGHT", ax = "R" },
         crest = { cx = 25, cy = 43, r = 3.5, portrait = true },

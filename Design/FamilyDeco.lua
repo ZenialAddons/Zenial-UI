@@ -86,6 +86,7 @@ local function loads(t, path)
     end
     return t:GetTexture() ~= nil
 end
+D.FamilyDecoLoads = loads -- shared with Design/Identity.lua
 
 local function solid(t, color)
     t:SetTexture(D.tex.white)

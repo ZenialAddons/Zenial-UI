@@ -212,6 +212,10 @@ merge(PARAMS.minimal, plateArt("Minimal", { line = { 0.361, 0.396, 0.431, 0.8 },
 merge(PARAMS.tactical, plateArt("Tactical", { line = { 0.055, 0.165, 0.133, 1 }, start = 1, lineWidth = 1, round = true }))
 merge(PARAMS.alliance, plateArt("Alliance", { line = { 0.357, 0.502, 0.667, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
 merge(PARAMS.horde, plateArt("Horde", { line = { 0.576, 0.345, 0.31, 1 }, show = false, start = 2, lineWidth = 2, compactShow = false }))
+-- the identity recipes of the seven families (Design/IdentityRecipes.lua, read by Design/Identity.lua); modern has none
+for _, family in ipairs({ "classic", "suess", "comic", "tactical", "alliance", "horde", "minimal" }) do
+    PARAMS[family].identity = ns.IdentityRecipes and ns.IdentityRecipes[family] or nil
+end
 -- Variants of the plate art for one use (comic and sweet only; Media made by _dev/tools/make_zui_family_media.py). A module that finds
 -- `params.variants[name]` puts its `plate` (and the geometry fields of its `line`) in the place of the plain compact or big plate:
 --   group  the member of a group or raid frame      bar  the frame round the visible span of the main bar      tile  a button
