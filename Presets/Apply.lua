@@ -162,6 +162,13 @@ function Presets.Suggest()
         density = current or "standard", densityCustom = done and current == nil,
         visualDesign = ns.VisualDesigns and ns.VisualDesigns.Effective() or nil }
     choice.modules, choice.smart = suggestModulesAndSmart(done)
+    -- a saved design id this version does not know (a newer version, an import) reads as the previous look; a re-run without a
+    -- design choice must not delete it (applyDesign). The wizard clears the mark when a design is chosen (Setup.Choose).
+    local VD = ns.VisualDesigns
+    local raw = DB.profile and DB.profile.visualDesign
+    if VD and type(raw) == "string" and not VD.IsKnown(raw) then
+        choice.visualDesignKeep = raw
+    end
     if done then
         -- a re-run keeps what the player set: size, HUD width and performance level of the profile
         local size, aspect, perf = DB.Base("general.sizeStep"), DB.Base("general.hudAspect"), DB.Base("general.perfProfile")
@@ -625,7 +632,9 @@ local function applyDesign(report, c)
     end
     local id = c.visualDesign
     if id == "legacy" then
-        if VD.Saved() ~= "legacy" then
+        if c.visualDesignKeep ~= nil and VD.Saved() == c.visualDesignKeep then
+            -- no design was chosen and the saved id is unknown here: it stays as it is
+        elseif VD.Saved() ~= "legacy" then
             VD.Reset()
         end
     elseif VD.Selected() ~= id then

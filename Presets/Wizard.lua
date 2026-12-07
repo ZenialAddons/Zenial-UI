@@ -119,6 +119,9 @@ function Setup.Choose(field, value)
         return
     end
     c[field] = value
+    if field == "visualDesign" then
+        c.visualDesignKeep = nil -- a chosen design replaces an unknown saved one
+    end
     if field == "target" then
         Setup.targetChosen = true -- a deliberate choice: "Take the suggestion" keeps it
     end

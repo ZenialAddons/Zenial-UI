@@ -6,7 +6,6 @@ local A = GF.Actions
 local MB = GF.MissingBuffs
 
 local type, pairs = type, pairs
-local concat = table.concat
 
 -- The context buttons of the action row: revive, dispel and the missing buffs of a member (settings: <party|raid>.actions, the class
 -- list in actionSpells). They come and go with the situation, so they are never part of a combat: design and findings in
@@ -123,7 +122,7 @@ local function newContext(member)
     holder:SetPoint("TOPLEFT", member, "TOPLEFT", 0, 0)
     holder:SetSize(1, 1)
     holder:Hide()
-    local ctx = { holder = holder, slots = {}, keys = {} }
+    local ctx = { holder = holder, slots = {}, keys = {}, wish = {} }
     holders[#holders + 1] = ctx
     SecureHandlerSetFrameRef(ctl, "h" .. #holders, holder)
     ctl:SetAttribute("zn", #holders)
@@ -315,13 +314,6 @@ function Cx.Apply(frame, list, have)
     end
     local wishes = judgeMember(unit, st, list, have)
     local total = st.cfg.context + st.cfg.missing
-    local parts = {}
-    for n = 1, total do
-        if wishSpell[n] then
-            parts[#parts + 1] = n .. ":" .. wishSpell[n]
-        end
-    end
-    local sig = concat(parts, ",")
     if ctx == nil then
         if wishes == 0 then
             return nil
@@ -330,7 +322,17 @@ function Cx.Apply(frame, list, have)
     end
     -- the holder itself is the truth: a record that says armed while the holder lost its arming is stale and arms again
     local stale = ctx.armed and ctx.holder:GetAttribute("zuiArmed") == nil
-    if ctx.sig ~= sig or ctx.armed ~= (wishes > 0) or stale then
+    -- the wish of every place against the one the holder was set up with (ctx.wish, one table per holder: nothing is built here)
+    local changed = ctx.sig ~= true
+    local last = ctx.wish
+    for n = 1, MAX_SLOTS do
+        local spell = n <= total and wishSpell[n] or nil
+        if not changed and last[n] ~= spell then
+            changed = true
+        end
+        last[n] = spell
+    end
+    if changed or ctx.armed ~= (wishes > 0) or stale then
         disarm(ctx)
         local row = st.row
         clear(ctx.keys)
@@ -353,7 +355,7 @@ function Cx.Apply(frame, list, have)
                 A.Park(ctx.slots[n])
             end
         end
-        ctx.sig = sig
+        ctx.sig = true
         if wishes > 0 then
             arm(ctx)
         end

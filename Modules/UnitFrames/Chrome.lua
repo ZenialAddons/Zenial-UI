@@ -165,7 +165,9 @@ local function placeIdentity(frame)
     if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
         want = height
     end
-    Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, Identity.TopFree(frame), want, box)
+    local topFree = Identity.TopFree(frame)
+    frame.zuiTopFree = topFree -- what this layout used: the aura module compares it with the current value (Auras restyleTargetFrame)
+    Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, topFree, want, box)
     if UF.PortraitStyle(frame) == "none" then
         UF.Family.DropPortraitBound(frame, geo.identity, box) -- spec 5.4: no portrait, no portrait ornaments
     end

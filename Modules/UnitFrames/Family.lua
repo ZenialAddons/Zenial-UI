@@ -273,15 +273,29 @@ end
 -- edge of the other looks; it takes the place of the divider colours, so there is never a second stripe, and the bars stay where they
 -- are (a wider strip lies over the first pixels of the bar, a narrower one leaves the rest of the divider in the family colour).
 -- Without the accent edge the divider has the colours of the family, in the opacity of the edges.
-local function drawDivider(frame, border)
-    local geo, spec = frame.zuiGeo, border.divider
-    if not spec or geo.portraitW <= 0 or geo.medal then
+local function placeDivider(frame, geo, mirror, t, x, w)
+    t:ClearAllPoints()
+    if mirror then
+        t:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -x, -geo.portraitTop)
+        t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -x, geo.inset)
+    else
+        t:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -geo.portraitTop)
+        t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, geo.inset)
+    end
+    t:SetWidth(w)
+    t:Show()
+end
+
+-- The divider is drawn again only when its signature changed (frame.zuiDividerSig = the numbers of the last drawing, nil after a
+-- layout). The signature is plain numbers in one table per frame, so a tick without a change allocates nothing.
+local function drawDivider(frame)
+    local geo = frame.zuiGeo
+    if not geo or geo.portraitW <= 0 or geo.medal then
         return
     end
     local mirror = geo.mirror == true
-    local accent, width
+    local r, g, b, width
     if ns.Theme.edge == true then
-        local r, g, b
         if frame.zuiClassKind then
             r, g, b = UF.Class.Colors(frame.zuiClassKind)
         elseif ns.Theme.classColorEdge == true then
@@ -290,40 +304,39 @@ local function drawDivider(frame, border)
         if not r then
             r, g, b = D.color("accent")
         end
-        accent = { r, g, b, 1 }
         width = ns.Theme.edgeWidth
         width = type(width) ~= "number" and 2 or (width < 1 and 1 or (width > 4 and 4 or math.floor(width)))
     end
     local alpha = edgeAlpha()
     local at = geo.portraitInset + geo.portraitW
-    local key = at .. (mirror and "m" or "l") .. (accent and (accent[1] + accent[2] * 3 + accent[3] * 7 .. "w" .. width) or "f") .. "|"
-        .. geo.inset .. "|" .. (geo.portraitTop or 0) .. "|" .. alpha
-    if frame.zuiDividerSig == key then
+    local colorKey = r and (r + g * 3 + b * 7) or false
+    local sig = frame.zuiDividerSig
+    if sig and sig.at == at and sig.mirror == mirror and sig.color == colorKey and sig.width == (width or false)
+        and sig.inset == geo.inset and sig.top == (geo.portraitTop or 0) and sig.alpha == alpha then
         return
     end
-    frame.zuiDividerSig = key
-    local function place(t, x, w)
-        t:ClearAllPoints()
-        if mirror then
-            t:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -x, -geo.portraitTop)
-            t:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -x, geo.inset)
-        else
-            t:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -geo.portraitTop)
-            t:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x, geo.inset)
-        end
-        t:SetWidth(w)
-        t:Show()
+    local view = geo.design
+    local border = view and Family.Border(frame, view)
+    local spec = border and border.divider
+    if not spec then
+        return
     end
-    if accent then
+    if not sig then
+        sig = {}
+        frame.zuiDividerSig = sig
+    end
+    sig.at, sig.mirror, sig.color, sig.width = at, mirror, colorKey, width or false
+    sig.inset, sig.top, sig.alpha = geo.inset, geo.portraitTop or 0, alpha
+    if r then
         local t = art(frame, "accent")
-        t:SetVertexColor(accent[1], accent[2], accent[3], 1)
-        place(t, at, px(width))
+        t:SetVertexColor(r, g, b, 1)
+        placeDivider(frame, geo, mirror, t, at, px(width))
     end
-    for i = (accent and width or 0) + 1, spec.width or 1 do
+    for i = (r and width or 0) + 1, spec.width or 1 do
         local color = (i == 1 and spec.color) or spec.color2 or spec.color
         local t = art(frame, "divider" .. i)
         t:SetVertexColor(color[1], color[2], color[3], (color[4] or 1) * alpha)
-        place(t, at + px(i - 1), px(1))
+        placeDivider(frame, geo, mirror, t, at + px(i - 1), px(1))
     end
 end
 
@@ -345,21 +358,21 @@ function Family.PaintLine(frame)
     elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
         r, g, b = classColor(frame)
     end
-    local sig = r and (r + g * 3 + b * 7) .. "|" .. tostring(w) or "-"
-    if panel.zuiFamLineSig ~= sig then
-        panel.zuiFamLineSig = sig
+    local key, line = r and (r + g * 3 + b * 7) or false, w or false
+    if panel.zuiFamLineSig ~= true or panel.zuiFamLineKey ~= key or panel.zuiFamLineW ~= line then
+        panel.zuiFamLineSig, panel.zuiFamLineKey, panel.zuiFamLineW = true, key, line
         if r then
             panel:SetFamilyLineColor(r, g, b, 1, w)
         else
             panel:SetFamilyLineColor(nil)
         end
     end
-    local view = geo.design
-    if geo.plated and view then
-        local border = Family.Border(frame, view)
-        if border and frame.zuiFamilyArt then
-            drawDivider(frame, border)
-        end
+    -- a pill is a round contour of its own: no divider (the first layout had none either, a later colour change must not add one)
+    if geo.round then
+        return
+    end
+    if geo.plated and geo.design and frame.zuiFamilyArt then
+        drawDivider(frame)
     end
 end
 

@@ -37,6 +37,8 @@ local SYNC = "zui_gf_actions_sync"
 local BUILD = "zui_gf_actions_build"
 local KEY_CD, KEY_STATE, KEY_ICON, KEY_TIP = "groupframes.actions.cooldown", "groupframes.actions.state",
     "groupframes.actions.icon", "groupframes.actions.tooltip"
+-- one guard key per API function: a failure of one must not silence the other
+local KEY_CD_DURATION, KEY_RANGE = "groupframes.actions.cooldownDuration", "groupframes.actions.range"
 local OWNER = "groupframes.actions"
 local RANGE_KEY, RANGE_EVERY, RANGE_BUDGET = "zui_gf_actions_range", 0.4, 40
 local PLACEHOLDER = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -114,7 +116,7 @@ local function readSpell(spell, into)
         into.active = plainBool(info.isActive)
         if into.active == true then
             if type(C_Spell.GetSpellCooldownDuration) == "function" then
-                into.object = C.guard(KEY_CD, C_Spell.GetSpellCooldownDuration, spell, false)
+                into.object = C.guard(KEY_CD_DURATION, C_Spell.GetSpellCooldownDuration, spell, false)
             end
             into.start, into.duration = C.plain(info.startTime), C.plain(info.duration)
         end
@@ -152,7 +154,7 @@ local function readRange(slot)
     local out = false
     local unit = spell and unitOf(slot)
     if unit and type(C_Spell) == "table" and type(C_Spell.IsSpellInRange) == "function" then
-        out = plainBool((C.guard(KEY_STATE, C_Spell.IsSpellInRange, spell, unit))) == false
+        out = plainBool((C.guard(KEY_RANGE, C_Spell.IsSpellInRange, spell, unit))) == false
     end
     slot.zuiOut = out
 end

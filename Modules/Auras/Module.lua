@@ -370,6 +370,24 @@ local function placeTargetRow(id, def, frame)
     end
 end
 
+-- Whether the frames of the target still stand as Identity.TopFree says now (a row switched on or off, the module switched, a side
+-- taken or given up): if not, they are laid out once more, out of combat. Called after every placing of the rows.
+local restyleTargetFrame
+local function checkTopFree()
+    local UnitFrames, Identity = ns.UnitFrames, ns.Identity
+    local list = UnitFrames and UnitFrames.frames and UnitFrames.frames.target
+    if not (list and Identity and Identity.TopFree) then
+        return
+    end
+    for i = 1, #list do
+        local f = list[i]
+        if f.zuiIdBox and f.zuiTopFree ~= nil and f.zuiTopFree ~= Identity.TopFree(f) then
+            E.AfterCombat("zui_auras_targetfree", restyleTargetFrame)
+            return
+        end
+    end
+end
+
 local function placeAttached(id, def, frame)
     if def.cfg == "target" or def.cfg == "targetBuffs" then
         return placeTargetRow(id, def, frame)
@@ -387,6 +405,7 @@ local function placeStacked()
             placeAttached(def.id, def, M.attachedFrame[def.id])
         end
     end
+    checkTopFree()
 end
 
 -- The rows below the target frame start under the room of its cast bar, and the bar and the frame decide which side a row may
@@ -397,6 +416,7 @@ local function reflowCastbar()
         if M.active then
             placeStacked()
         end
+        checkTopFree() -- also after the module went off: the rows are gone then
     end)
 end
 
@@ -707,7 +727,7 @@ function M:OnDisable()
     self.needsReload = true
 end
 
-local function restyleTargetFrame()
+function restyleTargetFrame()
     local UnitFrames, UF = ns.UnitFrames, ns.UF
     local list = UnitFrames and UnitFrames.frames and UnitFrames.frames.target
     local cfg = UnitFrames and UnitFrames.db and UnitFrames.db.target

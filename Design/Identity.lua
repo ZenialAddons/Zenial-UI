@@ -164,7 +164,9 @@ function Identity.TopFree(frame)
                 path = "modules.auras." .. row
                 rowPaths[row] = path
             end
-            if Auras.SideOf(ns.DB.Get(path)) == "above" then
+            -- the side the row really takes (the target cast bar can push it up), the wish while it has no display yet
+            local side = Auras.UsedSide and Auras.UsedSide(row) or Auras.SideOf(ns.DB.Get(path))
+            if side == "above" then
                 return false
             end
         end
