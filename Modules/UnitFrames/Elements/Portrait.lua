@@ -651,7 +651,8 @@ local function layoutIdentity(frame)
     icon:ClearAllPoints()
     face:ClearAllPoints()
     local dl, dt, dr, db = 0, 0, 0, 0
-    if perf and mb.shown then
+    -- a hanging shield (alliance) is taller than the picture: the picture keeps its proportions in the model rectangle
+    if (perf or spec.hang) and mb.shown then
         dl, dt = mb.l - pb.l, mb.t - pb.t
         dr, db = (pb.l + pb.w) - (mb.l + mb.w), (pb.t + pb.h) - (mb.t + mb.h)
     end

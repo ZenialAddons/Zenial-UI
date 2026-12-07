@@ -174,6 +174,28 @@ end
 -- dark one (Family.LayoutIdentity draws the zone). A mirrored frame swaps LEFT and RIGHT.
 local SWAP = { LEFT = "RIGHT", RIGHT = "LEFT", CENTER = "CENTER" }
 
+-- The widest level ("88") has to fit into the sprite: the size is measured once per layout (never in the update path) and only
+-- made smaller. The numeric size is kept by D.font, so a theme change keeps the ratio.
+local FIT_MARGIN = 4
+local function fitLevel(frame, level, width, outline)
+    local room = math.max(4, width - FIT_MARGIN)
+    if frame.zuiLevelFit == room and frame.zuiLevelFitOutline == outline then
+        return
+    end
+    frame.zuiLevelFit, frame.zuiLevelFitOutline = room, outline
+    D.font(level, "number", "small", outline)
+    if type(level.GetStringWidth) ~= "function" then
+        return
+    end
+    local keep = level:GetText()
+    level:SetText("88")
+    local w = level:GetStringWidth()
+    level:SetText(keep or "")
+    if type(w) == "number" and w > room then
+        D.font(level, "number", (D.type.small or 10) * room / w, outline)
+    end
+end
+
 function layoutIdentity(frame)
     local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
     local mirror = geo.mirror == true
@@ -204,6 +226,7 @@ function layoutIdentity(frame)
     local wantLevel = (ink and frame.zuiIdLevelFb) and "none" or "theme"
     if frame.zuiLevelOutline ~= wantLevel then
         frame.zuiLevelOutline = wantLevel
+        frame.zuiLevelFit = nil
         D.font(level, "number", "small", wantLevel)
     end
     -- the name: its box, cut at the start of the level when both are on one row
@@ -263,9 +286,18 @@ function layoutIdentity(frame)
         if mirror then
             lj = SWAP[lj]
         end
+        local ground = sb.shown and lvl.sprite and not frame.zuiIdLevelFb and not after and sb or nil
+        if ground then
+            lj = "CENTER" -- the text sits exactly on the middle of the sprite (coin, burst, rhombus, notch), mirrored or not
+        end
         level:SetJustifyH(lj)
         level:SetJustifyV("MIDDLE")
-        if after then
+        if ground then
+            level:SetPoint("TOPLEFT", frame, "TOPLEFT", ground.l, -ground.t)
+            level:SetSize(ground.w, ground.h)
+            fitLevel(frame, level, ground.w, wantLevel)
+            placed = true
+        elseif after then
             local gap = lvl.gap or 4
             if mirror then
                 level:SetPoint("RIGHT", name, "LEFT", -gap, 0)

@@ -278,7 +278,8 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     pShift, pK = false, 1
     if portrait and not pTopFree and portrait.rect[2] < 0 then
         pShift = true
-        pK = min(1, ref[2] / portrait.rect[4])
+        -- a hanging portrait (alliance shield) keeps its size and is only moved down to the top edge; the others shrink to frame height
+        pK = portrait.hang and 1 or min(1, ref[2] / portrait.rect[4])
         pCX = portrait.rect[1] + portrait.rect[3] / 2
         pPY = portrait.rect[2]
     end
