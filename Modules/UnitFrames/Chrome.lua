@@ -1,6 +1,7 @@
 local ADDON, ns = ...
 
 local C, D, UF, Pixel, Perf = ns.C, ns.D, ns.UF, ns.Pixel, ns.Perf
+local Identity = ns.Identity
 
 local UnitClass, UnitIsPlayer = UnitClass, UnitIsPlayer
 local floor, max = math.floor, math.max
@@ -57,6 +58,11 @@ function UF.PortraitStyle(frame)
     if style ~= "class" and style ~= "face" and style ~= "model" then
         return "none"
     end
+    -- a design family without a portrait (minimal) shows none; the setting stays as it is and acts again under another design
+    local art = frame.zuiIdArt
+    if art and not art.portrait then
+        return "none"
+    end
     if style == "model" and Perf.profile == "performance" then
         return "class"
     end
@@ -80,6 +86,10 @@ function UF.PillFrame(frame)
     if type(corner) ~= "number" or corner <= 4 or Perf.k.corners ~= true or frame.zuiOwner == "groupframes" then
         return nil
     end
+    -- a family with an identity has its own shape (Design/Identity.lua): the corner setting stays as it is and acts under the others
+    if UF.Family and UF.Family.Identity(frame) then
+        return nil
+    end
     return UF.Pill.Metrics(frame)
 end
 
@@ -89,6 +99,10 @@ end
 function UF.Medallion(frame)
     local style = UF.PortraitStyle(frame)
     if ns.Theme.portraitShape ~= "round" or style == "none" or style == "model" or frame.zuiOwner == "groupframes" then
+        return nil
+    end
+    -- the portrait of a family with an identity has the shape of its recipe
+    if UF.Family and UF.Family.Identity(frame) then
         return nil
     end
     -- a family plate: a disc of the height of the frame, flush with the frame, the bars run under its inner side
@@ -125,17 +139,55 @@ end
 -- "off" | "theme" | "class": the theme-wide ring around a round portrait.
 function UF.PortraitRing(frame)
     local ring = ns.Theme.portraitRing
-    if (ring == "theme" or ring == "class") and UF.PortraitShape(frame) == "round" then
+    if ring ~= "theme" and ring ~= "class" then
+        return "off"
+    end
+    -- the portrait line of a family with an identity needs no round shape
+    local geo = frame.zuiGeo
+    if (geo and geo.identity) or UF.PortraitShape(frame) == "round" then
         return ring
     end
     return "off"
 end
 
 -- Geometry in root units. Bars start after the edge and the portrait on the leading side.
+-- The boxes of a frame with an identity (Design/Identity.lua Place) in frame.zuiIdBox, the geometry numbers the other elements read
+-- (top, bottom, barLeft, barRight, barWidth, powerH) taken from the health box. The power height the settings ask for counts only
+-- when the bar is on and the unit has a resource; the health bar gives way (Place).
+local function placeIdentity(frame)
+    local cfg, geo = frame.zuiCfg, frame.zuiGeo
+    local box = frame.zuiIdBox
+    if not box then
+        box = {}
+        frame.zuiIdBox = box
+    end
+    local height, power, want = cfg.powerHeight, cfg.power, 0
+    if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
+        want = height
+    end
+    Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, Identity.TopFree(frame), want, box)
+    local health = box.health
+    geo.top = health.t
+    geo.bottom = frame.zuiH - (health.t + health.h)
+    geo.barLeft = health.l
+    geo.barRight = frame.zuiW - (health.l + health.w)
+    geo.barWidth = health.w
+    geo.powerH = box.power.shown and box.power.h or 0
+    geo.twoLine = false
+    return box
+end
+
 function UF.Geometry(frame)
     local cfg, theme, geo = frame.zuiCfg, ns.Theme, frame.zuiGeo
     local mirror = cfg.mirror == true
     local side = mirror and "RIGHT" or "LEFT"
+    -- the recipe of a design family on this frame (nil: the family look of before, the pill, or none), before everything that asks
+    -- for the pill, the medallion or the portrait
+    local art, letter
+    if UF.Family then
+        art, letter = UF.Family.Identity(frame)
+    end
+    frame.zuiIdArt, frame.zuiIdLetter = art, letter
     local pill, medal = UF.PillFrame(frame), UF.Medallion(frame)
     local view = UF.Family and UF.Family.View(frame) -- modern / classic on player, target, target of target; else nil
     for name, chrome in pairs(frame.zuiChromes) do
@@ -154,7 +206,23 @@ function UF.Geometry(frame)
     geo.twoLine = frame.zuiH >= 40
     geo.round, geo.medal, geo.design = pill, medal, view
     geo.plated, geo.header, geo.headCut, geo.inset, geo.portraitTop, geo.padLeft, geo.padRight = nil, nil, nil, nil, nil, nil, nil
+    geo.identity, geo.idLetter = nil, nil
     local style = UF.PortraitStyle(frame)
+    if art then
+        -- a family with an identity: the plate, the bars and the portrait come from its recipe (Design/Identity.lua). The chrome panels
+        -- stay (frame.zuiPanel is still the active one) but are not shown.
+        geo.identity, geo.idLetter, geo.mirror = art, letter, mirror
+        geo.plated, geo.header, geo.round, geo.medal, geo.design = true, 0, nil, nil, view
+        geo.pad, geo.padLeft, geo.padRight = 4, 4, 4
+        for _, chrome in pairs(frame.zuiChromes) do
+            chrome:SetShown(false)
+        end
+        local box = placeIdentity(frame)
+        geo.portraitW = (style ~= "none" and box.portrait.shown) and box.portrait.w or 0
+        geo.portraitInset = 0
+        anchorChrome(frame, side, 0)
+        return
+    end
     if pill then
         -- bars in a pill; the medallion reaches over the pill end, a square portrait stands beside the pill
         local block = frame.zuiH - 2 * pill.inset
@@ -233,20 +301,37 @@ function UF.LayoutBars(frame)
         end
     end
     geo.powerH = ph
-    -- two text lines need a health bar of at least 30; a 40 high frame with a power bar has one line
-    local healthH = frame.zuiH - geo.top - geo.bottom - (ph > 0 and ph + px(1) or 0)
-    geo.twoLine = frame.zuiH >= 40 and healthH >= 30
-    hb:ClearAllPoints()
-    hb:SetPoint("TOPLEFT", frame, "TOPLEFT", geo.barLeft, -geo.top)
-    hb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom + (ph > 0 and ph + px(1) or 0))
-    if pb then
-        pb:ClearAllPoints()
-        if ph > 0 then
-            pb:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", geo.barLeft, geo.bottom)
-            pb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom)
-            pb:SetHeight(ph)
+    if geo.identity then
+        -- a family with an identity: both bars sit in the boxes of the recipe (the power bar may be gone or smaller, Place)
+        local box = placeIdentity(frame)
+        local health, power = box.health, box.power
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", frame, "TOPLEFT", health.l, -health.t)
+        hb:SetSize(health.w, health.h)
+        if pb then
+            pb:ClearAllPoints()
+            if power.shown then
+                pb:SetPoint("TOPLEFT", frame, "TOPLEFT", power.l, -power.t)
+                pb:SetSize(power.w, power.h)
+            end
+            pb:SetShown(power.shown)
         end
-        pb:SetShown(ph > 0)
+    else
+        -- two text lines need a health bar of at least 30; a 40 high frame with a power bar has one line
+        local healthH = frame.zuiH - geo.top - geo.bottom - (ph > 0 and ph + px(1) or 0)
+        geo.twoLine = frame.zuiH >= 40 and healthH >= 30
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", frame, "TOPLEFT", geo.barLeft, -geo.top)
+        hb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom + (ph > 0 and ph + px(1) or 0))
+        if pb then
+            pb:ClearAllPoints()
+            if ph > 0 then
+                pb:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", geo.barLeft, geo.bottom)
+                pb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -geo.barRight, geo.bottom)
+                pb:SetHeight(ph)
+            end
+            pb:SetShown(ph > 0)
+        end
     end
     if UF.Pill then
         UF.Pill.Layout(frame) -- before the elements: the bars of the round look carry the mask they add to

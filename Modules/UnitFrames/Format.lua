@@ -83,6 +83,11 @@ H.deficit = function(fs, unit)
     fs:SetFormattedText("-%s", abbr(missing))
     maskZero(fs, missing)
 end
+-- the maximum alone: the small text of the "current / max" readout (Text.Split)
+H.max = function(fs, unit)
+    fs:SetAlpha(1)
+    fs:SetText(abbr(UnitHealthMax(unit)))
+end
 
 -- Power --------------------------------------------------------------------------------------------------------
 
@@ -191,6 +196,25 @@ function Text.Power(format)
     return P[format] or P.none
 end
 
+-- The two renderers of a health format for a frame with a readout (a big and a small text, Design/Identity): big, small. The values
+-- are secret in combat and cannot be cut apart as text, so each part has a renderer of its own. A part the format does not have is
+-- the empty renderer.
+local SPLIT = {
+    current = { H.current },
+    percent = { H.percent },
+    ["current-percent"] = { H.current, H.percent },
+    ["current-max"] = { H.current, H.max },
+    deficit = { H.deficit },
+}
+
+function Text.Split(format)
+    local parts = Text.available and SPLIT[format]
+    if not parts then
+        return H.none, H.none
+    end
+    return parts[1], parts[2] or H.none
+end
+
 -- Preview (plain numbers only; never used for real units) ---------------------------------------------------------
 
 local function short(n)
@@ -219,4 +243,21 @@ function Text.Plain(format, fraction, max)
         return fraction >= 1 and "" or string.format("-%s", short(max - current))
     end
     return ""
+end
+
+-- The two texts of Text.Split as plain strings (preview only): big, small ("" for a part the format does not have).
+function Text.PlainSplit(format, fraction, max)
+    local current = max * fraction
+    if format == "current" then
+        return short(current), ""
+    elseif format == "percent" then
+        return string.format("%d%%", fraction * 100 + 0.5), ""
+    elseif format == "current-percent" then
+        return short(current), string.format("%d%%", fraction * 100 + 0.5)
+    elseif format == "current-max" then
+        return short(current), short(max)
+    elseif format == "deficit" then
+        return fraction >= 1 and "" or string.format("-%s", short(max - current)), ""
+    end
+    return "", ""
 end

@@ -707,6 +707,18 @@ function M:OnDisable()
     self.needsReload = true
 end
 
+local function restyleTargetFrame()
+    local UnitFrames, UF = ns.UnitFrames, ns.UF
+    local list = UnitFrames and UnitFrames.frames and UnitFrames.frames.target
+    local cfg = UnitFrames and UnitFrames.db and UnitFrames.db.target
+    if not (UF and UF.Restyle and list and cfg) then
+        return
+    end
+    for i = 1, #list do
+        UF.Restyle(list[i], cfg)
+    end
+end
+
 function M:OnSettings(path)
     if not path then
         restyleAll()
@@ -736,6 +748,9 @@ function M:OnSettings(path)
         if rows and rest == "position" then
             -- only the side changes: nothing to restyle, the rows and the cast bar move together, out of combat
             reflowCastbar()
+            -- a family with an identity draws above its top edge only while no row stands there (Identity.TopFree): the frame of
+            -- the target is laid out once more, out of combat like the rows
+            E.AfterCombat("zui_auras_targetfree", restyleTargetFrame)
         elseif rest ~= "enabled" then
             restyle(key)
         end

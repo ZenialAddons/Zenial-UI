@@ -2,6 +2,7 @@ local ADDON, ns = ...
 
 local D, UF = ns.D, ns.UF
 local px = ns.Pixel.px
+local Identity = ns.Identity
 
 -- The visual design families (Design/VisualDesigns.lua) on player, target and target of target. UF.Geometry asks for the view
 -- (UF.Family.View) and keeps it in geo.design, UF.LayoutBars calls Layout. A family is a frame plate (Panel:SetFamilyPlate): the
@@ -36,6 +37,16 @@ function Family.View(frame)
         return nil
     end
     return ns.VisualDesigns.ViewFor({ preview = preview })
+end
+
+-- The recipe of the identity of the design (Design/Identity.lua) for this frame: art, letter; nil = the family look of before.
+-- UF.Geometry keeps it in frame.zuiIdArt / zuiIdLetter.
+function Family.Identity(frame)
+    local view = Family.View(frame)
+    if not view then
+        return nil
+    end
+    return Identity.Recipe(view, "unit", frame.zuiKey, frame.zuiW, frame.zuiH)
 end
 
 -- A design with a plate of its own (every family except modern).
@@ -323,6 +334,10 @@ function Family.PaintLine(frame)
     if not panel or not Family.Plated(frame) then
         return
     end
+    if geo.identity then
+        Family.PaintIdentityLine(frame)
+        return
+    end
     local r, g, b, w
     if frame.zuiClassKind then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
@@ -358,6 +373,18 @@ function Family.Layout(frame)
     if frame.zuiOwner == "groupframes" then
         return -- group and raid frames wear their own family (Modules/GroupFrames/Style.lua) and its edge on the same panel
     end
+    if geo and geo.identity then
+        -- a family with an identity: the plate, the zone, the ornaments and the masks of its recipe, none of the older family look
+        if deco then
+            deco:Hide()
+            hideArt(frame)
+        end
+        setPlate(frame, nil)
+        accentEdge(frame, false)
+        Family.LayoutIdentity(frame, view)
+        return
+    end
+    Family.HideIdentity(frame)
     if not view then
         if deco then
             deco:Hide()
@@ -411,4 +438,445 @@ function Family.Layout(frame)
     end
     frame.zuiPanel.zuiFamLineSig = nil
     Family.PaintLine(frame)
+end
+
+-- A family with an identity (Design/Identity.lua, Design/IdentityRecipes.lua) ---------------------------------------------------
+-- UF.LayoutBars has placed the boxes (frame.zuiIdBox, Identity.Place); the elements have laid out their parts (name, level, health
+-- text, portrait). This draws the rest on painter frames without a click area, as children of the unit frame:
+--   Plate (+0, under the bars)  shadow, body, rim and line of the plate (3-slice strips)
+--   Deco  (+9, over the bars)   name zone, ornaments, elite ornaments, level sprite, readout, lines, bar segments
+--   Top   (+13, over the portrait frame)  ornaments that lie "above", the crest of the client
+-- plus the masks of the bars and the pattern under the health fill. The performance profile keeps plate, zone, portrait frame,
+-- level ground and readout and drops masks, patterns, ornaments, lines, segments and shadows.
+
+local PLATE_LEVEL, DECO_LEVEL, TOP_LEVEL = 0, 9, 13
+local LINE_NAMES = { "PlateLine1", "PlateLine2", "PlateLine3" }
+
+local function clamp01(v)
+    v = type(v) == "number" and v or 1
+    return v < 0 and 0 or (v > 1 and 1 or v)
+end
+
+local names = {}
+local function numbered(prefix, i)
+    local byPrefix = names[prefix]
+    if not byPrefix then
+        byPrefix = {}
+        names[prefix] = byPrefix
+    end
+    local n = byPrefix[i]
+    if not n then
+        n = prefix .. i
+        byPrefix[i] = n
+    end
+    return n
+end
+
+-- Which ornament (index) or the level a elite element replaces: 0 = nothing, -1 = the level sprite. Worked out once per recipe.
+local function replacedBy(art, i)
+    local cache = art.zuiRepl
+    if not cache then
+        cache = {}
+        art.zuiRepl = cache
+        for j = 1, #(art.elite or {}) do
+            local what = art.elite[j].replaces
+            local index = 0
+            if what == "level" then
+                index = -1
+            elseif what then
+                for k = 1, #(art.orn or {}) do
+                    if "orn:" .. art.orn[k].name == what then
+                        index = k
+                    end
+                end
+            end
+            cache[j] = index
+        end
+    end
+    return cache[i] or 0
+end
+
+-- Shows the elite ornaments and hides what they replace (and the other way round). Only Show / Hide.
+local function applyElite(frame, on)
+    local n = frame.zuiIdEliteN
+    if not n then
+        return
+    end
+    local elite, replaced = frame.zuiIdEliteTex, frame.zuiIdReplaced
+    for i = 1, n do
+        local t = elite[i]
+        if t then
+            t:SetShown(on)
+        end
+        t = replaced[i]
+        if t then
+            t:SetShown(not on)
+        end
+    end
+end
+
+-- Elite, rare elite and boss units wear the elite ornament of the family (spec 5.6).
+function Family.SetElite(frame, on)
+    on = on == true
+    if frame.zuiIdElite == on then
+        return
+    end
+    frame.zuiIdElite = on
+    applyElite(frame, on)
+end
+
+-- Is this classification kind (UF.Class.Of) one that wears the elite ornament.
+function Family.IsEliteKind(kind)
+    return kind == "elite" or kind == "rareelite" or kind == "boss"
+end
+
+-- The colour of the line of the plate: the classification, else the class colour with the accent edge on (the same decision as
+-- the older family look), else the line colour of the family (when it shows); alpha 0 = no line.
+local function lineColor(frame, view)
+    local r, g, b
+    if frame.zuiClassKind then
+        r, g, b = UF.Class.Colors(frame.zuiClassKind)
+    elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
+        r, g, b = classColor(frame)
+    end
+    local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))
+    if r then
+        return r, g, b, rim
+    end
+    local line = view.params.identity.line
+    if line and line.show then
+        local c = line.color
+        return c[1], c[2], c[3], (c[4] or 1) * rim
+    end
+    return 1, 1, 1, 0
+end
+
+function Family.PaintIdentityLine(frame)
+    local tex, view = frame.zuiIdLineTex, frame.zuiGeo.design
+    if not tex or not view then
+        return
+    end
+    local r, g, b, a = lineColor(frame, view)
+    local sig = r + g * 3 + b * 7 + a * 11
+    if frame.zuiIdLineSig == sig then
+        return
+    end
+    frame.zuiIdLineSig = sig
+    for i = 1, 3 do
+        if tex[i] then
+            tex[i]:SetVertexColor(r, g, b, a)
+        end
+    end
+end
+
+-- The masks of both bars on the textures that draw them (fill, background, trail, overlays, heal prediction, low health, the pattern;
+-- cost and regeneration on the power bar). Repeated calls cost nothing for textures that have the mask; a restyle of a bar may bring
+-- a new fill texture, so the bars call this again (bar.zuiOnStyle).
+local function addTextures(list, bar)
+    if bar then
+        local textures = D.barTextures(bar)
+        for i = 1, #textures do
+            list[#list + 1] = textures[i]
+        end
+    end
+end
+
+local function fillList(frame)
+    local list = frame.zuiIdList
+    if not list then
+        list = {}
+        frame.zuiIdList = list
+    end
+    for i = #list, 1, -1 do
+        list[i] = nil
+    end
+    return list
+end
+
+function Family.ApplyIdentityMasks(frame)
+    if not (frame.zuiIdMaskOn and frame.zuiIdArt) then
+        return
+    end
+    local hb, pb = frame.zuiHealth, frame.zuiPower
+    local art = frame.zuiIdArt
+    -- a slot without a mask file in the recipe gets no mask: a mask texture without a file would hide the whole fill
+    local list
+    if art.health.mask then
+        list = fillList(frame)
+        addTextures(list, hb)
+        list[#list + 1] = frame.zuiPred and frame.zuiPred:GetStatusBarTexture() or nil
+        list[#list + 1] = frame.zuiLowTex
+        list[#list + 1] = hb and hb.zuiIdPattern
+        Identity.ApplyMask(frame, "health", list)
+    end
+    if art.power and art.power.mask then
+        list = fillList(frame)
+        addTextures(list, pb)
+        list[#list + 1] = frame.zuiPowerCost
+        list[#list + 1] = frame.zuiRegenBar and frame.zuiRegenBar:GetStatusBarTexture() or nil
+        Identity.ApplyMask(frame, "power", list)
+    end
+end
+
+-- Takes everything of the identity away (another design, another size, legacy). Creates nothing.
+function Family.HideIdentity(frame)
+    local p = frame.zuiIdPaintPlate
+    if p then
+        p:Hide()
+    end
+    p = frame.zuiIdPaintDeco
+    if p then
+        p:Hide()
+    end
+    p = frame.zuiIdPaintTop
+    if p then
+        p:Hide()
+    end
+    p = frame.zuiIdPaintRing
+    if p then
+        p:Hide()
+    end
+    frame.zuiIdEliteN, frame.zuiIdLineSig, frame.zuiIdMaskOn, frame.zuiIdMaskArt = nil, nil, nil, nil
+    frame.zuiIdInk = nil
+    Identity.ClearMasks(frame)
+    local hb, pb = frame.zuiHealth, frame.zuiPower
+    if hb then
+        Identity.Pattern(hb, nil)
+        if hb.zuiOnStyle == frame.zuiIdHook then
+            hb.zuiOnStyle = nil
+        end
+    end
+    if pb and pb.zuiOnStyle == frame.zuiIdHook then
+        pb.zuiOnStyle = nil
+    end
+end
+
+local function eliteLists(frame)
+    local elite, replaced = frame.zuiIdEliteTex, frame.zuiIdReplaced
+    if not elite then
+        elite, replaced = {}, {}
+        frame.zuiIdEliteTex, frame.zuiIdReplaced = elite, replaced
+    end
+    return elite, replaced
+end
+
+function Family.LayoutIdentity(frame, view)
+    local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
+    local id = view.params.identity
+    local mirror = geo.mirror == true
+    local perf = ns.Perf.profile == "performance"
+    local settings = view.settings
+    local rim = D.surfaceAlpha(clamp01(settings.borderAlpha))
+    local bodyAlpha = D.surfaceAlpha(clamp01(settings.bgAlpha))
+    local compact = frame.zuiIdLetter == "C"
+    local cfg = frame.zuiCfg
+
+    -- the shadow of the offset colour (comic): the accent, only when the style allows one
+    local shadowOn, sr, sg, sb = false, 1, 1, 1
+    if not perf then
+        local border = ns.VisualDesigns.Style(view, compact and "borderCompact" or "border", compact and "compact" or "normal")
+        if border and border.shadow ~= nil then
+            shadowOn = true
+            sr, sg, sb = D.color("accent")
+        end
+    end
+
+    -- the plate -------------------------------------------------------------------------------------------------------------------
+    local plate = Identity.Painter(frame, "Plate", PLATE_LEVEL)
+    frame.zuiIdPaintPlate = plate
+    plate:Begin()
+    local lineTex = frame.zuiIdLineTex
+    if not lineTex then
+        lineTex = {}
+        frame.zuiIdLineTex = lineTex
+    end
+    lineTex[1], lineTex[2], lineTex[3] = nil, nil, nil
+    local shape, pbox, element
+    if box.plate.shown then
+        shape, pbox, element = art.plate, box.plate, "Plate"
+    elseif box.plateFlat.shown then
+        shape, pbox, element = art.plate.flat, box.plateFlat, "PlateFlat"
+    end
+    if shape then
+        local capL, capR = art.plate.capL or 0, art.plate.capR or 0
+        local parts, rect, atlas = shape.parts, shape.rect, shape.atlas
+        if parts.Shadow and shadowOn then
+            plate:Strip("PlateShadow", Identity.File(art, element, "Shadow"), rect, atlas, capL, capR, pbox, mirror, "BACKGROUND", -8,
+                sr, sg, sb, 0.9 * rim)
+        end
+        if parts.Body and id.body then
+            local c = id.body
+            plate:Strip("PlateBody", Identity.File(art, element, "Body"), rect, atlas, capL, capR, pbox, mirror, "BACKGROUND", -7,
+                c[1], c[2], c[3], bodyAlpha)
+        end
+        if parts.Rim then
+            plate:Strip("PlateRim", Identity.File(art, element, "Rim"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 0, 1, 1, 1, rim)
+        end
+        if parts.Line then
+            if plate:Strip("PlateLine", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 1, 1, 1, 1, 0) then
+                for i = 1, 3 do
+                    lineTex[i] = plate.tex[LINE_NAMES[i]]
+                end
+            end
+        end
+    end
+
+    -- the bars: pattern and masks ----------------------------------------------------------------------------------------------------
+    local hb, pb = frame.zuiHealth, frame.zuiPower
+    local hs, ps = art.health, art.power
+    Identity.Pattern(hb, (not perf) and hs.pattern or nil, box.health.w, box.health.h)
+    local maskOn = (not perf) and Identity.Masks(frame) ~= false
+    if frame.zuiIdMaskArt ~= art or frame.zuiIdMaskOn ~= maskOn then
+        Identity.ClearMasks(frame)
+        frame.zuiIdMaskArt, frame.zuiIdMaskOn = art, maskOn
+        if UF.RefreshPortraitMask then
+            UF.RefreshPortraitMask(frame) -- the portrait lost its mask with the others: it puts it on again
+        end
+    end
+    if maskOn then
+        if hs.mask then
+            Identity.SetMask(frame, "health", mirror and Identity.Mirror(hs.mask.file) or hs.mask.file, box.health)
+        end
+        if ps.mask then
+            Identity.SetMask(frame, "power", mirror and Identity.Mirror(ps.mask.file) or ps.mask.file, box.power)
+        end
+        if not frame.zuiIdHook then
+            frame.zuiIdHook = function()
+                Family.ApplyIdentityMasks(frame)
+            end
+        end
+        hb.zuiOnStyle = frame.zuiIdHook
+        if pb then
+            pb.zuiOnStyle = frame.zuiIdHook
+        end
+        Family.ApplyIdentityMasks(frame)
+    else
+        if hb.zuiOnStyle == frame.zuiIdHook then
+            hb.zuiOnStyle = nil
+        end
+        if pb and pb.zuiOnStyle == frame.zuiIdHook then
+            pb.zuiOnStyle = nil
+        end
+    end
+
+    -- the decoration over the bars ----------------------------------------------------------------------------------------------------
+    local deco = Identity.Painter(frame, "Deco", DECO_LEVEL)
+    frame.zuiIdPaintDeco = deco
+    deco:Begin()
+    local top = frame.zuiIdPaintTop
+    if top then
+        top:Hide()
+    end
+    local name = art.name
+    local levelOn = frame.zuiLevelOn == true
+    local zone = name and name.zone
+    -- the name zone: only while the name is on; the light one under the ink of the family, the dark one under any colour of the user
+    if zone and frame.zuiNameOn and box.zone.shown then
+        local light = cfg.name.color == "white" or not zone.parts.Dark
+        local file = Identity.File(art, "Name", light and "Light" or "Dark")
+        if zone.ax == "S" then
+            deco:Strip("Zone", file, zone.rect, zone.atlas, zone.capL or 0, zone.capR or 0, box.zone, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+        else
+            deco:Single("Zone", file, zone.rect, zone.atlas, box.zone, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+        end
+    end
+
+    local eliteTex, replaced = eliteLists(frame)
+    local levelTex = false
+    local ornTex = frame.zuiIdOrnTex
+    if not ornTex then
+        ornTex = {}
+        frame.zuiIdOrnTex = ornTex
+    end
+    local nOrn, nElite = (not perf) and box.nOrn or 0, (not perf) and box.nElite or 0
+    local needTop = false
+    for i = 1, nOrn do
+        local it = art.orn[i]
+        ornTex[i] = false
+        if it.above then
+            needTop = true
+        elseif box.orn[i].shown and deco:Single(numbered("Orn", i), it.file, it.rect, it.atlas, box.orn[i], mirror, "ARTWORK", 1, 1, 1, 1, rim) then
+            ornTex[i] = deco.tex[numbered("Orn", i)]
+        end
+    end
+    -- the level ground (not in the head of a plain frame: only with a level on)
+    local level = art.level
+    local sprite = level and level.sprite
+    if sprite and levelOn and box.levelSprite.shown then
+        if deco:Single("LevelSprite", sprite.file, sprite.rect, sprite.atlas, box.levelSprite, mirror, "ARTWORK", 3, 1, 1, 1, rim) then
+            levelTex = deco.tex.LevelSprite
+        end
+    end
+    -- the elite ornaments: laid out in every case (Show / Hide only on a change of the classification)
+    frame.zuiIdEliteN = nElite
+    for i = 1, nElite do
+        local it = art.elite[i]
+        eliteTex[i], replaced[i] = false, false
+        local what = replacedBy(art, i)
+        local usable = it.replaces ~= "level" or levelOn
+        if it.above then
+            needTop = true
+        elseif usable and box.elite[i].shown
+            and deco:Single(numbered("Elite", i), it.file, it.rect, it.atlas, box.elite[i], mirror, "ARTWORK", it.replaces and 3 or 2, 1, 1, 1, rim) then
+            eliteTex[i] = deco.tex[numbered("Elite", i)]
+            replaced[i] = (what == -1 and levelTex) or (what > 0 and ornTex[what]) or false
+        end
+    end
+    -- the readout (tactical): the dark field of the health text
+    local value = art.value
+    local readout = value and value.readout
+    if readout and box.readout.shown then
+        deco:Single("Readout", readout.file, readout.rect, readout.atlas, box.readout, mirror, "ARTWORK", 4, 1, 1, 1, rim)
+    end
+    -- the plain colour strokes
+    if not perf then
+        for i = 1, box.nLines do
+            local line = art.lines[i]
+            local c = line.color
+            deco:Solid(numbered("Line", i), box.lines[i], "ARTWORK", 5, c[1], c[2], c[3], (c[4] or 1) * rim)
+        end
+        -- the segments of the bars
+        if hs.seg and id.body then
+            Identity.Segments(deco, "HealthSeg", box.health, hs.seg[1], hs.seg[2], id.body[1], id.body[2], id.body[3], 1)
+        end
+        if ps.seg and id.body and box.power.shown then
+            Identity.Segments(deco, "PowerSeg", box.power, ps.seg[1], ps.seg[2], id.body[1], id.body[2], id.body[3], 1)
+        end
+    end
+    -- the shadow of the portrait (comic)
+    local portrait = art.portrait
+    if portrait and portrait.parts.Shadow and shadowOn and geo.portraitW > 0 then
+        deco:Single("PortraitShadow", Identity.File(art, "Portrait", "Shadow"), portrait.rect, portrait.atlas, box.portrait, mirror,
+            "ARTWORK", 6, sr, sg, sb, 0.9 * rim)
+    end
+
+    -- over the portrait: ornaments that lie above its frame, the crest of the client -------------------------------------------------
+    local crest = art.crest
+    local crestOn = crest and not perf and box.crest.shown and geo.portraitW > 0 and view.params.cap and view.params.cap.crest
+    if needTop or crestOn then
+        top = Identity.Painter(frame, "Top", TOP_LEVEL)
+        frame.zuiIdPaintTop = top
+        top:Begin()
+        for i = 1, nOrn do
+            local it = art.orn[i]
+            if it.above and box.orn[i].shown and geo.portraitW > 0 then
+                top:Single(numbered("Orn", i), it.file, it.rect, it.atlas, box.orn[i], mirror, "ARTWORK", 0, 1, 1, 1, rim)
+            end
+        end
+        for i = 1, nElite do
+            local it = art.elite[i]
+            if it.above and box.elite[i].shown then
+                if top:Single(numbered("Elite", i), it.file, it.rect, it.atlas, box.elite[i], mirror, "ARTWORK", 1, 1, 1, 1, rim) then
+                    eliteTex[i] = top.tex[numbered("Elite", i)]
+                end
+            end
+        end
+        if crestOn then
+            Identity.Crest(top, "Crest", view.params.cap.crest, box.crest)
+        end
+    end
+
+    frame.zuiIdLineSig = nil
+    applyElite(frame, frame.zuiIdElite == true)
+    Family.PaintIdentityLine(frame)
 end

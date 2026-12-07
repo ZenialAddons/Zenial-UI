@@ -119,7 +119,18 @@ local function updateValue(frame)
     if frame.zuiHealthShowText then
         local fs = frame.zuiHealthText
         local word = stateWord(unit)
-        if word then
+        if frame.zuiHealthReadout then
+            -- the readout of a family with an identity: a big and a small text, each with its own renderer
+            local small = frame.zuiHealthSmall
+            if word then
+                fs:SetAlpha(1)
+                fs:SetText(word)
+                small:SetText("")
+            else
+                frame.zuiHealthBig(fs, unit)
+                frame.zuiHealthSmallRender(small, unit)
+            end
+        elseif word then
             fs:SetAlpha(1)
             fs:SetText(word)
         else
@@ -140,6 +151,95 @@ local function full(frame)
     updateColor(frame)
 end
 
+-- A family with an identity (Design/Identity.lua): the health text sits in the box `value` of the recipe. A readout (tactical) shows the
+-- first part of the format big and the second small (Text.Split); the sizes are fixed here, once, as the largest font whose widest
+-- output of the format fits the box (the text never runs over the readout), and the texts keep their width. A mirrored frame swaps
+-- LEFT and RIGHT.
+local SWAP = { LEFT = "RIGHT", RIGHT = "LEFT", CENTER = "CENTER" }
+local READOUT_INK = { 0.902, 1, 0.957 }
+local MIN_SIZE = 6
+-- the widest texts a format can show (abbreviated numbers, a full percentage)
+local WIDEST = {
+    current = { "999.9M" },
+    percent = { "100%" },
+    ["current-percent"] = { "999.9M", "100%" },
+    ["current-max"] = { "999.9M", "999.9M" },
+    deficit = { "-999.9M" },
+}
+local probe
+
+-- The largest size up to `cap` (and the height `h`) at which `sample` is not wider than `w`, measured with one font string that is reused.
+local function fitSize(sample, w, h, cap)
+    if not probe then
+        probe = UIParent:CreateFontString(nil, "OVERLAY")
+        probe:SetWordWrap(false)
+    end
+    probe:SetText(sample)
+    local size = math.floor(math.min(h, cap))
+    while size > MIN_SIZE do
+        D.font(probe, "number", size, "theme")
+        if probe:GetStringWidth() <= w then
+            break
+        end
+        size = size - 1
+    end
+    return math.max(size, MIN_SIZE)
+end
+
+local function layoutIdentity(frame)
+    local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
+    local mirror = geo.mirror == true
+    local fs, small = frame.zuiHealthText, frame.zuiHealthSmall
+    local spec = art.value
+    local vb, sb = box.value, box.small
+    fs:ClearAllPoints()
+    small:ClearAllPoints()
+    if not spec or not vb.shown then
+        frame.zuiHealthTextFits, frame.zuiHealthReadout = false, nil
+        fs:Hide()
+        small:Hide()
+        return
+    end
+    frame.zuiHealthSized = true
+    frame.zuiHealthTextFits = true
+    local readout = spec.readout ~= nil
+    local justify = spec.justify or "RIGHT"
+    if mirror then
+        justify = SWAP[justify]
+    end
+    fs:SetPoint("TOPLEFT", frame, "TOPLEFT", vb.l, -vb.t)
+    fs:SetSize(vb.w, vb.h)
+    fs:SetJustifyH(justify)
+    fs:SetJustifyV("MIDDLE")
+    fs:SetWordWrap(false)
+    local show = frame.zuiHealthShowText == true
+    if readout then
+        local words = WIDEST[frame.zuiCfg.health.text] or WIDEST.current
+        D.font(fs, "number", fitSize(words[1], vb.w, vb.h, vb.h), "theme")
+        fs:SetTextColor(READOUT_INK[1], READOUT_INK[2], READOUT_INK[3])
+        if sb.shown then
+            small:SetPoint("TOPLEFT", frame, "TOPLEFT", sb.l, -sb.t)
+            small:SetSize(sb.w, sb.h)
+            small:SetJustifyH("CENTER")
+            small:SetJustifyV("MIDDLE")
+            D.font(small, "number", fitSize(words[2] or words[1], sb.w, sb.h, D.type.tiny), "theme")
+            local c = spec.smallColor
+            if c then
+                small:SetTextColor(c[1], c[2], c[3])
+            end
+        end
+        small:SetShown(show and frame.zuiHealthHasSmall == true and sb.shown)
+    else
+        if frame.zuiHealthReadout then
+            D.font(fs, "number", "small", "theme")
+            fs:SetTextColor(D.color("text"))
+        end
+        small:Hide()
+    end
+    frame.zuiHealthReadout = readout
+    fs:SetShown(show)
+end
+
 UF.Element("health", {
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_CONNECTION", "UNIT_FACTION" },
     on = { UNIT_HEALTH = hot, UNIT_MAXHEALTH = hot },
@@ -151,6 +251,10 @@ UF.Element("health", {
             motion = frame.zuiOwner == nil })
         frame.zuiHealth = bar
         frame.zuiHealthText = D.text(UF.TextLayer(frame), "number", "small", "theme")
+        -- the small text of a readout (family with an identity); always made, shown only there
+        frame.zuiHealthSmall = D.text(UF.TextLayer(frame), "number", "tiny", "theme")
+        frame.zuiHealthSmall:SetWordWrap(false)
+        frame.zuiHealthSmall:Hide()
     end,
 
     Style = function(frame, cfg)
@@ -158,6 +262,8 @@ UF.Element("health", {
         frame.zuiHealthMode = h.color
         frame.zuiGradient = h.color == "gradient"
         frame.zuiHealthRender = Text.Health(h.text)
+        frame.zuiHealthBig, frame.zuiHealthSmallRender = Text.Split(h.text)
+        frame.zuiHealthHasSmall = h.text == "current-percent" or h.text == "current-max"
         frame.zuiHealthShowText = h.text ~= "none" and Text.available == true
         frame.zuiHealthText:SetShown(frame.zuiHealthShowText)
         frame.zuiHr = nil
@@ -166,6 +272,18 @@ UF.Element("health", {
 
     Layout = function(frame)
         local geo, fs, hb = frame.zuiGeo, frame.zuiHealthText, frame.zuiHealth
+        if geo.identity then
+            layoutIdentity(frame)
+            return
+        end
+        if frame.zuiHealthSized then
+            -- the box of a family with an identity gave the text a size and a font: back to the standard text
+            frame.zuiHealthSized, frame.zuiHealthReadout = nil, nil
+            fs:SetSize(0, 0)
+            D.font(fs, "number", "small", "theme")
+            fs:SetTextColor(D.color("text"))
+            frame.zuiHealthSmall:Hide()
+        end
         local mirror = geo.mirror
         fs:ClearAllPoints()
         local point = (geo.twoLine and "BOTTOM" or "") .. (mirror and "LEFT" or "RIGHT")
@@ -204,6 +322,11 @@ UF.Element("health", {
                 fs:SetText(Text.WORD_OFFLINE)
             elseif fake.dead then
                 fs:SetText(Text.WORD_DEAD)
+            elseif frame.zuiHealthReadout then
+                local big, small = Text.PlainSplit(cfg.text, fake.health, 50000)
+                fs:SetText(big)
+                frame.zuiHealthSmall:SetAlpha(1)
+                frame.zuiHealthSmall:SetText(small)
             else
                 fs:SetText(Text.Plain(cfg.text, fake.health, 50000))
             end

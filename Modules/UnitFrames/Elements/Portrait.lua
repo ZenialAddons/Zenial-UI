@@ -6,6 +6,7 @@ local UnitClass, UnitIsPlayer, UnitGUID, UnitIsUnit, GetTime = UnitClass, UnitIs
 local SetPortraitTexture = SetPortraitTexture
 local secret = C.secret
 local px = Pixel.px
+local Identity = ns.Identity
 
 -- Portrait: nothing, the class icon, or the unit itself. The unit is shown as a 3D model (PlayerModel:SetUnit needs a
 -- declassified unit identity and raises without it, e.g. under the dungeon map restriction); when the model refuses
@@ -114,6 +115,13 @@ local function socketOf(frame)
     return spec.socket, view.family ~= "modern"
 end
 
+local WHITE = { 1, 1, 1, 1 }
+
+local function clamp01(v)
+    v = type(v) == "number" and v or 1
+    return v < 0 and 0 or (v > 1 and 1 or v)
+end
+
 -- The standard ring (accent, class); the family has its socket instead.
 local function ringTexture(frame)
     local tex = frame.zuiPortraitRingTex
@@ -181,9 +189,43 @@ local function paintSocket(frame, ring, spec)
     line:SetVertexColor(r, g, b, (a or 1) * alpha)
 end
 
+-- The line of the portrait of a family with an identity (Design/Identity.lua): the ring setting alone decides, no round shape
+-- needed. off: hidden; theme: the line colour of the family; class: the class colour when readable, else the line colour.
+local function paintIdentityLine(frame)
+    local tex = frame.zuiIdPortLine
+    local view = frame.zuiGeo.design
+    if not tex or not view then
+        return
+    end
+    local ring = UF.PortraitRing(frame)
+    if ring == "off" then
+        tex:SetShown(false)
+        return
+    end
+    local line = view.params.identity.line
+    local c = line and line.color or WHITE
+    local r, g, b = c[1], c[2], c[3]
+    local key = frame.zuiPortraitKey
+    if ring == "class" and key ~= nil and key ~= "neutral" then
+        r, g, b = D.classColor(key)
+    end
+    local a = (c[4] or 1) * D.surfaceAlpha(clamp01(view.settings.borderAlpha))
+    local sig = r + g * 3 + b * 7 + a * 11
+    tex:SetShown(true)
+    if frame.zuiIdPLineSig ~= sig then
+        frame.zuiIdPLineSig = sig
+        tex:SetVertexColor(r, g, b, a)
+    end
+end
+
 -- The ring (or the socket of a family) again after the classification of the unit changed or a design change: the socket takes
 -- the place of the dark rim, the family needs no ring of the standard kind.
 function UF.RefreshPortraitRing(frame)
+    local geo = frame.zuiGeo
+    if geo and geo.identity then
+        paintIdentityLine(frame)
+        return
+    end
     local holder = frame.zuiPortraitRingFrame
     if not (holder and holder:IsShown()) then
         return
@@ -227,9 +269,52 @@ function UF.RefreshPortraitRing(frame)
     end
 end
 
+-- The ground of the portrait of a family with an identity: the shape of the portrait in the body colour, in the opacity of the body
+-- (full while the 3D model is shown, which needs a ground).
+local function paintBack(frame)
+    local back, view = frame.zuiIdBack, frame.zuiGeo.design
+    local c = view and view.params.identity.body
+    if not back then
+        return
+    end
+    if not c then
+        back:Hide()
+        return
+    end
+    back:SetVertexColor(c[1], c[2], c[3], frame.zuiPortraitMode == "model" and 1 or D.surfaceAlpha(clamp01(view.settings.bgAlpha)))
+end
+
+-- A family with an identity gives the portrait its own shape (the mask file of the recipe, Layout): no round mask, no disc, no ring.
+local function lookIdentity(frame)
+    local box = frame.zuiPortrait
+    if frame.zuiPortraitMasked then
+        setMasked(frame, false)
+    end
+    if frame.zuiPortraitBare ~= true then
+        frame.zuiPortraitBare = true
+        box.zuiPanel:SetBodyShown(false)
+    end
+    if frame.zuiPortraitRound ~= false then
+        frame.zuiPortraitRound = false
+        if frame.zuiPortraitDisc then
+            frame.zuiPortraitDisc:Hide()
+        end
+    end
+    if frame.zuiPortraitRingFrame then
+        frame.zuiPortraitRingFrame:Hide()
+    end
+    paintBack(frame)
+    UF.RefreshPortraitRing(frame)
+end
+
 -- The look that goes with the shape, the visible mode and the ring: called when the mode or the style changes.
 local function look(frame)
     local style, box = frame.zuiPortraitStyle, frame.zuiPortrait
+    local geo = frame.zuiGeo
+    if geo and geo.identity then
+        lookIdentity(frame)
+        return
+    end
     local shape = style ~= nil and style ~= "none" and UF.PortraitShape(frame) == "round" and setMasked(frame, true)
     if not shape then
         setMasked(frame, false)
@@ -333,12 +418,36 @@ local function classIcon(frame, unit)
     end
 end
 
+-- The 3D model of a family with an identity sits in the model rectangle of the recipe (inside the shape of the portrait); the model
+-- cannot be masked. Otherwise it fills the portrait box.
+local function placeModel(frame)
+    local model, geo = frame.zuiPortraitModel, frame.zuiGeo
+    if not model then
+        return
+    end
+    local box = geo and geo.identity and frame.zuiIdBox
+    if box and box.model.shown then
+        local mb, pb = box.model, box.portrait
+        model:ClearAllPoints()
+        model:SetPoint("TOPLEFT", frame.zuiPortrait, "TOPLEFT", mb.l - pb.l, -(mb.t - pb.t))
+        model:SetSize(mb.w, mb.h)
+        frame.zuiIdModelPlaced = true
+    elseif frame.zuiIdModelPlaced then
+        frame.zuiIdModelPlaced = nil
+        model:ClearAllPoints()
+        model:SetAllPoints(frame.zuiPortrait)
+    end
+end
+
 local function createModel(frame)
     local model = CreateFrame("PlayerModel", nil, frame.zuiPortrait)
     model:SetAllPoints(frame.zuiPortrait)
     model:SetFrameLevel(frame.zuiPortrait:GetFrameLevel() + 1)
     pcall(model.SetPortraitZoom, model, 1)
     frame.zuiPortraitModel = model
+    if frame.zuiGeo and frame.zuiGeo.identity then
+        placeModel(frame)
+    end
     return model
 end
 
@@ -487,6 +596,98 @@ local function full(frame)
     end
 end
 
+-- The mask of the portrait slot of a family with an identity: the shape file of the recipe on icon and face (mirrored file on a
+-- mirrored frame). Not in the performance profile. Family.LayoutIdentity calls this again after it took the masks off.
+function UF.RefreshPortraitMask(frame)
+    local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
+    if not (geo and geo.identity and art and art.portrait and box and geo.portraitW > 0) then
+        return
+    end
+    if ns.Perf.profile == "performance" or Identity.Masks(frame) == false then
+        return
+    end
+    local file = Identity.File(art, "Portrait", "Mask")
+    if geo.mirror == true then
+        file = Identity.Mirror(file)
+    end
+    Identity.SetMask(frame, "portrait", file, box.portrait)
+    local list = frame.zuiIdPList
+    if not list then
+        list = {}
+        frame.zuiIdPList = list
+    end
+    list[1], list[2] = frame.zuiPortraitIcon, frame.zuiPortraitFace
+    Identity.ApplyMask(frame, "portrait", list)
+end
+
+local RING_LEVEL = 12 -- over the portrait box (+10) and the model (+11), see spec 5.1
+
+-- A family with an identity: the portrait box sits on the box `portrait` of the recipe, the picture fills it under the mask of the
+-- shape, the model sits in the model rectangle, the frame and the line of the portrait lie on the ring painter above. The
+-- performance profile has no mask: icon and face then sit in the model rectangle on the ground.
+local function layoutIdentity(frame)
+    local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
+    local pf = frame.zuiPortrait
+    local ring = frame.zuiIdPaintRing
+    local spec = art.portrait
+    if not spec or geo.portraitW <= 0 then
+        if ring then
+            ring:Hide()
+        end
+        if frame.zuiIdBack then
+            frame.zuiIdBack:Hide()
+        end
+        return
+    end
+    local view = geo.design
+    local mirror = geo.mirror == true
+    local perf = ns.Perf.profile == "performance"
+    local pb, mb = box.portrait, box.model
+    pf:SetPoint("TOPLEFT", frame, "TOPLEFT", pb.l, -pb.t)
+    pf:SetSize(pb.w, pb.h)
+    -- the picture
+    frame.zuiPortraitInner = nil
+    local icon, face = frame.zuiPortraitIcon, frame.zuiPortraitFace
+    icon:ClearAllPoints()
+    face:ClearAllPoints()
+    local dl, dt, dr, db = 0, 0, 0, 0
+    if perf and mb.shown then
+        dl, dt = mb.l - pb.l, mb.t - pb.t
+        dr, db = (pb.l + pb.w) - (mb.l + mb.w), (pb.t + pb.h) - (mb.t + mb.h)
+    end
+    icon:SetPoint("TOPLEFT", pf, "TOPLEFT", dl, -dt)
+    icon:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -dr, db)
+    face:SetPoint("TOPLEFT", pf, "TOPLEFT", dl, -dt)
+    face:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -dr, db)
+    placeModel(frame)
+    -- the ground: the shape of the portrait as a plain texture
+    local back = frame.zuiIdBack
+    if not back then
+        back = pf:CreateTexture(nil, "BACKGROUND", nil, -7)
+        back:SetAllPoints(pf)
+        frame.zuiIdBack = back
+    end
+    local mask = Identity.File(art, "Portrait", "Mask")
+    back:SetTexture(Identity.Media(mirror and Identity.Mirror(mask) or mask))
+    back:SetTexCoord(0, 1, 0, 1)
+    back:Show()
+    UF.RefreshPortraitMask(frame)
+    -- the frame and the line of the portrait
+    ring = Identity.Painter(frame, "Ring", RING_LEVEL)
+    frame.zuiIdPaintRing = ring
+    ring:Begin()
+    local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))
+    ring:Single("PortraitFrame", Identity.File(art, "Portrait", "Frame"), spec.rect, spec.atlas, pb, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+    frame.zuiIdPortLine = nil
+    if spec.parts.Line and ring:Single("PortraitLine", Identity.File(art, "Portrait", "Line"), spec.rect, spec.atlas, pb, mirror,
+        "ARTWORK", 1, 1, 1, 1, 1) then
+        frame.zuiIdPortLine = ring.tex.PortraitLine
+    end
+    frame.zuiIdPLineSig = nil
+    paintBack(frame)
+    UF.RefreshPortraitRing(frame)
+end
+
 UF.Element("portrait", {
     events = { "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" },
     on = { UNIT_PORTRAIT_UPDATE = onEvent, UNIT_MODEL_CHANGED = onEvent },
@@ -532,7 +733,7 @@ UF.Element("portrait", {
         box:ClearAllPoints()
         -- the round frames carry the portrait as a medallion that overlaps the bar end: above the bars (which reach
         -- level +5), below the texts (+20); children follow with their own offsets (model +1, ring +2)
-        local level = frame:GetFrameLevel() + (geo.medal and 10 or 2)
+        local level = frame:GetFrameLevel() + ((geo.medal or geo.identity) and 10 or 2)
         if box:GetFrameLevel() ~= level then
             box:SetFrameLevel(level)
             if frame.zuiPortraitModel then
@@ -541,6 +742,15 @@ UF.Element("portrait", {
             if frame.zuiPortraitRingFrame then
                 frame.zuiPortraitRingFrame:SetFrameLevel(level + 2)
             end
+        end
+        if geo.identity then
+            layoutIdentity(frame)
+            return
+        end
+        if frame.zuiIdBack then
+            -- no identity any more: the ground of its portrait goes, the model fills the box again
+            frame.zuiIdBack:Hide()
+            placeModel(frame)
         end
         -- the inner offset of the picture: one px for the frame of the portrait, none where the plate is the frame
         local inner = geo.plated and not geo.medal and 0 or px(1)
