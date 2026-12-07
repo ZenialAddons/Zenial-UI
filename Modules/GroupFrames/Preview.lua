@@ -97,6 +97,7 @@ function GF.EndPreviewFrame(frame)
         GF.EndAuraPreview(frame)
         frame.zuiPreview = nil
     end
+    frame.zuiBracket = nil
     frame:Hide()
 end
 

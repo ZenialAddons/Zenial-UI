@@ -15,6 +15,9 @@ local byte, sub, floor = string.byte, string.sub, math.floor
 -- raid cell shows "Thessa" and not the client's "Th...". Dead, ghost and offline units show their word
 -- (Elements/Status.lua) and a dimmed name.
 
+-- A frame with the silhouette of a design family (Style.lua, frame.zuiIdBox) puts the name in the box `name` of its recipe (on the zone,
+-- cut at the width of that box and before the value when both share a row), the second text and a text that shows the value alone in
+-- the box `value`. A recipe without those boxes (the smallest raid frames) keeps the layout below inside the health bar.
 local MODES = { name = true, ["name-deficit"] = true, ["name-percent"] = true, deficit = true, percent = true,
     none = true }
 -- the modes with a second line under the name, and what that line shows
@@ -32,6 +35,25 @@ local function paint(frame, key, fs, color)
     if frame[key] ~= color then
         frame[key] = color
         fs:SetTextColor(D.color(color))
+    end
+end
+
+-- The ink of the light name zone (frame.zuiIdInk, set by the identity layout): the name keeps it in every state, a dead or offline
+-- member is dimmed instead.
+local INK = "ink"
+local function paintMain(frame, main, state)
+    if frame.zuiIdMainFixed then
+        return
+    end
+    local ink = frame.zuiIdInk
+    if ink and frame.zuiMainKind == "name" then
+        if frame.zuiMainRGB ~= INK then
+            frame.zuiMainRGB = INK
+            main:SetTextColor(ink[1], ink[2], ink[3])
+        end
+        main:SetAlpha(state and 0.55 or 1)
+    else
+        paint(frame, "zuiMainRGB", main, state and "muted" or "text")
     end
 end
 
@@ -120,14 +142,15 @@ function GF.SyncText(frame)
     local state, icon = frame.zuiState, frame.zuiCentreOn
     local showMain = kind ~= nil and not (not twoLine and (icon or state))
     -- the head row of a family plate holds the second text on the right, whatever the height of the frame
-    local showSub = SUB[frame.zuiTextMode] ~= nil and (twoLine or frame.zuiHeadRow == true) and not state and not icon
+    local room = frame.zuiIdBoxed == true and frame.zuiIdSub == true or (frame.zuiIdBoxed ~= true and (twoLine or frame.zuiHeadRow == true))
+    local showSub = SUB[frame.zuiTextMode] ~= nil and room and not state and not icon
     if kind ~= frame.zuiMainKind then
         frame.zuiMainKind = kind
         main:SetAlpha(1)
     end
     main:SetShown(showMain)
     sub:SetShown(showSub)
-    paint(frame, "zuiMainRGB", main, state and "muted" or "text")
+    paintMain(frame, main, state)
     if showMain then
         renderMain(frame)
     end
@@ -154,6 +177,103 @@ local function updateValue(frame)
     if frame.zuiSub:IsShown() then
         renderSub(frame)
     end
+end
+
+local SWAP_READOUT = { 0.902, 1, 0.957 }
+local WIDEST = "-99.9K"
+local MIN_SIZE = 6
+local probe
+
+-- The largest size up to `cap` at which the widest value text is not wider than `w`.
+local function fitSize(w, cap)
+    if not probe then
+        probe = UIParent:CreateFontString(nil, "OVERLAY")
+        probe:SetWordWrap(false)
+    end
+    probe:SetText(WIDEST)
+    local size = floor(cap)
+    while size > MIN_SIZE do
+        D.font(probe, "number", size, "theme")
+        if probe:GetStringWidth() <= w then
+            break
+        end
+        size = size - 1
+    end
+    return math.max(size, MIN_SIZE)
+end
+
+-- The texts in the boxes of the recipe. False: this recipe has no box for them, the layout of the health bar applies.
+local function layoutIdentity(frame)
+    local art, box = frame.zuiIdArt, frame.zuiIdBox
+    local main, sub = frame.zuiMain, frame.zuiSub
+    local nb, vb = box.name, box.value
+    local spec = art.name
+    local m = frame.zuiTextMode
+    local named = m == "name" or SUB[m] ~= nil
+    -- the box of the main text: the name, or the value alone; without a value box the name box shows it
+    local mb = (named or not vb.shown) and nb or vb
+    if not mb.shown then
+        if frame.zuiIdBoxed then
+            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed = nil, nil, nil, nil
+            D.font(main, "strong", "small", "theme")
+            frame.zuiMainRGB = nil
+            sub:SetTextColor(D.color("muted"))
+        end
+        return false
+    end
+    local readout = art.value and art.value.readout ~= nil
+    local valueBox = mb == vb
+    -- the ink of the light zone: only while the zone is drawn (the name is on, Style.lua) and the name stands on it
+    local ink = (not valueBox and spec and spec.zone and spec.ink and frame.zuiNameOn and box.zone.shown) and spec.ink or nil
+    local changed = frame.zuiIdInk ~= ink or frame.zuiIdBoxed ~= true
+    frame.zuiIdBoxed, frame.zuiIdInk = true, ink
+    if changed then
+        frame.zuiMainRGB = nil
+    end
+    frame.zuiIdSub = SUB[m] ~= nil and vb.shown == true
+    frame.zuiIdMainFixed = (valueBox and readout) or nil
+    -- the name font: the ink goes without the outline of the theme (it belongs to light letters)
+    local outline = ink and "none" or "theme"
+    if valueBox and readout then
+        D.font(main, "number", fitSize(vb.w, math.min(vb.h, D.type.small)), "theme")
+        main:SetTextColor(SWAP_READOUT[1], SWAP_READOUT[2], SWAP_READOUT[3])
+    else
+        -- the size of the name fits the zone (or the box) once, here: at most the height minus 2 px, the size of the theme as the limit
+        local room = (not valueBox and ink and box.zone.h) or mb.h
+        D.font(main, valueBox and "number" or "strong", math.max(MIN_SIZE, math.min(D.type.small, room - 2)), outline)
+    end
+    main:SetWordWrap(false)
+    local _, size = main:GetFont()
+    size = (type(size) == "number" and size > 0) and size or 11
+    -- the name stops before the value when both stand in one row
+    local left, right = mb.l, mb.l + mb.w
+    if not valueBox and frame.zuiIdSub and vb.t < mb.t + mb.h and vb.t + vb.h > mb.t and vb.l > mb.l and vb.l < right then
+        right = vb.l
+    end
+    local width = math.max(right - left, 1)
+    frame.zuiNameChars = math.max(3, floor(width / (size * GLYPH)))
+    main:ClearAllPoints()
+    main:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -mb.t)
+    main:SetSize(width, mb.h)
+    local justify = valueBox and (art.value.justify or "RIGHT") or (spec and spec.justify or "LEFT")
+    main:SetJustifyH(justify)
+    main:SetJustifyV("MIDDLE")
+    sub:ClearAllPoints()
+    if frame.zuiIdSub then
+        sub:SetPoint("TOPLEFT", frame, "TOPLEFT", vb.l, -vb.t)
+        sub:SetSize(vb.w, vb.h)
+        sub:SetJustifyH(art.value.justify or "RIGHT")
+        sub:SetJustifyV("MIDDLE")
+        if readout then
+            D.font(sub, "number", fitSize(vb.w, math.min(vb.h, D.type.small)), "theme")
+            sub:SetTextColor(SWAP_READOUT[1], SWAP_READOUT[2], SWAP_READOUT[3])
+        else
+            D.font(sub, "number", "tiny", "theme")
+            sub:SetTextColor(D.color("muted"))
+        end
+    end
+    GF.SyncText(frame)
+    return true
 end
 
 UF.Element("grouptext", {
@@ -188,8 +308,23 @@ UF.Element("grouptext", {
 
     Layout = function(frame)
         local geo, hb = frame.zuiGeo, frame.zuiHealth
+        if geo.identity and frame.zuiIdBox then
+            if layoutIdentity(frame) then
+                return
+            end
+        elseif frame.zuiIdBoxed then
+            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed = nil, nil, nil, nil
+            D.font(frame.zuiMain, "strong", "small", "theme")
+            frame.zuiMainRGB = nil
+            frame.zuiSub:SetTextColor(D.color("muted"))
+        end
+        if geo.identity and frame.zuiTwoLine and frame.zuiH - geo.top - geo.bottom < 30 then
+            -- the health bar of a small recipe (raid) has no room for two lines: the name only, as UF.LayoutBars rules for the units
+            frame.zuiTwoLine = false
+            GF.SyncText(frame)
+        end
         local inset = frame.zuiMarkInset or 0
-        local width = math.max(geo.barWidth - inset - 6, 16)
+        local width = math.max(geo.barWidth - inset - (geo.identity and 2 or 6), 16)
         local shift = frame.zuiMarkShift or 0
         local main, sub = frame.zuiMain, frame.zuiSub
         local _, size = main:GetFont()

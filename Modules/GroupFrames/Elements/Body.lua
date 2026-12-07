@@ -98,6 +98,14 @@ local function styleOutline(box)
     local t = px(2)
     local lines, frame = box.lines, box.owner
     local r, g, b = D.color("accent")
+    -- a family with an identity: the strip PlateOutline inside the plate edge instead of the four edges (Style.lua)
+    local strip = GF.Family.PlateOutline(frame, box, r, g, b, 34)
+    for i = 1, 4 do
+        lines[SIDES[i]]:SetShown(not strip)
+    end
+    if strip then
+        return
+    end
     for i = 1, 4 do
         lines[SIDES[i]]:ClearAllPoints()
         lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
@@ -115,6 +123,8 @@ local function styleOutline(box)
     lines.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, t)
     lines.right:SetWidth(t)
 end
+
+GF.StyleTargetOutline = styleOutline
 
 -- UnitIsUnit can be secret on restricted maps (SecretWhenUnitComparisonRestricted): then the outline is a frame
 -- that stays shown and whose alpha follows the boolean natively; otherwise a plain show or hide.

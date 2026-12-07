@@ -88,6 +88,11 @@ end
 --   raid         up to 10: as the party; up to 25: the plate without head row; more: only the line of the plate (no body)
 -- The target (target highlight) and a threat colour the inner line of the plate (accent / warning); the outlines of the module itself
 -- stay. A family tints no surface.
+-- A family with an identity (Design/Identity.lua, recipes in Design/IdentityRecipes.lua) gives a frame of sufficient size its own
+-- silhouette instead: the plate, the name zone, the ornaments and the bar masks of its recipe (Family.LayoutIdentity of the unit
+-- frames draws them), the bars and texts sit in the boxes of the recipe, the outlines of the target and of a threat follow the plate.
+-- A frame that is too small for the recipe keeps the compact plate described above. Everything is a child region without a click
+-- area, laid out in the usual restyle (also in combat).
 local Family = {}
 GF.Family = Family
 
@@ -95,6 +100,15 @@ local STAGE = "zui_gf_stage_"
 Family.MIN_HEALTH = 4 -- px the health bar keeps at least
 Family.MIN_HEAD = 8 -- px a head row needs at least (less: it is gone)
 local px = ns.Pixel.px
+local Identity = ns.Identity
+
+local VIEW_REAL, VIEW_STAGE = { preview = false }, { preview = true }
+
+-- The bracket of a frame: the preview of the settings page sets its own (GF.AdoptPreview), the real frames follow the group.
+local function bracketOf(frame)
+    return frame.zuiBracket or GF.bracket or "small"
+end
+Family.Bracket = bracketOf
 
 -- The view of the active design for this frame, or nil. The preview of the settings page reads the chosen but not yet
 -- applied design.
@@ -105,7 +119,23 @@ function Family.View(frame)
     end
     local key = frame.zuiKey
     local stage = type(key) == "string" and key:sub(1, #STAGE) == STAGE
-    return VD.ViewFor({ preview = stage })
+    return VD.ViewFor(stage and VIEW_STAGE or VIEW_REAL)
+end
+
+-- The recipe of the identity of the design for this frame (art, letter), nil = the compact plate or the look of before.
+-- Allocates nothing.
+function Family.Identity(frame, view)
+    view = view or Family.View(frame)
+    if not view then
+        return nil
+    end
+    return Identity.Recipe(view, frame.zuiKind == "raid" and "raid" or "party", nil, frame.zuiW, frame.zuiH, bracketOf(frame))
+end
+
+-- Has the recipe of this frame a name zone (then the raid marker leaves the top edge, Elements/Marks.lua).
+function Family.HasZone(frame)
+    local art = Family.Identity(frame)
+    return art ~= nil and art.name ~= nil and art.name.zone ~= nil
 end
 
 -- The spec with the plate art of the family variant `name` (Design/VisualDesigns.lua params.variants), when the family has one: its
@@ -138,7 +168,7 @@ function Family.Mode(frame, view)
     local compactHeight = view.params.compactHeight or 36
     local small = frame.zuiH < compactHeight
     if frame.zuiKind == "raid" then
-        local bracket = GF.bracket or "small"
+        local bracket = bracketOf(frame)
         if bracket == "large" then
             return "simple"
         elseif bracket == "medium" then
@@ -192,7 +222,50 @@ local function accentEdge(frame, on)
 end
 
 -- The inner line of the plate: the family colour, the accent for the target, the warning colour for a threat (it wins).
+local function clamp01(v)
+    v = type(v) == "number" and v or 1
+    return v < 0 and 0 or (v > 1 and 1 or v)
+end
+
+-- The line of the plate of a family with an identity (only the recipes that have a line part): the same decision as paintLine below,
+-- the family line colour (when it shows) otherwise; the opacity of the borders stays.
+local function paintIdentityLine(frame)
+    local tex, view = frame.zuiIdLineTex, frame.zuiFamView
+    if not tex or not view then
+        return
+    end
+    local key = frame.zuiFamWarn and "warn" or (frame.zuiFamTarget and "target") or "-"
+    if frame.zuiGFIdLine == key then
+        return
+    end
+    frame.zuiGFIdLine = key
+    local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))
+    local r, g, b, a = 1, 1, 1, 0
+    if key == "warn" then
+        r, g, b = D.color("warning")
+        a = rim
+    elseif key == "target" then
+        r, g, b = D.color("accent")
+        a = rim
+    else
+        local line = view.params.identity.line
+        if line and line.show then
+            local c = line.color
+            r, g, b, a = c[1], c[2], c[3], (c[4] or 1) * rim
+        end
+    end
+    for i = 1, 3 do
+        if tex[i] then
+            tex[i]:SetVertexColor(r, g, b, a)
+        end
+    end
+end
+
 local function paintLine(frame)
+    if frame.zuiGFIdentity then
+        paintIdentityLine(frame)
+        return
+    end
     local panel = frame.zuiPanel
     if not panel or not frame.zuiFamPlated then
         return
@@ -227,7 +300,7 @@ local function plateGeometry(frame, border, mode)
     local wantedPower = (frame.zuiCfg.power and frame.zuiCfg.power.enabled and (frame.zuiCfg.powerHeight or 0) > 0
         and frame.zuiPowerAvail ~= false) and (frame.zuiCfg.powerHeight + px(1)) or 0
     local head = 0
-    local headAllowed = mode ~= "simple" and not (frame.zuiKind == "raid" and (GF.bracket or "small") ~= "small")
+    local headAllowed = mode ~= "simple" and not (frame.zuiKind == "raid" and bracketOf(frame) ~= "small")
     if headAllowed and textHasName(frame) and border.header and border.header.height then
         local room = H - 2 * I - wantedPower - Family.MIN_HEALTH
         head = math.min(border.header.height, room)
@@ -271,6 +344,156 @@ local function plateGeometry(frame, border, mode)
     end
 end
 
+-- A family with an identity ---------------------------------------------------------------------------------------------------
+
+local TOP_LEVEL = 13
+
+-- The bars in the boxes of the recipe (Identity.Place): the same as UF.LayoutBars does for a unit frame with an identity, and the
+-- geometry numbers the other elements read (top, bottom, barLeft, barRight, barWidth, powerH) from the health box. A group frame is
+-- never mirrored and never free at the top.
+local function placeIdentity(frame, art, letter)
+    local geo, cfg = frame.zuiGeo, frame.zuiCfg
+    local box = frame.zuiIdBox
+    if not box then
+        box = {}
+        frame.zuiIdBox = box
+    end
+    local height, power, want = cfg.powerHeight, cfg.power, 0
+    if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
+        want = height
+    end
+    geo.identity, geo.idLetter, geo.mirror = art, letter, false
+    geo.plated, geo.header, geo.round, geo.medal = true, 0, nil, nil
+    geo.pad, geo.padLeft, geo.padRight = 4, 4, 4
+    geo.portraitW, geo.portraitInset, geo.twoLine = 0, 0, false
+    Identity.Place(art, frame.zuiW, frame.zuiH, false, false, want, box)
+    local health, bar = box.health, box.power
+    geo.top = health.t
+    geo.bottom = frame.zuiH - (health.t + health.h)
+    geo.barLeft = health.l
+    geo.barRight = frame.zuiW - (health.l + health.w)
+    geo.barWidth = health.w
+    geo.powerH = bar.shown and bar.h or 0
+    local hb, pb = frame.zuiHealth, frame.zuiPower
+    if hb then
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", frame, "TOPLEFT", health.l, -health.t)
+        hb:SetSize(health.w, health.h)
+    end
+    if pb then
+        pb:ClearAllPoints()
+        if bar.shown then
+            pb:SetPoint("TOPLEFT", frame, "TOPLEFT", bar.l, -bar.t)
+            pb:SetSize(bar.w, bar.h)
+        end
+        pb:SetShown(bar.shown)
+    end
+    return box
+end
+
+-- Everything the identity put on a frame goes (another design, a frame too small for the recipe, legacy). Creates nothing.
+local function dropIdentity(frame)
+    UF.Family.HideIdentity(frame)
+    frame.zuiGFIdentity, frame.zuiGFIdLine, frame.zuiIdArt, frame.zuiIdLetter = nil, nil, nil, nil
+    local geo = frame.zuiGeo
+    if geo then
+        geo.identity, geo.idLetter = nil, nil
+    end
+    if frame.zuiTarget and GF.StyleTargetOutline then
+        GF.StyleTargetOutline(frame.zuiTarget)
+    end
+    if frame.zuiThreat and GF.StyleThreatOutline then
+        GF.StyleThreatOutline(frame.zuiThreat)
+    end
+end
+
+local function layoutIdentity(frame, view, art, letter)
+    local geo = frame.zuiGeo
+    local deco = frame.zuiGroupFamily
+    if deco then
+        deco:Hide()
+    end
+    setPlate(frame, nil)
+    accentEdge(frame, false)
+    for _, chrome in pairs(frame.zuiChromes or {}) do
+        chrome:SetShown(false)
+    end
+    frame.zuiFamPlated, frame.zuiHeadRow = nil, false
+    frame.zuiGFIdentity = true
+    frame.zuiIdArt, frame.zuiIdLetter = art, letter
+    placeIdentity(frame, art, letter)
+    frame.zuiNameOn = textHasName(frame)
+    UF.Family.LayoutIdentity(frame, view)
+    -- the crest of the client on the small shield (alliance): the unit frames draw it with the portrait, here it has no portrait
+    local box = frame.zuiIdBox
+    local crest = art.crest
+    local top = frame.zuiIdPaintTop
+    if crest and box.crest.shown and ns.Perf.profile ~= "performance" and view.params.cap and view.params.cap.crest then
+        top = Identity.Painter(frame, "Top", TOP_LEVEL)
+        frame.zuiIdPaintTop = top
+        top:Begin()
+        Identity.Crest(top, "Crest", view.params.cap.crest, box.crest)
+    end
+    frame.zuiGFIdLine = nil
+    paintIdentityLine(frame)
+    if frame.zuiTarget and GF.StyleTargetOutline then
+        GF.StyleTargetOutline(frame.zuiTarget)
+    end
+    if frame.zuiThreat and GF.StyleThreatOutline then
+        GF.StyleThreatOutline(frame.zuiThreat)
+    end
+end
+
+-- The outline of the target and of a threat on a family with an identity: the strip PlateOutline of the plate (inside the plate edge,
+-- Design/IdentityRecipes.lua parts.Outline) in a painter of the outline box. True: it is drawn, the four edges stay away. False: the
+-- outline box draws its four edges as before (no identity, or the recipe has no outline part).
+local OUTLINE_TEX = { "Outline1", "Outline2", "Outline3" }
+function Family.PlateOutline(frame, box, r, g, b, normal)
+    local base = frame:GetFrameLevel()
+    local art, ibox = frame.zuiGFIdentity and frame.zuiIdArt or nil, frame.zuiIdBox
+    local shape, pbox, element
+    if art and ibox then
+        if ibox.plate.shown then
+            shape, pbox, element = art.plate, ibox.plate, "Plate"
+        elseif ibox.plateFlat.shown then
+            shape, pbox, element = art.plate.flat, ibox.plateFlat, "PlateFlat"
+        end
+    end
+    if shape and shape.parts and shape.parts.Outline then
+        -- under the decoration (+9) and the texts: the name zone and its name stay readable where the outline crosses them (the strap of
+        -- the horde); the box of the outline lies at +34 / +30 when it draws the four edges
+        local level = base + (normal == 34 and 8 or 7)
+        box:SetFrameLevel(level)
+        local painter = Identity.Painter(box, "Outline", 0)
+        painter.frame:SetFrameLevel(level)
+        painter:Begin()
+        if painter:Strip("Outline", Identity.File(art, element, "Outline"), shape.rect, shape.atlas, art.plate.capL or 0,
+            art.plate.capR or 0, pbox, false, "OVERLAY", 0, r, g, b, 1) then
+            return true
+        end
+    end
+    box:SetFrameLevel(base + (normal or 34))
+    local painter = box.zuiIdPaintOutline
+    if painter then
+        painter:Hide()
+    end
+    return false
+end
+
+-- A new colour for the strip of an outline (a threat changes its colour); no layout.
+function Family.TintOutline(box, r, g, b)
+    local painter = box.zuiIdPaintOutline
+    if not painter then
+        return
+    end
+    for i = 1, 3 do
+        local t = painter.tex[OUTLINE_TEX[i]]
+        if t then
+            t:SetVertexColor(r, g, b, 1)
+        end
+    end
+end
+
 -- Draws (or takes back) the family of one frame. No tint, no fill of the surfaces. `view` is optional: a state change reuses the
 -- one of the last layout.
 function Family.Layout(frame, view)
@@ -279,6 +502,18 @@ function Family.Layout(frame, view)
     view = view or (geo and Family.View(frame)) or nil
     frame.zuiFamView = view
     local VD = ns.VisualDesigns
+    local art, letter
+    if view and geo then
+        art, letter = Family.Identity(frame, view)
+    end
+    if art then
+        layoutIdentity(frame, view, art, letter)
+        return
+    end
+    local wasIdentity = frame.zuiGFIdentity
+    if wasIdentity then
+        dropIdentity(frame)
+    end
     local mode = view and Family.Mode(frame, view)
     local border = view and plateVariant(VD.Style(view, "borderCompact", "compact"), view, "group") or nil
     if not (view and border and border.plate) then
@@ -290,7 +525,7 @@ function Family.Layout(frame, view)
         elseif deco then
             deco:Hide()
         end
-        local was = frame.zuiFamPlated
+        local was = frame.zuiFamPlated or wasIdentity
         frame.zuiFamPlated, frame.zuiHeadRow = nil, nil
         setPlate(frame, nil)
         accentEdge(frame, true)
@@ -306,6 +541,16 @@ function Family.Layout(frame, view)
     deco = D.FamilyDeco(frame)
     frame.zuiGroupFamily = deco
     deco:Begin() -- no ornaments on group frames: the plate is the whole family
+    if wasIdentity then
+        -- back from the silhouette of the identity: the plain geometry and the bars again, then the compact plate
+        local plain = geo and UF.Geometry and not frame.zuiFamRestoring
+        if plain then
+            frame.zuiFamRestoring = true
+            UF.Geometry(frame)
+            UF.LayoutBars(frame)
+            frame.zuiFamRestoring = nil
+        end
+    end
     local spec = border
     if mode == "simple" then
         -- 40 frames: only the line of the plate, no body
@@ -404,11 +649,16 @@ function GF.AdoptChild(child, kind)
     return child
 end
 
--- A plain, non-secure frame for the preview.
-function GF.AdoptPreview(frame, kind, key)
+-- A plain, non-secure frame for the preview. `bracket` (optional): the preview shows the frame of this bracket of the raid
+-- (small, medium, large) whatever the real group is; without it the frame is the one of the current group.
+function GF.AdoptPreview(frame, kind, key, bracket)
     local gs = GF.settings(kind)
-    frame.zuiKind, frame.zuiGS = kind, gs
-    frame.zuiW, frame.zuiH = GF.CurrentSize(kind)
+    frame.zuiKind, frame.zuiGS, frame.zuiBracket = kind, gs, bracket
+    if bracket then
+        frame.zuiW, frame.zuiH = GF.FrameSize(kind, gs, bracket)
+    else
+        frame.zuiW, frame.zuiH = GF.CurrentSize(kind)
+    end
     local cfg = newCfg()
     frame.zuiCfg = cfg
     map(frame)

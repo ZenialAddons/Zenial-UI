@@ -75,11 +75,21 @@ UF.Element("grouppower", {
 local ICON_GAP = 2
 
 -- Large enough to read at a glance: 11 in the smallest raid cell, up to 18 in a party frame.
-local function iconSize(frame)
-    return math.min(18, math.max(11, math.floor(frame.zuiH * 0.36)))
+local PLATE_PAD = 1
+
+-- A family with an identity: a symbol is not taller than the health box it sits in (the flat bar of the minimal recipe).
+local function capToHealth(frame, size)
+    local geo = frame.zuiGeo
+    local box = geo and geo.identity and frame.zuiIdBox
+    if box and box.health.shown then
+        return math.min(size, math.max(6, box.health.h - 2 * PLATE_PAD))
+    end
+    return size
 end
 
-local PLATE_PAD = 1
+local function iconSize(frame)
+    return capToHealth(frame, math.min(18, math.max(11, math.floor(frame.zuiH * 0.36))))
+end
 
 -- A dark plate behind an icon: the icons are drawn in role or accent colour on a bar in class colour.
 local function plate(frame)
@@ -133,7 +143,7 @@ local ITEM = { role = {}, leader = {}, raidTarget = {}, debuffs = {}, ownBuffs =
 local SUM = { topleft = 0, topright = 0, bottomleft = 0, bottomright = 0 }
 
 local function raidSize(frame)
-    return math.min(14, math.max(10, math.floor(frame.zuiH * 0.34)))
+    return capToHealth(frame, math.min(14, math.max(10, math.floor(frame.zuiH * 0.34))))
 end
 
 local function rowWidth(frame, which, cfg)
@@ -154,7 +164,12 @@ local function fill(frame)
     it = ITEM.raidTarget
     local rs = raidSize(frame)
     it.on, it.w, it.h, it.icon = gs.raidTarget == true, rs, rs, true
-    it.corner = CORNER[gs.raidTargetPosition] and gs.raidTargetPosition or nil
+    -- a family with a name zone: the top edge belongs to the zone, the marker takes the far top corner (the setting stays)
+    local position = gs.raidTargetPosition
+    if position == "top" and GF.Family.HasZone(frame) then
+        position = "topright"
+    end
+    it.corner = CORNER[position] and position or nil
     it = ITEM.debuffs
     it.on, it.w, it.h, it.icon = gs.debuffs.enabled == true, rowWidth(frame, "debuffs", gs.debuffs), gs.debuffs.size, false
     it.corner = CORNER[gs.debuffs.position] and gs.debuffs.position or "bottomleft"
@@ -196,7 +211,11 @@ function GF.IconSlots(frame)
     local dOn = dispel.enabled == true
     local dTop = math.max((frame.zuiH - dSize) / 2, 2)
     local dReach = 3 + dSize + ICON_GAP
-    local bottom = 3 + (geo.bottom or 0) + ((geo.powerH or 0) > 0 and geo.powerH + 1 or 0)
+    -- a family with an identity measures the corners at the health box: geo.bottom already holds the power bar
+    local bottom = 3 + (geo.bottom or 0)
+    if not geo.identity then
+        bottom = bottom + ((geo.powerH or 0) > 0 and geo.powerH + 1 or 0)
+    end
     for c = 1, #GF.CORNERS do
         local corner = GF.CORNERS[c]
         local info = CORNER[corner]
@@ -273,7 +292,13 @@ local function placeIcon(region, frame, s)
     local info, geo = CORNER[s.corner], frame.zuiGeo
     local side = info[2] > 0 and geo.barLeft or geo.barRight
     region:ClearAllPoints()
-    region:SetPoint(info[1], frame.zuiHealth, info[1], info[2] * (s.x - side), info[3] * (2 + PLATE_PAD))
+    local dy = 2 + PLATE_PAD
+    local box = frame.zuiGeo.identity and frame.zuiIdBox
+    if box and box.health.shown then
+        -- in the middle of a flat health box
+        dy = math.max(0, math.min(dy, math.floor((box.health.h - region:GetHeight()) / 2)))
+    end
+    region:SetPoint(info[1], frame.zuiHealth, info[1], info[2] * (s.x - side), info[3] * dy)
 end
 
 
@@ -395,6 +420,7 @@ local function setStatus(frame, status)
     for i = 1, 4 do
         box.lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
     end
+    GF.Family.TintOutline(box, r, g, b)
     box:Show()
 end
 
@@ -411,6 +437,17 @@ end
 local function styleThreat(box)
     local t, inset = px(2), px(2)
     local lines, frame = box.lines, box.owner
+    -- a family with an identity: the strip PlateOutline of the plate (Style.lua), coloured by the next status
+    local status = frame.zuiThreatStatus
+    local sr, sg, sb = D.color(COLOR[(status and status >= 1 and status <= 3) and status or 1])
+    local strip = GF.Family.PlateOutline(frame, box, sr, sg, sb, 30)
+    for i = 1, 4 do
+        lines[SIDES[i]]:SetShown(not strip)
+    end
+    box.owner.zuiThreatStatus = nil -- the palette may have changed (colour vision): repaint
+    if strip then
+        return
+    end
     for i = 1, 4 do
         lines[SIDES[i]]:ClearAllPoints()
     end
@@ -426,7 +463,12 @@ local function styleThreat(box)
     lines.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -inset, -inset - t)
     lines.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset + t)
     lines.right:SetWidth(t)
-    box.owner.zuiThreatStatus = nil -- the palette may have changed (colour vision): repaint
+end
+-- A layout of the frame (design, size, recipe) redraws the outline; the status of the threat stays, it is not a change of the palette.
+GF.StyleThreatOutline = function(box)
+    local status = box.owner.zuiThreatStatus
+    styleThreat(box)
+    box.owner.zuiThreatStatus = status
 end
 
 UF.Element("groupthreat", {

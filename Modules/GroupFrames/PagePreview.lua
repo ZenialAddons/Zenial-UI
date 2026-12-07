@@ -28,11 +28,12 @@ local function copy(source)
 end
 
 -- The fake member of a unit key in one state: the plain group (full health, nothing to dispel), damage, or dispellable debuffs.
-local function member(stage, key, index, state)
-    local cache = stage.fakes[state or "-"]
+-- `fakes` is a table of the caller that holds the members already made (one per state and key).
+function GF.PreviewMember(fakes, key, index, state)
+    local cache = fakes[state or "-"]
     if not cache then
         cache = {}
-        stage.fakes[state or "-"] = cache
+        fakes[state or "-"] = cache
     end
     local fake = cache[key]
     if fake then
@@ -140,7 +141,7 @@ local function spec(kind)
                     -(MARGIN + maxTop - places[i].top))
                 frame.zuiPrevTarget, frame.zuiPrevLeader = i == 2, i == 1
                 GF.Restyle(frame)
-                UF.SetPreview(frame, member(stage, list[i], i, state))
+                UF.SetPreview(frame, GF.PreviewMember(stage.fakes, list[i], i, state))
                 GF.Actions.ShowPreview(frame, g)
             end
             for i = #list + 1, #frames do
