@@ -375,6 +375,9 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     put(out, "small", value and value.small, value and value.ax)
     local readout = value and value.readout
     put(out, "readout", readout and readout.rect, readout and readout.ax)
+    -- the place of one aura icon at the far end of the health bar (group recipes): the layout of the frame sizes it to the bar
+    local aura = art.aura
+    put(out, "aura", aura and aura.rect, aura and aura.ax)
     local crest = art.crest
     local cbox = boxOf(out, "crest")
     if crest then

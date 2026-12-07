@@ -348,6 +348,88 @@ end
 
 local TOP_LEVEL = 13
 
+-- The place of the aura icons of a family with an identity (recipe field `aura`, box `aura`: one icon at the far end of the health bar,
+-- inside the outline with the clearance of the recipe). frame.zuiAuraZone (one table per frame, filled again by every layout, no
+-- allocation after the first):
+--   on, s      the recipe has a zone; the side of an icon: the box, at most the height of the health box minus 2. Where no icon
+--              fits (the display library draws none under MIN_ICON) the rows of the right side are off (counts 0), never smaller
+--   t          top of the icons (in the middle of the health box); right  right edge of the first icon; l  left edge of the zone
+--   n          the number of icon places, from the right edge to the left; the value text ends before `l` when it shares a row
+--   dispel, debuffs, ownBuffs   the places of each row (priority in this order); nil: the row stays where it was (the debuffs of a
+--                               left corner)
+--   key        a number that changes with the size or the counts (Elements/Auras.lua styles the displays again on a change)
+-- The icons stay left of the far edge and keep to the places that are left after the value text, never more than MAX_PLACES.
+local AURA_GAP, MAX_PLACES, VALUE_CHARS, VALUE_GLYPH, MIN_ICON = 2, 2, 4, 0.62, 8
+local RIGHT_CORNER = { topright = true, bottomright = true }
+
+local function auraZone(frame, art, box)
+    local z = frame.zuiAuraZone
+    if not z then
+        z = { on = false, s = 0, t = 0, right = 0, l = 0, n = 0, key = 0 }
+        frame.zuiAuraZone = z
+    end
+    z.on, z.n, z.key, z.dispel, z.debuffs, z.ownBuffs = false, 0, 0, nil, nil, nil
+    local ab, hb, vb = box.aura, box.health, box.value
+    local gs = frame.zuiGS
+    if not (art.aura and ab and ab.shown and hb.shown and gs) then
+        return z
+    end
+    local s = math.min(ab.w, ab.h, hb.h - 2)
+    local dispel = gs.dispel and gs.dispel.enabled == true
+    local debuffs = gs.debuffs and gs.debuffs.enabled == true and RIGHT_CORNER[gs.debuffs.position] == true
+    local own = gs.ownBuffs and gs.ownBuffs.enabled == true
+    local wanted = (dispel and 1 or 0) + (debuffs and gs.debuffs.max or 0) + (own and gs.ownBuffs.max or 0)
+    -- the box of the recipe, and never closer than 2 px to the far end of the bar (the rounding of small frames)
+    z.on, z.s, z.right = true, s, math.min(ab.l + ab.w, hb.l + hb.w - AURA_GAP)
+    -- no room for the rows of the right side: they are off (their count is 0), the debuffs of a left corner stay
+    z.dispel, z.debuffs, z.ownBuffs = 0, debuffs and 0 or nil, 0
+    z.l, z.t = z.right, hb.t
+    z.key = 1
+    if s < MIN_ICON or wanted < 1 then
+        return z
+    end
+    local right = z.right
+    local t = hb.t + math.floor((hb.h - s) / 2)
+    -- a value text in the same row (not the readout box of the tactical recipe) needs its width; the icons never take that
+    local shares = vb and vb.shown and not (art.value and art.value.readout) and vb.t < t + s and vb.t + vb.h > t
+    local need = 0
+    if shares then
+        local scale = ns.Theme and ns.Theme.fontScale
+        scale = type(scale) == "number" and scale > 0 and scale or 1
+        need = math.ceil(VALUE_CHARS * VALUE_GLYPH * math.max(6, math.min(D.type.small * scale, vb.h - 2)))
+    end
+    local room = right - (hb.l + need + 2 * AURA_GAP)
+    local n = math.min(MAX_PLACES, wanted, math.floor((room + AURA_GAP) / (s + AURA_GAP)))
+    if n < 1 then
+        return z
+    end
+    local used = 0
+    if dispel then
+        z.dispel, used = 1, 1
+    end
+    if debuffs and used < n then
+        z.debuffs = math.min(gs.debuffs.max, n - used)
+        used = used + z.debuffs
+    end
+    if own and used < n then
+        z.ownBuffs = math.min(gs.ownBuffs.max, n - used)
+        used = used + z.ownBuffs
+    end
+    n = used
+    if n < 1 then
+        return z
+    end
+    z.t, z.n = t, n
+    z.l = right - (n * s + (n - 1) * AURA_GAP)
+    z.key = ((s * 8 + n) * 8 + z.dispel) * 64 + (z.debuffs or 0) * 8 + z.ownBuffs + 2
+    -- the value text ends before the icons: it moves to the left by what it would reach into them, never past the bar
+    if shares and vb.l + vb.w > z.l - AURA_GAP then
+        vb.l = math.max(hb.l, z.l - AURA_GAP - vb.w)
+        vb.w = math.min(vb.w, z.l - AURA_GAP - vb.l)
+    end
+    return z
+end
+
 -- The bars in the boxes of the recipe (Identity.Place): the same as UF.LayoutBars does for a unit frame with an identity, and the
 -- geometry numbers the other elements read (top, bottom, barLeft, barRight, barWidth, powerH) from the health box. A group frame is
 -- never mirrored and never free at the top.
@@ -374,6 +456,7 @@ local function placeIdentity(frame, art, letter)
     geo.barRight = frame.zuiW - (health.l + health.w)
     geo.barWidth = health.w
     geo.powerH = bar.shown and bar.h or 0
+    auraZone(frame, art, box)
     local hb, pb = frame.zuiHealth, frame.zuiPower
     if hb then
         hb:ClearAllPoints()
@@ -391,10 +474,21 @@ local function placeIdentity(frame, art, letter)
     return box
 end
 
+-- The target frame of the member beside it (MemberTarget.lua) follows the silhouette.
+local function followTarget(frame)
+    local mt = GF.MemberTarget
+    if mt and frame.zuiMT then
+        mt.Follow(frame)
+    end
+end
+
 -- Everything the identity put on a frame goes (another design, a frame too small for the recipe, legacy). Creates nothing.
 local function dropIdentity(frame)
     UF.Family.HideIdentity(frame)
     frame.zuiGFIdentity, frame.zuiGFIdLine, frame.zuiIdArt, frame.zuiIdLetter = nil, nil, nil, nil
+    if frame.zuiAuraZone then
+        frame.zuiAuraZone.on, frame.zuiAuraZone.key = false, 0
+    end
     local geo = frame.zuiGeo
     if geo then
         geo.identity, geo.idLetter = nil, nil
@@ -405,6 +499,7 @@ local function dropIdentity(frame)
     if frame.zuiThreat and GF.StyleThreatOutline then
         GF.StyleThreatOutline(frame.zuiThreat)
     end
+    followTarget(frame)
 end
 
 local function layoutIdentity(frame, view, art, letter)
@@ -442,6 +537,7 @@ local function layoutIdentity(frame, view, art, letter)
     if frame.zuiThreat and GF.StyleThreatOutline then
         GF.StyleThreatOutline(frame.zuiThreat)
     end
+    followTarget(frame)
 end
 
 -- The outline of the target and of a threat on a family with an identity: the strip PlateOutline of the plate (inside the plate edge,

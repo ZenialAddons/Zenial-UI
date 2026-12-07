@@ -17,6 +17,7 @@ local pcall, type = pcall, type
 -- after combat: creating the displays is not a job for a lockdown.
 
 local KINDS = { "dispel", "debuffs", "ownBuffs" }
+local AURA_GAP = 2
 local FILTER = {
     dispel = "HARMFUL|RAID_PLAYER_DISPELLABLE",
     debuffs = "HARMFUL|RAID",
@@ -26,6 +27,23 @@ local PREVIEW_UNIT = "preview" -- a token no event ever carries: preview display
 -- the growth of a row that starts in a corner: along the bar towards the middle, then away from the edge
 local CORNER_GROWTH = { topleft = "RIGHT_DOWN", topright = "LEFT_DOWN", bottomleft = "RIGHT_UP", bottomright = "LEFT_UP" }
 
+-- A family with an identity gives the icons that stand at the right of the bar a fixed place inside its outline (frame.zuiAuraZone,
+-- Style.lua): the dispellable debuff first at the far end, then the debuff row of a right corner, then the own effects, each as high
+-- as the bar minus 2 and growing to the left. nil: this row stays where the settings put it; 0: no room, the row is off.
+local function zoneCount(frame, which)
+    local z = frame.zuiAuraZone
+    if z and z.on and frame.zuiGeo and frame.zuiGeo.identity then
+        return z[which]
+    end
+    return nil
+end
+
+-- What the displays of a frame were styled for: 0 without an aura zone, else the key of the zone (Style.lua).
+local function zoneKey(frame)
+    local z = frame.zuiAuraZone
+    return z and z.on and frame.zuiGeo and frame.zuiGeo.identity and z.key or 0
+end
+
 local function available()
     local Auras = ns.Auras
     return type(Auras) == "table" and type(Auras.Attach) == "function"
@@ -33,6 +51,13 @@ end
 
 local function specFor(frame, which)
     local cfg = frame.zuiGS[which]
+    local count = zoneCount(frame, which)
+    if count then
+        local z = frame.zuiAuraZone
+        return { filter = FILTER[which], max = count, size = z.s, spacing = AURA_GAP, perRow = count, growth = "LEFT_DOWN",
+            showDuration = true, showTime = false, showStacks = which ~= "dispel", dispelBorder = which ~= "ownBuffs",
+            tooltips = false, kind = "group" }
+    end
     if which == "dispel" then
         return { filter = FILTER.dispel, max = 1, size = cfg.size, spacing = 2, perRow = 1, growth = "LEFT_DOWN",
             showDuration = true, showTime = false, showStacks = false, dispelBorder = true, tooltips = false,
@@ -57,7 +82,18 @@ local function place(frame, which)
         return
     end
     local gs, powerH = frame.zuiGS, frame.zuiGeo.powerH or 0
-    if which == "dispel" then
+    if zoneCount(frame, which) then
+        -- the rows stand side by side from the far end of the bar: the dispellable debuff, the debuffs, the own effects
+        local z = frame.zuiAuraZone
+        local at = z.right
+        if which ~= "dispel" then
+            at = at - (z.dispel or 0) * (z.s + AURA_GAP)
+        end
+        if which == "ownBuffs" then
+            at = at - (z.debuffs or 0) * (z.s + AURA_GAP)
+        end
+        d:SetAnchor(frame, "TOPLEFT", at, -z.t)
+    elseif which == "dispel" then
         d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - gs.dispel.size) / 2, 2))
     else
         local slot = GF.IconSlots(frame)
@@ -75,6 +111,10 @@ local function place(frame, which)
 end
 
 local function enabledFor(frame, which)
+    local count = zoneCount(frame, which)
+    if count == 0 then
+        return false
+    end
     return frame.zuiGS[which].enabled == true
 end
 
@@ -85,6 +125,7 @@ local function sync(frame)
     if not available() then
         return
     end
+    frame.zuiAuraZoneKey = zoneKey(frame)
     local displays = frame.zuiAura
     local idle = frame.zuiAuraIdle
     local unit = frame.zuiPreview and PREVIEW_UNIT or frame.unit or PREVIEW_UNIT
@@ -187,6 +228,11 @@ UF.Element("groupauras", {
     end,
 
     Layout = function(frame)
+        -- the places of a family with an identity changed (size, counts, or the identity itself came or went): the displays are
+        -- styled again and the rows that have room now are created or resumed
+        if frame.zuiAuraZoneKey ~= zoneKey(frame) then
+            sync(frame)
+        end
         for i = 1, #KINDS do
             place(frame, KINDS[i])
         end

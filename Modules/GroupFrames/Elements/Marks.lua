@@ -176,6 +176,16 @@ local function fill(frame)
     it = ITEM.ownBuffs
     it.on, it.w, it.h, it.icon, it.corner = gs.ownBuffs.enabled == true, rowWidth(frame, "ownBuffs", gs.ownBuffs),
         gs.ownBuffs.size, false, "topright"
+    -- the rows that stand in the aura zone of the health bar (Style.lua) take no corner
+    local z = frame.zuiAuraZone
+    if z and z.on and frame.zuiGeo and frame.zuiGeo.identity then
+        if z.debuffs then
+            ITEM.debuffs.corner = nil
+        end
+        if z.ownBuffs then
+            ITEM.ownBuffs.corner = nil
+        end
+    end
 end
 
 -- The room the icons take at the left and at the right edge (the text gives way): the widest of the two corners of a side,
@@ -209,6 +219,13 @@ function GF.IconSlots(frame)
     local dispel = gs.dispel
     local dSize = dispel.size
     local dOn = dispel.enabled == true
+    -- the aura zone of a family with an identity: the symbols of a right corner keep clear of it (the zone fills the height of the bar)
+    local zone = frame.zuiAuraZone
+    local zoneReach = nil
+    if zone and zone.on and zone.n > 0 and geo.identity then
+        zoneReach = frame.zuiW - zone.l + ICON_GAP
+        dOn = false
+    end
     local dTop = math.max((frame.zuiH - dSize) / 2, 2)
     local dReach = 3 + dSize + ICON_GAP
     -- a family with an identity measures the corners at the health box: geo.bottom already holds the power bar
@@ -227,6 +244,9 @@ function GF.IconSlots(frame)
             local it = ITEM[id]
             if it.corner == corner then
                 local x = cursor or (it.icon and side + 2 + PLATE_PAD or 3)
+                if right and zoneReach and it.on and it.icon and x < zoneReach + PLATE_PAD then
+                    x = zoneReach + PLATE_PAD
+                end
                 if right and dOn and it.on and not FIXED[id] then
                     -- does the symbol stand at the height of the dispellable debuff? then it keeps clear of it
                     local lo = top and 0 or frame.zuiH - bottom - it.h - 1

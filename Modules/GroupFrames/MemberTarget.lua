@@ -158,20 +158,48 @@ function MT.SetUnit(frame, unit)
     end
 end
 
+-- A member with the silhouette of a design family: its bars are not as high as the button (the flat bar of the minimal recipe is 9
+-- px in 44), so the target frame beside it is as high as the plate with a body, else the bars of the recipe, and sits level with
+-- them. Returns the top and the height in frame units, nil for a member without a family silhouette.
+local function extent(member)
+    local box = member.zuiGFIdentity and member.zuiIdBox
+    local art = box and member.zuiIdArt
+    if not (art and box.health.shown) then
+        return nil
+    end
+    local top, bottom = box.health.t, box.health.t + box.health.h
+    local plate = art.plate
+    if plate and plate.parts and plate.parts.Body and box.plate.shown then
+        top, bottom = box.plate.t, box.plate.t + box.plate.h
+    elseif box.power.shown then
+        bottom = box.power.t + box.power.h
+    end
+    return top, bottom - top
+end
+
 -- Places and sizes the frame by the arrangement (GF.Spec). Out of combat.
 local function arrange(frame, member, spec)
     local w, h, gap, vertical = spec.targetW, spec.targetH, spec.targetGap, spec.orientation == "vertical"
     if not vertical and spec.castExtra then
         gap = gap + spec.castExtra -- below the cast bar of the member (MemberCast.lua)
     end
-    if frame.zuiAW == w and frame.zuiAH == h and frame.zuiAG == gap and frame.zuiAV == vertical then
+    local top, high = nil, nil
+    if vertical then
+        top, high = extent(member)
+        h = high or h
+    end
+    if frame.zuiAW == w and frame.zuiAH == h and frame.zuiAG == gap and frame.zuiAV == vertical and frame.zuiAT == top then
         return
     end
-    frame.zuiAW, frame.zuiAH, frame.zuiAG, frame.zuiAV = w, h, gap, vertical
+    frame.zuiAW, frame.zuiAH, frame.zuiAG, frame.zuiAV, frame.zuiAT = w, h, gap, vertical, top
     frame:SetSize(w, h)
     frame:ClearAllPoints()
     if vertical then
-        frame:SetPoint("LEFT", member, "RIGHT", gap, 0)
+        if top then
+            frame:SetPoint("TOPLEFT", member, "TOPRIGHT", gap, -top)
+        else
+            frame:SetPoint("LEFT", member, "RIGHT", gap, 0)
+        end
     else
         frame:SetPoint("TOP", member, "BOTTOM", 0, -gap)
     end
@@ -251,6 +279,18 @@ function MT.Sync()
         end
     end
     MT.UpdateTicker()
+end
+
+-- The silhouette of a member changed (another design, another size): the target frame follows. Protected, so out of combat (Sync waits).
+function MT.Follow(member)
+    local frame = member.zuiMT
+    if not frame or not frame.zuiOn then
+        return
+    end
+    local top = extent(member)
+    if top ~= frame.zuiAT then
+        MT.Sync()
+    end
 end
 
 -- A party button appeared (the header creates buttons itself): the new one gets its frame in the next frame.
