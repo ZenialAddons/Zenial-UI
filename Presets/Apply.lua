@@ -225,6 +225,9 @@ local function validate(c)
     elseif c.density ~= nil and not Presets.isDensity[c.density] then
         return false, "density"
     end
+    if c.owner ~= nil and type(c.owner) ~= "boolean" then
+        return false, "owner"
+    end
     if c.visualDesign ~= nil then
         -- a listed design only: the unlisted compatibility design (Raid) and unknown ids are no choice
         local VD = ns.VisualDesigns
@@ -447,6 +450,8 @@ function Presets.NewProfileName(style, design)
     return name
 end
 
+-- With choice.owner = true the settings of the owner (Owner.lua) are written last, on top of what the choice writes, into
+-- the same profile; nothing else of the profile changes. choice.visualDesign then usually carries the faction token.
 -- The decision about a choice, the single source for the summary, the block "this will be overwritten" and Apply:
 -- { ok, error, fresh (a new profile), profile (the name the settings go into), design, layouts = { { role, situation, name,
 -- base, created } }, created, reused, overwrites (Presets.Overwrites), mapping = { enabled }, activeLayout }.
@@ -652,7 +657,8 @@ local function applyDesign(report, c)
         elseif VD.Saved() ~= "legacy" then
             VD.Reset()
         end
-    elseif VD.Selected() ~= id then
+    elseif VD.Selected() ~= id or (VD.Saved() == VD.FACTION and id ~= VD.FACTION) then
+        -- (a saved faction token gives way to a design chosen on purpose, also to the one it resolves to)
         VD.Preview(id)
         VD.Commit()
     end
@@ -722,6 +728,9 @@ local function execute(report, choice, plan)
             return false
         end
         writeSettings(report, choice)
+        if choice.owner == true then
+            Presets.ApplyOwner(report)
+        end
         return true
     end)
     Layout.suspended = Layout.suspended - 1

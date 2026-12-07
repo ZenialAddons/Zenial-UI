@@ -299,7 +299,34 @@ function VisualDesigns.IsUnlisted(id)
     return design ~= nil and design.unlisted
 end
 
+-- The design of the character's faction, as a value of the selector: `visualDesign = "faction"` is resolved when it is read
+-- (UnitFactionGroup token: Alliance -> v1.alliance, Horde -> v1.horde, anything else -> v1.modern). The token is never
+-- replaced in the profile; every reader (Get, Selected, Effective, Resolve, ViewFor) draws the resolved design.
+local FACTION = "faction"
+VisualDesigns.FACTION = FACTION
+
+local function factionDesign()
+    local group = UnitFactionGroup and UnitFactionGroup("player")
+    if group == "Alliance" then
+        return "v1.alliance"
+    elseif group == "Horde" then
+        return "v1.horde"
+    end
+    return "v1.modern"
+end
+
+-- The id a selector value stands for: the faction token resolves, every other value stays as it is.
+function VisualDesigns.Resolved(id)
+    if id == FACTION then
+        return factionDesign()
+    end
+    return id
+end
+
 function VisualDesigns.Get(id)
+    if id == FACTION then
+        id = factionDesign()
+    end
     return type(id) == "string" and VisualDesigns.designs[id] or nil
 end
 
@@ -320,6 +347,9 @@ end
 -- The id that is rendered: the saved one when known, else "legacy". Reads only.
 function VisualDesigns.Selected()
     local id = VisualDesigns.Saved()
+    if id == FACTION then
+        return factionDesign()
+    end
     return VisualDesigns.IsKnown(id) and id or LEGACY
 end
 
@@ -475,7 +505,7 @@ function VisualDesigns.ViewFor(context)
     else
         id = VisualDesigns.Saved()
     end
-    local design = VisualDesigns.designs[id]
+    local design = VisualDesigns.Get(id)
     if design == nil or not design.art or design.family == "raid" then
         return nil -- legacy, unknown id, raid, a design without artwork: no allocation, no Resolve
     end
@@ -612,7 +642,9 @@ function VisualDesigns.Preview(id)
     if not VisualDesigns.IsKnown(id) then
         return false
     end
-    VisualDesigns.pending = id ~= VisualDesigns.Selected() and id or nil
+    -- a saved faction token is replaced by a design picked on purpose, even by the one it resolves to
+    local current = VisualDesigns.Saved() == FACTION and FACTION or VisualDesigns.Selected()
+    VisualDesigns.pending = id ~= current and id or nil
     E.Fire("ZUI_DESIGN_PREVIEW", VisualDesigns.pending)
     return true
 end

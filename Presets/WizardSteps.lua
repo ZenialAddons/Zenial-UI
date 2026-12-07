@@ -68,6 +68,7 @@ end
 
 local DESIGN_W, DESIGN_GAP = 84, 7
 local COLUMN_X = 492 -- the right column of the step: the preview
+local TOP = 62 -- the strip with the two ways ("KennoBes Einstellungen" or set up yourself) above the rest of step 1
 
 local function situationNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
@@ -78,47 +79,65 @@ local function styleStep(parent)
         L("Das Design bestimmt das Aussehen, die Anordnung die Plätze, die Dichte wie viel zu sehen ist.",
             "The design sets the look, the arrangement the places, the density how much is shown."))
     local step = { frame = parent, cards = {}, arrangement = {}, designs = ns.VisualDesigns.List() }
-    step.designTitle = Cards.Line(parent, 0, -58, 400, "strong", "label", "text")
+    -- the two ways, first of all: the settings of the owner (written on top of the choice) or the steps below as before
+    step.ways = {}
+    for i, id in ipairs({ "owner", "self" }) do
+        local way = Cards.New(parent, { id = id, w = 402, h = 52, onClick = function()
+            Setup.SetOwner(id == "owner")
+        end })
+        way.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 410, -58)
+        step.ways[id] = way
+    end
+    step.designTitle = Cards.Line(parent, 0, -58 - TOP, 400, "strong", "label", "text")
     step.designTitle:SetText(L("Design", "Design"))
     local n = #step.designs
     local pitch = n > 1 and math.min(DESIGN_W + DESIGN_GAP, math.floor((812 - DESIGN_W) / (n - 1))) or 0
     for i, def in ipairs(step.designs) do
         local card = Cards.New(parent, { id = def.id, w = DESIGN_W, h = 116, compact = true,
             preview = { w = 72, h = 64, design = true }, onClick = pick("visualDesign", def.id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * pitch, -80)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * pitch, -80 - TOP)
         step.cards[def.id] = card
     end
-    step.arrangeTitle = Cards.Line(parent, 0, -208, 400, "strong", "label", "text")
+    step.arrangeTitle = Cards.Line(parent, 0, -208 - TOP, 400, "strong", "label", "text")
     step.arrangeTitle:SetText(L("Anordnung", "Arrangement"))
     for i, id in ipairs(Presets.STYLES) do
         local button = Kit.Button(parent)
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 98, -230)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 98, -230 - TOP)
         step.arrangement[id] = button
     end
-    step.arrangeDesc = Cards.Line(parent, 0, -266, 480, "body", "small", "muted")
-    step.densityTitle = Cards.Line(parent, 0, -306, 300, "strong", "label", "text")
+    step.arrangeDesc = Cards.Line(parent, 0, -266 - TOP, 480, "body", "small", "muted")
+    step.densityTitle = Cards.Line(parent, 0, -306 - TOP, 300, "strong", "label", "text")
     step.densityTitle:SetText(L("Dichte", "Density"))
     step.density = buttonRow(parent, 3)
     for i, button in ipairs(step.density) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -328)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -328 - TOP)
     end
-    step.densityDesc = Cards.Line(parent, 0, -364, 480, "body", "small", "muted")
-    step.densityCustom = Cards.Line(parent, 0, -410, 480, "body", "small", "warning")
-    step.previewTitle = Cards.Line(parent, COLUMN_X, -208, 320, "strong", "label", "text")
+    step.densityDesc = Cards.Line(parent, 0, -364 - TOP, 480, "body", "small", "muted")
+    step.densityCustom = Cards.Line(parent, 0, -410 - TOP, 480, "body", "small", "warning")
+    step.previewTitle = Cards.Line(parent, COLUMN_X, -208 - TOP, 320, "strong", "label", "text")
     step.previewTitle:SetText(L("Vorschau", "Preview"))
     step.modes = buttonRow(parent, 4)
     for i, button in ipairs(step.modes) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X + (i - 1) * 80, -424)
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X + (i - 1) * 80, -424 - TOP)
     end
     step.preview = Preview.New(parent, 320, 180)
-    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X, -234)
+    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X, -234 - TOP)
     function step:Refresh()
         local c = choice()
         local names = situationNames()
+        self.ways.owner:SetText(L("KennoBes Einstellungen", "KennoBe's settings"),
+            L("Aussehen, Frames, Plaketten und Module, wie KennoBe sie spielt.",
+                "Look, frames, plates and modules, as KennoBe plays them."))
+        self.ways.self:SetText(L("Selbst einrichten", "Set up yourself"),
+            L("Design, Anordnung und Dichte selbst wählen.", "Choose design, arrangement and density yourself."))
+        self.ways.owner:SetSelected(c.owner == true)
+        self.ways.self:SetSelected(c.owner ~= true)
+        -- the faction design is shown as the design it resolves to
+        local shown = ns.VisualDesigns.Resolved(c.visualDesign)
         for _, def in ipairs(self.designs) do
             local card = self.cards[def.id]
             card:SetText(def.title)
-            card:SetSelected(c.visualDesign == def.id)
+            card:SetSelected(shown == def.id)
             card.preview:Set(def.id)
         end
         for _, id in ipairs(Presets.STYLES) do
@@ -390,6 +409,9 @@ function Setup.SummaryRows(c)
         c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
             or L("Automatisch umstellen: aus", "Switch automatically: off"),
     }
+    if c.owner == true then
+        table.insert(rows, 1, L("KennoBes Einstellungen: an", "KennoBe's settings: on"))
+    end
     if c.smart then
         rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
     end
@@ -449,7 +471,7 @@ function Setup.PreviewCaption(c)
         Setup.SmartText(c.smart)), 70)
 end
 
-local LINES = 13 -- design, arrangement, density, role, situation, switch, Smart Layout, modules, size, portrait, performance level, HUD width, changed modules
+local LINES = 14 -- the settings of the owner, design, arrangement, density, role, situation, switch, Smart Layout, modules, size, portrait, performance level, HUD width, changed modules
 local ROWS = 8
 local CREATE_ROWS = 3
 local ROW_H = 20
@@ -479,7 +501,7 @@ local function summaryStep(parent)
     for i = 1, CREATE_ROWS do
         step.createRows[i] = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
     end
-    step.problem = Cards.Line(parent, 0, -468, 340, "body", "small", "warning")
+    step.problem = Cards.Line(parent, 0, CARDS_Y - 154, 340, "body", "small", "warning")
     step.preview = Preview.New(parent, 440, 130)
     step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, -366)
     step.caption = Cards.Line(parent, 372, -500, 440, "body", "small", "muted")

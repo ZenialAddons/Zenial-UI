@@ -102,7 +102,7 @@ function Setup.ProfileHasChanges()
 end
 
 -- What the summary compares against (the values of the suggestion): the size, the choices of the screen and module steps.
-local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules" }
+local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules", "visualDesign", "visualDesignKeep" }
 
 -- Lowers the size step until the four layouts of the choice are valid at the screen.
 function Setup.Fit()
@@ -134,6 +134,25 @@ function Setup.Choose(field, value)
     Setup.Refresh()
 end
 
+-- "KennoBes Einstellungen" (Owner.lua) on or off for the pending choice. On: the design is the one of the faction, resolved
+-- when it is read; the other steps show it as their preselection. Off: the design the suggestion had. The values are
+-- written only with "Fertig", like everything else.
+function Setup.SetOwner(on)
+    local c = Setup.choice
+    on = on == true
+    if not c or (c.owner == true) == on then
+        return
+    end
+    local VD = ns.VisualDesigns
+    c.owner = on or nil
+    if VD then
+        local base = Setup.base or {}
+        c.visualDesign = on and VD.FACTION or base.visualDesign
+        c.visualDesignKeep = (not on) and base.visualDesignKeep or nil
+    end
+    Setup.Refresh()
+end
+
 -- The situation the miniature of step 1 shows; it only changes the view.
 function Setup.SetPreviewMode(mode)
     Setup.previewMode = mode
@@ -153,7 +172,7 @@ end
 
 -- A fresh pending choice: the suggestion, "More options" folded, the miniature on the detected situation. A profile
 -- that already holds changes preselects the new profile; `keepTarget` carries a deliberate choice of the target over.
-local function newChoice(keepTarget)
+local function newChoice(keepTarget, owner)
     local c = Presets.Suggest()
     if Setup.ProfileHasChanges() then
         c.target = "newProfile" -- the safer target, preselected in the summary
@@ -168,6 +187,9 @@ local function newChoice(keepTarget)
         Setup.base[field] = c[field]
     end
     Setup.moreOpen, Setup.previewMode = false, c.mode
+    if owner and ns.VisualDesigns then
+        c.owner, c.visualDesign, c.visualDesignKeep = true, ns.VisualDesigns.FACTION, nil
+    end
 end
 
 -- Window ------------------------------------------------------------------------------------------------------------
@@ -494,7 +516,7 @@ function Setup.TakeSuggestion()
     if not Setup.choice then
         return false
     end
-    newChoice(Setup.targetChosen and Setup.choice.target or nil)
+    newChoice(Setup.targetChosen and Setup.choice.target or nil, Setup.choice.owner == true)
     Setup.Go(Setup.StepCount())
     return true
 end
