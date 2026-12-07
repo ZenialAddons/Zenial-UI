@@ -143,9 +143,18 @@ local function create()
     f.title = D.text(head, "strong", "label")
     f.title:SetPoint("LEFT", head, "LEFT", PAD - 4, 0)
     head.Text = f.title
-    ns.Kit.FamilyHeadTrack(head, { text = f.title, lift = 0,
-        reset = function(text) text:SetTextColor(D.color("text")) end })
+    ns.Kit.FamilyHeadTrack(head, { text = f.title, lift = 0, clearRight = 28,
+        reset = function(text) text:SetTextColor(D.color("text")) end,
+        after = function(_, ink)
+            f.headInk = ink
+            if f.closeButton then
+                f.closeButton.ink = ink
+                f.closeButton.paint(false)
+            end
+        end })
     local close = ns.Config.IconButton(f, "close", 22)
+    f.closeButton, close.ink = close, f.headInk
+    close.paint(false)
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
     close:SetScript("OnClick", function() f:Hide() end)
     -- ESC closes the window like the game's own windows.

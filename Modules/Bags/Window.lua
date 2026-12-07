@@ -210,11 +210,13 @@ function Window.New(kind)
     end)
     Bags.Bar.Build(win)
     -- the head material of the family; the other texts of the title row take the dark ink of a light material as well
-    Kit.FamilyHeadTrack(head, { text = title, lift = HEAD_TITLE_LIFT,
+    Kit.FamilyHeadTrack(head, { text = title, lift = HEAD_TITLE_LIFT, clearRight = 28,
         reset = function(text)
             text:SetTextColor(D.color("text"))
         end,
         after = function(_, ink)
+            close.ink = ink
+            close.paint(false)
             if ink then
                 win.freeText:SetTextColor(ink[1], ink[2], ink[3])
                 win.note:SetTextColor(ink[1], ink[2], ink[3])

@@ -16,15 +16,29 @@ function Config.IconButton(parent, iconName, size)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(size, size)
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
-    btn.bg:SetAllPoints(btn)
+    if iconName == "close" then
+        -- the close symbol: the hover plate is the square of the symbol (at most 20), never the whole button
+        local square = min(size, 20)
+        btn.bg:SetSize(square, square)
+        btn.bg:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    else
+        btn.bg:SetAllPoints(btn)
+    end
     btn.bg:Hide()
     btn.icon = btn:CreateTexture(nil, "OVERLAY")
     D.setIcon(btn.icon, iconName)
-    btn.icon:SetSize(size - 12, size - 12)
+    local glyph = iconName == "close" and 14 or size - 12 -- the close symbol is 14 everywhere (as on the skinned windows)
+    btn.icon:SetSize(glyph, glyph)
     btn.icon:SetPoint("CENTER", btn, "CENTER", 0, 0)
     local function paint(hot)
-        btn.icon:SetVertexColor(D.color(hot and "text" or "muted"))
-        btn.bg:SetColorTexture(D.color("raised"))
+        local ink = btn.ink -- dark ink of a light head material (set by the window), nil: the theme colours
+        if ink then
+            btn.icon:SetVertexColor(ink[1], ink[2], ink[3], hot and 1 or 0.7)
+            btn.bg:SetColorTexture(ink[1], ink[2], ink[3], 0.14)
+        else
+            btn.icon:SetVertexColor(D.color(hot and "text" or "muted"))
+            btn.bg:SetColorTexture(D.color("raised"))
+        end
         btn.bg:SetShown(hot)
     end
     btn:SetScript("OnEnter", function()

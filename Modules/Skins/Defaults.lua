@@ -984,10 +984,77 @@ do
 
     -- The shell ----------------------------------------------------------------------------------------------------------------
 
+    -- The close symbol sits in a fixed square at the corner of the title bar (equal distance to the top and right edge), whatever
+    -- size or offset the client's button has: the symbol and the hover plate never leave the window.
+    local CLOSE_SQUARE, CLOSE_INSET, CLOSE_ICON = 20, 4, 14
+
+    -- At rest only the symbol shows, muted; hovered: bright and a plate of exactly the square. `c.ink` is the dark ink of a light
+    -- head material (the title's colour), nil: the theme colours.
     local function paintClose(c, hot)
-        c.icon:SetVertexColor(D.color(hot and "text" or "muted"))
-        c.bg:SetColorTexture(D.color("raised"))
+        local ink = c.ink
+        if ink then
+            c.icon:SetVertexColor(ink[1], ink[2], ink[3], hot and 1 or 0.7)
+            c.bg:SetColorTexture(ink[1], ink[2], ink[3], 0.14)
+        else
+            c.icon:SetVertexColor(D.color(hot and "text" or "muted"))
+            c.bg:SetColorTexture(D.color("raised"))
+        end
         c.bg:SetShown(hot == true)
+    end
+
+    local closeOf = setmetatable({}, weak) -- client button -> own close symbol (a button gets one symbol, however often it is skinned)
+
+    -- Every piece of the client's art of the button stays away: its regions, the state textures (also highlight, pushed and
+    -- disabled) and the regions of its other child frames. Texture swaps of the client (state changes) are answered again.
+    local function stripClose(r, button, own)
+        for _, key in ipairs(STATE_GETTERS) do
+            if type(button[key]) == "function" then
+                local tex = button[key](button)
+                if isTexture(tex) then
+                    discard(r, tex)
+                end
+            end
+        end
+        flat(r, button)
+        textureRegions(button, function(region)
+            discard(r, region)
+        end)
+        for _, child in ipairs(childrenOf(button)) do
+            if not own or child ~= own.frame then
+                textureRegions(child, function(region)
+                    track(r, region)
+                end)
+            end
+        end
+    end
+
+    local SWAPS = { "SetNormalTexture", "SetPushedTexture", "SetDisabledTexture", "SetHighlightTexture", "SetNormalAtlas",
+        "SetPushedAtlas", "SetDisabledAtlas", "SetHighlightAtlas", "Enable", "Disable" }
+
+    -- The client's button under the symbol: its centre on the centre of the square (out of combat only, the old anchors come back
+    -- with Restore); the size stays, so the click area is never smaller than the symbol.
+    local function pinClose(r, button, own)
+        local bar = r.own.bar
+        if not (bar and own and r.on) or C.inCombat() then
+            return false
+        end
+        -- a protected button stays where it is (anchoring it to the bar would make the bar protected in combat too); the symbol
+        -- lies over it anyway
+        if type(button.ClearAllPoints) ~= "function" or (type(button.IsProtected) == "function" and button:IsProtected()) then
+            return true
+        end
+        if not r.points[button] and type(button.GetNumPoints) == "function" then
+            local list = {}
+            for i = 1, button:GetNumPoints() do
+                local point, relative, relPoint, x, y = button:GetPoint(i)
+                list[i] = { point, relative, relPoint, x, y }
+            end
+            r.points[button] = list
+        end
+        local half = CLOSE_INSET + CLOSE_SQUARE / 2
+        button:ClearAllPoints()
+        button:SetPoint("CENTER", bar.host, "TOPRIGHT", -half, -half)
+        return true
     end
 
     -- The flat close button of the design system: the client's art gone, an own symbol over the button that follows it, tinted by
@@ -997,13 +1064,10 @@ do
         if not isFrame(button) then
             return
         end
-        flat(r, button)
-        textureRegions(button, function(region)
-            track(r, region)
-        end)
-        local own = r.own.close
+        local own = r.own.close or closeOf[button]
         if not own then
             if C.inCombat() then
+                stripClose(r, button)
                 later(r, "close", function()
                     skinClose(r, button)
                 end)
@@ -1011,22 +1075,54 @@ do
             end
             local over = CreateFrame("Frame", nil, button)
             over:EnableMouse(false)
-            over:SetAllPoints(button)
             over:SetFrameLevel(button:GetFrameLevel() + 1)
+            over:SetSize(CLOSE_SQUARE, CLOSE_SQUARE)
             own = { frame = over }
             own.bg = over:CreateTexture(nil, "BACKGROUND")
             own.bg:SetAllPoints(over)
             own.icon = over:CreateTexture(nil, "OVERLAY")
             D.setIcon(own.icon, "close")
-            own.icon:SetSize(14, 14)
+            own.icon:SetSize(CLOSE_ICON, CLOSE_ICON)
             own.icon:SetPoint("CENTER", over, "CENTER", 0, 0)
             D.register(over, function()
                 paintClose(own, own.hot)
             end)
-            r.own.close = own
+            closeOf[button] = own
+        end
+        r.own.close = own
+        own.ink = r.closeInk
+        stripClose(r, button, own)
+        local bar = r.own.bar
+        own.frame:ClearAllPoints()
+        if bar then
+            own.frame:SetPoint("TOPRIGHT", bar.host, "TOPRIGHT", -CLOSE_INSET, -CLOSE_INSET)
+        else
+            own.frame:SetPoint("CENTER", button, "CENTER", 0, 0)
         end
         own.frame:Show()
         paintClose(own, own.hot)
+        if not pinClose(r, button, own) and C.inCombat() then
+            later(r, "closepin", function()
+                pinClose(r, button, own)
+            end)
+        end
+        for _, method in ipairs(SWAPS) do
+            hookMethod(button, method, function()
+                if r.on and r.own.close then
+                    stripClose(r, button, r.own.close)
+                end
+            end)
+        end
+        hookScript(button, "OnShow", function()
+            if r.on and r.own.close then
+                stripClose(r, button, r.own.close)
+                if not pinClose(r, button, r.own.close) and C.inCombat() then
+                    later(r, "closepin", function()
+                        pinClose(r, button, r.own.close)
+                    end)
+                end
+            end
+        end)
         hookScript(button, "OnEnter", function()
             if r.on and r.own.close then
                 r.own.close.hot = true
@@ -1175,14 +1271,21 @@ do
             if type(title) == "table" and type(title.GetTextColor) == "function" then
                 tr, tg, tb = title:GetTextColor()
             end
-            Kit.FamilyHeadTrack(bar.host, { text = title,
+            Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = 2 * CLOSE_INSET + CLOSE_SQUARE,
                 reset = function(text)
                     if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
                         text:SetTextColor(tr, tg, tb)
                     end
                 end,
-                after = function(kind)
+                after = function(kind, ink)
                     bar.panel:SetBodyShown(kind ~= "material")
+                    -- the close symbol takes the dark ink of a light material, like the title
+                    r.closeInk = kind == "material" and ink or nil
+                    local close = r.own.close
+                    if close then
+                        close.ink = r.closeInk
+                        paintClose(close, close.hot)
+                    end
                 end })
         end
         return true

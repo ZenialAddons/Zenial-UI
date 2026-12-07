@@ -256,13 +256,15 @@ local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, parts
 -- lies completely on light ground), `base` the colour of a dark material (a title colour of too little contrast gets a light one),
 -- `fold` the fixed gutter of an open book in the middle (two pages), `ribbon` the reading band that hangs from the top edge beside
 -- the fold, below the head.
+-- `ornament`: a mark in the right cap; the band then ends opts.clearRight units before the right edge of the header, so that a close
+-- symbol does not lie on the mark.
 local HEAD_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
 local HEADS = {
     classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", rows = 20, inset = { 4, 4 }, ink = { 0.165, 0.118, 0.063 } },
     suess = { texture = HEAD_MEDIA .. "HeadBook.tga", rows = 18, inset = { 2, 3 }, ink = { 0.227, 0.145, 0.208 },
         ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga", fold = HEAD_MEDIA .. "HeadBookFold.tga" },
     comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", rows = 20, inset = { 2, 4 }, ink = { 0.043, 0.039, 0.071 } },
-    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 } },
+    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 }, ornament = true },
 }
 local HEAD_CAP, HEAD_SLICE, HEAD_PAD, TEXT_CONTRAST = 32, 4, 3, 4.5
 
@@ -390,12 +392,13 @@ function Kit.FamilyHead(header, view, opts)
         local top, bottom = lift + height / 2, lift - height / 2
         local slice = HEAD_SLICE * u
         local cap = HEAD_CAP * u
+        local gap = material.ornament and type(opts.clearRight) == "number" and opts.clearRight or 0
         local y = { top, top - slice, bottom + slice, bottom }
         local v = { 0, HEAD_SLICE / 32, (rows - HEAD_SLICE) / 32, rows / 32 }
         local cols = {
             { 0, 0.25, "LEFT", 0, "LEFT", cap },
-            { 0.25, 0.75, "LEFT", cap, "RIGHT", -cap },
-            { 0.75, 1, "RIGHT", -cap, "RIGHT", 0 },
+            { 0.25, 0.75, "LEFT", cap, "RIGHT", -cap - gap },
+            { 0.75, 1, "RIGHT", -cap - gap, "RIGHT", -gap },
         }
         for c = 1, 3 do
             local col = cols[c]
