@@ -83,9 +83,54 @@ end
 
 local SIDES = { "top", "bottom", "left", "right" }
 
-local function badgeSize(frame)
+-- Only a frame with an identity (a design family with a plate) gets the dark edge and the larger pale skull; the others keep the badge as it was.
+local function hasIdentity(frame)
+    return frame.zuiGeo ~= nil and frame.zuiGeo.identity ~= nil and frame.zuiIdBox ~= nil
+end
+
+local function badgeSize(frame, bonus)
     local size = frame.zuiH * 0.3
-    return size < 12 and 12 or (size > 14 and 14 or size)
+    size = size < 12 and 12 or (size > 14 and 14 or size)
+    if not hasIdentity(frame) then
+        return size
+    end
+    size = size + (bonus or 0)
+    -- the badge with its edge stays inside the plate, so it is not higher than the name row (2 px more at most)
+    local nb = frame.zuiIdBox.name
+    if nb and nb.shown and nb.h > 0 and size > nb.h - 1 then
+        size = math.max(8, nb.h - 1)
+    end
+    return size
+end
+
+local EDGE = 3
+
+-- The size of the badge and of its edge (also called by the layout of the name when the boxes of a frame with an identity change). A boss
+-- badge is larger: the skull is the loud one.
+function Class.Fit(frame, kind)
+    kind = kind or frame.zuiClassKind
+    local size = badgeSize(frame, kind == "boss" and 2 or 0)
+    frame.zuiClassBadge:SetSize(size, size)
+    frame.zuiClassBadgeEdge:SetSize(size + EDGE, size + EDGE)
+end
+
+-- The dark edge of the badge: the same glyph in near black, 3 px larger, behind it (the star in gold or silver on a light parchment or a
+-- sand strap has no edge of its own). A boss wears a pale skull (the danger colour lifted to white by half): on a dark plate a red
+-- skull with a dark edge would sink, a pale one with a dark edge reads on both.
+local EDGE_R, EDGE_G, EDGE_B, EDGE_A = 0.04, 0.03, 0.06, 0.92
+local function paintBadge(frame, kind)
+    local badge, back = frame.zuiClassBadge, frame.zuiClassBadgeEdge
+    if not hasIdentity(frame) then
+        back:Hide()
+        return
+    end
+    if kind == "boss" then
+        local r, g, b = D.color("danger")
+        badge:SetVertexColor(r + (1 - r) * 0.5, g + (1 - g) * 0.5, b + (1 - b) * 0.5)
+    end
+    Class.SetBadge(back, kind)
+    back:SetVertexColor(EDGE_R, EDGE_G, EDGE_B, EDGE_A)
+    back:Show()
 end
 
 -- Shows or clears the marks for `kind` and lets the chrome and the level text follow. Only runs work on a change.
@@ -106,8 +151,8 @@ local function apply(frame, kind)
     if kind then
         local r, g, b = Class.Colors(kind)
         Class.SetBadge(badge, kind)
-        local size = badgeSize(frame)
-        badge:SetSize(size, size)
+        Class.Fit(frame, kind)
+        paintBadge(frame, kind)
         badge:Show()
         for i = 1, #SIDES do
             outline.lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
@@ -115,6 +160,7 @@ local function apply(frame, kind)
         outline:SetShown(not pill)
     else
         badge:Hide()
+        frame.zuiClassBadgeEdge:Hide()
         outline:Hide()
     end
     if UF.RefreshPortraitRing then
@@ -143,8 +189,12 @@ UF.Element("classification", {
 
     Create = function(frame)
         local layer = UF.TextLayer(frame)
+        frame.zuiClassBadgeEdge = layer:CreateTexture(nil, "ARTWORK")
+        frame.zuiClassBadgeEdge:Hide()
         frame.zuiClassBadge = layer:CreateTexture(nil, "OVERLAY")
         frame.zuiClassBadge:Hide()
+        -- the edge follows the badge wherever the layout puts it
+        frame.zuiClassBadgeEdge:SetPoint("CENTER", frame.zuiClassBadge, "CENTER", 0, 0)
         -- a thin outline around the whole frame, above the bars and below the texts
         local outline = CreateFrame("Frame", nil, frame)
         outline:SetAllPoints(frame)
@@ -181,6 +231,7 @@ UF.Element("classification", {
             -- restyle puts the "+" back
             frame.zuiClassKind, frame.zuiClassShown = nil, nil
             frame.zuiClassBadge:Hide()
+            frame.zuiClassBadgeEdge:Hide()
             outline:Hide()
         else
             -- a theme change: the marks are painted again
@@ -196,7 +247,7 @@ UF.Element("classification", {
 -- The size the badge takes in front of the name (zero without a badge).
 function Class.Room(frame)
     if frame.zuiClassKind then
-        return badgeSize(frame) + 2
+        return badgeSize(frame, frame.zuiClassKind == "boss" and 2 or 0) + 2
     end
     return 0
 end

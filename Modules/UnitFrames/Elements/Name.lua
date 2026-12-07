@@ -1,6 +1,7 @@
 local ADDON, ns = ...
 
 local C, D, UF = ns.C, ns.D, ns.UF
+local Identity = ns.Identity
 
 local UnitClass, UnitIsPlayer, UnitLevel, UnitClassification = UnitClass, UnitIsPlayer, UnitLevel, UnitClassification
 local secret = C.secret
@@ -136,7 +137,7 @@ local function updateLevel(frame)
     local kind
     if frame.zuiIdArt then
         kind = UF.Class.Of(UnitClassification(frame.unit))
-        UF.Family.SetElite(frame, UF.Family.IsEliteKind(kind))
+        UF.Family.SetElite(frame, UF.Family.EliteMode(kind))
     end
     if not frame.zuiLevelOn then
         return
@@ -208,6 +209,7 @@ function layoutIdentity(frame)
     level:ClearAllPoints()
     if badge then
         badge:ClearAllPoints()
+        UF.Class.Fit(frame) -- the badge is not higher than the name row of the plate
     end
     frame.zuiIdSized = true
     -- the ink of the light zone
@@ -216,17 +218,20 @@ function layoutIdentity(frame)
         frame.zuiIdInk = ink
         frame.zuiNameRGB, frame.zuiLevelRGB = nil, nil
     end
-    -- ink on a light zone: no outline round the letters (the outline of the theme belongs to light text); else the theme's
+    -- ink on a light zone: no outline round the letters (the outline of the theme belongs to light text); else the theme's.
+    -- The letters stay inside the box of the recipe: the font is cut to the height of the box (a name zone and a row in a plate
+    -- hold only so much), never above its size.
     local want = ink and "none" or "theme"
-    if frame.zuiNameOutline ~= want then
-        frame.zuiNameOutline = want
-        D.font(name, "strong", "body", want)
+    local nameSize = nb.shown and Identity.FitSize("body", nb.h) or "body"
+    if frame.zuiNameOutline ~= want or frame.zuiNameFit ~= nameSize then
+        frame.zuiNameOutline, frame.zuiNameFit = want, nameSize
+        D.font(name, "strong", nameSize, want)
     end
     -- the level text in the name zone sits on the light zone like the name: ink, no outline
     local wantLevel = (ink and frame.zuiIdLevelFb) and "none" or "theme"
     if frame.zuiLevelOutline ~= wantLevel then
         frame.zuiLevelOutline = wantLevel
-        frame.zuiLevelFit = nil
+        frame.zuiLevelFit, frame.zuiLevelBoxFit = nil, nil
         D.font(level, "number", "small", wantLevel)
     end
     -- the name: its box, cut at the start of the level when both are on one row
@@ -295,6 +300,7 @@ function layoutIdentity(frame)
         if ground then
             level:SetPoint("TOPLEFT", frame, "TOPLEFT", ground.l, -ground.t)
             level:SetSize(ground.w, ground.h)
+            frame.zuiLevelBoxFit = nil
             fitLevel(frame, level, ground.w, wantLevel)
             placed = true
         elseif after then
@@ -308,6 +314,12 @@ function layoutIdentity(frame)
         elseif lb.shown then
             level:SetPoint("TOPLEFT", frame, "TOPLEFT", lb.l, -lb.t)
             level:SetSize(lb.w, lb.h)
+            -- the level text in a box of the plate: the letters stay inside the box
+            local levelSize = Identity.FitSize("small", lb.h)
+            if frame.zuiLevelBoxFit ~= levelSize then
+                frame.zuiLevelBoxFit, frame.zuiLevelFit = levelSize, nil
+                D.font(level, "number", levelSize, wantLevel)
+            end
             placed = true
         end
     end
@@ -362,12 +374,12 @@ UF.Element("name", {
         if frame.zuiIdInk then
             frame.zuiIdInk, frame.zuiNameRGB = nil, nil
         end
-        if frame.zuiNameOutline == "none" then
-            frame.zuiNameOutline = "theme"
+        if frame.zuiNameOutline == "none" or frame.zuiNameFit ~= nil then
+            frame.zuiNameOutline, frame.zuiNameFit = "theme", nil
             D.font(name, "strong", "body", "theme")
         end
-        if frame.zuiLevelOutline == "none" then
-            frame.zuiLevelOutline = "theme"
+        if frame.zuiLevelOutline == "none" or frame.zuiLevelBoxFit ~= nil or frame.zuiLevelFit ~= nil then
+            frame.zuiLevelOutline, frame.zuiLevelBoxFit, frame.zuiLevelFit = "theme", nil, nil
             D.font(level, "number", "small", "theme")
         end
         local mirror = geo.mirror
@@ -486,7 +498,7 @@ UF.Element("name", {
         frame.zuiNameRGB, frame.zuiLevelRGB = nil, nil
         local kind = UF.Class.Of(fake.classification)
         if frame.zuiIdArt then
-            UF.Family.SetElite(frame, UF.Family.IsEliteKind(kind))
+            UF.Family.SetElite(frame, UF.Family.EliteMode(kind))
         end
         if frame.zuiNameOn then
             frame.zuiName:SetText(fake.name or "")

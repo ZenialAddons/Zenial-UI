@@ -34,6 +34,21 @@ end
 -- Names and paths ------------------------------------------------------------------------------------------------------------
 
 local paths = {}
+-- The font size for a text in a box of height `h`: the letters (capitals and descenders) take 0.9 of the size, so a text never gets a
+-- size above the box height. Returns the key itself (D.type) while the text fits, else a number in root units that D.font scales
+-- like every size (fontScale) to the height of the box, never under 6 px. No table is made.
+function Identity.FitSize(key, h)
+    local base = D.type[key] or D.type.body
+    local scale = ns.Theme and ns.Theme.fontScale
+    if type(scale) ~= "number" or scale <= 0 then
+        scale = 1
+    end
+    if type(h) ~= "number" or h <= 0 or base * scale <= h then
+        return key
+    end
+    return math.max(6, h) / scale
+end
+
 function Identity.Media(name)
     local path = paths[name]
     if not path then
@@ -278,8 +293,9 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     pShift, pK = false, 1
     if portrait and not pTopFree and portrait.rect[2] < 0 then
         pShift = true
-        -- a hanging portrait (alliance shield) keeps its size and is only moved down to the top edge; the others shrink to frame height
-        pK = portrait.hang and 1 or min(1, ref[2] / portrait.rect[4])
+        -- a hanging portrait (alliance shield) or a held one (horde shield) keeps its size and is only moved down to the top edge; the
+        -- others shrink to frame height
+        pK = (portrait.hang or portrait.hold) and 1 or min(1, ref[2] / portrait.rect[4])
         pCX = portrait.rect[1] + portrait.rect[3] / 2
         pPY = portrait.rect[2]
     end

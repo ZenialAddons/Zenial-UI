@@ -509,16 +509,23 @@ local function replacedBy(art, i)
     return cache[i] or 0
 end
 
--- Shows the elite ornaments and hides what they replace (and the other way round). Only Show / Hide.
-local function applyElite(frame, on)
+-- Shows the elite ornaments and hides what they replace (and the other way round). Only Show / Hide, and for the silver ornaments of a
+-- rare unit a swap to the silver file of the same shape (the media names were worked out at the layout).
+local function applyElite(frame, mode)
     local n = frame.zuiIdEliteN
     if not n then
         return
     end
+    local on = mode ~= nil and mode ~= false
     local elite, replaced = frame.zuiIdEliteTex, frame.zuiIdReplaced
+    local files = mode == "silver" and frame.zuiIdEliteSilver or frame.zuiIdEliteGold
     for i = 1, n do
         local t = elite[i]
         if t then
+            if on and files and files[i] and t.zuiEliteFile ~= files[i] then
+                t.zuiEliteFile = files[i]
+                D.FamilyDecoLoads(t, files[i])
+            end
             t:SetShown(on)
         end
         t = replaced[i]
@@ -528,19 +535,30 @@ local function applyElite(frame, on)
     end
 end
 
--- Elite, rare elite and boss units wear the elite ornament of the family (spec 5.6).
-function Family.SetElite(frame, on)
-    on = on == true
-    if frame.zuiIdElite == on then
+-- Elite, rare elite and boss units wear the elite ornament of the family in gold (spec 5.6), a rare unit the same ornament in silver.
+-- mode: false = none, true = gold, "silver" = silver (Family.EliteMode).
+function Family.SetElite(frame, mode)
+    if mode ~= "silver" then
+        mode = mode == true
+    end
+    if frame.zuiIdElite == mode then
         return
     end
-    frame.zuiIdElite = on
-    applyElite(frame, on)
+    frame.zuiIdElite = mode
+    applyElite(frame, mode)
 end
 
--- Is this classification kind (UF.Class.Of) one that wears the elite ornament.
+-- Is this classification kind (UF.Class.Of) one that wears the elite ornament in gold.
 function Family.IsEliteKind(kind)
     return kind == "elite" or kind == "rareelite" or kind == "boss"
+end
+
+-- What a classification kind wears: gold (elite, rare elite, boss), silver (rare), nothing.
+function Family.EliteMode(kind)
+    if kind == "rare" then
+        return "silver"
+    end
+    return Family.IsEliteKind(kind)
 end
 
 -- The colour of the line of the plate: a threat, else the classification, else the class colour with the accent edge on (the same decision as
@@ -747,6 +765,7 @@ local function eliteLists(frame)
     if not elite then
         elite, replaced = {}, {}
         frame.zuiIdEliteTex, frame.zuiIdReplaced = elite, replaced
+        frame.zuiIdEliteGold, frame.zuiIdEliteSilver = {}, {}
     end
     return elite, replaced
 end
@@ -905,9 +924,11 @@ function Family.LayoutIdentity(frame, view)
     end
     -- the elite ornaments: laid out in every case (Show / Hide only on a change of the classification)
     frame.zuiIdEliteN = nElite
+    local goldFile, silverFile = frame.zuiIdEliteGold, frame.zuiIdEliteSilver
     for i = 1, nElite do
         local it = art.elite[i]
         eliteTex[i], replaced[i] = false, false
+        goldFile[i], silverFile[i] = Identity.Media(it.file), Identity.Media(it.silver or it.file)
         local what = replacedBy(art, i)
         local usable = it.replaces ~= "level" or levelOn
         if it.above then
@@ -915,6 +936,7 @@ function Family.LayoutIdentity(frame, view)
         elseif usable and box.elite[i].shown
             and deco:Single(numbered("Elite", i), it.file, it.rect, it.atlas, box.elite[i], mirror, "ARTWORK", it.replaces and 3 or 2, 1, 1, 1, rim) then
             eliteTex[i] = deco.tex[numbered("Elite", i)]
+            eliteTex[i].zuiEliteFile = goldFile[i] -- Single loaded the gold file
             replaced[i] = (what == -1 and levelTex) or (what > 0 and ornTex[what]) or false
         end
     end
@@ -964,6 +986,7 @@ function Family.LayoutIdentity(frame, view)
             if it.above and box.elite[i].shown then
                 if top:Single(numbered("Elite", i), it.file, it.rect, it.atlas, box.elite[i], mirror, "ARTWORK", 1, 1, 1, 1, rim) then
                     eliteTex[i] = top.tex[numbered("Elite", i)]
+                    eliteTex[i].zuiEliteFile = goldFile[i]
                 end
             end
         end
@@ -973,6 +996,6 @@ function Family.LayoutIdentity(frame, view)
     end
 
     frame.zuiIdLineSig = nil
-    applyElite(frame, frame.zuiIdElite == true)
+    applyElite(frame, frame.zuiIdElite)
     Family.PaintIdentityLine(frame)
 end

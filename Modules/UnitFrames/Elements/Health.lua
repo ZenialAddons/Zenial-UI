@@ -291,9 +291,10 @@ local function layoutIdentity(frame)
         small:SetShown(show and frame.zuiHealthHasSmall == true and sb.shown)
     else
         if frame.zuiHealthReadout then
-            D.font(fs, "number", "small", "theme")
             fs:SetTextColor(D.color("text"))
         end
+        -- the text lies on the bar: its letters stay inside the box of the recipe (the font is cut to the height of the box)
+        D.font(fs, "number", ns.Identity.FitSize("small", vb.h), "theme")
         small:Hide()
     end
     frame.zuiHealthReadout = readout
