@@ -71,7 +71,7 @@ UF.defaults = {
     target = unit({
         mirror = true, threat = true, healPrediction = true, threatText = false,
         status = { leader = true, assist = true },
-        combo = { enabled = true, style = "segments", height = 5, position = "inside" },
+        combo = { enabled = true, style = "segments", height = 7, position = "inside" },
     }),
     targettarget = compact({ mirror = true }),
     pet = compact({ powerHeight = 4, power = { enabled = true, text = "none" }, name = { color = "white" } }),

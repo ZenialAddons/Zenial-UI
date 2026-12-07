@@ -19,11 +19,6 @@ local PT = type(Enum) == "table" and type(Enum.PowerType) == "table" and Enum.Po
 CBar.hasPowerEnum = type(PT.ComboPoints) == "number"
 CBar.PT = { Mana = PT.Mana or 0, Energy = PT.Energy or 3, ComboPoints = PT.ComboPoints or 4 }
 
-local function color(key)
-    local r, g, b = D.color(key)
-    return { r, g, b }
-end
-
 -- Soul shards are counted by the bag count of the Classic soul shard item. The id is the Classic one and has not
 -- been verified for this game.
 CBar.SHARD_ITEM_ID = 6265
@@ -33,7 +28,7 @@ local hasItemCount = type(C_Item) == "table" and type(C_Item.GetItemCount) == "f
 CBar.defaults = {
     visibility = "always",
     background = false,
-    combo = { enabled = true, height = 14, width = CBar.WIDTH, colorFull = color("accent"), style = "segments" },
+    combo = { enabled = true, height = 14, width = CBar.WIDTH, colorFull = { 1, 0.8784, 0.4 }, style = "segments" },
     totems = { enabled = true, size = 28, spacing = 4, showTimer = true, destroyOnRightClick = true,
         markRange = true, range = 20 },
     mana = { enabled = true, height = 8, text = true },

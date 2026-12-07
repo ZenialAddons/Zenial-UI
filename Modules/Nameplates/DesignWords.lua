@@ -295,6 +295,7 @@ local VALUES = {
     ["threatState.style"] = { label = p("Text", "Text"), icon = p("Symbol", "Icon") },
     ["health.absorbStyle"] = { bar = p("Balken", "Bar"), text = p("Text", "Text") },
     ["comboPoints.style"] = {
+        orbs = p("Kugeln", "Orbs"),
         segments = p("Segmentleiste", "Segment bar"),
         dots = p("Punkte", "Dots"),
         diamonds = p("Rauten", "Diamonds"),

@@ -8,7 +8,7 @@ local secret = C.secret
 local ALPHA_ON, ALPHA_OFF = C.ALPHA_ON, C.ALPHA_OFF
 local floor, max, min = math.floor, math.max, math.min
 
--- The plate part "comboPoints": the combo points of the player on the plate of the current hostile target, in one of the five styles
+-- The plate part "comboPoints": the combo points of the player on the plate of the current hostile target, in one of the six styles
 -- of ClassBar/ComboStyle.lua, with an optional energy bar beside them (rogue, and the druid in cat form). The part is made on the plate
 -- of every hostile unit (when the class has combo points) and only the plate of the target shows it: the target flag is the decision
 -- of NP.IsTargetQuiet (plain, or secret and then only a boolean-driven alpha sees it). Moving along on a target change costs nothing
@@ -25,7 +25,8 @@ local LEVEL = 12
 local DEFAULT_MAX, MAX_POINTS = 5, 12
 local ENERGY_GAP = 2
 
-local STYLE = { type = "string", default = "dots", values = { "segments", "dots", "diamonds", "bars", "digit" } }
+local DEFAULT_STYLE = "orbs"
+local STYLE = { type = "string", default = DEFAULT_STYLE, values = { "orbs", "segments", "dots", "diamonds", "bars", "digit" } }
 
 -- Helpers ------------------------------------------------------------------------------------------------------------------------
 
@@ -213,9 +214,9 @@ local function paint(el, inst)
     if c then
         el.view:Color(c[1], c[2], c[3])
     elseif el.zFull then
-        el.view:Color(D.color("accent"))
+        el.view:Color(style().Full())
     else
-        el.view:Color(D.powerColor("COMBO_POINTS"))
+        el.view:Color(style().Gold())
     end
 end
 
@@ -226,7 +227,7 @@ local function lay(el, inst)
     local view = el.view
     local w, h = max(el:GetWidth() or 0, 1), max(el:GetHeight() or 0, 1)
     local ph = pointsHeight(o, h)
-    view:Style(o.style)
+    view:Style(o.style, DEFAULT_STYLE) -- no or an unknown stored style: the standard of the plate
     view:Layout(w, ph, o.spacing, el.zMax or DEFAULT_MAX)
     paint(el, inst)
     local energy = el.energy
@@ -330,7 +331,7 @@ Widgets.Register("comboPoints", {
         bounds = { stack = "y", visual = "xy" } },
     schema = {
         style = STYLE,
-        spacing = { type = "number", default = 3, min = 0, max = 12 },
+        spacing = { type = "number", default = 2, min = 0, max = 12 },
         color = { type = "color" },
         colorFull = { type = "color" },
         energy = { type = "boolean", default = false },

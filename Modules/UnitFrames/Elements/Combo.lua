@@ -16,7 +16,11 @@ local FEED_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER
 local KEY = "uf.combo"
 local DEFAULT_MAX, MAX_POINTS = 5, 12
 local PREVIEW_COUNT = 3
-local GAP, OUTSIDE = 2, 2 -- units: between the points, between the strip and the frame (above, below)
+local GAP, TIGHT, OUTSIDE = 2, 1, 2 -- units: between the strips, between round points, between the strip and the frame (above, below)
+local INSET = 2 -- units: the compact row inside the frame keeps this far from the corner of the health bar
+local DEFAULT_HEIGHT, MAX_DIGIT = 7, 48 -- the number is as high as the health bar, at most this much
+-- inside the frame these sit together as one short row in the bottom right corner of the health bar instead of a strip over its width
+local COMPACT = { orbs = true, dots = true, diamonds = true, digit = true }
 local LEVEL = 10 -- above the bars, below the text layer (+20)
 
 local ENUM = type(Enum) == "table" and type(Enum.PowerType) == "table" and Enum.PowerType or nil
@@ -60,7 +64,7 @@ end
 local function paint(frame)
     local view = frame.zuiComboView
     if view then
-        view:Color(D.powerColor("COMBO_POINTS"))
+        view:Color(ns.ComboStyle.Gold())
     end
 end
 
@@ -96,7 +100,9 @@ local function show(frame)
     end
 end
 
--- Size and place the strip for the settings, the geometry of the frame and the maximum.
+-- Size and place the strip for the settings, the geometry of the frame and the maximum. Inside the frame the round points and the
+-- number are a compact row in the bottom right corner (the strip would stretch five small balls over the whole bar and cover the
+-- name side); the segment bar and the strokes keep the full width. The number is as high as the health bar there.
 local function place(frame)
     local view, combo, geo = frame.zuiComboView, frame.zuiCfg.combo, frame.zuiGeo
     if not (view and combo and geo and geo.barWidth) then
@@ -104,15 +110,30 @@ local function place(frame)
     end
     local height = combo.height
     if type(height) ~= "number" then
-        height = 5
+        height = DEFAULT_HEIGHT
     end
-    view:Layout(geo.barWidth, height, ns.Pixel.px(GAP), frame.zuiComboMax or DEFAULT_MAX)
-    local at, anchor = combo.position, view.frame
+    local Pixel, style = ns.Pixel, ns.ComboStyle.Normalize(combo.style)
+    local at, anchor, count = combo.position, view.frame, frame.zuiComboMax or DEFAULT_MAX
+    local inside = at ~= "above" and at ~= "below"
     anchor:ClearAllPoints()
+    if inside and COMPACT[style] then
+        if style == "digit" then
+            local room = frame.zuiHealth and frame.zuiHealth:GetHeight()
+            if type(room) == "number" and room > height then
+                height = floor(room < MAX_DIGIT and room or MAX_DIGIT)
+            end
+        end
+        local gap = Pixel.px(TIGHT)
+        local width = ns.ComboStyle.Fit(style, height, gap, count)
+        view:Layout(width < geo.barWidth and width or geo.barWidth, height, gap, count)
+        anchor:SetPoint("BOTTOMRIGHT", frame.zuiHealth, "BOTTOMRIGHT", -Pixel.px(INSET), Pixel.px(INSET))
+        return
+    end
+    view:Layout(geo.barWidth, height, Pixel.px(COMPACT[style] and TIGHT or GAP), count)
     if at == "above" then
-        anchor:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", geo.barLeft, ns.Pixel.px(OUTSIDE))
+        anchor:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", geo.barLeft, Pixel.px(OUTSIDE))
     elseif at == "below" then
-        anchor:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", geo.barLeft, -ns.Pixel.px(OUTSIDE))
+        anchor:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", geo.barLeft, -Pixel.px(OUTSIDE))
     else
         anchor:SetPoint("BOTTOMLEFT", frame.zuiHealth, "BOTTOMLEFT", 0, 0)
     end

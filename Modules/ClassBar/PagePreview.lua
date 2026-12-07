@@ -69,7 +69,7 @@ function fill.combo(part, cfg, w, h)
     view:Style(cfg.style)
     view:Layout(w, h, CBar.Gap(), COMBO_MAX)
     view:Value(COMBO_VALUE)
-    view:Color(D.powerColor("COMBO_POINTS"))
+    view:Color(ns.ComboStyle.Gold())
 end
 
 function fill.totems(part, cfg, w, h)

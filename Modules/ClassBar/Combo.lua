@@ -6,7 +6,7 @@ local guard = ns.C.guard
 local GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType = GetComboPoints, UnitPower, UnitPowerMax, UnitPowerType
 local floor = math.floor
 
--- Combo points drawn by ComboStyle (a segmented status bar, dots, diamonds, strokes or a digit, the setting `style`): the value goes
+-- Combo points drawn by ComboStyle (orbs, a segmented status bar, dots, diamonds, strokes or a digit, the setting `style`; gold by default): the value goes
 -- straight into the sinks (it may be a secret), the maximum is a plain number that only drives the parts. This flavour reads the count the way ComboFrame.lua does:
 -- GetComboPoints("player", "target") and UnitPowerMax("player", Enum.PowerType.ComboPoints).
 local comp = { id = "combo", order = 20, fixedWidth = true,
@@ -91,7 +91,7 @@ local function paint()
         local c = cfg.colorFull
         comp.view:Color(c[1], c[2], c[3])
     else
-        comp.view:Color(D.powerColor("COMBO_POINTS"))
+        comp.view:Color(ComboStyle.Gold())
     end
 end
 
