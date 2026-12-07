@@ -651,6 +651,58 @@ function Family.HideIdentity(frame)
     end
 end
 
+-- Spec 5.4: a frame without a portrait (setting none) draws nothing that is bound to the portrait: its ornaments, elite ornaments,
+-- the level ground, the crest. Only the boxes are switched off (no allocation); the layout and the text layout read them.
+-- The level text of such a recipe (a coin on the portrait) falls back to plain text at the far end of the name zone, opposite the
+-- name (frame.zuiIdLevelFb: the text layout cuts the name 4 px before it, the level takes the ink of a light zone). Without a level
+-- in the settings or without a name zone there is no level box.
+function Family.DropPortraitBound(frame, art, box)
+    if not (art and art.portrait and box) then
+        frame.zuiIdLevelFb = nil
+        return
+    end
+    for i = 1, box.nOrn or 0 do
+        if art.orn[i].portrait then
+            box.orn[i].shown = false
+        end
+    end
+    for i = 1, box.nElite or 0 do
+        if art.elite[i].portrait then
+            box.elite[i].shown = false
+        end
+    end
+    local fallback = false
+    local level = art.level
+    if level then
+        local sprite = level.sprite
+        if level.portrait or (sprite and sprite.portrait) then
+            box.levelSprite.shown = false
+        end
+        if level.portrait then
+            local cfg, nb = frame.zuiCfg, box.name
+            local zone = art.name and art.name.zone
+            local text = level.text
+            if cfg.level == true and cfg.name and cfg.name.enabled == true and zone and text and nb.shown and box.zone.shown then
+                local w = math.max(10, math.floor(text[3] * (box.sy or 1) + 0.5))
+                local lb = box.level
+                lb.l = box.mirror and nb.l or nb.l + nb.w - w
+                lb.t, lb.w, lb.h, lb.shown = nb.t, w, nb.h, true
+                fallback = true
+            else
+                box.level.shown = false
+            end
+        end
+    end
+    local crest = art.crest
+    if crest and crest.portrait then
+        box.crest.shown = false
+    end
+    if (frame.zuiIdLevelFb == true) ~= fallback then
+        frame.zuiLevelRGB = nil -- the level takes another colour (ink on a light zone)
+    end
+    frame.zuiIdLevelFb = fallback or nil
+end
+
 local function eliteLists(frame)
     local elite, replaced = frame.zuiIdEliteTex, frame.zuiIdReplaced
     if not elite then

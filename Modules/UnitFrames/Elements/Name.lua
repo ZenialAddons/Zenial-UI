@@ -85,6 +85,16 @@ local function levelText(frame, fs, level, kind)
     return false
 end
 
+-- The difficulty colour; the level text in the name zone (a frame without a portrait) takes the ink of a light zone like the name.
+local function levelColor(frame, fs, level)
+    local ink = frame.zuiIdLevelFb and frame.zuiIdInk
+    if ink then
+        setColor(frame, fs, "zuiLevelRGB", ink[1], ink[2], ink[3])
+    else
+        setColor(frame, fs, "zuiLevelRGB", difficulty(level))
+    end
+end
+
 local function updateLevel(frame)
     -- the elite ornament of a family with an identity follows the classification, with or without a level text
     local kind
@@ -107,7 +117,7 @@ local function updateLevel(frame)
     else
         fs:SetFormattedText("%d%s", level, MARK[UnitClassification(unit)] or "")
     end
-    setColor(frame, fs, "zuiLevelRGB", difficulty(level))
+    levelColor(frame, fs, level)
 end
 
 -- One-line frames: the name runs up to what stands behind it, the raid marker, else the health text, whatever the width
@@ -151,7 +161,7 @@ local function layoutIdentity(frame)
     local ink = spec and spec.zone and spec.ink and frame.zuiCfg.name.color == "white" and spec.ink or nil
     if frame.zuiIdInk ~= ink then
         frame.zuiIdInk = ink
-        frame.zuiNameRGB = nil
+        frame.zuiNameRGB, frame.zuiLevelRGB = nil, nil
     end
     -- ink on a light zone: no outline round the letters (the outline of the theme belongs to light text); else the theme's
     local want = ink and "none" or "theme"
@@ -166,12 +176,14 @@ local function layoutIdentity(frame)
     if frame.zuiLevelOn then
         local other = sb.shown and sb or (lb.shown and lb or nil)
         if other and other.t < nb.t + nb.h and other.t + other.h > nb.t then
+            -- the level text in the name zone (no portrait): 4 px between it and the name
+            local gap = frame.zuiIdLevelFb and 4 or 0
             if other.l + other.w / 2 > (left + right) / 2 then
-                if other.l < right then
-                    right = math.max(left, other.l)
+                if other.l - gap < right then
+                    right = math.max(left, other.l - gap)
                 end
-            elseif other.l + other.w > left then
-                left = math.min(right, other.l + other.w)
+            elseif other.l + other.w + gap > left then
+                left = math.min(right, other.l + other.w + gap)
             end
         end
     end
@@ -204,7 +216,7 @@ local function layoutIdentity(frame)
     -- the level
     local placed = false
     if lvl then
-        local lj = lvl.justify or "CENTER"
+        local lj = frame.zuiIdLevelFb and "RIGHT" or lvl.justify or "CENTER" -- at the far end of the zone
         if mirror then
             lj = SWAP[lj]
         end
@@ -415,7 +427,7 @@ UF.Element("name", {
             else
                 frame.zuiLevel:SetFormattedText("%d%s", level, MARK[fake.classification] or "")
             end
-            setColor(frame, frame.zuiLevel, "zuiLevelRGB", difficulty(level))
+            levelColor(frame, frame.zuiLevel, level)
         end
     end,
 })

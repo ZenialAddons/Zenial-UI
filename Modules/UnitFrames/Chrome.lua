@@ -166,6 +166,9 @@ local function placeIdentity(frame)
         want = height
     end
     Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, Identity.TopFree(frame), want, box)
+    if UF.PortraitStyle(frame) == "none" then
+        UF.Family.DropPortraitBound(frame, geo.identity, box) -- spec 5.4: no portrait, no portrait ornaments
+    end
     local health = box.health
     geo.top = health.t
     geo.bottom = frame.zuiH - (health.t + health.h)

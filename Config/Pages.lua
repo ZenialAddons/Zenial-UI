@@ -81,35 +81,79 @@ local function designValues()
     return out
 end
 
--- Preview strip: player and target in the design that is chosen but not yet applied. The frames are plain (not secure)
--- library frames of the owner "unitframes.preview": they read the chosen design themselves (ViewFor with preview = true),
--- nothing is written.
-local PREVIEW_UNITS = { "player", "target" }
-local PREVIEW_GAP, PREVIEW_MARGIN = 24, 10
+-- Preview strip: player, target and target of the target, the player cast bar and five group members in the design that is
+-- chosen but not yet applied. The frames are plain (not secure) library frames of the owners "unitframes.preview" and
+-- "groupframes" (GF.AdoptPreview) and a cast bar of the owner "castbars.preview" without a unit: they read the chosen design
+-- themselves (ViewFor with preview = true), nothing is written. The chips switch the group between party, raid of 25 and
+-- raid of 40; the state lives in the strip only.
+local PREVIEW_UNITS = { "player", "target", "targettarget" }
+local PREVIEW_GAP, PREVIEW_MARGIN, PREVIEW_ROW_GAP, MEMBER_GAP, MEMBER_COUNT = 24, 10, 20, 4, 5
 local PREVIEW_ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "highlight" }
+-- the group of the strip per state: kind of the frames, bracket of the raid, the units that stand for the members
+local GROUP = {
+    party = { kind = "party", keys = { "player", "party1", "party2", "party3", "party4" }, id = "zui_gf_stage_appearance" },
+    raid25 = { kind = "raid", bracket = "medium", keys = { "raid1", "raid2", "raid3", "raid4", "raid5" },
+        id = "zui_gf_stage_appearance_25_" },
+    raid40 = { kind = "raid", bracket = "large", keys = { "raid1", "raid2", "raid3", "raid4", "raid5" },
+        id = "zui_gf_stage_appearance_40_" },
+}
+local MEMBER_TARGET, MEMBER_THREAT, THREAT_LEVEL = 2, 3, 2
 
 local function previewConfig(unit)
     local module = ns.UnitFrames
     return module and module.db and module.db[unit]
 end
 
+local function castConfig()
+    local module = ns.Castbars
+    return ns.Cast and module and module.db and module.db.player
+end
+
+local function hideMembers(stage, except)
+    for state, list in pairs(stage.members) do
+        if state ~= except then
+            for i = 1, #list do
+                if list[i]:IsShown() or list[i].zuiPreview then
+                    ns.GroupFrames.EndPreviewFrame(list[i])
+                end
+            end
+        end
+    end
+end
+
+local function hideAll(stage)
+    for k = 1, #stage.unitFrames do
+        stage.unitFrames[k]:Hide()
+    end
+    if stage.bar then
+        stage.bar:Hide()
+    end
+    if ns.GroupFrames then
+        hideMembers(stage, nil)
+    end
+end
+
 Schema.Preview("appearance", {
-    height = 96,
+    height = 190,
+    states = { { "party", L("Gruppe", "Party") }, { "raid25", L("Raid 25", "Raid 25") }, { "raid40", L("Raid 40", "Raid 40") } },
     build = function(stage)
-        stage.unitFrames = {}
+        stage.unitFrames, stage.members, stage.memberFakes = {}, {}, {}
+        stage.spell = { name = L("Feuerball", "Fireball"), icon = "Interface\\Icons\\Spell_Fire_FlameBolt", duration = 3,
+            progress = 0.55, interruptible = true }
     end,
-    update = function(stage)
-        local total, tallest = PREVIEW_GAP * (#PREVIEW_UNITS - 1), 0
+    update = function(stage, state)
+        local group = GROUP[state] or GROUP.party
+        local GF = ns.GroupFrames
+        -- row 1: player, target, target of the target
+        local unitsW, unitsH = PREVIEW_GAP * (#PREVIEW_UNITS - 1), 0
         for i = 1, #PREVIEW_UNITS do
             local cfg = ns.UF and previewConfig(PREVIEW_UNITS[i])
             if not cfg then -- the unit frame module is not loaded: an empty strip
-                for k = 1, #stage.unitFrames do
-                    stage.unitFrames[k]:Hide()
-                end
+                hideAll(stage)
                 return
             end
-            total = total + cfg.width
-            tallest = math.max(tallest, cfg.height)
+            unitsW = unitsW + cfg.width
+            unitsH = math.max(unitsH, cfg.height)
         end
         for i = 1, #PREVIEW_UNITS do
             if not stage.unitFrames[i] then
@@ -120,23 +164,98 @@ Schema.Preview("appearance", {
                 stage.unitFrames[i] = frame
             end
         end
-        local canvas = stage:Fit(total + 2 * PREVIEW_MARGIN, tallest + 2 * PREVIEW_MARGIN)
-        local x = PREVIEW_MARGIN
+        -- row 2: the cast bar of the player (only with the castbars module)
+        local castCfg = castConfig()
+        local castW, castH = 0, 0
+        if castCfg then
+            castW, castH = castCfg.width or 200, castCfg.height
+            if not stage.bar then
+                stage.bar = ns.Cast.Create(stage.canvas, castCfg, { owner = "castbars.preview" })
+                stage.bar.unit = "player" -- only the look of the player bar differs ("auto")
+            end
+        elseif stage.bar then
+            stage.bar:Hide()
+        end
+        -- row 3: five members of the group (only with the group frames module)
+        local gs = GF and GF.AdoptPreview and GF.settings(group.kind)
+        local memberW, memberH, membersW = 0, 0, 0
+        if gs then
+            memberW, memberH = GF.FrameSize(group.kind, gs, group.bracket)
+            membersW = MEMBER_COUNT * memberW + (MEMBER_COUNT - 1) * MEMBER_GAP
+            local list = stage.members[state or "party"]
+            if not list then
+                list = {}
+                stage.members[state or "party"] = list
+            end
+            for i = 1, MEMBER_COUNT do
+                if not list[i] then
+                    local frame = CreateFrame("Button", nil, stage.canvas)
+                    frame:Hide()
+                    GF.AdoptPreview(frame, group.kind, group.id .. i, group.bracket)
+                    list[i] = frame
+                end
+            end
+        end
+        local width = math.max(unitsW, castW, membersW)
+        local height = unitsH + (castH > 0 and PREVIEW_ROW_GAP + castH or 0) + (gs and PREVIEW_ROW_GAP + memberH or 0)
+        local canvas = stage:Fit(width + 2 * PREVIEW_MARGIN, height + 2 * PREVIEW_MARGIN)
+
+        local x = PREVIEW_MARGIN + (width - unitsW) / 2
         for i = 1, #PREVIEW_UNITS do
             local unit, frame = PREVIEW_UNITS[i], stage.unitFrames[i]
             local cfg = previewConfig(unit)
             frame.zuiW, frame.zuiH = cfg.width, cfg.height
             frame:SetSize(cfg.width, cfg.height)
             frame:ClearAllPoints()
-            frame:SetPoint("LEFT", canvas, "LEFT", x, 0)
+            frame:SetPoint("TOPLEFT", canvas, "TOPLEFT", x, -(PREVIEW_MARGIN + (unitsH - cfg.height) / 2))
             x = x + cfg.width + PREVIEW_GAP
             local fake = {}
             for key, value in pairs(ns.Preview.Unit(unit)) do
                 fake[key] = value
             end
             fake.threat = 0
+            if unit == "target" then
+                fake.classification = "elite" -- the elite ornament of the design shows (on the copy, not the source)
+            end
             ns.UF.SetPreview(frame, fake)
             ns.UF.Restyle(frame, cfg)
+        end
+        local top = PREVIEW_MARGIN + unitsH + PREVIEW_ROW_GAP
+        if castCfg then
+            local bar = stage.bar
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", canvas, "TOPLEFT", PREVIEW_MARGIN + (width - castW) / 2, -top)
+            ns.Cast.Style(bar, castCfg)
+            ns.Cast.SetSize(bar, castW, castH)
+            ns.Cast.SetPreview(bar, stage.spell)
+            top = top + castH + PREVIEW_ROW_GAP
+        end
+        if gs then
+            local list = stage.members[state or "party"]
+            hideMembers(stage, state or "party")
+            for i = 1, MEMBER_COUNT do
+                local frame = list[i]
+                frame:SetSize(memberW, memberH)
+                GF.SetFrameSize(frame, memberW, memberH)
+                frame:ClearAllPoints()
+                frame:SetPoint("TOPLEFT", canvas, "TOPLEFT",
+                    PREVIEW_MARGIN + (width - membersW) / 2 + (i - 1) * (memberW + MEMBER_GAP), -top)
+                frame.zuiPrevTarget = i == MEMBER_TARGET
+                GF.Restyle(frame)
+                local fake = GF.PreviewMember(stage.memberFakes, group.keys[i], i, "damage")
+                fake.threat = i == MEMBER_THREAT and THREAT_LEVEL or 0
+                ns.UF.SetPreview(frame, fake)
+            end
+        elseif GF and GF.EndPreviewFrame then
+            hideMembers(stage, nil)
+        end
+    end,
+    release = function(stage)
+        if stage.bar then
+            stage.bar:Hide()
+        end
+        if ns.GroupFrames and stage.members then
+            hideMembers(stage, nil)
         end
     end,
 })
