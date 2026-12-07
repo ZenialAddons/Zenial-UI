@@ -270,7 +270,7 @@ register("v1.classic", L("Classic", "Classic"), "classic", {
     body = "metal", joinLeft = "socket", joinRight = "socket", border = "metalRim", borderCompact = "metalRimThin",
     header = "metal", iconFrame = "metalRing", barCap = "shine",
 }, true)
-register("v1.suess", L("Süß", "Sweet"), "suess", family("enamel"), true)
+register("v1.suess", L("UwU", "UwU"), "suess", family("enamel"), true)
 register("v1.comic", L("Comic", "Comic"), "comic", family("ink"), true)
 register("v1.minimal", L("Minimal", "Minimal"), "minimal", family("line"), true)
 register("v1.tactical", L("Tactical", "Tactical"), "tactical", family("notch"), true)
