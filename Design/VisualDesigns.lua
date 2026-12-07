@@ -149,7 +149,7 @@ local PARAMS = {
         joinGap = 2, compactHeight = 36, edge = { 0.9, 0.85, 0.69, 1 }, join = { 0.02, 0.02, 0.03, 1 },
         material = { texture = MEDIA .. "EdgeComic.tga", band = 7, width = 3, compactWidth = 2, tint = WHITE, round = { 0.9, 0.85, 0.69, 1 } },
         shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
-        body = { color = { 0.133, 0.129, 0.192, 1 }, cut = 0 },
+        body = { color = { 0.098, 0.094, 0.133, 1 }, cut = 0 }, -- neutral ink, no violet cast (owner 2026-12-07)
         socket = { texture = MEDIA .. "SocketComic.tga", line = MEDIA .. "SocketLineComic.tga", lineColor = { 0.949, 0.761, 0.188, 1 } },
         divider = { width = 2, color = { 0.949, 0.761, 0.188, 1 } },
         headerRow = { height = 14, compactHeight = 12 },

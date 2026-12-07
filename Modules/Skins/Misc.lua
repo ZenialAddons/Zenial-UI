@@ -189,10 +189,10 @@ local function menuButtons()
     end
 end
 
--- the menu frame on a shell (no close button: the menu has none); its header plate is art, its text the title
+-- the menu frame on a shell (no close button: the menu has none); its header plate is art, its text the title, which sits in our bar
 local function styleMenu(_, frame)
     local header = type(frame.Header) == "table" and frame.Header or nil
-    Window.Shell(frame, { art = { "Border" }, title = header and header.Text or nil, noClose = true })
+    Window.Shell(frame, { art = { "Border" }, title = header and header.Text or nil, noClose = true, titleInBar = true, noReach = true })
     if header then
         Window.Fade(header, false, frame)
     end

@@ -406,7 +406,22 @@ function Kit.FamilyHead(header, view, opts)
                 headCell(header, rec, (c - 1) * 3 + r, texture, col[1], col[2], v[r], v[r + 1], col[3], col[4], col[5], col[6], y[r], y[r + 1])
             end
         end
-        if material.fold then
+        -- the open book (fold in the middle, ribbon beside it) never runs through the title: a title centred in the band (the game menu, a
+        -- Blizzard window) or one that reaches the middle drops both
+        local overText = opts.seated == true
+        if not overText and type(text) == "table" and type(text.GetLeft) == "function" and type(header.GetCenter) == "function" then
+            local l, r, cx = text:GetLeft(), text:GetRight(), header:GetCenter()
+            if type(l) == "number" and type(r) == "number" and type(cx) == "number" and l < cx + 24 * u and r > cx - 24 * u then
+                overText = true
+            end
+        end
+        if overText then
+            rec.ribbon:Hide()
+            if rec.fold then
+                rec.fold:Hide()
+            end
+        end
+        if material.fold and not overText then
             local fold = rec.fold
             if not fold then
                 fold = header:CreateTexture(nil, "BACKGROUND", nil, 2)
@@ -420,7 +435,7 @@ function Kit.FamilyHead(header, view, opts)
             fold:SetSize(16 * u, height)
             fold:Show()
         end
-        if material.ribbon then
+        if material.ribbon and not overText then
             local ribbon = rec.ribbon
             ribbon:SetTexture(material.ribbon)
             ribbon:ClearAllPoints()
@@ -430,7 +445,24 @@ function Kit.FamilyHead(header, view, opts)
             ribbon:Show()
         end
         if type(text) == "table" and type(text.SetTextColor) == "function" then
-            if material.ink then
+            -- dark ink only where the title lies on the light art of the band: a title measured outside of it (a plaque of the
+            -- client above the window) keeps the light text colour; `opts.seated` says the caller put it in the band itself
+            local lying = true
+            if material.ink and not opts.seated and type(text.GetCenter) == "function" and type(header.GetCenter) == "function" then
+                local _, ty = text:GetCenter()
+                local _, hy = header:GetCenter()
+                if type(ty) == "number" and type(hy) == "number" then
+                    local mid = ty - hy
+                    lying = mid <= top - material.inset[1] * u + u and mid >= bottom + material.inset[2] * u - u
+                end
+            end
+            if material.ink and not lying then
+                local r, g, b = D.color("text")
+                if type(r) == "number" and type(g) == "number" and type(b) == "number" then
+                    text:SetTextColor(r, g, b)
+                    rec.inked = true
+                end
+            elseif material.ink then
                 text:SetTextColor(material.ink[1], material.ink[2], material.ink[3])
                 rec.inked = true
             elseif material.base then
@@ -476,10 +508,20 @@ ns.E.On("ZUI_THEME_CHANGED", function()
     end
 end, "kitfamilyhead")
 
-function Kit.FamilyHeadOff(header)
+-- `release`: the header is given back (a window that is restored): the title gets the colour of the client again and the head no longer
+-- follows the design.
+function Kit.FamilyHeadOff(header, release)
     local rec = header and famHeaders[header]
     if rec then
         hideHead(rec)
+        if release then
+            local opts = trackedHeads[header]
+            if rec.inked and opts and opts.reset then
+                opts.reset(opts.text)
+            end
+            rec.inked = nil
+            trackedHeads[header] = nil
+        end
     end
 end
 

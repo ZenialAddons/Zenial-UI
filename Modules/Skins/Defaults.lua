@@ -1199,7 +1199,7 @@ do
     -- The skin of a window: the frame art gone (NineSlice, Bg, Inset, portrait, title art and every texture region of the frame), a
     -- ZENIAL surface behind it, a slim title bar, the title in the design font, the close button flat.
     -- opts: art (more keys of the frame), globals (global names of more art), titleHeight, title (font string), close (button),
-    -- noClose.
+    -- noClose, titleInBar (centre the title in the bar), noReach (the bar keeps its own height: no controls beside the title).
     function Window.Shell(frame, opts)
         if not isFrame(frame) then
             return false
@@ -1255,9 +1255,26 @@ do
             r.own.bar = { host = bar, panel = D.panel(bar, { surface = "raised", border = false, shadow = false }) }
         end
         -- at least TITLE_H (or the window's own height), lower when a control of the title row reaches further down
-        r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, titleReach(frame)))
+        r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, opts.noReach and 0 or titleReach(frame)))
         r.own.bar.host:Show()
         font(r, title, "strong")
+        -- titleInBar: the title hangs on a plaque of the client that sits on the window's edge, not on the bar. It is centred in the
+        -- bar (our anchor only, Restore gives the client's back; in combat after it) so band and title are one unit.
+        local seated = opts.titleInBar == true and isFrame(title)
+        if seated then
+            local host = r.own.bar.host
+            local function seat()
+                Window.Move(title, frame, function(text)
+                    text:ClearAllPoints()
+                    text:SetPoint("CENTER", host, "CENTER", 0, 0)
+                end)
+            end
+            if C.inCombat() then
+                later(r, "titleseat", seat)
+            else
+                seat()
+            end
+        end
         if not opts.noClose then
             skinClose(r, opts.close or closeButtonOf(frame))
         end
@@ -1271,7 +1288,7 @@ do
             if type(title) == "table" and type(title.GetTextColor) == "function" then
                 tr, tg, tb = title:GetTextColor()
             end
-            Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = 2 * CLOSE_INSET + CLOSE_SQUARE,
+            Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = 2 * CLOSE_INSET + CLOSE_SQUARE, lift = seated and 0 or nil, seated = seated,
                 reset = function(text)
                     if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
                         text:SetTextColor(tr, tg, tb)
@@ -1781,6 +1798,10 @@ do
         end
         for _, own in pairs(r.own) do
             local shown = own.host or own.frame
+            if own.host and own.head then
+                Kit.FamilyHeadOff(own.host, true) -- the title gets its colour back, the head leaves the design
+                own.head = nil
+            end
             if own.host or own.icon then
                 shown:Hide()
             end

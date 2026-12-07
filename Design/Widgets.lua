@@ -357,7 +357,9 @@ end
 -- it, below nothing of the panel: the accent edge is created later on the same level) and tints with SetFamilyLineColor; the body
 -- (colour of the family, alpha of the user's transparency, a light gradient at the top) fills the plate on BACKGROUND level -6 in place
 -- of the panel fill. Comic ends in a 3-slice: the far end is one sprite (slanted, stretched vertically).
-local PLATE_NAMES = { "tl", "tr", "bl", "br", "top", "bottom", "left", "right", "cap" }
+-- the slanted far end (comic) is three parts: its top and bottom `margin` texels unstretched, only the middle stretches with the height
+-- (one stretched sprite turned the pale rim of its top rows into a long grey block on a tall window)
+local PLATE_NAMES = { "tl", "tr", "bl", "br", "top", "bottom", "left", "right", "cap", "capTop", "capBottom" }
 local PLATE_SWAP = { tl = "tr", tr = "tl", bl = "br", br = "bl", left = "right", right = "left", top = "top", bottom = "bottom" }
 
 local function plateCoords(name, a)
@@ -432,9 +434,14 @@ local function plateLayout(p, L, def, unit, mirror, round, color)
         for _, name in ipairs(PLATE_NAMES) do
             local t = parts[name]
             t:ClearAllPoints()
-            if name == "cap" then
+            if name == "cap" or name == "capTop" or name == "capBottom" then
                 t:SetTexture(def.endTexture or texture)
-                t:SetTexCoord(mirror and 1 or 0, mirror and 0 or 1, 0, 1)
+                local v0, v1 = 0, 1
+                if cap then
+                    v0 = name == "capBottom" and 1 - a or (name == "cap" and a or 0)
+                    v1 = name == "capTop" and a or (name == "cap" and 1 - a or 1)
+                end
+                t:SetTexCoord(mirror and 1 or 0, mirror and 0 or 1, v0, v1)
             else
                 t:SetTexture(texture)
                 local u0, u1, v0, v1 = plateCoords(mirror and PLATE_SWAP[name] or name, a)
@@ -464,22 +471,26 @@ local function plateLayout(p, L, def, unit, mirror, round, color)
             hidden[name] = nil
         end
         if cap then
-            local c = parts.cap
-            c:SetWidth((def.endWidth or 16) * unit)
+            local c, ct, cb = parts.cap, parts.capTop, parts.capBottom
+            local cw = (def.endWidth or 16) * unit
+            c:SetWidth(cw)
+            ct:SetSize(cw, m)
+            cb:SetSize(cw, m)
+            local side = mirror and "LEFT" or "RIGHT"
+            ct:SetPoint("TOP" .. side, frame, "TOP" .. side, 0, 0)
+            cb:SetPoint("BOTTOM" .. side, frame, "BOTTOM" .. side, 0, 0)
+            c:SetPoint("TOP" .. side, ct, "BOTTOM" .. side, 0, 0)
+            c:SetPoint("BOTTOM" .. side, cb, "TOP" .. side, 0, 0)
             if mirror then
-                c:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-                c:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
-                leftTop, leftTopPoint, leftBottom, leftBottomPoint = c, "TOPRIGHT", c, "BOTTOMRIGHT"
+                leftTop, leftTopPoint, leftBottom, leftBottomPoint = ct, "TOPRIGHT", cb, "BOTTOMRIGHT"
                 hidden.tl, hidden.bl, hidden.left = true, true, true
             else
-                c:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-                c:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-                rightTop, rightTopPoint, rightBottom, rightBottomPoint = c, "TOPLEFT", c, "BOTTOMLEFT"
+                rightTop, rightTopPoint, rightBottom, rightBottomPoint = ct, "TOPLEFT", cb, "BOTTOMLEFT"
                 rtY, rbY = -m, m
                 hidden.tr, hidden.br, hidden.right = true, true, true
             end
         else
-            hidden.cap = true
+            hidden.cap, hidden.capTop, hidden.capBottom = true, true, true
         end
         parts.top:SetPoint("TOPLEFT", leftTop, leftTopPoint, 0, 0)
         parts.top:SetPoint("BOTTOMRIGHT", rightTop, rightTopPoint, 0, rtY)
