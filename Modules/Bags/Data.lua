@@ -339,8 +339,8 @@ local function byQuality(a, b)
 end
 
 -- The ordered sections of a view.
---   view     "all" (one section, positions as they are, empty slots included), "groups" (one section per group, empty groups
---            left out, sorted), "bags" (one section per container, positions as they are)
+--   view     "all" (one section, positions as they are, empty slots included but those of the key ring), "groups" (one section per group, empty groups
+--            left out, sorted), "bags" (one section per container, positions as they are; the key ring only with its keys)
 --   filter   a group key: only slots of this group remain (empty slots go; in "bags" a container without a match is left out)
 --   sortKey  nil/"quality": groups sorted by quality descending, then name; "slot": scan order
 -- A section is { key, title, slots }; "bags" sections also carry bag. With "groups" or a filter a section "free" follows:
@@ -363,7 +363,8 @@ function Data.View(slots, view, filter, sortKey)
     end
     local function wanted(s)
         if filter == nil then
-            return true
+            -- an empty slot of the key ring is no bag space: not shown
+            return s.itemID ~= nil or BAGINDEX.Keyring == nil or s.bag ~= BAGINDEX.Keyring
         end
         return Data.Category(s) == filter
     end

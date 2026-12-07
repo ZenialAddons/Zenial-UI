@@ -604,6 +604,11 @@ function Proto:Pass()
     if not arranged and arrives(self) then
         return self:Refresh()
     end
+    -- the key ring shows only its keys: a key in or out changes which of its slots are shown
+    local keyring = Enum and Enum.BagIndex and Enum.BagIndex.Keyring
+    if keyring ~= nil and arranged and dirtyBags[keyring] then
+        return self:Refresh()
+    end
     local needle = self.needle
     local slots, offsets = self.slots, self.offsets
     local regroup, refilled = false, false
