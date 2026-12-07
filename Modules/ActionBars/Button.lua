@@ -349,7 +349,14 @@ local function familyButton(b)
         return
     end
     local VD = ns.VisualDesigns
-    local view = VD and AB.SlotShown(b) and VD.ViewFor() or nil
+    local shown = AB.SlotShown(b)
+    local view = VD and shown and VD.ViewFor() or nil
+    -- Unchanged view (the cached table of the design, new after a change of design or setting), slot visibility and colour
+    -- revision: style and plate stay as drawn, so a plain slot or page change builds nothing.
+    if b.zuiFamDone and b.zuiFamView == view and b.zuiFamShown == shown and b.zuiFamRev == AB.colorRev then
+        return
+    end
+    b.zuiFamDone, b.zuiFamView, b.zuiFamShown, b.zuiFamRev = true, view, shown, AB.colorRev
     local spec = buttonFrame(view)
     if spec then
         panel:SetFamilyEdge(nil)

@@ -33,7 +33,17 @@ local function familyRefresh(rec, tooltip, force)
     if not force and rec.familyKey == key then
         return
     end
+    local previous = rec.familyKey
     rec.familyKey = key
+    if not force and rec.familyOn and previous ~= nil then
+        -- the plate stands and only the colour of its line changes (item quality, back to plain): no new plate
+        if rgb then
+            rec.panel:SetFamilyLineColor(rgb[1], rgb[2], rgb[3], 1)
+        else
+            rec.panel:SetFamilyLineColor(nil)
+        end
+        return
+    end
     rec.familyOn = Kit.Family(tooltip, { panel = rec.panel, rgb = rgb })
 end
 

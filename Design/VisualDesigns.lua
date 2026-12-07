@@ -229,21 +229,15 @@ end
 PARAMS.comic.variants = {
     group = { plate = art("PlateComicInkCompact", 32, 8, "PlateComicInkCompactEnd", 8),
         line = art("LineCompactComic", 32, 8, "LineComicCompactEnd", 8) },
-    bar = { plate = art("PlateComicInk", 64, 16, "PlateComicInkEnd", 16), line = art("LineComic", 64, 16, "LineComicEnd", 16) },
     tile = { plate = art("PlateComicInkCompact", 32, 8) },
 }
 PARAMS.suess.variants = {
     group = { plate = art("PlateSuessPillCompact", 32, 12), line = merge(art("LineSuessPillCompact", 32, 12), { start = 3, width = 1 }),
         sideInset = 5 },
-    bar = { plate = art("PlateSuessPill", 64, 16), line = merge(art("LineSuessPill", 64, 16), { start = 3, width = 1 }), pad = 7 },
     tile = { plate = art("PlateSuessTile", 32, 8) },
 }
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
--- Portrait ring of a family (128 x 128, geometry of the round portrait mask); modern and legacy have none.
-VisualDesigns.RINGS = { classic = MEDIA .. "RingClassic.tga", suess = MEDIA .. "RingSuess.tga", comic = MEDIA .. "RingComic.tga",
-    minimal = MEDIA .. "RingMinimal.tga", tactical = MEDIA .. "RingTactical.tga", alliance = MEDIA .. "RingAlliance.tga",
-    horde = MEDIA .. "RingHorde.tga" }
 
 -- Registers one design. `roles` names the intended drawing per role; `art` is true once the family has finished
 -- artwork (until then Resolve hands out the plain surface). Order of registration is the order of the list.
@@ -595,9 +589,6 @@ function VisualDesigns.Style(view, role, state)
         if reduced then
             spec.ends = 0 -- no end pieces in the performance profile
         end
-    end
-    if role == "iconFrame" or role == "border" or role == "borderCompact" then
-        spec.ring = VisualDesigns.RINGS[view.family]
     end
     return spec
 end

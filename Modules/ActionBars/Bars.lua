@@ -343,10 +343,12 @@ local function visibleSpan(bar)
 end
 
 local function hideCarrier(bar)
-    for _, f in ipairs({ bar.plate, bar.plateFrame }) do
-        if f and f.zuiDeco then
-            f.zuiDeco:Hide()
-        end
+    local plate, plateFrame = bar.plate, bar.plateFrame
+    if plate and plate.zuiDeco then
+        plate.zuiDeco:Hide()
+    end
+    if plateFrame and plateFrame.zuiDeco then
+        plateFrame.zuiDeco:Hide()
     end
     local frame = bar.plateFrame
     if frame then
@@ -372,7 +374,6 @@ local function carrier(bar)
         frame = CreateFrame("Frame", nil, header)
         frame:EnableMouse(false)
         bar.plateFrame = frame
-        D.panel(frame, { surface = "bg", shadow = false })
     end
     return plate, frame
 end
@@ -384,7 +385,7 @@ local function familyBar(bar)
     end
     local cfg = AB.Cfg(bar.n)
     local view = VD and bar.active and cfg and cfg.visibility ~= "hidden" and VD.ViewFor()
-    local border = AB.PlateVariant(view and VD.Style(view, "border", "normal"), view, "bar")
+    local border = view and VD.Style(view, "border", "normal")
     local spec = view and VD.Style(view, "barCap", "normal")
     local ticks = border and not border.native and (border.ticks or 0) > 1
     local caps = spec and (spec.ends or 0) > 0 and (spec.texture or spec.pennant) and view.family ~= "minimal"
@@ -394,8 +395,15 @@ local function familyBar(bar)
     end
     if not c0 then
         hideCarrier(bar)
+        -- a design without scale marks and end pieces needs no carrier however the slots change: FamilyBarFollow leaves it be
+        if ticks or caps then
+            bar.famIdle = nil
+        else
+            bar.famIdle = view or false
+        end
         return
     end
+    bar.famIdle = nil
     if C.inCombat() then
         E.AfterCombat("zui_ab_family", AB.FamilyBars)
         return
@@ -409,18 +417,12 @@ local function familyBar(bar)
     plate:ClearAllPoints()
     plate:SetPoint("TOPLEFT", bar.header, "TOPLEFT", x0, -y0)
     plate:SetPoint("BOTTOMRIGHT", bar.header, "TOPLEFT", x1, -y1 - below)
-    local pad = 0 -- no frame round the bar, so nothing outset
     -- no frame round the bar (any family): the frame only carries the end pieces, no surface, no edge, no hairline. The frames of the
     -- buttons stay.
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", plate, "TOPLEFT", 0, 0)
     frame:SetPoint("BOTTOMRIGHT", plate, "BOTTOMRIGHT", 0, 0)
     frame:SetFrameLevel(math.max(0, bar.header:GetFrameLevel()))
-    local panel = frame.zuiPanel
-    if panel then
-        panel:SetFamilyPlate(nil)
-        panel:SetBodyShown(false)
-    end
     frame:Show()
     local deco = D.FamilyDeco(plate, { level = 0 })
     deco:Begin()
@@ -442,13 +444,13 @@ local function familyBar(bar)
         -- end, centred on the strip when the strip is taller than the banner, else from its top edge
         local P = D.PENNANT
         w, h, gap = P.size[1] * scale, P.size[2] * scale, P.gap * scale
-        drop = math.max(0, ((y1 + below - y0) + 2 * pad - h) / 2)
+        drop = math.max(0, ((y1 + below - y0) - h) / 2)
     end
     local hl, hr, ht, hb = screenRect(bar.header)
     local es = bar.header.GetEffectiveScale and bar.header:GetEffectiveScale() or 1
     local bl, br, bt, bb
     if hl then
-        bl, br, bt, bb = hl + (x0 - pad) * es, hl + (x1 + pad) * es, ht - (y0 - pad) * es, ht - (y1 + below + pad) * es
+        bl, br, bt, bb = hl + x0 * es, hl + x1 * es, ht - y0 * es, ht - (y1 + below) * es
     end
     local sides = spec.ends >= 2 and { "left", "right" } or { spec.side or "left" }
     if vertical then
@@ -491,6 +493,14 @@ function AB.FamilyBarFollow(bar)
     end
     if not bar.plate and not (ns.VisualDesigns and ns.VisualDesigns.ViewFor()) then
         return -- legacy: nothing was drawn, nothing to follow
+    end
+    local idle = bar.famIdle
+    if idle ~= nil then
+        local cfg = AB.Cfg(bar.n)
+        local view = ns.VisualDesigns.ViewFor()
+        if idle == ((bar.active and cfg and cfg.visibility ~= "hidden" and view) or false) then
+            return
+        end
     end
     local c0, c1, r0, r1 = visibleSpan(bar)
     -- compared as numbers: this runs on every slot change and allocates nothing
