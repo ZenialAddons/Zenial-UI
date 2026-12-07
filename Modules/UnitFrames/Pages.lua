@@ -79,6 +79,7 @@ local SECTION = {
     power = L("Ressource", "Resource"),
     name = L("Name und Stufe", "Name and level"),
     portrait = L("Porträt", "Portrait"),
+    combo = L("Combopunkte", "Combo points"),
     show = L("Statussymbole", "Status icons"),
 }
 
@@ -167,6 +168,25 @@ local SPEC = {
         desc = L("Ein Streifen füllt sich nach jedem Zauber, der Mana kostet.",
             "A strip fills after every spell that costs mana."),
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+
+    { section = "combo", type = "toggle", key = "combo.enabled",
+        label = L("Combopunkte anzeigen", "Show combo points"),
+        desc = L("Nur Schurke und Druide.", "Rogue and druid only.") },
+    { section = "combo", type = "select", key = "combo.style",
+        label = L("Stil", "Style"),
+        values = function() return ns.ComboStyle.Values() end,
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
+    { section = "combo", type = "slider", key = "combo.height", min = 3, max = 20, step = 1, unit = "px",
+        label = L("Höhe", "Height"),
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
+    { section = "combo", type = "select", key = "combo.position",
+        label = L("Lage", "Position"),
+        values = {
+            { "inside", L("Im Frame unten", "Inside, bottom") },
+            { "above", L("Über dem Frame", "Above the frame") },
+            { "below", L("Unter dem Frame", "Below the frame") },
+        },
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
 
     { section = "name", type = "toggle", key = "name.enabled",
         label = L("Name anzeigen", "Show name") },

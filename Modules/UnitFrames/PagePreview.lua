@@ -9,7 +9,7 @@ local M = ns.UnitFrames
 local ROOT = "modules.unitframes."
 -- the elements of the real frames (Module.lua)
 local ELEMENTS = { "health", "power", "classification", "name", "status", "portrait", "threat", "threattext", "raidtarget", "role", "healprediction",
-    "dotforecast", "lowhealth", "highlight" }
+    "dotforecast", "lowhealth", "highlight", "combo" }
 local PREVIEW_KEY = { player = "player", target = "target", targettarget = "targettarget", focus = "focus",
     focustarget = "focustarget", pet = "pet", boss = "boss1" }
 -- the units that can be a member of the group in the preview data (a friendly unit)
