@@ -191,10 +191,11 @@ local function fitSize(sample, w, h, cap)
         probe = UIParent:CreateFontString(nil, "OVERLAY")
         probe:SetWordWrap(false)
     end
-    probe:SetText(sample)
     local size = math.floor(math.min(h, cap))
     while size > MIN_SIZE do
         D.font(probe, "number", size, "theme")
+        -- the text only after the font: the client refuses SetText on a font string without one ("Font not set")
+        probe:SetText(sample)
         if probe:GetStringWidth() <= w then
             break
         end
