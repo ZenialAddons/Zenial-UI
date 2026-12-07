@@ -102,6 +102,11 @@ local function pickIcon(frame)
     end
 end
 
+-- The word of a state stands in the health bar, unless the readout box of the recipe (tactical) shows it (Elements/Text.lua).
+local function wordOn(frame)
+    return frame.zuiState ~= nil and not frame.zuiIdReadout
+end
+
 local function placeCentre(frame, withWord)
     local tex, mode = frame.zuiCentre, withWord and "word" or (frame.zuiTwoLine and "bottom" or "center")
     if frame.zuiCentreMode == mode then
@@ -127,7 +132,7 @@ local function showCentre(frame)
             tex:Hide()
         end
     else
-        placeCentre(frame, frame.zuiState ~= nil)
+        placeCentre(frame, wordOn(frame))
         if frame.zuiCentreName ~= icon then
             frame.zuiCentreName = icon
             D.setIcon(tex, icon)
@@ -139,6 +144,20 @@ local function showCentre(frame)
     frame.zuiCentreOn = icon ~= nil and frame.zuiState == nil
     if GF.SyncText then
         GF.SyncText(frame)
+    end
+end
+
+-- The word moves between the bar and the readout box when the layout of the text changes it (called by GF.SyncText).
+function GF.SyncWord(frame)
+    if frame.zuiState then
+        local on = wordOn(frame)
+        if frame.zuiWord:IsShown() ~= on then
+            frame.zuiWord:SetShown(on)
+            frame.zuiCentreMode = nil
+            if frame.zuiCentreName then
+                placeCentre(frame, on)
+            end
+        end
     end
 end
 
@@ -167,7 +186,7 @@ local function applyState(frame, state, fake)
     if state then
         word:SetText(WORD[state])
         word:SetTextColor(D.color(STATE_COLOR[state]))
-        word:Show()
+        word:SetShown(not frame.zuiIdReadout)
     else
         word:Hide()
     end
@@ -331,7 +350,7 @@ UF.Element("groupstatus", {
         end
         frame.zuiCentreMode = nil
         if frame.zuiCentreName then
-            placeCentre(frame, frame.zuiState ~= nil)
+            placeCentre(frame, wordOn(frame))
         end
     end,
 

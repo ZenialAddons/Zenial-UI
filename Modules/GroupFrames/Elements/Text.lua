@@ -38,9 +38,24 @@ local function paint(frame, key, fs, color)
     end
 end
 
--- The ink of the light name zone (frame.zuiIdInk, set by the identity layout): the name keeps it in every state, a dead or offline
--- member is dimmed instead.
+-- The ink of the light name zone (frame.zuiIdInk, set by the identity layout): the name keeps it in every state. A dead or offline
+-- member shows through the alpha of the zone and of the name together, not through a grey name on a light band.
 local INK = "ink"
+local DIM = 0.55
+local ZONE_TEX = { "Zone", "Zone1", "Zone2", "Zone3" }
+local function dimZone(frame, a)
+    local deco = frame.zuiIdPaintDeco
+    local tex = deco and deco.tex
+    if tex then
+        for i = 1, #ZONE_TEX do
+            local t = tex[ZONE_TEX[i]]
+            if t then
+                t:SetAlpha(a)
+            end
+        end
+    end
+end
+
 local function paintMain(frame, main, state)
     if frame.zuiIdMainFixed then
         return
@@ -51,14 +66,24 @@ local function paintMain(frame, main, state)
             frame.zuiMainRGB = INK
             main:SetTextColor(ink[1], ink[2], ink[3])
         end
-        main:SetAlpha(state and 0.55 or 1)
+        local a = state and DIM or 1
+        main:SetAlpha(a)
+        dimZone(frame, a)
+        frame.zuiZoneDim = state and true or nil
     else
+        if frame.zuiZoneDim then
+            frame.zuiZoneDim = nil
+            dimZone(frame, 1)
+        end
         paint(frame, "zuiMainRGB", main, state and "muted" or "text")
     end
 end
 
 -- Average width of a glyph of the name font, as a share of the font size (Noto Sans semibold, mixed case).
 local GLYPH = 0.58
+-- Widest case of three letters (capital W and M), as a share of the font size, and the smallest name size of a recipe without a name box.
+local WIDE = 0.78
+local NAME_CHARS, NAME_MIN = 4, 8
 
 -- The first `chars` characters of a UTF-8 string. Names of group members are readable; a secret one is not touched.
 local function cut(name, chars)
@@ -130,6 +155,17 @@ local function renderSub(frame)
     end
 end
 
+local WORDS = { offline = Text.WORD_OFFLINE, dead = Text.WORD_DEAD, ghost = Text.WORD_GHOST }
+
+-- The size of the second text in a readout box: the one that fits the widest value, or the smaller one that fits the word of a state.
+local function subSize(frame, forWord)
+    local want = forWord and frame.zuiSubWordSize or frame.zuiSubValueSize
+    if want and frame.zuiSubSizeNow ~= want then
+        frame.zuiSubSizeNow = want
+        D.font(frame.zuiSub, "number", want, "theme")
+    end
+end
+
 -- Brings visibility, colour and content in line with the state, the centre icon and the mode. Called by a full update
 -- and by the status element when the state or the centre icon changes.
 function GF.SyncText(frame)
@@ -144,6 +180,11 @@ function GF.SyncText(frame)
     -- the head row of a family plate holds the second text on the right, whatever the height of the frame
     local room = frame.zuiIdBoxed == true and frame.zuiIdSub == true or (frame.zuiIdBoxed ~= true and (twoLine or frame.zuiHeadRow == true))
     local showSub = SUB[frame.zuiTextMode] ~= nil and room and not state and not icon
+    -- a readout box (tactical) that would stay empty shows the word of the state
+    local word = state and frame.zuiIdReadout == true and WORDS[state] or nil
+    if word then
+        showSub = true
+    end
     if kind ~= frame.zuiMainKind then
         frame.zuiMainKind = kind
         main:SetAlpha(1)
@@ -154,8 +195,15 @@ function GF.SyncText(frame)
     if showMain then
         renderMain(frame)
     end
-    if showSub then
+    if word then
+        subSize(frame, true)
+        sub:SetText(word)
+    elseif showSub then
+        subSize(frame, false)
         renderSub(frame)
+    end
+    if GF.SyncWord then
+        GF.SyncWord(frame)
     end
 end
 
@@ -181,20 +229,28 @@ end
 
 local SWAP_READOUT = { 0.902, 1, 0.957 }
 local WIDEST = "-99.9K"
+local WORD_TEXTS = { Text.WORD_OFFLINE, Text.WORD_DEAD, Text.WORD_GHOST }
 local MIN_SIZE = 6
 local probe
 
 -- The largest size up to `cap` at which the widest value text is not wider than `w`.
-local function fitSize(w, cap)
+local function fitSize(w, cap, texts)
     if not probe then
         probe = UIParent:CreateFontString(nil, "OVERLAY")
         probe:SetWordWrap(false)
     end
-    probe:SetText(WIDEST)
     local size = floor(cap)
     while size > MIN_SIZE do
         D.font(probe, "number", size, "theme")
-        if probe:GetStringWidth() <= w then
+        local fits = true
+        for i = 1, texts and #texts or 1 do
+            probe:SetText(texts and texts[i] or WIDEST)
+            if probe:GetStringWidth() > w then
+                fits = false
+                break
+            end
+        end
+        if fits then
             break
         end
         size = size - 1
@@ -208,13 +264,14 @@ local function layoutIdentity(frame)
     local main, sub = frame.zuiMain, frame.zuiSub
     local nb, vb = box.name, box.value
     local spec = art.name
+    frame.zuiNameSize = nil -- the size of the layout without a name box is set again if it applies
     local m = frame.zuiTextMode
     local named = m == "name" or SUB[m] ~= nil
     -- the box of the main text: the name, or the value alone; without a value box the name box shows it
     local mb = (named or not vb.shown) and nb or vb
     if not mb.shown then
         if frame.zuiIdBoxed then
-            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed = nil, nil, nil, nil
+            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed, frame.zuiIdReadout = nil, nil, nil, nil, nil
             D.font(main, "strong", "small", "theme")
             frame.zuiMainRGB = nil
             sub:SetTextColor(D.color("muted"))
@@ -232,6 +289,7 @@ local function layoutIdentity(frame)
     end
     frame.zuiIdSub = SUB[m] ~= nil and vb.shown == true
     frame.zuiIdMainFixed = (valueBox and readout) or nil
+    frame.zuiIdReadout = (readout and vb.shown and not valueBox) or nil
     -- the name font: the ink goes without the outline of the theme (it belongs to light letters)
     local outline = ink and "none" or "theme"
     if valueBox and readout then
@@ -259,13 +317,17 @@ local function layoutIdentity(frame)
     main:SetJustifyH(justify)
     main:SetJustifyV("MIDDLE")
     sub:ClearAllPoints()
-    if frame.zuiIdSub then
+    frame.zuiSubSizeNow = nil
+    if frame.zuiIdSub or frame.zuiIdReadout then
         sub:SetPoint("TOPLEFT", frame, "TOPLEFT", vb.l, -vb.t)
         sub:SetSize(vb.w, vb.h)
         sub:SetJustifyH(art.value.justify or "RIGHT")
         sub:SetJustifyV("MIDDLE")
         if readout then
-            D.font(sub, "number", fitSize(vb.w, math.min(vb.h, D.type.small)), "theme")
+            local cap = math.min(vb.h, D.type.small)
+            frame.zuiSubValueSize = fitSize(vb.w, cap)
+            frame.zuiSubWordSize = math.min(frame.zuiSubValueSize, fitSize(vb.w, cap, WORD_TEXTS))
+            subSize(frame, false)
             sub:SetTextColor(SWAP_READOUT[1], SWAP_READOUT[2], SWAP_READOUT[3])
         else
             D.font(sub, "number", "tiny", "theme")
@@ -313,7 +375,7 @@ UF.Element("grouptext", {
                 return
             end
         elseif frame.zuiIdBoxed then
-            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed = nil, nil, nil, nil
+            frame.zuiIdBoxed, frame.zuiIdSub, frame.zuiIdInk, frame.zuiIdMainFixed, frame.zuiIdReadout = nil, nil, nil, nil, nil
             D.font(frame.zuiMain, "strong", "small", "theme")
             frame.zuiMainRGB = nil
             frame.zuiSub:SetTextColor(D.color("muted"))
@@ -327,14 +389,36 @@ UF.Element("grouptext", {
         local width = math.max(geo.barWidth - inset - (geo.identity and 2 or 6), 16)
         local shift = frame.zuiMarkShift or 0
         local main, sub = frame.zuiMain, frame.zuiSub
-        local _, size = main:GetFont()
         local head = frame.zuiHeadRow == true and geo.header or 0
+        if geo.identity then
+            -- a recipe without a name box (raid cell): the name goes up to the inner edge of the plate and the letters get as small as
+            -- NAME_MIN so that at least NAME_CHARS fit; the size of the theme stays where there is room
+            local want = D.type.small
+            if head == 0 then
+                want = math.max(NAME_MIN, math.min(want, floor(width / (NAME_CHARS * GLYPH))))
+            end
+            if frame.zuiNameSize ~= want then
+                frame.zuiNameSize = want
+                D.font(main, "strong", want, "theme")
+            end
+        elseif frame.zuiNameSize then
+            frame.zuiNameSize = nil
+            D.font(main, "strong", "small", "theme")
+        end
+        local _, size = main:GetFont()
         if head > 0 then
             -- head row of the family plate: the name on the left, the second text on the right, above the health bar
             local room = math.max(geo.barWidth - 8 - inset, 16)
             width = math.floor(room * (SUB[frame.zuiTextMode] and 0.62 or 1))
         end
-        frame.zuiNameChars = math.max(3, floor(width / ((type(size) == "number" and size > 0 and size or 11) * GLYPH)))
+        size = type(size) == "number" and size > 0 and size or 11
+        local fits = floor(width / (size * GLYPH))
+        frame.zuiNameChars = math.max(3, fits)
+        if geo.identity and head == 0 and fits < 3 then
+            -- three letters would not fit even at the smallest size: cut hard at three and give the string the room they need, so
+            -- the client does not shorten it to "..." (the letters reach over the edge of the bar a little)
+            width = math.ceil(3 * size * WIDE)
+        end
         main:ClearAllPoints()
         sub:ClearAllPoints()
         if head > 0 then
