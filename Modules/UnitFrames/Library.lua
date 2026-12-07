@@ -334,7 +334,8 @@ local function onEnter(frame)
     for i = 1, #hover do
         hover[i](frame, true)
     end
-    if not frame.zuiPreview and GameTooltip and GameTooltip_SetDefaultAnchor then
+    -- no unit (a secure-header button before its unit attribute arrives): SetUnit(nil) raises through securecall, which the pcall cannot catch
+    if not frame.zuiPreview and frame.unit ~= nil and GameTooltip and GameTooltip_SetDefaultAnchor then
         soft("uf.tooltip", tooltipUnit, frame)
     end
 end
