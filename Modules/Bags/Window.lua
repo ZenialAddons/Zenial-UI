@@ -426,6 +426,7 @@ function Proto:Layout()
         hold(self, width + Window.SCROLL_W + 2 * Window.PAD, max(floor(screen * Window.MAX_HEIGHT), top + 3 * step + Window.PAD))
     end
     Window.inLayout = false
+    Buttons.Settled()
 end
 
 -- Fills every shown button from the client (combat-safe), then the search dimming.
@@ -761,6 +762,22 @@ end
 
 -- The window closed: with newClear "close" every item counts as seen (as Blizzard's bag window does); the next opening reads the slots again.
 function Proto:Seen()
+    -- the items that stayed in "new" while the window was open go to their groups at the next opening
+    local slots = self.slots
+    if slots and #slots > 0 then
+        local ids = {}
+        for i = 1, #slots do
+            ids[slots[i].bag] = true
+            if slots[i].isNew then
+                self.dirty = true
+            end
+        end
+        local list = {}
+        for bag in pairs(ids) do
+            list[#list + 1] = bag
+        end
+        Data.ForgetNew(list)
+    end
     -- "hover": the mark stays in the game's flags until the mouse-over takes it (Blizzard's own windows are silenced)
     if DB.Get("modules.bags.newClear") ~= "close" then
         return

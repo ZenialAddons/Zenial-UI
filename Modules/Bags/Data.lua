@@ -107,6 +107,22 @@ local function nameOf(itemID, info, link)
     return name
 end
 
+-- Items that were new when a window scanned them: slot key -> itemID. While the slot holds the same item the item stays in
+-- "new" although the game's flag is gone (a mouse-over took it), so the groups stay put while the window is open. The window
+-- clears it on closing (Data.ForgetNew).
+local kept = {}
+local function slotKey(bag, slot)
+    return bag * 1000 + slot
+end
+
+-- Whether the slot holds a new item: the game's flag, or the same item that was new when it was scanned. Reads no table.
+local function newNow(bag, slot, itemID)
+    if C_NewItems and C_NewItems.IsNewItem and C_NewItems.IsNewItem(bag, slot) == true then
+        return true
+    end
+    return itemID ~= nil and kept[slotKey(bag, slot)] == itemID
+end
+
 -- Reads a slot into its record (bag, slot and family stay); an empty slot has no itemID.
 local function fill(rec)
     rec.itemID, rec.link, rec.count, rec.quality, rec.icon, rec.locked = nil, nil, nil, nil, nil, nil
@@ -139,7 +155,15 @@ local function fill(rec)
         end
     end
     rec.isQuest = rec.isQuest == true
+    local key = slotKey(bag, slot)
     rec.isNew = (C_NewItems and C_NewItems.IsNewItem and C_NewItems.IsNewItem(bag, slot)) == true
+    if rec.isNew then
+        kept[key] = itemID
+    elseif kept[key] == itemID then
+        rec.isNew = true -- the flag is gone (seen), the item stays in "new" until the window closes
+    else
+        kept[key] = nil
+    end
     rec.name = nameOf(itemID, info, rec.link)
     rec.lname = rec.name and rec.name:lower() or nil -- once here, not twice per comparison of the sort
     local cached = true
@@ -163,8 +187,28 @@ function Data.Refill(rec)
     return fill(rec)
 end
 
--- Whether a record no longer fits its slot: another item (or none) is there, or the game's "new" flag changed. Reads no
--- table from the client.
+-- Forgets which items were new (the window closed, or the game's flags were taken on purpose): with bag ids, only those
+-- bags; without, all.
+function Data.ForgetNew(bagIDs)
+    if bagIDs == nil then
+        for key in pairs(kept) do
+            kept[key] = nil
+        end
+        return
+    end
+    for key in pairs(kept) do
+        for i = 1, #bagIDs do
+            local bag = bagIDs[i]
+            if key > bag * 1000 and key < bag * 1000 + 1000 then
+                kept[key] = nil
+                break
+            end
+        end
+    end
+end
+
+-- Whether a record no longer fits its slot: another item (or none) is there, or its "new" state changed (the game's flag, or
+-- the kept state of an item seen while the window is open). Reads no table from the client.
 function Data.Stale(rec)
     local getID = C_Container and C_Container.GetContainerItemID
     if not getID then
@@ -177,7 +221,7 @@ function Data.Stale(rec)
     if id == nil or not (C_NewItems and C_NewItems.IsNewItem) then
         return false
     end
-    return (C_NewItems.IsNewItem(rec.bag, rec.slot) == true) ~= (rec.isNew == true)
+    return newNow(rec.bag, rec.slot, id) ~= (rec.isNew == true)
 end
 
 -- The bag family of a container: the second return of GetContainerNumFreeSlots (0 = a bag for any item; a reagent bag

@@ -236,6 +236,7 @@ local function forgetStartNew()
             end
         end
     end
+    Data.ForgetNew(ids)
 end
 
 local function starting()

@@ -99,10 +99,33 @@ local function newGlow(button, on, quality)
     end
 end
 
--- Post-hook of the template's OnEnter: the item under the mouse is seen. The window's "Neu" group follows at its next pass.
+-- Where the mouse stood when the window last arranged its buttons: an OnEnter the client fires only because a button slid
+-- under the resting mouse is no mouse-over (Buttons.Settled, called at the end of a layout).
+local settledX, settledY
+
+function Buttons.Settled()
+    local get = _G.GetCursorPosition
+    if type(get) == "function" then
+        settledX, settledY = get()
+    else
+        settledX, settledY = nil, nil
+    end
+end
+
+local function resting()
+    local get = _G.GetCursorPosition
+    if settledX == nil or type(get) ~= "function" then
+        return false
+    end
+    local x, y = get()
+    return x == settledX and y == settledY
+end
+
+-- Post-hook of the template's OnEnter: the item under the mouse is seen. It loses its glow at once; the window's "Neu" group
+-- keeps it until the bags open the next time.
 local function entered(self)
     local s = state[self]
-    if s and s.isNew then
+    if s and s.isNew and not resting() then
         s.isNew, s.glow = false, false
         newGlow(self, false)
         if C_NewItems and C_NewItems.RemoveNewItem then
