@@ -630,7 +630,7 @@ end
 -- does not exist. A secret value becomes nil.
 local function plainRead(slotKey, fn, ...)
     local v = C.guard(slotKey, fn, ...)
-    if v == nil or C.secret(v) then
+    if C.secret(v) or v == nil then
         return nil
     end
     return v
@@ -663,7 +663,7 @@ function AB.Snapshot(key)
         if C.secret(text) or text == "" then
             text = nil
         end
-        out[i] = { icon = icon, key = text, has = has }
+        out[i] = { icon = icon, key = has and text or nil, has = has }
     end
     return out
 end

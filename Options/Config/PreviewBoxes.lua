@@ -78,6 +78,9 @@ function Boxes:Box(x, y, w, h, border, fill, mark, content)
     elseif entry.text then
         entry.text:Hide()
     end
+    if icon then
+        mark = nil
+    end
     if mark then
         local m = texture(self, entry, "mark", 3)
         local size = math.max(2, math.floor(math.min(w, h) / 6))
