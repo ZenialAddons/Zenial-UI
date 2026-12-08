@@ -27,3 +27,17 @@ function Names.Role(role)
     end
     return L("Schaden", "Damage")
 end
+
+-- Lower case and umlaut-free, so "Größe", "groesse" and "GROSSE"-style variants meet (settings search, bag search).
+local TRANSCRIBE = {
+    ["\195\164"] = "ae", ["\195\182"] = "oe", ["\195\188"] = "ue",
+    ["\195\132"] = "ae", ["\195\150"] = "oe", ["\195\156"] = "ue", ["\195\159"] = "ss",
+}
+
+function Names.Fold(text)
+    if type(text) ~= "string" then
+        return ""
+    end
+    text = string.gsub(text, "\195[\132\150\156\159\164\182\188]", TRANSCRIBE)
+    return string.lower(text)
+end

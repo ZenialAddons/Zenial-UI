@@ -257,14 +257,9 @@ function Buttons.Cooldown(button)
     button:UpdateCooldown(button:HasItem())
 end
 
--- Lower case without umlauts (the settings search's helper Schema.Normalize, so "öl" finds "Ölfläschchen"); plain lower
--- case when it is missing.
+-- Lower case without umlauts (ns.Names.Fold, also used by the settings search), so "öl" finds "Ölfläschchen".
 function Buttons.Fold(text)
-    local schema = ns.Schema
-    if schema and schema.Normalize then
-        return schema.Normalize(text)
-    end
-    return lower(text)
+    return ns.Names.Fold(text)
 end
 
 -- Whether the item of the slot has a name that contains needle (folded by Buttons.Fold, not empty). Compares the client's

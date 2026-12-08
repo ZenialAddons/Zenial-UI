@@ -719,19 +719,8 @@ end
 
 -- Search ------------------------------------------------------------------------------------------------------------
 
-local TRANSCRIBE = {
-    ["\195\164"] = "ae", ["\195\182"] = "oe", ["\195\188"] = "ue",
-    ["\195\132"] = "ae", ["\195\150"] = "oe", ["\195\156"] = "ue", ["\195\159"] = "ss",
-}
-
--- Lower case and umlaut-free, so "Größe", "groesse" and "GROSSE"-style variants meet.
-local function normalize(text)
-    if type(text) ~= "string" then
-        return ""
-    end
-    text = string.gsub(text, "\195[\132\150\156\159\164\182\188]", TRANSCRIBE)
-    return string.lower(text)
-end
+-- Lower case and umlaut-free (the core helper, shared with the bag search).
+local normalize = ns.Names.Fold
 Schema.Normalize = normalize
 
 local function plain(value)
