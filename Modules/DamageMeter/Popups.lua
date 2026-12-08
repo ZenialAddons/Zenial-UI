@@ -121,16 +121,18 @@ function Popups.Pick(anchor, items, onPick)
     end
     for i = usedRows + 1, #list.rows do list.rows[i]:Hide() end
     for i = usedSeps + 1, #list.seps do list.seps[i]:Hide() end
+    -- the anchor sits in a holder whose scale can differ from UIParent: everything is converted to UIParent units
+    local ratio = 1
+    if anchor and anchor.GetEffectiveScale and _G.UIParent.GetEffectiveScale then
+        local own, root = anchor:GetEffectiveScale(), _G.UIParent:GetEffectiveScale()
+        if own and root and root > 0 then ratio = own / root end
+    end
     local width = MIN_W
-    if anchor and anchor.GetWidth then width = math.max(MIN_W, anchor:GetWidth() or 0) end
+    if anchor and anchor.GetWidth then width = math.max(MIN_W, (anchor:GetWidth() or 0) * ratio) end
     list:SetSize(width, y + PAD)
     list:ClearAllPoints()
     local bottom, screen = anchor and anchor.GetBottom and anchor:GetBottom(), _G.UIParent:GetHeight()
-    if bottom and screen and screen > 0 then
-        local scale = (anchor.GetEffectiveScale and _G.UIParent.GetEffectiveScale)
-            and (anchor:GetEffectiveScale() / _G.UIParent:GetEffectiveScale()) or 1
-        bottom = bottom * scale
-    end
+    if bottom then bottom = bottom * ratio end
     if bottom and screen and bottom < screen * 0.4 then
         list:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 2)
     else
