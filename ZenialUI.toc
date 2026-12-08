@@ -11,6 +11,7 @@
 
 # Core
 Core\Init.lua
+Core\Options.lua
 Core\Compat.lua
 Core\Events.lua
 Core\Blizzard.lua

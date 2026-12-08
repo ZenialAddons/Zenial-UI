@@ -64,6 +64,7 @@ end
 
 local api = { version = ns.version }
 ZenialUI = api
+api._ns = ns
 
 function api.ModuleEnabled(id)
     return ns.Modules ~= nil and ns.Modules.IsActive(id)

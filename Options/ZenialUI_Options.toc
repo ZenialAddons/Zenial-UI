@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: ZENIAL UI – Einstellungen
+## Title-deDE: ZENIAL UI – Einstellungen
+## Notes: Settings window, setup wizard and layout editor of ZENIAL UI
+## Notes-deDE: Einstellungsfenster, Einrichtungsassistent und Layout-Editor von ZENIAL UI
+## Author: ZENIAL
+## Version: 2.1.0
+## Dependencies: ZenialUI
+## LoadOnDemand: 1
+## IconTexture: Interface\AddOns\ZenialUI_Options\Media\Icon.tga
+## X-License: All Rights Reserved
+
+Bridge.lua
