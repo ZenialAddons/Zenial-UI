@@ -71,15 +71,19 @@ function api.ModuleEnabled(id)
 end
 
 function api.Open(pageId)
-    if ns.Config and ns.Config.Open then
-        return ns.Config.Open(pageId)
-    end
-    ns.Print(ns.L("Das Einstellungsfenster ist noch nicht verfügbar.", "The settings window is not available yet."))
+    return ns.Options.Call(function()
+        if ns.Config and ns.Config.Open then
+            return ns.Config.Open(pageId)
+        end
+        ns.Print(ns.L("Das Einstellungsfenster ist noch nicht verfügbar.", "The settings window is not available yet."))
+    end)
 end
 
 function api.Toggle()
-    if ns.Config and ns.Config.Toggle then
-        return ns.Config.Toggle()
-    end
-    ns.Print(ns.L("Das Einstellungsfenster ist noch nicht verfügbar.", "The settings window is not available yet."))
+    return ns.Options.Call(function()
+        if ns.Config and ns.Config.Toggle then
+            return ns.Config.Toggle()
+        end
+        ns.Print(ns.L("Das Einstellungsfenster ist noch nicht verfügbar.", "The settings window is not available yet."))
+    end)
 end

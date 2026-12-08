@@ -75,3 +75,38 @@ function Options.Hint(reason)
     ns.Print(ns.L("Die Einstellungen von ZENIAL UI sind nicht installiert oder deaktiviert (Addon „ZENIAL UI – Einstellungen“).",
         "The ZENIAL UI settings are missing or disabled (addon \"ZENIAL UI – Settings\")."))
 end
+
+-- Loads the options addon, then calls fn(); without it the failure hint is the only output and nil is returned.
+function Options.Call(fn)
+    local ok = Options.Load()
+    if not ok then
+        Options.Hint()
+        return nil
+    end
+    return fn()
+end
+
+-- Stubs for the subcommands whose handlers live in the options addon. The real file registers over the stub
+-- when it loads; the stub then runs the command once more through the registry.
+local function registerStub(name, helpDe, helpEn)
+    local entry
+    ns.Slash.Register(name, function(rest)
+        Options.Call(function()
+            if ns.Slash.commands[name] ~= entry then
+                ns.Slash.Run(name, rest)
+            end
+        end)
+    end, helpDe, helpEn)
+    entry = ns.Slash.commands[name]
+end
+
+-- Subcommands owned by the options addon: the dispatcher loads it before running them, so the command also
+-- works while the real handler is already registered by a file of the core.
+local OWNED = { edit = true, setup = true }
+
+function Options.Owns(command)
+    return OWNED[command] == true
+end
+
+registerStub("edit", "Layout-Editor öffnen oder schließen", "Open or close the layout editor")
+registerStub("setup", "Einrichtungsassistent öffnen", "Open the setup assistant")

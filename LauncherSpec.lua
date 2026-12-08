@@ -8,7 +8,9 @@ ns.LauncherSpec = {
         if type(api) == "table" and type(api.Open) == "function" then api.Open() end
     end,
     openWizard = function()
-        local setup = ns.Setup
-        if type(setup) == "table" and type(setup.Begin) == "function" then setup.Begin() end
+        ns.Options.Call(function()
+            local setup = ns.Setup
+            if type(setup) == "table" and type(setup.Begin) == "function" then setup.Begin() end
+        end)
     end,
 }

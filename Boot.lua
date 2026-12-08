@@ -16,7 +16,7 @@ E.On("PLAYER_LOGIN", function()
     DB.Adjust.Start() -- the first role and situation: their adjustments apply without a message
     if DB.Char().setupDone then
         Modules.EnableAll()
-    elseif ns.Setup and ns.Setup.Begin then
+    elseif ns.Options.Load() and ns.Setup and ns.Setup.Begin then
         ns.Setup.Begin()
     else
         Print(L("ZENIAL UI ist noch nicht aktiv. Mit /zui start wird die Oberfläche aktiviert.",
@@ -81,6 +81,11 @@ local function handle(message)
     end
     if BUILTIN[command] then
         return BUILTIN[command](rest)
+    end
+    if ns.Options.Owns(command) then
+        return ns.Options.Call(function()
+            Slash.Run(command, rest)
+        end)
     end
     if not Slash.Run(command, rest) then
         help()
