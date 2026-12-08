@@ -66,7 +66,7 @@ end
 
 -- Slider -------------------------------------------------------------------------------------------------------------
 
-local TRACK_W, EDIT_W = 150, 56
+local TRACK_W, EDIT_W = 110, 48
 
 local function snap(def, v)
     local lo, hi, step = def.min, def.max, def.step
@@ -319,14 +319,14 @@ local function commitInput(c)
 end
 
 Controls.Class("input", {
-    inputWidth = 200,
+    inputWidth = 160,
     format = function(c, value)
         if type(value) == "string" and value ~= "" then
             return value
         end
     end,
     create = function(c)
-        c.edit = Controls.Edit(c, c.frame, 200)
+        c.edit = Controls.Edit(c, c.frame, 160)
         c.edit:SetPoint("RIGHT", c.frame, "RIGHT", -PAD, 0)
         c.input = c.edit
         wireEdit(c, c.edit, commitInput)
@@ -396,6 +396,7 @@ end
 
 Controls.Class("lines", {
     height = LINES_H,
+    wide = true,
     inputWidth = 0,
     format = function(c, value)
         local text = linesText(value)

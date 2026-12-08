@@ -180,11 +180,11 @@ function Select.Cancel(h)
 end
 
 Controls.Class("select", {
-    inputWidth = 180,
+    inputWidth = 150,
     cell = 58,
     stack = true,
     create = function(c)
-        Select.Build(c, c.frame, 180, function(self)
+        Select.Build(c, c.frame, 150, function(self)
             local def = self.def
             if not def or self.disabled then
                 return nil

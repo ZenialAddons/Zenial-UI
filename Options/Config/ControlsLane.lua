@@ -76,7 +76,7 @@ end
 
 function Controls.TipOn(owner, text)
     local tip = _G.GameTooltip
-    if tip and tip.SetOwner then
+    if tip and tip.SetOwner and tip.SetText then
         tip:SetOwner(owner, "ANCHOR_RIGHT")
         tip:SetText(text, 1, 1, 1, 1, true)
         tip:Show()
@@ -94,15 +94,43 @@ function Controls.TipOff()
     end
 end
 
--- The tooltip of a locked row while a lane is chosen.
-function Controls.RowTip(c)
-    if c.laneLocked and not c.class.bare then
-        if c.layoutBound then
-            Controls.TipOn(c.frame, L("Die Größe gehört zum Layout. Jede Rolle und Situation hat ihr eigenes Layout.",
-                "The size belongs to the layout. Every role and situation has its own layout."))
-        else
-            Controls.TipOn(c.frame, L("Gilt für alle Rollen und Situationen.", "Applies to all roles and situations."))
+-- True when the label of the row does not fit its room and is cut.
+local function labelCut(c)
+    local label = c.label
+    if label.IsTruncated then
+        local ok, cut = pcall(label.IsTruncated, label)
+        if ok and cut ~= nil then
+            return cut == true
         end
+    end
+    local room, need = label:GetWidth(), label:GetStringWidth()
+    return type(room) == "number" and type(need) == "number" and room > 0 and need > room + 0.5
+end
+
+-- The tooltip of a row: the label with its description (the description is not drawn under the label; a label that is cut
+-- is whole here), then the note of a locked row while a lane is chosen.
+function Controls.RowTip(c)
+    if c.class.bare or not c.def then
+        return
+    end
+    local lines = {}
+    local desc = c.compact and Controls.Resolve(c.def.desc) or ""
+    if desc ~= "" or labelCut(c) then
+        lines[1] = Controls.Resolve(c.def.label)
+        if desc ~= "" then
+            lines[2] = desc
+        end
+    end
+    if c.laneLocked then
+        if c.layoutBound then
+            lines[#lines + 1] = L("Die Größe gehört zum Layout. Jede Rolle und Situation hat ihr eigenes Layout.",
+                "The size belongs to the layout. Every role and situation has its own layout.")
+        else
+            lines[#lines + 1] = L("Gilt für alle Rollen und Situationen.", "Applies to all roles and situations.")
+        end
+    end
+    if #lines > 0 then
+        Controls.TipOn(c.frame, table.concat(lines, "\n"))
     end
 end
 

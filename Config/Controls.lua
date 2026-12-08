@@ -7,12 +7,12 @@ local C, E, D, DB, L, Anim = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Anim
 -- Kinds register their behaviour with Controls.Class; ControlsWidgets.lua adds toggle, select and action (and the
 -- switch, select box and button the system pages share), ControlsInput.lua slider and input, ControlsPickers.lua
 -- the list popup and colour.
--- Sections are cards: a card stands CARD_X from the edge of the content, its rows (and the header) are inset by
--- CARD_INSET, so that the text of a row sits 16 from the card edge (row padding PAD 12 plus the 4 of the inset).
--- A header frame is HEADER_H high and carries the gap above its card (CARD_TOP); a card reaches CARD_BOTTOM below its
--- last row, so two cards are CARD_TOP - CARD_BOTTOM apart.
+-- The rows of a schema page stand in a grid of one or two columns (Config.Layout), inset by CARD_INSET; a section is a
+-- heading of SECTION_H with a divider under it. Cards (CARD_X, CARD_TOP, CARD_BOTTOM; a header frame is HEADER_H high and
+-- carries the gap above its card) are only drawn by the system pages (PageKit). Every setting row is ROW_H high; its
+-- description is the tooltip of the row (Controls.RowTip).
 local Controls = { classes = {}, free = {}, all = {}, serial = 0, restyleCount = 0, suspended = false, stale = false,
-    ROW_H = 60, COMPACT_H = 40, HEADER_H = 52, TEXT_H = 52, PAD = 12,
+    ROW_H = 44, COMPACT_H = 44, HEADER_H = 52, SECTION_H = 32, TEXT_H = 52, PAD = 12, COL_GAP = 24, TWO_COLUMNS_MIN = 640,
     CARD_X = 16, CARD_INSET = 20, CARD_TOP = 18, CARD_BOTTOM = 6, CHECK = 18, CHECK_GAP = 10, LINK_GAP = 12 }
 ns.Controls = Controls
 
@@ -442,6 +442,7 @@ function Control:Release()
     self.def, self.pending = nil, nil
     self:SetHint(false)
     self:SetCell(false)
+    self:SetSection(false)
     self.frame:Hide()
     self.frame:ClearAllPoints()
     if self.hl then
@@ -622,13 +623,19 @@ E.On("ZUI_LAYOUT_CHANGED", function()
     end
 end, "config")
 
+-- True for a row that takes the whole width of the page grid: `wide` in its definition, a kind that is always wide, or a row
+-- with a link (its label, note and "Default: ..." need the room next to the link).
+function Controls.IsWide(c)
+    return c.class.wide == true or c.linkOn == true or (c.def ~= nil and c.def.wide == true)
+end
+
 -- The room a row keeps at its right edge for control, reset symbol and padding (the zone frame, without "Default: ...").
 function Controls.RowZone(c)
     return (c.class.inputWidth or 0) + RESET_W + 3 * PAD
 end
 
--- A setting without a description is a lower row with the label on the centre line: a description is there to
--- say what the label cannot, not to fill the row. Classes with their own height keep it.
+-- A setting row has its label on the centre line; the description is the tooltip. Classes with their own height keep the
+-- description line.
 function Control:SetCompact(compact)
     if (self.class.height or ROW_H) ~= ROW_H then
         compact = false
@@ -676,6 +683,19 @@ function Control:SetCell(on)
     end
 end
 
+-- A header of a schema page is a section heading: SECTION_H high with a divider under it. Off, it is the header of a
+-- system page again (HEADER_H, no divider).
+function Control:SetSection(on)
+    if self.kind ~= "header" then
+        return
+    end
+    on = on == true
+    self.section = on
+    self.height = on and Controls.SECTION_H or HEADER_H
+    self.frame:SetHeight(self.height)
+    self.rule:SetShown(on)
+end
+
 -- Re-reads value, state and texts. Returns true when the control is hidden by its `hidden` function.
 function Control:Refresh()
     local def = self.def
@@ -693,9 +713,10 @@ function Control:Refresh()
     self.hiddenNow = type(def.hidden) == "function" and def.hidden() == true or false
     if self.label then
         self.label:SetText(resolve(def.label))
-        local desc = resolve(def.desc)
-        self.desc:SetText(desc or "")
-        self:SetCompact(desc == nil or desc == "")
+        -- the description is not drawn under the label: it is the tooltip of the row (Controls.RowTip); a class with a
+        -- height of its own (lines) keeps its description line
+        self.desc:SetText(resolve(def.desc) or "")
+        self:SetCompact(true)
         self:UpdateNote()
         self:UpdateHint()
         self.frame:SetAlpha(self.disabled and 0.5 or 1)
@@ -776,6 +797,11 @@ Controls.Class("header", {
         c.title:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", PAD, 5)
         c.title:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", -PAD, 5)
         c.title:SetWordWrap(false)
+        -- the divider of a section heading (SetSection); the header of a system page has none
+        c.rule = D.line(c.frame)
+        c.rule:SetPoint("BOTTOMLEFT", c.frame, "BOTTOMLEFT", 0, 0)
+        c.rule:SetPoint("BOTTOMRIGHT", c.frame, "BOTTOMRIGHT", 0, 0)
+        c.rule:Hide()
     end,
     refresh = function(c)
         c.title:SetText(Controls.Upper(resolve(c.def.label)))
@@ -788,6 +814,7 @@ Controls.Class("header", {
 
 Controls.Class("text", {
     height = TEXT_H,
+    wide = true,
     bare = true,
     create = function(c)
         c.body = Controls.Text(c, c.frame, "body", "small", "muted")
@@ -851,6 +878,7 @@ end
 
 Controls.Class("links", {
     height = LINKS_H,
+    wide = true,
     bare = true,
     create = function(c)
         c.chips = {}

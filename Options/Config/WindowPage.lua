@@ -9,14 +9,8 @@ local Config = ns.Config
 local FOOTER_H = 40
 Config.FOOTER_H = FOOTER_H
 local RESET_W, RESET_LANE_W = 190, 250 -- the reset button is wider for its longer text while a lane is chosen
-local LINK_H = 34 -- the link "More options" at the end of a card
-local PAD = Controls.PAD
-local CARD_INSET, CARD_TOP, CARD_BOTTOM = Controls.CARD_INSET, Controls.CARD_TOP, Controls.CARD_BOTTOM
+local CARD_INSET = Controls.CARD_INSET
 local CONFIRM_SECONDS = 4
-
--- The cards that were opened with their link, for this session: Config.moreOpen[pageId][section] = true. A section is the
--- number of its header on the page (0: the rows before the first header). "Show all details" opens every card.
-Config.moreOpen = {}
 
 local function window()
     return Config.W
@@ -78,51 +72,37 @@ function Config.UpdateFooter()
     paintReset(W)
 end
 
--- Count and "Show all details" stand left, the reset button right. The count is dropped when the footer is too narrow for
--- both; the box stays.
+-- The count stands left, the reset button right. The count is dropped when the footer is too narrow for both.
 local function layoutFooter(W)
-    if not W.footer or not W.detailsBox then
+    if not W.footer or not W.countText then
         return
     end
-    local box, count = W.detailsBox.input, W.countText
+    local count = W.countText
     local width = W.footer:GetWidth()
-    local need = 24 + (count:GetStringWidth() or 0) + 24 + Controls.CHECK + 8 + (W.detailsLabel:GetStringWidth() or 0)
-        + 24 + (W.resetW or (Controls.lane and RESET_LANE_W or RESET_W)) + 24
+    local need = 24 + (count:GetStringWidth() or 0) + 24 + (W.resetW or (Controls.lane and RESET_LANE_W or RESET_W)) + 24
         + (W.tabs and W.tabs.copyInFooter and (W.tabs.copyInFooter + 16) or 0)
-    local showCount = count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need)
-    count:SetShown(showCount)
-    box:ClearAllPoints()
-    if showCount then
-        box:SetPoint("LEFT", count, "RIGHT", 24, 0)
-    else
-        box:SetPoint("LEFT", W.footer, "LEFT", 24, 0)
-    end
+    count:SetShown(count:GetText() ~= "" and (type(width) ~= "number" or width <= 1 or width >= need))
 end
 
 function Config.LayoutFooter()
     layoutFooter(window())
 end
 
--- "x von y Einstellungen sichtbar": the setting rows of the page that can be shown (not hidden by their own rule) and
--- those that are shown now. Headers and texts are not settings.
+-- "n Einstellungen": the setting rows of the page that are shown (not hidden by their own rule). Headers and texts are not settings.
 local function updateCount(W)
     if Controls.lane then
         W.countText:SetText(Config.LaneCountText(Config.GetPage(), Config.EntryName()))
         layoutFooter(W)
         return
     end
-    local total, visible = 0, 0
+    local total = 0
     for i = 1, #W.rows do
         local c = W.rows[i]
         if c.kind ~= "header" and c.kind ~= "text" and c.kind ~= "links" and not c.hiddenNow then
             total = total + 1
-            if not c.collapsed then
-                visible = visible + 1
-            end
         end
     end
-    W.countText:SetText(total > 0 and string.format(L("%d von %d Einstellungen sichtbar", "%d of %d settings visible"),
-        visible, total) or "")
+    W.countText:SetText(total > 0 and string.format(L("%d Einstellungen", "%d settings"), total) or "")
     layoutFooter(W)
 end
 
@@ -154,32 +134,11 @@ local function buildFooter(W, frame)
     count.zuiColor = "muted"
     Controls.Paint(count)
     W.countText = count
-    local box = { on = W.details == true }
-    Controls.Switch.Build(box, footer, function()
-        Config.SetDetails(not (W.details == true))
-    end)
-    box.input:RegisterForClicks("LeftButtonUp")
-    local label = D.text(footer, "body", "body")
-    label:SetPoint("LEFT", box.input, "RIGHT", 8, 0)
-    label:SetJustifyH("LEFT")
-    label.zuiColor = "text"
-    Controls.Paint(label)
-    label:SetText(L("Alle Details zeigen", "Show all details"))
-    local hit = CreateFrame("Button", nil, footer)
-    hit:SetPoint("TOPLEFT", label, "TOPLEFT", 0, 6)
-    hit:SetPoint("BOTTOMRIGHT", label, "BOTTOMRIGHT", 0, -6)
-    hit:SetScript("OnClick", function()
-        Config.SetDetails(not (W.details == true))
-    end)
-    W.detailsBox, W.detailsLabel = box, label
-    Controls.Switch.Set(box, W.details == true)
     footer:SetScript("OnSizeChanged", function()
         layoutFooter(W)
     end)
     D.register(count, Controls.Deferred(count, function()
         Controls.Paint(count)
-        Controls.Paint(label)
-        Controls.Switch.Paint(box)
     end))
     layoutFooter(W)
     btn:SetScript("OnEnter", function()
@@ -232,7 +191,13 @@ function Config.BuildPage(W, frame)
     W.view = view
     W.scroll = Config.NewScroll(view)
     W.scroll.frame:SetAllPoints(view)
-    W.cardPool = Controls.CardPool(W.scroll.child)
+    -- a page of rows that comes into another width (window resized, scale changed) lays itself out again
+    W.scroll.frame:HookScript("OnSizeChanged", function(frame, width)
+        if #W.rows > 0 and not W.searching and not W.active and W.layoutWidth
+            and math.abs((width or frame:GetWidth() or 0) - 2 * CARD_INSET - W.layoutWidth) >= 1 then
+            Config.Layout()
+        end
+    end)
     W.host = CreateFrame("Frame", nil, frame)
     W.host:SetAllPoints(view)
     W.host:Hide()
@@ -261,96 +226,21 @@ local function releaseRows(W)
     W.byPath, W.watchers, W.conditional, W.rowByDef = {}, {}, {}, {}
 end
 
--- The link "More options (n)" at the end of a card: a plain text button in dimmed gold. It carries the section it belongs to
--- (link.sec); one is made per card that needs it and reused.
-local function paintLink(link)
-    local r, g, b = D.color("accent")
-    local lit = link.hot == true or link.focused == true
-    link.text:SetTextColor(r, g, b, lit and 1 or 0.72)
-    link.mark:SetColorTexture(r, g, b, 0.9)
-    link.mark:SetShown(lit)
-end
+local SECTION_TOP, SECTION_GAP, SECTION_AFTER = 12, 14, 8
 
-local function getLink(W, k)
-    local list = W.links
-    if not list then
-        list = {}
-        W.links = list
-    end
-    local link = list[k]
-    if link then
-        return link
-    end
-    local f = CreateFrame("Button", nil, W.scroll.child)
-    f:SetHeight(LINK_H)
-    f:RegisterForClicks("LeftButtonUp")
-    link = { frame = f }
-    link.text = D.text(f, "strong", "small")
-    link.text:SetJustifyH("LEFT")
-    link.text:SetPoint("LEFT", f, "LEFT", PAD, 0)
-    link.text:SetWordWrap(false)
-    link.mark = f:CreateTexture(nil, "OVERLAY")
-    link.mark:SetHeight(1)
-    link.mark:SetPoint("TOPLEFT", link.text, "BOTTOMLEFT", 0, -1)
-    link.mark:SetPoint("TOPRIGHT", link.text, "BOTTOMRIGHT", 0, -1)
-    f:SetScript("OnEnter", function()
-        link.hot = true
-        paintLink(link)
-    end)
-    f:SetScript("OnLeave", function()
-        link.hot = false
-        paintLink(link)
-    end)
-    f:SetScript("OnClick", function()
-        W.focusSec = link.sec
-        Config.ToggleMore(link.sec)
-    end)
-    D.register(link, Controls.Deferred(link, function()
-        paintLink(link)
-    end))
-    list[k] = link
-    return link
-end
-
--- A card is open when the player opened it, closed when the player folded it, else as its header says (`open = true`).
-local function isOpen(sec)
-    local page = Config.moreOpen[Config.GetPage()]
-    local value = page and page[sec]
-    if value ~= nil then
-        return value == true
-    end
-    local W = window()
-    return W ~= nil and W.secOpen ~= nil and W.secOpen[sec] == true
-end
-
-local function linkText(card)
-    if card.open then
-        return L("Weniger Optionen", "Fewer options")
-    end
-    local changed = 0
-    for i = 1, #card.moreRows do
-        if Controls.IsModified(card.moreRows[i].def) then
-            changed = changed + 1
-        end
-    end
-    if changed > 0 then
-        return string.format(L("Mehr Optionen (%d, %d geändert)", "More options (%d, %d changed)"), #card.moreRows, changed)
-    end
-    return string.format(L("Mehr Optionen (%d)", "More options (%d)"), #card.moreRows)
-end
-
--- Lays the rows out in section cards: a header and the rows up to the next header share one card, rows before the
--- first header and the rows after the module head form cards without a title. A card stands CARD_TOP below the end of
--- the card before it, which is CARD_BOTTOM deeper than its last row; rows and headers are inset by CARD_INSET.
--- Rows marked `more` are left out while their card is folded (c.collapsed) and a link of LINK_H closes a card that has
--- some; with "Show all details" every card is open and there are no links.
+-- Lays the rows out in a grid. A section heading (SECTION_H high, a divider under it) starts a section; the rows of a section
+-- stand in pairs, left cell then right cell, when the page is wide enough for two columns (Controls.TWO_COLUMNS_MIN), else one
+-- below the other. A row with `wide`, a row of a wide kind (text, links, lines) and every row of a one-column page ends an open
+-- pair and takes the full width. A hidden row is left out, the next row takes its place. A row is as high as its class says, a
+-- pair as the higher cell. Every shown row gets col (1 or 2), x (from the inset), y, width and height.
 function Config.Layout()
     local W = window()
-    local child, y = W.scroll.child, 0
-    local pool, card = W.cardPool, nil
-    local all = W.details == true
-    -- the width of a row: "Default: ..." next to a link depends on it (Controls.StdFits)
+    local child, y = W.scroll.child, SECTION_TOP
     local rowW = (child:GetWidth() or 0) - 2 * CARD_INSET
+    local cols = rowW >= Controls.TWO_COLUMNS_MIN and 2 or 1
+    local cellW = cols == 2 and math.floor((rowW - Controls.COL_GAP) / 2) or rowW
+    W.columns, W.layoutWidth = cols, rowW
+    -- the width of a row with a link (it is a wide row): "Default: ..." next to the link depends on it (Controls.StdFits)
     if rowW > 100 then
         Controls.rowWidth = rowW
     end
@@ -378,95 +268,52 @@ function Config.Layout()
             Controls.PlaceLabel(W.rows[i])
         end
     end
-    local moreRows = {}
-    for i = 1, #W.rows do
-        local c = W.rows[i]
-        if c.def and c.def.more and not c.hiddenNow then
-            local list = moreRows[c.sec]
-            if not list then
-                list = {}
-                moreRows[c.sec] = list
-            end
-            list[#list + 1] = c
-        end
-    end
-    -- the cards that start open (header `open = true`) and the numbers of the named sections (header `sec`)
-    W.secOpen, W.secKey = {}, {}
-    for i = 1, #W.rows do
-        local c = W.rows[i]
-        if c.kind == "header" and c.def then
-            W.secOpen[c.sec] = c.def.open == true
-            if c.def.sec then
-                W.secKey[c.def.sec] = c.sec
-            end
-        end
-    end
-    pool:Reset()
-    W.cards = {}
-    local linkCount = 0
-    local function open(top, sec)
-        card = pool:Open(top)
-        card.rows, card.sec = {}, sec
-        card.moreRows = moreRows[sec] or {}
-        card.open = all or isOpen(sec)
-        card.link = nil
-        W.cards[#W.cards + 1] = card
-    end
-    local function close()
-        if card then
-            if not all and #card.moreRows > 0 and card.sec >= 0 then
-                linkCount = linkCount + 1
-                local link = getLink(W, linkCount)
-                link.sec, link.focused = card.sec, W.focusSec == card.sec
-                link.card, link.y = card, y
-                link.text:SetText(linkText(card))
-                link.frame:ClearAllPoints()
-                link.frame:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
-                link.frame:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
-                link.frame:Show()
-                paintLink(link)
-                card.link = link
-                y = y + LINK_H
-            end
-            pool:Close(card, y + CARD_BOTTOM)
-            card = nil
-        end
-    end
-    for i = 1, #W.rows do
-        local c = W.rows[i]
+    local function place(c, col, x, width)
         local f = c.frame
-        c.card = nil
-        c.collapsed = false
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET + x, -y)
+        f:SetWidth(width)
+        f:Show()
+        c.col, c.x, c.y, c.width = col, x, y, width
+    end
+    local pair, first = nil, true -- pair: the height of the open pair (the left cell is placed), nil when there is none
+    for i = 1, #W.rows do
+        local c = W.rows[i]
         if c.hiddenNow then
-            f:Hide()
+            c.frame:Hide()
         else
             if c.kind == "header" then
-                close()
-                open(y + CARD_TOP, c.sec)
-            elseif not card then
-                y = y + CARD_TOP
-                open(y, c.sec)
-                y = y + CARD_BOTTOM
-            end
-            if c.def and c.def.more and not card.open then
-                c.collapsed = true
-                f:Hide()
+                if pair then
+                    y, pair = y + pair, nil
+                end
+                if not first then
+                    y = y + SECTION_GAP
+                end
+                c:SetSection(true)
+                place(c, 1, 0, rowW)
+                y = y + c.height + SECTION_AFTER
             else
-                card.rows[#card.rows + 1] = c
-                c.card = card
-                f:ClearAllPoints()
-                f:SetPoint("TOPLEFT", child, "TOPLEFT", CARD_INSET, -y)
-                f:SetPoint("TOPRIGHT", child, "TOPRIGHT", -CARD_INSET, -y)
-                f:Show()
-                c.y = y
-                y = y + (c.height or Controls.Height(c.kind))
+                local h = c.height or Controls.Height(c.kind)
+                if cols == 1 or Controls.IsWide(c) then
+                    if pair then
+                        y, pair = y + pair, nil
+                    end
+                    place(c, 1, 0, rowW)
+                    y = y + h
+                elseif not pair then
+                    place(c, 1, 0, cellW)
+                    pair = h
+                else
+                    place(c, 2, cellW + Controls.COL_GAP, cellW)
+                    y, pair = y + math.max(pair, h), nil
+                end
             end
-            if c.cardLast then
-                close()
-            end
+            first = false
         end
     end
-    close()
+    if pair then
+        y = y + pair
+    end
     if Controls.lane then
         for i = 1, #W.rows do
             if W.rows[i].linkOn and not W.rows[i].hiddenNow then
@@ -474,113 +321,8 @@ function Config.Layout()
             end
         end
     end
-    for k = linkCount + 1, #(W.links or {}) do
-        W.links[k].frame:Hide()
-        W.links[k].card = nil
-    end
-    W.scroll:SetContentHeight(y + CARD_BOTTOM + 20)
+    W.scroll:SetContentHeight(y + 20)
     updateCount(W)
-end
-
--- The numbers in the links after a setting changed (no new layout: only what is counted as changed moves).
-function Config.UpdateLinks()
-    local W = window()
-    for i = 1, #(W and W.cards or {}) do
-        local card = W.cards[i]
-        if card.link then
-            card.link.text:SetText(linkText(card))
-        end
-    end
-end
-
--- Brings a stretch of the page into view (top and bottom in page units), moving as little as possible.
-local function reveal(W, top, bottom)
-    local scroll = W.scroll
-    local at, view = scroll:GetScroll(), scroll.frame:GetHeight()
-    if top < at then
-        scroll:SetScroll(top - 8)
-    elseif bottom > at + view then
-        scroll:SetScroll(math.min(top - 8, bottom - view + 8))
-    end
-end
-
-local function cardOf(W, sec)
-    for i = 1, #W.cards do
-        if W.cards[i].sec == sec then
-            return W.cards[i]
-        end
-    end
-end
-
--- Opens or folds the card of a section; keeps the link or the first new row in view.
-function Config.SetMoreOpen(sec, on)
-    local W = window()
-    local page = Config.GetPage()
-    local open = Config.moreOpen[page]
-    if not open then
-        open = {}
-        Config.moreOpen[page] = open
-    end
-    open[sec] = on == true
-    Config.Layout()
-    local card = cardOf(W, sec)
-    if not card then
-        return
-    end
-    local first = card.moreRows[1]
-    if on and first and first.y and not first.collapsed then
-        reveal(W, first.y, first.y + (first.height or Controls.Height(first.kind)))
-    elseif card.link then
-        reveal(W, card.link.y, card.link.y + LINK_H)
-    end
-end
-
-function Config.ToggleMore(sec)
-    Config.SetMoreOpen(sec, not isOpen(sec))
-end
-
--- Opens or folds the card of the section that a header names (`sec = "visibility"`) on the shown page; false when the page has no
--- such section.
-function Config.OpenSection(key, on)
-    local W = window()
-    local sec = W and W.secKey and W.secKey[key]
-    if not sec then
-        return false
-    end
-    Config.SetMoreOpen(sec, on ~= false)
-    return true
-end
-
--- "Show all details": every card of every page open, without links. Stored with the window geometry.
-function Config.GetDetails()
-    return DB.global ~= nil and DB.global.windowDetails == true
-end
-
-function Config.SyncDetails()
-    local W = window()
-    if not W then
-        return
-    end
-    W.details = Config.GetDetails()
-    Controls.Switch.Set(W.detailsBox, W.details)
-end
-
-function Config.SetDetails(on)
-    local W = window()
-    on = on == true
-    if DB.global then
-        DB.global.windowDetails = on
-    end
-    if not W then
-        return
-    end
-    W.details = on
-    Controls.Switch.Set(W.detailsBox, on)
-    if #W.rows > 0 and not W.searching and not W.active then
-        local scroll = W.scroll:GetScroll()
-        Config.Layout()
-        W.scroll:SetScroll(scroll)
-    end
 end
 
 local function short(text)
@@ -635,9 +377,8 @@ function Config.ModuleDef(m)
     }
 end
 
-local function bindRow(W, def, cardLast)
+local function bindRow(W, def)
     local c = Controls.Acquire(def.type, W.scroll.child)
-    c.cardLast = cardLast == true
     c:Bind(def)
     W.rows[#W.rows + 1] = c
     W.rowByDef[def] = c
@@ -957,7 +698,7 @@ function Config.Render(keepScroll)
     Config.ReleaseResults()
     Controls.CloseAll()
     W.scroll.frame:Show()
-    W.focusSec, W.focusRow = nil, nil
+    W.focusRow = nil
     local off = Config.HeadModuleOff()
     showOffHint(W, off)
     Config.ApplyTabs()
@@ -1001,10 +742,14 @@ function Config.Render(keepScroll)
         bindRow(W, { type = "text", text = page.desc }).sec = 0
     end
     for i = 1, #list do
-        if list[i].type == "header" then
+        local def = list[i]
+        if def.type == "header" then
             sec = sec + 1
         end
-        bindRow(W, list[i]).sec = sec
+        -- the fine settings (`menu`) and colour fields (`swatch`) of a main row are not rows of the page
+        if not def.menu and not def.swatch then
+            bindRow(W, def).sec = sec
+        end
     end
     Config.Layout()
     W.scroll:SetScroll(offset)
@@ -1019,9 +764,6 @@ end
 function Config.ScrollToControl(def)
     local W = window()
     local c = W and W.rowByDef[def]
-    if c and c.collapsed and not c.hiddenNow then
-        Config.SetMoreOpen(c.sec, true) -- a folded setting: its card opens first
-    end
     if c and not c.hiddenNow and c.y then
         W.scroll:SetScroll(c.y - 56)
         c:Flash()
@@ -1088,7 +830,6 @@ function Config.OnSetting(path)
     if relayout then
         Config.Layout()
     end
-    Config.UpdateLinks()
     Config.UpdateFooter()
 end
 
@@ -1134,29 +875,23 @@ function Config.OnCombat()
     end
 end
 
--- The places Tab visits, in page order: the edit fields of the shown rows, the link of a row that has one ("Settings") and the
--- link of each card that has one.
+-- The places Tab visits, in reading order (left, right, next row): the edit fields of the shown rows and the link of a row that
+-- has one ("Settings").
 local function tabStops(W)
     local stops = {}
-    for i = 1, #(W.cards or {}) do
-        local card = W.cards[i]
-        for k = 1, #card.rows do
-            local row = card.rows[k]
-            if row.edit and not row.hiddenNow and not row.disabled then
-                stops[#stops + 1] = { row = row }
-            end
-            if row.linkOn and not row.hiddenNow then
-                stops[#stops + 1] = { rowLink = row }
-            end
+    for i = 1, #W.rows do
+        local row = W.rows[i]
+        if row.edit and not row.hiddenNow and not row.disabled then
+            stops[#stops + 1] = { row = row }
         end
-        if card.link then
-            stops[#stops + 1] = { link = card.link }
+        if row.linkOn and not row.hiddenNow then
+            stops[#stops + 1] = { rowLink = row }
         end
     end
     return stops
 end
 
--- The row whose link has the focus (nil: none). A card link and a row link never have it together.
+-- The row whose link has the focus (nil: none).
 local function setRowFocus(W, row)
     if W.focusRow and W.focusRow.link then
         W.focusRow.link.focused = false
@@ -1164,23 +899,8 @@ local function setRowFocus(W, row)
     end
     W.focusRow = row
     if row then
-        W.focusSec = nil
         row.link.focused = true
         row.link:Paint()
-    end
-end
-
-local function setLinkFocus(W, sec)
-    if sec ~= nil then
-        setRowFocus(W, nil)
-    end
-    W.focusSec = sec
-    for i = 1, #(W.cards or {}) do
-        local link = W.cards[i].link
-        if link then
-            link.focused = sec ~= nil and link.sec == sec
-            paintLink(link)
-        end
     end
 end
 
@@ -1199,14 +919,9 @@ local function walkTo(W, at, backwards)
         nextIndex = at == #stops and 1 or at + 1
     end
     local target = stops[nextIndex]
-    local top, bottom
     local row = target.row or target.rowLink
-    if row then
-        top = row.y or 0
-        bottom = top + (row.height or Controls.Height(row.kind))
-    else
-        top, bottom = target.link.y, target.link.y + LINK_H
-    end
+    local top = row.y or 0
+    local bottom = top + (row.height or Controls.Height(row.kind))
     local scroll = W.scroll
     if top < scroll:GetScroll() then
         scroll:SetScroll(top - 8)
@@ -1214,19 +929,15 @@ local function walkTo(W, at, backwards)
         scroll:SetScroll(bottom - scroll.frame:GetHeight() + 8)
     end
     if target.row then
-        setLinkFocus(W, nil)
         setRowFocus(W, nil)
         target.row.edit:SetFocus()
-    elseif target.rowLink then
-        setLinkFocus(W, nil)
-        setRowFocus(W, target.rowLink)
     else
-        setLinkFocus(W, target.link.sec)
+        setRowFocus(W, target.rowLink)
     end
     return true
 end
 
--- Tab walks over the edit fields of the page and the links of the cards.
+-- Tab walks over the edit fields and the links of the page.
 function Controls.OnTab(c, backwards)
     local W = window()
     if not W then
@@ -1241,8 +952,8 @@ function Controls.OnTab(c, backwards)
     walkTo(W, at, backwards)
 end
 
--- Keys of the window itself (no edit field has the focus): Tab enters the stops, Enter and Space open or fold the card of the
--- link that has the focus. Returns true when the key was used.
+-- Keys of the window itself (no edit field has the focus): Tab enters the stops, Enter and Space open the link that has the
+-- focus. Returns true when the key was used.
 function Config.OnKey(key)
     if key == "ESCAPE" and Config.CopyOpen() then
         Config.CloseCopy() -- the first Escape closes the dialog, not the window
@@ -1256,8 +967,7 @@ function Config.OnKey(key)
         local at
         local stops = tabStops(W)
         for i = 1, #stops do
-            if (stops[i].link and W.focusSec ~= nil and stops[i].link.sec == W.focusSec)
-                or (stops[i].rowLink and stops[i].rowLink == W.focusRow) then
+            if stops[i].rowLink and stops[i].rowLink == W.focusRow then
                 at = i
             end
         end
@@ -1265,10 +975,6 @@ function Config.OnKey(key)
     end
     if (key == "ENTER" or key == "SPACE") and W.focusRow ~= nil then
         Controls.OpenLink(W.focusRow)
-        return true
-    end
-    if (key == "ENTER" or key == "SPACE") and W.focusSec ~= nil and cardOf(W, W.focusSec) and cardOf(W, W.focusSec).link then
-        Config.ToggleMore(W.focusSec)
         return true
     end
     return false

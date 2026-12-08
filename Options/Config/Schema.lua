@@ -54,18 +54,10 @@ local function validate(ctl, where, allowFunction)
         if not present(ctl.label, allowFunction) then
             error(where .. ": header without label", 3)
         end
-        -- sec = name of the section (unique on the page, for Config.OpenSection), open = true: the folded rows (`more`) of its card
-        -- start open (the player can fold them again; never stored)
-        if ctl.sec ~= nil and (type(ctl.sec) ~= "string" or ctl.sec == "") then
-            error(where .. ": header " .. tostring(ctl.label) .. " sec must be a string", 3)
-        end
-        if ctl.open ~= nil and type(ctl.open) ~= "boolean" then
-            error(where .. ": header " .. tostring(ctl.label) .. " open must be a boolean", 3)
-        end
         return
     end
     -- links = a row of link chips: { type = "links", label = optional text, items = { { label, page, path }, ... } }. A chip opens
-    -- the page; with a path it jumps to that row (its card opens). The row has no setting and no search entry.
+    -- the page; with a path it jumps to that row. The row has no setting and no search entry.
     if kind == "links" then
         if type(ctl.items) ~= "table" or #ctl.items == 0 then
             error(where .. ": links without items", 3)
@@ -578,7 +570,8 @@ function Schema.Add(pageId, controls)
 end
 
 -- A row that points to the page that holds a setting: the label, the button "Open" and nothing else (no second control for the
--- setting). `target` is the page: a search result for the row opens it directly. `more` puts the row among the more options.
+-- setting). `target` is the page: a search result for the row opens it directly. `more` is the old level mark: it is kept on the
+-- row like on every other row until the pages are converted, and the page ignores it.
 function Schema.LinkRow(label, pageId, more)
     return { type = "action", button = L("Öffnen", "Open"), label = label, more = more, target = pageId,
         run = function()

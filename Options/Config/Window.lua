@@ -435,14 +435,12 @@ function Config.OnShow()
     if Controls.stale then
         Controls.Restyle()
     end
-    Config.SyncDetails()
     W.profileName:SetText(DB.profileName or "")
     Config.RefreshNav()
 end
 
 function Config.OnHide()
     Config.CloseCopy()
-    W.focusSec = nil
     Config.ResetLane() -- the next opening edits the default again
     listen(false)
     Controls.CloseAll()
