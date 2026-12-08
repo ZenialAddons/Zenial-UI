@@ -234,7 +234,7 @@ local SECTION_TOP, SECTION_GAP, SECTION_AFTER = 12, 14, 8
 function Config.RowTooNarrow(c)
     local W = window()
     return c.extraW ~= nil and W ~= nil and type(W.cellW) == "number" and W.columns == 2
-        and W.cellW - Controls.RowZone(c) < Controls.MIN_LABEL
+        and Controls.LabelRoom(c, W.cellW) < Controls.MIN_CELL_LABEL
 end
 
 -- Lays the rows out in a grid. A section heading (SECTION_H high, a divider under it) starts a section; the rows of a section

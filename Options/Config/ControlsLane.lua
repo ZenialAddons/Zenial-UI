@@ -16,6 +16,7 @@ local STD_W = 130 -- the room "Default: ..." takes at the right of the descripti
 Controls.STD_W = STD_W
 local MIN_LABEL = 100 -- the room the label keeps in a row with a link; "Default: ..." gives way first
 Controls.MIN_LABEL = MIN_LABEL
+Controls.MIN_CELL_LABEL = 80 -- the room the label keeps at least in a grid cell; a row with less takes the whole width
 local RESET_W = 18
 local MARK = 8
 
@@ -215,6 +216,13 @@ end
 -- stays, the zone does not widen.
 -- The answer is one for the whole page (Controls.linkRoom, set by Config.Layout from the row that has the least room), so the
 -- links of a page stay in line.
+-- The room the label of a row has in a cell of `width`: after the left margin, the control zone (with the parts around the row)
+-- and the gap.
+function Controls.LabelRoom(c, width)
+    local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
+    return width - (left + Controls.RowZone(c) + 8)
+end
+
 function Controls.StdFits(c)
     if not c.linkOn then
         -- a row of a grid cell: the label keeps MIN_LABEL after the control zone and the room of "Default: ..."
@@ -222,8 +230,7 @@ function Controls.StdFits(c)
         if type(width) ~= "number" or width < 200 then
             return true
         end
-        local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
-        return width - (left + Controls.RowZone(c) + STD_W + 8) >= MIN_LABEL
+        return Controls.LabelRoom(c, width) - STD_W >= MIN_LABEL
     end
     if Controls.linkRoom ~= nil then
         return Controls.linkRoom
