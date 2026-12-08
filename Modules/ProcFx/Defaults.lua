@@ -29,7 +29,7 @@ DB.RegisterDefaults("modules.procfx", PF.defaults)
 -- figures from the combat log (they also need the account-wide consent of the log colours). layout: "row" or "column".
 PF.cardDefaults = {
     enabled = false,
-    sources = { extra = true, cooldown = true, spell = true },
+    sources = { extra = true, cooldown = true, spell = false },
     icon = true, name = true, amounts = true, group = true,
     layout = "row", x = 8, y = 0, size = 13, scale = 1,
     color = { 1, 0.87, 0.6, 1 }, anim = "fade", duration = 1.4, fade = 0.35,

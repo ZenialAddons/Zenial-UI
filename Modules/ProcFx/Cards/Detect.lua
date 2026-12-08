@@ -500,10 +500,11 @@ local function spellLine(s, now, entry)
             return
         end
     end
-    if kind ~= "SPELL_DAMAGE" or s.channel or castBefore(s, now) then return end
-    entry.spellDone = true
-    -- A swing that had a candidate counts for the run even when suppressed.
+    if kind ~= "SPELL_DAMAGE" then return end
+    -- A swing that had a candidate counts for the run even when suppressed (an own cast does not restart it).
     swing.hadCand = true
+    if s.channel or castBefore(s, now) then return end
+    entry.spellDone = true
     -- Innate on-hit effects (a seal) write a spell line after every swing: after INNATE_RUN swings in a row with
     -- one, no more spell cards until a landed swing without one.
     if s.candRun >= INNATE_RUN then stat(s, "spell_innate"); return end

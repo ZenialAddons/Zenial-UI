@@ -32,12 +32,15 @@ local PLUS_AFTER_LINE = 1.5
 -- this high (measured in the game at size 23).
 local FIGURE_FOOT, FIGURE_HEIGHT = .22, .72
 local BOX_PAD, PAD_LEFT, PAD_RIGHT, ROW_GAP, CAPTION_GAP = 5, 6, 7, 3, 2
-local NEUTRAL_ICON = 134400
+local NEUTRAL_ICON = 134400 -- the preview and probe cards only, never a real proc card
+-- An extra attack whose spell is not known (the combat-text path gives no ID) shows this icon (Ability_DualWield).
+local EXTRA_ICON = 132147
 local FACE_ALPHA = .94
 
 Card.MAX_HITS = MAX_HITS
 Card.AMOUNT_SCALE = AMOUNT_SCALE
 Card.NEUTRAL_ICON = NEUTRAL_ICON
+Card.EXTRA_ICON = EXTRA_ICON
 
 function Card.AmountPx(size)
     return math.floor(size * AMOUNT_SCALE + .5)
@@ -91,7 +94,9 @@ function Card.Content(env, proc, cfg, amountsOn)
         if texture == nil and env.spellIcon and type(proc.spellID) == "number" and proc.source ~= "spell" then
             texture = env.spellIcon(proc.spellID)
         end
-        texture = texture or NEUTRAL_ICON
+        if texture == nil and proc.source == "extra" then texture = EXTRA_ICON end
+        -- never a card with the question-mark icon: without a texture there is no card
+        if texture == nil then return nil end
     end
     if not texture and main == "" and sub == "" and #items == 0 then return nil end
     return { main = main, sub = sub, items = items, texture = texture }
