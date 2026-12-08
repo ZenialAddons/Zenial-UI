@@ -92,7 +92,7 @@ Schema.Add("minimap", {
         desc = L("Der Name ist nach Zonenart gefärbt und öffnet beim Klick die Weltkarte.",
             "The name is coloured by zone type and opens the world map on a click.") },
     { type = "header", label = L("Schaltflächen", "Buttons") },
-    { type = "toggle", more = true, path = "modules.minimap.collectButtons",
+    { type = "toggle", path = "modules.minimap.collectButtons",
         label = L("Addon-Knöpfe einsammeln", "Collect addon buttons"),
         desc = L("Ein Knopf unten rechts in der Karte öffnet sie als Liste, mit Umschalt + Rechtsklick bleibt ein Knopf an der Karte.",
             "A button in the bottom right corner of the map opens them as a list, and Shift + right-click keeps a button at the map.") },

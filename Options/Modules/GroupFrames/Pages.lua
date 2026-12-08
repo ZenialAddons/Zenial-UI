@@ -85,8 +85,8 @@ local function sizeRatio()
 end
 
 local function sizeRow()
-    local text = L("Stellt alle drei Raidgrößen gemeinsam ein. Die einzelnen Maße stehen unter „Mehr Optionen“.",
-        "Sets all three raid sizes together. The single values are under \"More options\".")
+    local text = L("Stellt alle drei Raidgrößen gemeinsam ein. Die einzelnen Maße stehen im Menü ⋮ dieser Zeile.",
+        "Sets all three raid sizes together. The single values are in this row's ⋮ menu.")
     local note = L("Einzelne Maße weichen ab.", "Single values differ.")
     return { type = "slider", min = SIZE_MIN, max = SIZE_MAX, step = SIZE_STEP, unit = "%", protected = true,
         label = L("Größe", "Size"),
@@ -165,7 +165,7 @@ local function arrangement(kind)
                     "Applies with up to 40 players.") },
             },
         }
-        -- the size slider is the main option; the six single sizes sit behind "More options"
+        -- the size slider is the main option; the six single sizes are in its ⋮ menu
         out[#out + 1] = sizeRow()
         for _, bracket in ipairs(GF.BRACKETS) do
             out[#out + 1] = size(base .. "sizes." .. bracket .. ".width", TEXT[bracket][1], 40, 240)

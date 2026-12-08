@@ -4,7 +4,7 @@ local L, Schema, DB = ns.L, ns.Schema, ns.DB
 local KS = ns.KS
 
 -- Settings page of the kill streak module. Every default under modules.killstreak has exactly one control; the module switch
--- stands in the page header. Details are under "more".
+-- stands in the page header. The fine settings are in the row menus.
 Schema.Page({ id = "killstreak", order = 250, icon = "dead", module = "killstreak",
     title = L("Kill-Serie", "Kill streak"),
     desc = L("Text und Ton, wenn du kurz nacheinander mehrere Gegner besiegst.",
@@ -124,8 +124,8 @@ local controls = {
         end },
     { type = "action", button = L("Abspielen", "Play"), label = L("Ton testen", "Test sound"),
         run = function() KS.TestSound() end },
-    { type = "select", more = true, path = P .. "soundMode", values = MODES, label = L("Auswahl", "Choice") },
-    { type = "select", more = true, values = poolValues, hidden = notRandom, label = L("Töne zur Auswahl", "Sounds to pick from"),
+    { type = "select", path = P .. "soundMode", values = MODES, label = L("Auswahl", "Choice") },
+    { type = "select", values = poolValues, hidden = notRandom, label = L("Töne zur Auswahl", "Sounds to pick from"),
         get = function() return "" end,
         isDefault = function() return KS.Sounds.Ids(cfg())[1] == "announcer" and #KS.Sounds.Ids(cfg()) == 1 end,
         set = function(value)
@@ -147,36 +147,36 @@ local controls = {
                 writeIds(kept)
             end
         end },
-    { type = "text", more = true, hidden = notRandom, text = choiceLabels },
-    { type = "select", more = true, path = P .. "soundChannel", values = CHANNELS, label = L("Kanal", "Channel") },
-    { type = "input", more = true, path = P .. "files", maxLength = 1000, label = L("Eigene Dateien", "Own files"),
+    { type = "text", hidden = notRandom, text = choiceLabels },
+    { type = "select", path = P .. "soundChannel", values = CHANNELS, label = L("Kanal", "Channel") },
+    { type = "input", path = P .. "files", maxLength = 1000, label = L("Eigene Dateien", "Own files"),
         desc = L("Dateinamen mit Komma trennen, aus dem Ordner Interface\\ZenialSounds.",
             "Separate file names with commas, from the folder Interface\\ZenialSounds.") },
 
     { type = "header", label = L("Serie", "Streak") },
-    { type = "slider", more = true, path = P .. "window", min = 2, max = 30, step = 1, label = L("Zeitfenster (Sekunden)", "Time window (seconds)") },
-    { type = "select", more = true, path = P .. "targets", values = TARGETS, label = L("Ziele", "Targets") },
-    { type = "toggle", more = true, path = P .. "escalate", label = L("Texte wachsen mit der Stufe", "Texts grow with the step") },
-    { type = "lines", more = true, path = P .. "texts", maxLength = 819, label = L("Texte", "Texts"),
+    { type = "slider", path = P .. "window", min = 2, max = 30, step = 1, label = L("Zeitfenster (Sekunden)", "Time window (seconds)") },
+    { type = "select", path = P .. "targets", values = TARGETS, label = L("Ziele", "Targets") },
+    { type = "toggle", path = P .. "escalate", label = L("Texte wachsen mit der Stufe", "Texts grow with the step") },
+    { type = "lines", path = P .. "texts", maxLength = 819, label = L("Texte", "Texts"),
         desc = L("Eine Zeile je Stufe.", "One line per step.") },
 
     { type = "header", label = L("Stil", "Style") },
     { type = "color", path = P .. "color", alpha = false, label = L("Farbe", "Colour") },
     { type = "slider", path = P .. "size", min = 0.5, max = 3, step = 0.05, label = L("Größe", "Size") },
-    { type = "select", more = true, path = P .. "font", values = fontValues, hidden = noFonts, label = L("Schrift", "Font") },
-    { type = "toggle", more = true, path = P .. "gradient", label = L("Farbverlauf", "Gradient") },
-    { type = "color", more = true, path = P .. "color2", alpha = false, disabled = disabledWithout(P .. "gradient"),
+    { type = "select", path = P .. "font", values = fontValues, hidden = noFonts, label = L("Schrift", "Font") },
+    { type = "toggle", path = P .. "gradient", label = L("Farbverlauf", "Gradient") },
+    { type = "color", swatch = true, path = P .. "color2", alpha = false, disabled = disabledWithout(P .. "gradient"),
         label = L("Zweite Farbe", "Second colour") },
-    { type = "select", more = true, path = P .. "anim", values = ANIMS, label = L("Animation", "Animation") },
-    { type = "slider", more = true, path = P .. "duration", min = 0.4, max = 3, step = 0.05, label = L("Dauer", "Duration") },
-    { type = "slider", more = true, path = P .. "alpha", min = 0.2, max = 1, step = 0.05, label = L("Deckkraft", "Opacity") },
-    { type = "toggle", more = true, path = P .. "flash", label = L("Bildschirmblitz", "Screen flash") },
+    { type = "select", path = P .. "anim", values = ANIMS, label = L("Animation", "Animation") },
+    { type = "slider", menu = true, path = P .. "duration", min = 0.4, max = 3, step = 0.05, label = L("Dauer", "Duration") },
+    { type = "slider", path = P .. "alpha", min = 0.2, max = 1, step = 0.05, label = L("Deckkraft", "Opacity") },
+    { type = "toggle", path = P .. "flash", label = L("Bildschirmblitz", "Screen flash") },
 
     { type = "header", label = L("Wo", "Where") },
-    { type = "toggle", more = true, path = P .. "world", label = L("In der Welt", "In the world") },
-    { type = "toggle", more = true, path = P .. "dungeon", label = L("In Dungeons", "In dungeons") },
-    { type = "toggle", more = true, path = P .. "raid", label = L("In Schlachtzügen", "In raids") },
-    { type = "toggle", more = true, path = P .. "pvp", label = L("Im PvP", "In PvP") },
+    { type = "toggle", path = P .. "world", label = L("In der Welt", "In the world") },
+    { type = "toggle", path = P .. "dungeon", label = L("In Dungeons", "In dungeons") },
+    { type = "toggle", path = P .. "raid", label = L("In Schlachtzügen", "In raids") },
+    { type = "toggle", path = P .. "pvp", label = L("Im PvP", "In PvP") },
 }
 
 Schema.Add("killstreak", controls)

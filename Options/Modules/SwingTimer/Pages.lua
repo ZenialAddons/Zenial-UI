@@ -54,11 +54,11 @@ Schema.Add("swingtimer", {
     { type = "select", path = BASE .. "visibility", label = ns.Visibility.Label(),
         values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
     { type = "header", label = L("Farben", "Colours") },
-    { type = "color", more = true, path = BASE .. "colorMain", alpha = false,
+    { type = "color", path = BASE .. "colorMain", alpha = false,
         label = L("Farbe: Haupthand", "Colour: main hand") },
-    { type = "color", more = true, path = BASE .. "colorOff", alpha = false,
+    { type = "color", path = BASE .. "colorOff", alpha = false,
         label = L("Farbe: Nebenhand", "Colour: off hand") },
-    { type = "color", more = true, path = BASE .. "colorRanged", alpha = false,
+    { type = "color", path = BASE .. "colorRanged", alpha = false,
         label = L("Farbe: Fernkampf", "Colour: ranged") },
 })
 

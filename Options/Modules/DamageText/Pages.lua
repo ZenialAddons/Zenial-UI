@@ -58,14 +58,14 @@ local controls = {
         label = L("Ausgehender Schaden", "Outgoing damage") },
     { type = "toggle", path = "modules.damagetext.showHealing", hidden = missing("showHealing"),
         label = L("Heilung", "Healing") },
-    { type = "toggle", more = true, path = "modules.damagetext.showPeriodic", hidden = missing("showPeriodic"),
+    { type = "toggle", path = "modules.damagetext.showPeriodic", hidden = missing("showPeriodic"),
         label = L("Schaden über Zeit", "Damage over time") },
-    { type = "toggle", more = true, path = "modules.damagetext.showPet", hidden = missing("showPet"),
+    { type = "toggle", path = "modules.damagetext.showPet", hidden = missing("showPet"),
         label = L("Begleiter", "Pets") },
-    { type = "slider", more = true, path = "modules.damagetext.worldGravity", min = -5, max = 5, step = 0.25,
+    { type = "slider", path = "modules.damagetext.worldGravity", min = -5, max = 5, step = 0.25,
         hidden = missing("worldGravity"), label = L("Schwerkraft", "Gravity"),
         desc = L("Negative Werte lassen die Zahlen steigen.", "Negative values make the numbers rise.") },
-    { type = "slider", more = true, path = "modules.damagetext.worldDuration", min = 0.3, max = 3, step = 0.1,
+    { type = "slider", path = "modules.damagetext.worldDuration", min = 0.3, max = 3, step = 0.1,
         hidden = missing("worldDuration"), label = L("Anzeigedauer", "Display time") },
 
     { type = "header", label = L("Kampftext am Spieler", "Combat text on you") },
@@ -75,34 +75,34 @@ local controls = {
         label = L("Schrift", "Font") },
     { type = "slider", path = "modules.damagetext.selfSize", min = 12, max = 48, step = 1,
         label = L("Größe", "Size") },
+    { type = "select", menu = true, path = "modules.damagetext.selfOutline", values = DT.OUTLINES,
+        label = L("Kontur", "Outline") },
+    { type = "select", menu = true, path = "modules.damagetext.selfShadow", values = DT.SHADOWS,
+        label = L("Schatten", "Shadow") },
+    { type = "toggle", menu = true, path = "modules.damagetext.selfMonochrome", label = L("Monochrom", "Monochrome") },
     { type = "slider", path = "modules.damagetext.critSize", min = 20, max = 80, step = 1,
         label = L("Größe bei Krit", "Crit size") },
-    { type = "slider", more = true, path = "modules.damagetext.critPop", min = 1, max = 3, step = 0.1,
+    { type = "slider", menu = true, path = "modules.damagetext.critPop", min = 1, max = 3, step = 0.1,
         label = L("Aufpoppen", "Pop"),
         desc = L("Wie viel größer ein Krit zuerst erscheint.", "How much larger a crit first appears.") },
     { type = "toggle", path = "modules.damagetext.critColorOn", label = L("Eigene Farbe bei Krit", "Own crit colour") },
-    { type = "color", path = "modules.damagetext.critColor", alpha = false, disabled = off("modules.damagetext.critColorOn"),
+    { type = "color", swatch = true, path = "modules.damagetext.critColor", alpha = false, disabled = off("modules.damagetext.critColorOn"),
         label = L("Farbe bei Krit", "Crit colour") },
-    { type = "toggle", more = true, path = "modules.damagetext.colorsOn", label = L("Eigene Farben", "Own colours") },
-    { type = "color", more = true, path = "modules.damagetext.colorPhysical", alpha = false,
+    { type = "toggle", path = "modules.damagetext.colorsOn", label = L("Eigene Farben", "Own colours") },
+    { type = "color", path = "modules.damagetext.colorPhysical", alpha = false,
         disabled = off("modules.damagetext.colorsOn"), label = L("Farbe: Physisch", "Colour: physical") },
-    { type = "color", more = true, path = "modules.damagetext.colorSpell", alpha = false,
+    { type = "color", path = "modules.damagetext.colorSpell", alpha = false,
         disabled = off("modules.damagetext.colorsOn"), label = L("Farbe: Zauber", "Colour: spell") },
-    { type = "color", more = true, path = "modules.damagetext.colorHeal", alpha = false,
+    { type = "color", path = "modules.damagetext.colorHeal", alpha = false,
         disabled = off("modules.damagetext.colorsOn"), label = L("Farbe: Heilung", "Colour: healing") },
-    { type = "select", more = true, path = "modules.damagetext.selfOutline", values = DT.OUTLINES,
-        label = L("Kontur", "Outline") },
-    { type = "select", more = true, path = "modules.damagetext.selfShadow", values = DT.SHADOWS,
-        label = L("Schatten", "Shadow") },
-    { type = "toggle", more = true, path = "modules.damagetext.selfMonochrome", label = L("Monochrom", "Monochrome") },
 }
 
 for i = 1, #EVENTS do
     local setting = EVENTS[i][1]
-    controls[#controls + 1] = { type = "toggle", more = true, reload = true, path = "modules.damagetext." .. setting,
+    controls[#controls + 1] = { type = "toggle", reload = true, path = "modules.damagetext." .. setting,
         hidden = missing(setting), label = EVENTS[i][2] }
 end
-controls[#controls + 1] = { type = "select", more = true, reload = true, path = "modules.damagetext.floatMode",
+controls[#controls + 1] = { type = "select", reload = true, path = "modules.damagetext.floatMode",
     values = DT.FLOAT_MODES, hidden = missing("floatMode"), label = L("Richtung", "Direction") }
 
 Schema.Add("damagetext", controls)
@@ -144,19 +144,19 @@ local function kindRows(kind, title, withFlash)
             desc = L("Ein Text pro Zeile.", "One text per line.") },
         { type = "color", path = base .. "color", alpha = false, label = L("Farbe", "Colour") },
         { type = "slider", path = base .. "size", min = 0.5, max = 3, step = 0.05, label = L("Größe", "Size") },
-        { type = "select", more = true, path = base .. "font", values = fontValues, hidden = noFonts,
+        { type = "select", path = base .. "font", values = fontValues, hidden = noFonts,
             label = L("Schrift", "Font") },
-        { type = "toggle", more = true, path = base .. "gradient", label = L("Farbverlauf", "Gradient") },
-        { type = "color", more = true, path = base .. "color2", alpha = false, disabled = off(base .. "gradient"),
+        { type = "toggle", path = base .. "gradient", label = L("Farbverlauf", "Gradient") },
+        { type = "color", swatch = true, path = base .. "color2", alpha = false, disabled = off(base .. "gradient"),
             label = L("Zweite Farbe", "Second colour") },
-        { type = "select", more = true, path = base .. "anim", values = ANIMS, label = L("Animation", "Animation") },
-        { type = "slider", more = true, path = base .. "duration", min = 0.4, max = 3, step = 0.05,
+        { type = "select", path = base .. "anim", values = ANIMS, label = L("Animation", "Animation") },
+        { type = "slider", menu = true, path = base .. "duration", min = 0.4, max = 3, step = 0.05,
             label = L("Dauer", "Duration") },
-        { type = "slider", more = true, path = base .. "alpha", min = 0.2, max = 1, step = 0.05,
+        { type = "slider", path = base .. "alpha", min = 0.2, max = 1, step = 0.05,
             label = L("Deckkraft", "Opacity") },
     }
     if withFlash then
-        rows[#rows + 1] = { type = "toggle", more = true, path = base .. "flash", label = L("Bildschirmblitz", "Screen flash") }
+        rows[#rows + 1] = { type = "toggle", path = base .. "flash", label = L("Bildschirmblitz", "Screen flash") }
     end
     return rows
 end
@@ -174,16 +174,16 @@ for _, rows in ipairs({ kindRows("crit", L("Krit", "Crit")), kindRows("heal", L(
 end
 local shared = {
     { type = "header", label = L("Anzeige", "Display") },
-    { type = "slider", more = true, path = TP .. "plateSize", min = 0.6, max = 4.2, step = 0.05,
+    { type = "slider", path = TP .. "plateSize", min = 0.6, max = 4.2, step = 0.05,
         label = L("Größe an der Plakette", "Size on the nameplate") },
-    { type = "slider", more = true, path = TP .. "maxEffects", min = 1, max = 6, step = 1,
+    { type = "slider", path = TP .. "maxEffects", min = 1, max = 6, step = 1,
         label = L("Gleichzeitige Texte", "Texts at once") },
-    { type = "slider", more = true, path = TP .. "spacing", min = 0, max = 120, step = 1, label = L("Abstand", "Spacing") },
-    { type = "toggle", more = true, path = TP .. "combine", label = L("Zusammenfassen (x2)", "Combine (x2)") },
-    { type = "toggle", more = true, path = TP .. "world", label = L("In der Welt", "In the world") },
-    { type = "toggle", more = true, path = TP .. "dungeon", label = L("In Dungeons", "In dungeons") },
-    { type = "toggle", more = true, path = TP .. "raid", label = L("In Schlachtzügen", "In raids") },
-    { type = "toggle", more = true, path = TP .. "pvp", label = L("Im PvP", "In PvP") },
+    { type = "slider", path = TP .. "spacing", min = 0, max = 120, step = 1, label = L("Abstand", "Spacing") },
+    { type = "toggle", path = TP .. "combine", label = L("Zusammenfassen (x2)", "Combine (x2)") },
+    { type = "toggle", path = TP .. "world", label = L("In der Welt", "In the world") },
+    { type = "toggle", path = TP .. "dungeon", label = L("In Dungeons", "In dungeons") },
+    { type = "toggle", path = TP .. "raid", label = L("In Schlachtzügen", "In raids") },
+    { type = "toggle", path = TP .. "pvp", label = L("Im PvP", "In PvP") },
 }
 for _, row in ipairs(shared) do
     textControls[#textControls + 1] = row

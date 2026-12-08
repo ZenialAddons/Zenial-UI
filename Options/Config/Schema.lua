@@ -38,6 +38,9 @@ local function validate(ctl, where, allowFunction)
     if not CONTROL_TYPES[kind] then
         error(where .. ": unknown control type " .. tostring(kind), 3)
     end
+    if ctl.more ~= nil then
+        error(where .. ": " .. tostring(ctl.label or kind) .. " carries the removed field more (use menu, swatch or nothing)", 3)
+    end
     -- wide = full width; menu = fine setting of the main row before it (in its menu); swatch = colour field of that row (type color only)
     for _, flag in ipairs({ "wide", "menu", "swatch" }) do
         if ctl[flag] ~= nil and type(ctl[flag]) ~= "boolean" then

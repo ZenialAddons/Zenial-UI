@@ -9,8 +9,8 @@ Schema.Page({ id = "smartlayout", parent = "layouts", order = 10, icon = "layout
         "Minimap, quest tracker and damage meter as one column."),
 })
 
--- The three switches "Position über ZENIAL UI" (minimap, quest tracker, damage meter) are rows of this page under "More
--- options"; their pages (minimap, window styles) link here.
+-- The three switches "Position über ZENIAL UI" (minimap, quest tracker, damage meter) are rows of this page; their pages
+-- (minimap, window styles) link here.
 local POSITION_DESC = L("Verschieben im Layout-Editor von ZENIAL UI, nicht im Bearbeitungsmodus von Blizzard.",
     "Move it in ZENIAL UI's layout editor, not in Blizzard's Edit Mode.")
 local POSITION_LABEL = {
@@ -20,12 +20,12 @@ local POSITION_LABEL = {
 }
 
 -- The check box of an element is locked while the element cannot be placed by ZENIAL UI: its layout switch (the row
--- "Position über ZENIAL UI" of the element, under "More options" on this page) is off, or its module does not run. Returns
+-- "Position über ZENIAL UI" of the element, further down on this page) is off, or its module does not run. Returns
 -- the reason or nil.
 local function lockReason(switchPath, moduleId, key)
     if ns.DB.Get(switchPath) ~= true then
-        return string.format(L("„%s“ ist aus. Unter „Mehr Optionen“ einschalten.",
-            "\"%s\" is off. Switch it on under \"More options\"."), POSITION_LABEL[key])
+        return string.format(L("„%s“ ist aus. Weiter unten auf dieser Seite einschalten.",
+            "\"%s\" is off. Switch it on further down on this page."), POSITION_LABEL[key])
     end
     if not ns.Modules.IsActive(moduleId) then
         local module = ns.Modules.Get(moduleId)
@@ -71,6 +71,10 @@ Schema.Add("smartlayout", {
             { "standard", L("Standard", "Standard"), L("Breite 260, Abstand 4.", "Width 260, gap 4.") },
             { "custom", L("Individuell", "Custom") },
         } },
+    { type = "slider", menu = true, path = "smart.width", min = 200, max = 340, step = 10, protected = true,
+        label = L("Breite", "Width"), hidden = customOnly },
+    { type = "slider", menu = true, path = "smart.gap", min = 0, max = 12, step = 1, protected = true,
+        label = L("Abstand", "Gap"), hidden = customOnly },
     memberRow("minimap", L("Minimap", "Minimap"), "modules.minimap.moveInLayout", "minimap"),
     memberRow("tracker", L("Questtracker", "Quest tracker"), "modules.skins.trackerLayout", "skins"),
     memberRow("damagemeter", L("Schadensmesser", "Damage meter"), "modules.skins.damagemeterLayout", "skins"),
@@ -122,26 +126,22 @@ Schema.Add("smartlayout", {
             ns.Config.Kit.OpenEditor()
         end },
 
-    { type = "slider", more = true, path = "smart.width", min = 200, max = 340, step = 10, protected = true,
-        label = L("Breite", "Width"), hidden = customOnly },
-    { type = "slider", more = true, path = "smart.gap", min = 0, max = 12, step = 1, protected = true,
-        label = L("Abstand", "Gap"), hidden = customOnly },
-    { type = "toggle", more = true, path = "smart.matchWidth", protected = true,
+    { type = "toggle", path = "smart.matchWidth", protected = true,
         label = L("Gleiche Breite", "Same width") },
-    { type = "toggle", more = true, path = "smart.avoidBars", protected = true,
+    { type = "toggle", path = "smart.avoidBars", protected = true,
         label = L("Aktionsleisten ausweichen", "Keep clear of action bars") },
-    { type = "toggle", more = true, path = "smart.meterBottom", protected = true,
+    { type = "toggle", path = "smart.meterBottom", protected = true,
         label = L("Schadensmesser unten halten", "Keep the damage meter at the bottom") },
-    { type = "toggle", more = true, path = "modules.minimap.moveInLayout", protected = true,
+    { type = "toggle", path = "modules.minimap.moveInLayout", protected = true,
         label = POSITION_LABEL.minimap, desc = POSITION_DESC },
-    { type = "toggle", more = true, path = "modules.skins.trackerLayout", protected = true,
+    { type = "toggle", path = "modules.skins.trackerLayout", protected = true,
         label = POSITION_LABEL.tracker, desc = POSITION_DESC },
-    { type = "toggle", more = true, path = "modules.skins.damagemeterLayout", protected = true,
+    { type = "toggle", path = "modules.skins.damagemeterLayout", protected = true,
         label = POSITION_LABEL.damagemeter, desc = POSITION_DESC },
-    { type = "action", more = true, button = L("Öffnen", "Open"),
+    { type = "action", button = L("Öffnen", "Open"),
         label = L("Form, Zonentext und Schaltflächen der Minimap", "Shape, zone text and buttons of the minimap"),
         run = openPage("minimap") },
-    { type = "action", more = true, button = L("Öffnen", "Open"),
+    { type = "action", button = L("Öffnen", "Open"),
         label = L("Kopfzeile und Stil des Questtrackers", "Header and style of the quest tracker"),
         run = openPage("skins") },
 })
