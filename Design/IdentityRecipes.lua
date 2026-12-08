@@ -724,10 +724,10 @@ IDENTITY.alliance = {
             },
         },
         value = { text = { 44, 14, 40, 17 }, justify = "RIGHT", ax = "R" },
-        crest = { cx = 8, cy = 5.2, r = 2.4 },
+        crest = { cx = 16, cy = 5.2, r = 2.4 },
         aura = { rect = { 69, 15, 15, 15 }, ax = "R" },
         orn = {
-            { name = "Shield", file = "AllianceGOrnShield", rect = { 2, 0, 12, 14 }, atlas = { 16, 16 }, ax = "L" },
+            { name = "Shield", file = "AllianceGOrnShield", rect = { 10, 0, 12, 14 }, atlas = { 16, 16 }, ax = "L" },
         },
     },
     R = {
@@ -886,10 +886,10 @@ IDENTITY.horde = {
             },
         },
         value = { text = { 44, 14, 40, 17 }, justify = "RIGHT", ax = "R" },
-        crest = { cx = 7, cy = 5.75, r = 2.7 },
+        crest = { cx = 15, cy = 5.75, r = 2.7 },
         aura = { rect = { 67, 15, 14, 14 }, ax = "R" },
         orn = {
-            { name = "Shield", file = "HordeGOrnShield", rect = { 1, 0, 12, 12 }, atlas = { 16, 16 }, ax = "L" },
+            { name = "Shield", file = "HordeGOrnShield", rect = { 9, 0, 12, 12 }, atlas = { 16, 16 }, ax = "L" },
         },
     },
     R = {

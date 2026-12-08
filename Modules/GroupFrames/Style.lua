@@ -481,6 +481,9 @@ local function followTarget(frame)
     if mt and frame.zuiMT then
         mt.Follow(frame)
     end
+    if GF.Actions and GF.Actions.Follow then
+        GF.Actions.Follow(frame)
+    end
 end
 
 -- Everything the identity put on a frame goes (another design, a frame too small for the recipe, legacy). Creates nothing.
@@ -519,6 +522,16 @@ local function layoutIdentity(frame, view, art, letter)
     frame.zuiIdArt, frame.zuiIdLetter = art, letter
     placeIdentity(frame, art, letter)
     frame.zuiNameOn = textHasName(frame)
+    -- the small shield sits on the end of the name strap: no strap, no shield (and no crest on it)
+    local ibox = frame.zuiIdBox
+    if ibox and not (frame.zuiNameOn and ibox.zone.shown) then
+        for i = 1, ibox.nOrn or 0 do
+            if art.orn[i].name == "Shield" then
+                ibox.orn[i].shown = false
+                ibox.crest.shown = false
+            end
+        end
+    end
     UF.Family.LayoutIdentity(frame, view)
     -- the crest of the client on the small shield (alliance): the unit frames draw it with the portrait, here it has no portrait
     local box = frame.zuiIdBox

@@ -364,10 +364,27 @@ local function park(slot)
 end
 
 -- Anchor, size and action of one button. Only changed values are written.
+-- The row beside a member of a design with an identity starts at the body of the plate (the health bar), not at the top of the
+-- frame where the strap with the name stands. Top and bottom rows and designs without an identity keep the place of GF.Spec.
+function GF.ActionRowY(member, row)
+    if row.side ~= "left" and row.side ~= "right" then
+        return row.y
+    end
+    local box = member.zuiGFIdentity and member.zuiIdBox
+    if not (box and box.health.shown) then
+        return row.y
+    end
+    if find(row.point, "TOP", 1, true) then
+        return row.y - box.health.t
+    end
+    local bottom = box.power.shown and box.power.t + box.power.h or box.health.t + box.health.h
+    return row.y + (member.zuiH or member:GetHeight()) - bottom
+end
+
 local function arrange(slot, member, row, index, spell)
     local left = find(row.point, "LEFT", 1, true) and row.x or row.x - row.w
     local point = find(row.point, "TOP", 1, true) and "TOPLEFT" or "BOTTOMLEFT"
-    local x, y, size = left + GF.ActionSlotOffset(row, index), row.y, row.size
+    local x, y, size = left + GF.ActionSlotOffset(row, index), GF.ActionRowY(member, row), row.size
     if slot.zuiPt ~= point or slot.zuiRel ~= row.relPoint or slot.zuiX ~= x or slot.zuiY ~= y or slot.zuiSz ~= size then
         slot.zuiPt, slot.zuiRel, slot.zuiX, slot.zuiY, slot.zuiSz = point, row.relPoint, x, y, size
         slot:ClearAllPoints()
@@ -423,6 +440,8 @@ end
 local function later()
     E.NextFrame(KEY_STATE, refreshAll)
 end
+
+local FOLLOW = { side = "right", point = "TOPLEFT", y = 0 }
 
 local function resync()
     if C.inCombat() then
@@ -552,6 +571,18 @@ function A.Sync()
     A.UpdateTicker()
 end
 
+-- The silhouette of a member changed (another design, another size): the row follows. Protected, so out of combat (Sync waits).
+function A.Follow(member)
+    if not (A.Running() or A.Wanted()) then
+        return
+    end
+    local key = GF.ActionRowY(member, FOLLOW)
+    if key ~= member.zuiActionKey then
+        member.zuiActionKey = key
+        resync()
+    end
+end
+
 -- A header button appeared (the secure header creates them itself): the new one gets its buttons in the next frame, after combat
 -- when it appeared in combat. Nothing is made while the feature is off.
 function A.ChildAdded()
@@ -628,7 +659,7 @@ function A.ShowPreview(member, spec)
         end
         local icon = previewIcon(frame, index)
         icon:ClearAllPoints()
-        icon:SetPoint(point, member, row.relPoint, left + GF.ActionSlotOffset(row, index), row.y)
+        icon:SetPoint(point, member, row.relPoint, left + GF.ActionSlotOffset(row, index), GF.ActionRowY(member, row))
         icon:SetSize(row.size, row.size)
         icon:SetTexture(textureOf(id) or PLACEHOLDER)
         icon:SetAlpha(id and (dimmed and DIM or 1) or (dimmed and 0.25 or 0.4))

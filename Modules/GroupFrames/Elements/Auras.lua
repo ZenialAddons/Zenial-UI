@@ -44,6 +44,20 @@ local function zoneKey(frame)
     return z and z.on and frame.zuiGeo and frame.zuiGeo.identity and z.key or 0
 end
 
+-- The dispellable debuff stands in the dispel icon; the debuff row leaves it out, so it is not shown twice. The client takes it out
+-- with a negated filter (the nameplates do the same): nothing about an aura is read here, so a secret aura is never hidden by
+-- guesswork. Only while the dispel icon is on, else the debuff would show nowhere.
+local function dispelShown(frame)
+    return zoneCount(frame, "dispel") ~= 0 and frame.zuiGS.dispel.enabled == true
+end
+
+local function filterFor(frame, which)
+    if which == "debuffs" and dispelShown(frame) then
+        return FILTER.debuffs .. "|!RAID_PLAYER_DISPELLABLE"
+    end
+    return FILTER[which]
+end
+
 local function available()
     local Auras = ns.Auras
     return type(Auras) == "table" and type(Auras.Attach) == "function"
@@ -54,7 +68,7 @@ local function specFor(frame, which)
     local count = zoneCount(frame, which)
     if count then
         local z = frame.zuiAuraZone
-        return { filter = FILTER[which], max = count, size = z.s, spacing = AURA_GAP, perRow = count, growth = "LEFT_DOWN",
+        return { filter = filterFor(frame, which), max = count, size = z.s, spacing = AURA_GAP, perRow = count, growth = "LEFT_DOWN",
             showDuration = true, showTime = false, showStacks = which ~= "dispel", dispelBorder = which ~= "ownBuffs",
             tooltips = false, kind = "group" }
     end
@@ -71,7 +85,7 @@ local function specFor(frame, which)
         max = fit and math.min(max, fit) or max
         frame.zuiDebuffMax = max
     end
-    return { filter = FILTER[which], max = max, size = GF.AuraSize(frame, which), spacing = 2, perRow = max,
+    return { filter = filterFor(frame, which), max = max, size = GF.AuraSize(frame, which), spacing = 2, perRow = max,
         growth = which == "debuffs" and (CORNER_GROWTH[cfg.position] or "RIGHT_UP") or "LEFT_DOWN", showDuration = true, showTime = false,
         showStacks = true, dispelBorder = border, tooltips = false, kind = "group" }
 end
@@ -171,8 +185,9 @@ local function sync(frame)
 end
 
 -- Preview data by indicator.
-local function previewList(fake, which)
+local function previewList(frame, fake, which)
     local list = {}
+    local dispelOn = dispelShown(frame)
     local auras = fake.auras or {}
     for i = 1, #auras do
         local a = auras[i]
@@ -181,7 +196,8 @@ local function previewList(fake, which)
                 list[#list + 1] = a
             end
         elseif which == "debuffs" then
-            if a.harmful then
+            -- what the dispel icon shows is not repeated here (the same rule as the filter of the row)
+            if a.harmful and not (dispelOn and a.dispel) then
                 list[#list + 1] = a
             end
         elseif a.own and not a.harmful then
@@ -261,7 +277,7 @@ UF.Element("groupauras", {
         for i = 1, #KINDS do
             local d = frame.zuiAura[KINDS[i]]
             if d then
-                d:SetPreview(previewList(fake, KINDS[i]))
+                d:SetPreview(previewList(frame, fake, KINDS[i]))
             end
         end
     end,

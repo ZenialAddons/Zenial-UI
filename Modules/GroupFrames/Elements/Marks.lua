@@ -87,8 +87,55 @@ local function capToHealth(frame, size)
     return size
 end
 
+-- The height of the health bar the icons sit on.
+local function healthHeight(frame)
+    local geo = frame.zuiGeo
+    local box = geo and geo.identity and frame.zuiIdBox
+    if box and box.health.shown then
+        return box.health.h
+    end
+    local bar = frame.zuiHealth
+    local h = bar and bar.GetHeight and bar:GetHeight()
+    return type(h) == "number" and h > 0 and h or frame.zuiH
+end
+
+-- A symbol never covers more than half the health bar.
 local function iconSize(frame)
-    return capToHealth(frame, math.min(18, math.max(11, math.floor(frame.zuiH * 0.36))))
+    local size = capToHealth(frame, math.min(18, math.max(11, math.floor(frame.zuiH * 0.36))))
+    return math.min(size, math.max(8, math.floor(healthHeight(frame) * 0.5)))
+end
+
+-- A design with an identity leaves a column left of the bar (the shield of the horde and the alliance): the role icon and the
+-- leader marker stand there, one above the other and without plates, so they do not cover the bar. Returns, in frame units, the
+-- room (x0, y0, w, h) and the size of one icon; nil when the design has no such column or the role icon is set to a right corner.
+local SIDE_MIN = 12
+local function sideArea(frame)
+    local geo = frame.zuiGeo
+    local box = geo and geo.identity and not geo.mirror and frame.zuiIdBox
+    if not (box and box.health.shown) then
+        return nil
+    end
+    local position = frame.zuiGS.rolePosition
+    if position ~= nil and position ~= "topleft" and position ~= "bottomleft" then
+        return nil
+    end
+    local pl = box.plate.shown and box.plate or (box.plateFlat.shown and box.plateFlat) or nil
+    if not pl or box.health.l - (pl.cl or 0) < SIDE_MIN then
+        return nil
+    end
+    local x0 = pl.l + (pl.cl or 0)
+    local w = box.health.l - x0
+    local y0 = box.health.t
+    local bottom = box.health.t + box.health.h
+    if box.power.shown then
+        bottom = box.power.t + box.power.h
+    end
+    local h = bottom - y0
+    local size = math.min(math.min(18, math.max(11, math.floor(frame.zuiH * 0.36))), w - 2, math.floor((h - 2) / 2))
+    if size < 6 then
+        return nil
+    end
+    return x0, y0, w, h, size
 end
 
 -- A dark plate behind an icon: the icons are drawn in role or accent colour on a bar in class colour.
@@ -161,6 +208,10 @@ local function fill(frame)
     it.corner = CORNER[gs.rolePosition] and gs.rolePosition or "topleft"
     it = ITEM.leader
     it.on, it.w, it.h, it.icon, it.corner = gs.leader == true, size + 2 * PLATE_PAD, size, true, "topleft"
+    if sideArea(frame) then
+        -- in the column beside the bar: no corner of the bar, no room taken from the text
+        ITEM.role.corner, ITEM.leader.corner = nil, nil
+    end
     it = ITEM.raidTarget
     local rs = raidSize(frame)
     it.on, it.w, it.h, it.icon = gs.raidTarget == true, rs, rs, true
@@ -243,7 +294,7 @@ function GF.IconSlots(frame)
             local id = list[i]
             local it = ITEM[id]
             if it.corner == corner then
-                local x = cursor or (it.icon and side + 2 + PLATE_PAD or 3)
+                local x = cursor or (it.icon and side + 2 + PLATE_PAD or (right and 3 or math.max(3, side + 2)))
                 if right and zoneReach and it.on and it.icon and x < zoneReach + PLATE_PAD then
                     x = zoneReach + PLATE_PAD
                 end
@@ -335,7 +386,7 @@ local function showLeader(frame, which)
     else
         tex:Hide()
     end
-    frame.zuiLeaderPlate:SetShown(which ~= nil)
+    frame.zuiLeaderPlate:SetShown(which ~= nil and not frame.zuiMarkSide)
 end
 
 local function updateLeader(frame)
@@ -392,14 +443,35 @@ UF.Element("groupmarks", {
         local size = iconSize(frame)
         local slot = GF.IconSlots(frame)
         local role = frame.zuiRole
-        if role then
-            role:SetSize(size, size)
-            placeIcon(role, frame, slot.role)
-            placePlate(frame.zuiRolePlate, role, size)
+        local x0, y0, w, _, sideSize = sideArea(frame)
+        local side = x0 ~= nil
+        if side ~= (frame.zuiMarkSide == true) then
+            -- the plates come or go with the column; the next update shows them again where they apply
+            frame.zuiMarkSide = side
+            frame.zuiRolePlate:SetShown(not side and frame.zuiRoleShown ~= nil)
+            frame.zuiLeaderPlate:SetShown(not side and frame.zuiLeaderShown ~= nil)
         end
-        frame.zuiLeader:SetSize(size, size)
-        placeIcon(frame.zuiLeader, frame, slot.leader)
-        placePlate(frame.zuiLeaderPlate, frame.zuiLeader, size)
+        if side then
+            -- role on top, leader below, centred in the column
+            local x = x0 + math.floor((w - sideSize) / 2)
+            if role then
+                role:SetSize(sideSize, sideSize)
+                role:ClearAllPoints()
+                role:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -(y0 + 1))
+            end
+            frame.zuiLeader:SetSize(sideSize, sideSize)
+            frame.zuiLeader:ClearAllPoints()
+            frame.zuiLeader:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -(y0 + 1 + sideSize + 1))
+        else
+            if role then
+                role:SetSize(size, size)
+                placeIcon(role, frame, slot.role)
+                placePlate(frame.zuiRolePlate, role, size)
+            end
+            frame.zuiLeader:SetSize(size, size)
+            placeIcon(frame.zuiLeader, frame, slot.leader)
+            placePlate(frame.zuiLeaderPlate, frame.zuiLeader, size)
+        end
         local raid = frame.zuiRaid
         if raid then
             local rs = raidSize(frame)

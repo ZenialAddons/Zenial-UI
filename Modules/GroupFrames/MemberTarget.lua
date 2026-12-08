@@ -167,11 +167,9 @@ local function extent(member)
     if not (art and box.health.shown) then
         return nil
     end
+    -- the visible body of the plate: the bars (the lower edge of a plate is toothed or round and does not count)
     local top, bottom = box.health.t, box.health.t + box.health.h
-    local plate = art.plate
-    if plate and plate.parts and plate.parts.Body and box.plate.shown then
-        top, bottom = box.plate.t, box.plate.t + box.plate.h
-    elseif box.power.shown then
+    if box.power.shown then
         bottom = box.power.t + box.power.h
     end
     return top, bottom - top
