@@ -202,9 +202,21 @@ local function create(i)
     local win = Window.New(i, holder)
     win.frame:ClearAllPoints()
     win.frame:SetAllPoints(holder)
-    win.onType = function() openType(i) end
-    win.onFight = function() openFight(i) end
-    win.onReset = function() Data.Reset() end
+    win.onType = function()
+        if not hidden(win) then
+            openType(i)
+        end
+    end
+    win.onFight = function()
+        if not hidden(win) then
+            openFight(i)
+        end
+    end
+    win.onReset = function()
+        if not hidden(win) then
+            Data.Reset()
+        end
+    end
     win.onRowEnter = function(row, src)
         if not hidden(win) then
             DM.Tip.Show(row, M.views[i], typeOf(i), src)
@@ -424,8 +436,12 @@ local function checkCvar()
         return
     end
     local global = store()
-    if global and global.damageMeterCvarOriginal ~= nil and getRaw() == "0" then
-        restoreCvar()
+    if global and global.damageMeterCvarOriginal ~= nil then
+        if getRaw() == "0" then
+            restoreCvar()
+        else
+            global.damageMeterCvarOriginal = nil -- the user switched the client's meter on themselves: keep their choice
+        end
     end
 end
 
