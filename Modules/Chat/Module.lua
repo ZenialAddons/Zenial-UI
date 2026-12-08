@@ -10,7 +10,8 @@ local type = type
 -- owns the look (panel, fonts, tab art and text, button column); ZenialChat owns which tabs exist, their message groups
 -- and channels, and asks ZenialUI.ModuleEnabled("chat"): while it is true ZenialChat makes no look changes. The other chat
 -- addons own the windows themselves: the registry keeps this module off while one of them is loaded. There is no
--- OnDisable: switching the module off takes a reload, because the client's windows were restyled.
+-- OnDisable: switching the module off takes a reload, because the client's windows were restyled. The one exception to
+-- "no window is resized": the width and the height of the main window (Size.lua), only once the player sets a size.
 local M = ns.Modules.New("chat", {
     title = L("Chat", "Chat"),
     desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
@@ -85,6 +86,7 @@ function M:OnEnable()
     requireClient()
     install()
     CH.StyleAll(true)
+    CH.SizeEnable(self)
     self:On("ZUI_SCALE_CHANGED", Kit.Rescale)
     self:On("UI_SCALE_CHANGED", Kit.Rescale)
 end
@@ -98,6 +100,9 @@ function M:OnSettings(path)
         end
         if key == nil or key == "fontSize" or key == "fontOutline" then
             E.AfterCombat("zui_chat_font", CH.SetFonts)
+        end
+        if key == nil or key == "width" or key == "height" or key == "combatHeight" then
+            CH.ApplySize(key ~= nil)
         end
         if key == nil or key == "hideButtons" then
             E.AfterCombat("zui_chat_buttons", CH.ApplyButtons)

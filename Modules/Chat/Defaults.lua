@@ -3,7 +3,8 @@ local ADDON, ns = ...
 local DB, L = ns.DB, ns.L
 
 -- Shared base of the chat module (modules.chat): defaults and the lists of Blizzard frames it restyles. The module
--- restyles the client's own chat windows; it never moves, resizes, docks, hides or re-parents a window, never reads a
+-- restyles the client's own chat windows; it never moves, docks, hides or re-parents a window and resizes only the main
+-- window (Size.lua, off until a size is set); it never reads a
 -- message and never changes a chat setting, a channel or a filter.
 local CH = {
     -- Blizzard_ChatFrameBase/Mainline/FloatingChatFrame.lua: CHAT_FRAME_TEXTURES, the parts of a window's own art, named
@@ -34,6 +35,9 @@ CH.defaults = {
     fontSize = 14,
     fontOutline = "none",
     hideButtons = false,
+    width = 0,        -- 0 = unchanged: the window keeps the width the client and the player gave it
+    height = 0,       -- 0 = unchanged
+    combatHeight = 0, -- 0 = the same as outside combat
 }
 
 DB.RegisterDefaults("modules.chat", CH.defaults)

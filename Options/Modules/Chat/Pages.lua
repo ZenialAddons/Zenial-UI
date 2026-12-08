@@ -3,6 +3,15 @@ local ADDON, ns = ...
 local L, Schema = ns.L, ns.Schema
 local CH = ns.Chat
 
+local function sizeText(zero)
+    return function(v)
+        if v == 0 then
+            return zero()
+        end
+        return string.format("%d px", v)
+    end
+end
+
 -- Settings page of the chat module. Every default under modules.chat has exactly one control.
 Schema.Page({ id = "chat", order = 310, icon = "chat", module = "chat",
     title = L("Chat", "Chat"),
@@ -22,12 +31,23 @@ Schema.Add("chat", {
         end },
     { type = "text",
         text = function()
-            return L("Position, Größe und Reiter der Chatfenster stellst du im Spiel ein.",
-                "Set the position, size and tabs of the chat windows in the game.")
+            return L("Position und Reiter der Chatfenster stellst du im Spiel ein.",
+                "Set the position and tabs of the chat windows in the game.")
         end },
     { type = "header", label = L("Fenster", "Window") },
     { type = "slider", path = "modules.chat.bgAlpha", min = 0, max = 1, step = 0.05, format = "%.2f",
         label = L("Deckkraft des Hintergrunds", "Background opacity") },
+    { type = "slider", path = "modules.chat.width", min = 0, max = 1200, step = 10,
+        format = sizeText(function() return L("Unverändert", "Unchanged") end),
+        label = L("Breite", "Width"),
+        desc = L("Auch breiter als im Spiel möglich.", "Also wider than the game allows.") },
+    { type = "slider", path = "modules.chat.height", min = 0, max = 600, step = 10,
+        format = sizeText(function() return L("Unverändert", "Unchanged") end),
+        label = L("Höhe", "Height"),
+        desc = L("Auch höher als im Spiel möglich.", "Also taller than the game allows.") },
+    { type = "slider", menu = true, path = "modules.chat.combatHeight", min = 0, max = 600, step = 10,
+        format = sizeText(function() return L("Wie außerhalb des Kampfes", "Same as out of combat") end),
+        label = L("Höhe im Kampf", "Height in combat") },
     { type = "header", label = L("Schrift", "Text") },
     { type = "slider", path = "modules.chat.fontSize", min = 8, max = 18, step = 1,
         label = L("Schriftgröße", "Font size"),
