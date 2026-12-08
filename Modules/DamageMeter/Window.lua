@@ -133,6 +133,15 @@ local function paintHead(win)
     end
 end
 
+-- The title button is as wide as its text (at most 60% of the head); the fight button takes the rest.
+local function sizeTitle(win)
+    local wide = win.titleText:GetStringWidth()
+    if type(wide) ~= "number" then
+        wide = 90
+    end
+    win.titleButton:SetWidth(math.min(wide + 4, (win.width - 4) * 0.6))
+end
+
 local function endConfirm(win)
     win.confirming = false
     win.confirmToken = (win.confirmToken or 0) + 1
@@ -160,9 +169,17 @@ local function buildHead(win)
     win.fightButton = headButton(win, head, win.fightText, "onFight")
     win.fightButton:SetPoint("LEFT", win.titleButton, "RIGHT", 6, 0)
     win.fightButton:SetPoint("RIGHT", win.timer, "LEFT", -4, 0)
-    win.titleButton:SetWidth(90)
+    win.titleButton:SetWidth(40)
     win.fightText:SetPoint("RIGHT", win.fightButton, "RIGHT", 0, 0)
     win.titleText:SetPoint("RIGHT", win.titleButton, "RIGHT", 0, 0)
+    -- the button's own enter/leave repaint drops the red tint: put it back while the question is open
+    local function keepDanger()
+        if win.confirming then
+            win.reset.icon:SetVertexColor(D.color("danger"))
+        end
+    end
+    win.reset:HookScript("OnEnter", keepDanger)
+    win.reset:HookScript("OnLeave", keepDanger)
     win.reset:SetScript("OnClick", function()
         if win.confirming then
             endConfirm(win)
@@ -175,6 +192,7 @@ local function buildHead(win)
         win.confirmToken = (win.confirmToken or 0) + 1
         local token = win.confirmToken
         win.titleText:SetText(L("Nochmal klicken zum Zurücksetzen", "Click again to reset"))
+        sizeTitle(win)
         paintHead(win)
         C_Timer.After(CONFIRM_SECONDS, function()
             if win.confirmToken == token and win.confirming then
@@ -232,6 +250,7 @@ function Proto:PaintTitle()
         return
     end
     self.titleText:SetText(self.typeKey and Data.Label(self.typeKey) or "")
+    sizeTitle(self)
 end
 
 local function fightLabel(view)
