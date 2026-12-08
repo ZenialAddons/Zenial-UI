@@ -85,6 +85,9 @@ local function store()
     return p
 end
 
+-- For ProbeMeter.lua, which stores its samples beside the contexts.
+Probe.Store = store
+
 local function contextKey()
     local situation = ns.Situation and ns.Situation.current or "solo"
     local _, kind = C.guard("probe.instance", IsInInstance)
@@ -166,9 +169,13 @@ function Probe.Clear()
     if p then
         p.static = nil
         p.startup = nil
+        p.meter = nil
         p.contexts = {}
     end
     startupRun = nil
+    if ns.ProbeMeter then
+        ns.ProbeMeter.Clear()
+    end
     for key in pairs(doneKeys) do
         doneKeys[key] = nil
     end
@@ -460,12 +467,18 @@ local function start()
     if Checks.actions then -- ProbeActions.lua: the fixed action buttons of the group frames
         Checks.actions.Start()
     end
+    if ns.ProbeMeter then -- ProbeMeter.lua (P-70)
+        ns.ProbeMeter.Start()
+    end
 end
 
 local function stop()
     sessionOn = false
     dotHook(false)
     E.OffAll(OWNER)
+    if ns.ProbeMeter then
+        ns.ProbeMeter.Stop()
+    end
     startupRun = nil
     if frame then
         frame:UnregisterAllEvents()

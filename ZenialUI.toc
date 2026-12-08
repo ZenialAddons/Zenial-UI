@@ -34,6 +34,7 @@ Core\ProbeTools.lua
 Core\ProbeActions.lua
 Core\ProbeStartup.lua
 Core\ProbeFrames.lua
+Core\ProbeMeter.lua
 Core\Probe.lua
 
 # Design
