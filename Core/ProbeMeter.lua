@@ -25,6 +25,7 @@ local active = false
 local done = {}    -- tag -> true, once per session
 local pending = {} -- tag -> true while a timer runs
 local sinkHost, sinkBar, sinkText
+local shared = {} -- session read by P-70 for P-71 (first, list, n); reset per sample
 
 local function delay(seconds, fn)
     if C_Timer and C_Timer.After then
@@ -107,6 +108,7 @@ local function sample(r)
         return
     end
     local first, last = list[1], list[n]
+    shared.first, shared.list, shared.n = first, list, n
     for _, f in pairs(SECRET_FIELDS) do
         r:put("src1." .. f[1], sec(field(first, f[2])))
     end
@@ -137,6 +139,148 @@ local function sample(r)
     end
 end
 
+-- P-71: what an own damage meter could use: API surface, per-skill breakdown of one source, the meter types, group order.
+-- Only function and enum names, key names, counts and secrecy classes are stored.
+local SPELL_FUNCTIONS = { "GetCombatSessionSourceFromType", "GetCombatSessionSourceFromID", "GetCombatSessionSourceFromSession" }
+
+local function sortedNames(t, wanted)
+    local names = {}
+    local ok = pcall(function()
+        for k, v in pairs(t) do
+            if type(k) == "string" and (not wanted or wanted(k, v)) then
+                names[#names + 1] = k
+            end
+        end
+    end)
+    if not ok then
+        return nil
+    end
+    table.sort(names)
+    return names
+end
+
+local function surface(r)
+    local api = resolve("C_DamageMeter")
+    if type(api) ~= "table" then
+        return r:put("api", "missing")
+    end
+    local fns = sortedNames(api, function(_, v) return type(v) == "function" end)
+    r:put("api", fns and ("fn:" .. table.concat(fns, ",")) or "error")
+    local enum = resolve("Enum")
+    local enums = type(enum) == "table" and sortedNames(enum, function(k, v) return k:find("^DamageMeter") and type(v) == "table" end)
+    if not enums then
+        return r:put("enums", "missing")
+    end
+    local parts = {}
+    for _, name in pairs(enums) do
+        local items = sortedNames(enum[name]) or {}
+        for i, key in pairs(items) do
+            local v = field(enum[name], key)
+            items[i] = key .. "=" .. (type(v) == "number" and v or sec(v))
+        end
+        parts[#parts + 1] = name .. ":" .. table.concat(items, ",")
+    end
+    r:put("enums", table.concat(parts, ";"))
+end
+
+local function spells(r, sessionType, typeValue, first)
+    local fn, found
+    for _, name in pairs(SPELL_FUNCTIONS) do
+        local f = resolve("C_DamageMeter." .. name)
+        if type(f) == "function" then
+            fn, found = f, name
+            break
+        end
+    end
+    if not fn then
+        return r:put("spells", "missing")
+    end
+    r:put("spells.fn", found)
+    local guid = field(first, "sourceGUID")
+    r:put("spells.guid", sec(guid))
+    local ok, result = pcall(fn, sessionType, typeValue, guid)
+    if not ok then
+        return r:put("spells", errValue(result))
+    end
+    r:put("spells", type(result) == "table" and "table" or sec(result))
+    if type(result) ~= "table" or tableSecret(result) then
+        return
+    end
+    local list = field(result, "combatSpells")
+    if type(list) ~= "table" or tableSecret(list) then
+        return r:put("spells.list", list == nil and "nil" or "secret")
+    end
+    local n = #list
+    r:put("spells.count", n)
+    if n == 0 then
+        return
+    end
+    local one = list[1]
+    if type(one) ~= "table" or tableSecret(one) then
+        return r:put("spell1", sec(one))
+    end
+    local keys = sortedNames(one) or {}
+    r:put("spell1.keys", table.concat(keys, ","))
+    for _, key in pairs(keys) do
+        r:put("spell1." .. key, sec(field(one, key)))
+    end
+    local anySecret = false
+    for i = 1, n do
+        if isSecret(field(list[i], "totalAmount")) then
+            anySecret = true
+            break
+        end
+    end
+    r:put("spells.sorted", anySecret and "secret" or sortedDesc(list, n))
+end
+
+local function sample71(r, ctx)
+    if r.tag == "after" then
+        surface(r)
+    end
+    local get = resolve("C_DamageMeter.GetCombatSessionFromType")
+    local enumSession, enumType = resolve("Enum.DamageMeterSessionType"), resolve("Enum.DamageMeterType")
+    if type(get) ~= "function" or type(enumSession) ~= "table" or type(enumType) ~= "table" then
+        return r:put("types", "missing")
+    end
+    for _, name in pairs(sortedNames(enumType, function(_, v) return type(v) == "number" end) or {}) do
+        local ok, session = pcall(get, enumSession.Current, enumType[name])
+        local word
+        if not ok then
+            word = errValue(session)
+        elseif session == nil then
+            word = "nil"
+        elseif tableSecret(session) then
+            word = "secret"
+        else
+            local list = field(session, "combatSources")
+            if type(list) ~= "table" or tableSecret(list) then
+                word = "ok;sources=" .. (list == nil and "nil" or "secret")
+            else
+                word = "ok;sources=" .. #list .. ";amount1=" .. sec(field(list[1], "totalAmount"))
+            end
+        end
+        r:put("type." .. name, word)
+    end
+    if not ctx.first then
+        return r:put("spells", "nosource")
+    end
+    spells(r, enumSession.Current, enumType.DamageDone, ctx.first)
+    if ctx.n >= 2 then
+        local word = "none"
+        for i = 1, ctx.n do
+            local flag = field(ctx.list[i], "isLocalPlayer")
+            if isSecret(flag) then
+                word = "secret"
+                break
+            elseif flag == true then
+                word = "plain"
+            end
+        end
+        r:put("localIndex", word)
+    end
+end
+
 -- Runs one sample and stores it under the tag; returns the number of results and the failed ones.
 function Meter.Sample(tag)
     local Probe = ns.Probe
@@ -151,9 +295,17 @@ function Meter.Sample(tag)
     function scoped:put(id, v) return run:put(prefix .. id, v) end
     function scoped:secOf(id, n, fn, ...) return run:secOf(prefix .. id, n, fn, ...) end
     function scoped:accepts(id, obj, name, ...) return run:accepts(prefix .. id, obj, name, ...) end
+    shared.first, shared.list, shared.n = nil, nil, 0
     local ok, err = pcall(sample, scoped)
     if not ok then
         run:put(prefix .. "error", errValue(err))
+    end
+    local prefix71 = "P-71." .. tag .. "."
+    local scoped71 = { tag = tag }
+    function scoped71:put(id, v) return run:put(prefix71 .. id, v) end
+    ok, err = pcall(sample71, scoped71, shared)
+    if not ok then
+        run:put(prefix71 .. "error", errValue(err))
     end
     if type(p.meter) ~= "table" then
         p.meter = {}
