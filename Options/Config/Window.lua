@@ -441,6 +441,7 @@ end
 
 function Config.OnHide()
     Config.CloseCopy()
+    Config.RowExtras.CloseMenu()
     Config.ResetLane() -- the next opening edits the default again
     listen(false)
     Controls.CloseAll()

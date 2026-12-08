@@ -428,6 +428,23 @@ local function openPicker(c)
     end
 end
 
+-- A colour field that is no row (a swatch next to a row, RowExtras.lua) opens the picker with the same code: `owner` has def, key,
+-- disabled, Commit(value) and Refresh() like a control.
+Controls.OpenPicker = openPicker
+Controls.ColorOf = colorOf
+
+local function cancelPicker(c)
+    c.pickerToken, c.pendingColor = nil, nil
+    if c.picking then
+        c.picking = false
+        local def = c.def
+        if def and def.pickerDone then
+            def.pickerDone(false)
+        end
+    end
+end
+Controls.CancelPicker = cancelPicker
+
 Controls.Class("color", {
     inputWidth = SW_W,
     cell = 58,
@@ -482,14 +499,5 @@ Controls.Class("color", {
             c.checker[i]:SetColorTexture(light, light, light + 0.03, 1)
         end
     end,
-    cancel = function(c)
-        c.pickerToken, c.pendingColor = nil, nil
-        if c.picking then
-            c.picking = false
-            local def = c.def
-            if def and def.pickerDone then
-                def.pickerDone(false)
-            end
-        end
-    end,
+    cancel = cancelPicker,
 })

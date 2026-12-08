@@ -292,7 +292,11 @@ function Control:UpdateLane()
     end
     if self.zone then
         local wide = lane ~= nil and self.adjustable and room
-        self.zone:SetWidth((self.class.inputWidth or 0) + RESET_W + 3 * PAD + (wide and STD_W or 0))
+        if self.extraW ~= self.laneStdExtra then
+            self.laneStdExtra = self.extraW -- the parts around the row (RowExtras.lua) push "Default: ..." to the left
+            self.laneStd:SetPoint("RIGHT", self.frame, "RIGHT", -Controls.RowZone(self), 0)
+        end
+        self.zone:SetWidth(Controls.RowZone(self) + (wide and STD_W or 0))
     end
     Controls.PaintLane(self)
 end

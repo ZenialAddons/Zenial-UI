@@ -24,6 +24,7 @@ Config\ControlsPickers.lua
 Config\ControlsLane.lua
 Config\Window.lua
 Config\WindowPage.lua
+Config\RowExtras.lua
 Config\WindowLane.lua
 Config\WindowPreview.lua
 Config\WindowTabs.lua

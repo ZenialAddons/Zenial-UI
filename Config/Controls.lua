@@ -629,9 +629,10 @@ function Controls.IsWide(c)
     return c.class.wide == true or c.linkOn == true or (c.def ~= nil and c.def.wide == true)
 end
 
--- The room a row keeps at its right edge for control, reset symbol and padding (the zone frame, without "Default: ...").
+-- The room a row keeps at its right edge for control, reset symbol, padding and the parts around it (extraW: colour fields and the
+-- menu button of the settings window), the zone frame without "Default: ...".
 function Controls.RowZone(c)
-    return (c.class.inputWidth or 0) + RESET_W + 3 * PAD
+    return (c.class.inputWidth or 0) + RESET_W + 3 * PAD + (c.extraW or 0)
 end
 
 -- A setting row has its label on the centre line; the description is the tooltip. Classes with their own height keep the
@@ -730,6 +731,9 @@ function Control:Refresh()
     end
     if self.laneMark then
         self:UpdateLane()
+    end
+    if Controls.OnRefreshed then
+        Controls.OnRefreshed(self) -- the settings window draws the parts around a row (RowExtras.lua)
     end
     return self.hiddenNow
 end

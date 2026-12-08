@@ -294,4 +294,5 @@ function Config.OnLaneSwitch()
     for i = 1, #W.rows do
         W.rows[i]:UpdateLane()
     end
+    Config.RowExtras.RefreshAll()
 end

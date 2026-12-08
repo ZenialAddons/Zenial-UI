@@ -213,6 +213,7 @@ local function releaseRows(W)
     W.releasing = true
     local ok, err = pcall(function()
         for i = #W.rows, 1, -1 do
+            Config.RowExtras.Detach(W.rows[i])
             W.rows[i]:Release()
         end
     end)
@@ -223,7 +224,7 @@ local function releaseRows(W)
     for i = #W.rows, 1, -1 do
         W.rows[i] = nil
     end
-    W.byPath, W.watchers, W.conditional, W.rowByDef = {}, {}, {}, {}
+    W.byPath, W.watchers, W.conditional, W.rowByDef, W.extraByPath = {}, {}, {}, {}, {}
 end
 
 local SECTION_TOP, SECTION_GAP, SECTION_AFTER = 12, 14, 8
@@ -397,6 +398,7 @@ local function bindRow(W, def)
     if def.disabled or def.hidden then
         W.conditional[#W.conditional + 1] = c
     end
+    Config.RowExtras.Attach(c) -- colour fields, "⋮" button and changed marker of the row
     return c
 end
 
@@ -694,6 +696,7 @@ function Config.Render(keepScroll)
     end
     local offset = keepScroll and W.scroll:GetScroll() or 0
     W.passToken = (W.passToken or 0) + 1
+    Config.RowExtras.CloseMenu()
     Config.HideCustom()
     releaseRows(W)
     Config.ReleaseResults()
@@ -764,10 +767,15 @@ end
 
 function Config.ScrollToControl(def)
     local W = window()
-    local c = W and W.rowByDef[def]
+    -- a colour field or a fine setting belongs to its main row: that row blinks, a fine setting opens the menu of the row
+    local main = Schema.MainOf(def)
+    local c = W and W.rowByDef[main]
     if c and not c.hiddenNow and c.y then
         W.scroll:SetScroll(c.y - 56)
         c:Flash()
+        if def and def.menu and main ~= def then
+            Config.RowExtras.OpenMenu(c, def)
+        end
     elseif W and W.active then
         Config.ScrollToKitControl(def)
     end
@@ -820,6 +828,11 @@ function Config.OnSetting(path)
     for i = 1, #(list or {}) do
         refresh(list[i])
     end
+    -- the main row of a colour field or of a fine setting of this path
+    list = W.extraByPath and W.extraByPath[path]
+    for i = 1, #(list or {}) do
+        Config.RowExtras.Refresh(list[i])
+    end
     for i = 1, #W.watchers do
         if watched(W.watchers[i], path) then
             refresh(W.watchers[i])
@@ -828,6 +841,7 @@ function Config.OnSetting(path)
     for i = 1, #W.conditional do
         refresh(W.conditional[i])
     end
+    Config.RowExtras.RefreshMenu(path)
     if relayout then
         Config.Layout()
     end
@@ -958,6 +972,10 @@ end
 function Config.OnKey(key)
     if key == "ESCAPE" and Config.CopyOpen() then
         Config.CloseCopy() -- the first Escape closes the dialog, not the window
+        return true
+    end
+    if key == "ESCAPE" and Config.RowExtras.MenuOpen() then
+        Config.RowExtras.CloseMenu() -- and then the menu of a row
         return true
     end
     local W = window()
