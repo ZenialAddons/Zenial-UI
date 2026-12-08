@@ -385,7 +385,7 @@ local function updateChrome(frame)
     if classEdge(frame) then
         return
     end
-    if theme.classColorEdge ~= true or theme.edge ~= true then
+    if theme.classColorEdge ~= true or not ns.Themes.EdgeOn(theme) then
         setEdge(frame, nil)
         return
     end
