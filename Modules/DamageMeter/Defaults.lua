@@ -22,6 +22,7 @@ DM.defaults = {
     visibility = "always",  -- ns.Visibility: always, combat, nocombat, mouseover
     type1 = "DamageDone", type2 = "HealingDone", type3 = "DamageTaken",
     session1 = "current", session2 = "current", session3 = "current",
+    detailX = 0, detailY = 0, -- position of the detail window
 }
 
 DB.RegisterDefaults("modules.damagemeter", DM.defaults)

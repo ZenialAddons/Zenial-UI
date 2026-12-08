@@ -184,7 +184,7 @@ local function create(i)
     win.onReset = function() Data.Reset() end
     win.onRowEnter = function(row, src) DM.Tip.Show(row, M.views[i], typeOf(i), src) end
     win.onRowLeave = function() DM.Tip.Hide() end
-    win.onRowClick = function() end -- task 6
+    win.onRowClick = function(src) DM.Detail.Open(M.views[i], typeOf(i), src) end
     M.windows[i] = win
     M.views[i] = M.views[i] or savedView(i)
     ns.Visibility.Attach(IDS[i], { frame = win.frame, read = function()
@@ -322,6 +322,7 @@ end
 
 local function onCombatStart()
     fightStart = GetTime()
+    DM.Detail.OnCombatStart()
     DM.Tip.Hide()
     Popups.Close()
     lastRun = -1
@@ -332,6 +333,7 @@ local function onCombatEnd()
     fightStart = nil
     pending = false
     gen = gen + 1
+    DM.Detail.OnCombatEnd()
     E.NextFrame(KEY_REFRESH, run)
 end
 
@@ -408,6 +410,7 @@ function M:OnDisable()
         end
     end
     DM.Tip.Hide()
+    DM.Detail.Close()
     Popups.Close()
     if Popups.ask then
         Popups.ask:Hide()

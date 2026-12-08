@@ -314,6 +314,7 @@ Modules\DamageMeter\Data.lua
 Modules\DamageMeter\Popups.lua
 Modules\DamageMeter\Window.lua
 Modules\DamageMeter\Tip.lua
+Modules\DamageMeter\Detail.lua
 Modules\DamageMeter\Module.lua
 
 # Presets
