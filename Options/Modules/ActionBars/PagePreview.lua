@@ -11,6 +11,24 @@ local DIM_HIDDEN = 0.3
 local MIN_ALPHA = 0.3
 
 local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
+local E = ns.E
+
+-- The icons and keys of the real bar (AB.Snapshot) follow the slots and the bindings while the strip shows.
+local EVENTS = { "ACTIONBAR_SLOT_CHANGED", "UPDATE_BINDINGS" }
+
+local function changed()
+    Config.PreviewSoon()
+end
+
+local function listen(on)
+    for _, event in ipairs(EVENTS) do
+        if on then
+            E.On(event, changed, "config.abpreview")
+        else
+            E.Off(event, changed)
+        end
+    end
+end
 
 -- key: a bar number or "petbar" / "stancebar"
 local function spec(key)
@@ -27,6 +45,8 @@ local function spec(key)
                 return
             end
             stage.canvas:Show()
+            listen(true)
+            local shot = AB.Snapshot(key)
             local n = max(1, min(count or cfg.buttons or 12, 12))
             local size, sp = cfg.buttonSize, max(0, cfg.spacing or 0)
             local cols = max(1, min(cfg.perRow or n, n))
@@ -36,12 +56,14 @@ local function spec(key)
             local boxes = stage.boxes
             boxes:Begin()
             for i = 1, n do
+                local item = shot and shot[i]
                 local col, row = (i - 1) % cols, floor((i - 1) / cols)
                 if cfg.rowsUp then
                     row = rows - 1 - row
                 end
                 boxes:Box(MARGIN + col * (size + sp), MARGIN + row * (size + sp), size, size, "lineStrong", "raised",
-                    cfg.showHotkeys ~= false and "muted" or nil)
+                    cfg.showHotkeys ~= false and "muted" or nil,
+                    item and { icon = item.icon, key = cfg.showHotkeys ~= false and item.key or nil } or nil)
             end
             boxes:Finish()
             local alpha = max(MIN_ALPHA, type(cfg.alpha) == "number" and cfg.alpha or 1)
@@ -49,6 +71,9 @@ local function spec(key)
                 alpha = alpha * DIM_HIDDEN
             end
             canvas:SetAlpha(alpha)
+        end,
+        release = function()
+            listen(false)
         end,
     }
 end

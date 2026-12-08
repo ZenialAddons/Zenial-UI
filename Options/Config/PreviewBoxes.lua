@@ -30,7 +30,9 @@ local function texture(self, entry, name, sublevel)
 end
 
 -- x, y from the top left of the parent; border, fill and mark are colour keys of the design (Design/Tokens.lua).
-function Boxes:Box(x, y, w, h, border, fill, mark)
+-- content (optional): { icon = texture id or path | nil, key = text | nil }. The icon fills the box inside its border; the key
+-- text stands in the corner in place of the mark.
+function Boxes:Box(x, y, w, h, border, fill, mark, content)
     local n = self.used + 1
     self.used = n
     local entry = self.pool[n]
@@ -49,6 +51,33 @@ function Boxes:Box(x, y, w, h, border, fill, mark)
     inner:SetSize(math.max(1, w - 2), math.max(1, h - 2))
     inner:SetColorTexture(D.color(fill))
     inner:Show()
+    local icon = content and content.icon
+    if icon then
+        local t = texture(self, entry, "icon", 3)
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", self.parent, "TOPLEFT", x + 1, -(y + 1))
+        t:SetSize(math.max(1, w - 2), math.max(1, h - 2))
+        t:SetTexture(icon)
+        t:Show()
+    elseif entry.icon then
+        entry.icon:Hide()
+    end
+    local text = content and content.key
+    if text and text ~= "" then
+        local fs = entry.text
+        if not fs then
+            fs = self.parent:CreateFontString(nil, "OVERLAY")
+            D.font(fs, "strong", "tiny", "thin")
+            entry.text = fs
+        end
+        fs:ClearAllPoints()
+        fs:SetPoint("TOPRIGHT", self.parent, "TOPLEFT", x + w - 2, -(y + 2))
+        fs:SetText(text)
+        fs:Show()
+        mark = nil
+    elseif entry.text then
+        entry.text:Hide()
+    end
     if mark then
         local m = texture(self, entry, "mark", 3)
         local size = math.max(2, math.floor(math.min(w, h) / 6))
@@ -70,6 +99,12 @@ function Boxes:Finish()
         entry.inner:Hide()
         if entry.mark then
             entry.mark:Hide()
+        end
+        if entry.icon then
+            entry.icon:Hide()
+        end
+        if entry.text then
+            entry.text:Hide()
         end
     end
 end

@@ -625,6 +625,49 @@ function AB.SetPassive(on)
     AB.Defer("zui_ab_passive", AB.ApplyAll)
 end
 
+-- What the buttons of one bar show now, for the preview in the settings (which may not touch the protected buttons): a list
+-- of { icon, key, has } for the places 1..count, read from the own textures and texts. nil when the module is off or the bar
+-- does not exist. A secret value becomes nil.
+local function plainRead(slotKey, fn, ...)
+    local v = C.guard(slotKey, fn, ...)
+    if v == nil or C.secret(v) then
+        return nil
+    end
+    return v
+end
+
+function AB.Snapshot(key)
+    if not (ns.Modules and ns.Modules.IsActive("actionbars")) then
+        return nil
+    end
+    local bar
+    if type(key) == "string" then
+        for i = 1, #AB.specials do
+            if AB.specials[i].key == key then
+                bar = AB.specials[i]
+            end
+        end
+    else
+        bar = AB.bars[key]
+    end
+    if not bar then
+        return nil
+    end
+    local out = {}
+    for i = 1, bar.count or 0 do
+        local b = bar.buttons[i]
+        local tex = b and b.zuiTex
+        local has = b ~= nil and b.zuiHas == true
+        local icon = has and tex and plainRead("actionbars.snapshot.icon", tex.GetTexture, tex) or nil
+        local text = b and b.zuiKeyText
+        if C.secret(text) or text == "" then
+            text = nil
+        end
+        out[i] = { icon = icon, key = text, has = has }
+    end
+    return out
+end
+
 function AB.SetPreview(on)
     on = on == true
     if AB.preview == on then
