@@ -38,6 +38,18 @@ local function validate(ctl, where, allowFunction)
     if not CONTROL_TYPES[kind] then
         error(where .. ": unknown control type " .. tostring(kind), 3)
     end
+    -- wide = full width; menu = fine setting of the main row before it (in its menu); swatch = colour field of that row (type color only)
+    for _, flag in ipairs({ "wide", "menu", "swatch" }) do
+        if ctl[flag] ~= nil and type(ctl[flag]) ~= "boolean" then
+            error(where .. ": " .. tostring(ctl.label or kind) .. " " .. flag .. " must be a boolean", 3)
+        end
+    end
+    if ctl.swatch and kind ~= "color" then
+        error(where .. ": " .. tostring(ctl.label or kind) .. " swatch is only for type color", 3)
+    end
+    if (ctl.menu or ctl.swatch) and (kind == "header" or ctl.menu and ctl.swatch) then
+        error(where .. ": " .. tostring(ctl.label or kind) .. " menu and swatch do not fit here", 3)
+    end
     if kind == "header" then
         if not present(ctl.label, allowFunction) then
             error(where .. ": header without label", 3)
@@ -118,6 +130,36 @@ local function validate(ctl, where, allowFunction)
             error(where .. ": action " .. name .. " needs run", 3)
         end
     end
+end
+
+local MAX_SWATCHES = 3
+
+-- Links a menu / swatch row to the main row before it in its section (a main row = any row without menu/swatch except a header).
+-- state.main is the last main row of the section; a header clears it.
+local function linkRow(state, ctl, where)
+    if ctl.type == "header" then
+        state.main = nil
+    elseif ctl.menu or ctl.swatch then
+        local main = state.main
+        if not main then
+            error(where .. ": " .. tostring(ctl.label) .. " has no main row before it in its section", 3)
+        end
+        ctl.main = main
+        local key = ctl.swatch and "swatchRows" or "menuRows"
+        local list = main[key] or {}
+        if ctl.swatch and #list >= MAX_SWATCHES then
+            error(where .. ": " .. tostring(main.label) .. " has more than " .. MAX_SWATCHES .. " swatches", 3)
+        end
+        list[#list + 1] = ctl
+        main[key] = list
+    else
+        state.main = ctl
+    end
+end
+
+-- The main row of a row (the row itself when it is one).
+function Schema.MainOf(ctl)
+    return ctl and ctl.main or ctl
 end
 
 Schema.Validate = function(ctl, where, allowFunction)
@@ -516,6 +558,8 @@ function Schema.Add(pageId, controls)
     for i = 1, #controls do
         local ctl = controls[i]
         validate(ctl, pageId, false)
+        page.linkState = page.linkState or {}
+        linkRow(page.linkState, ctl, pageId)
         ctl.page = pageId
         if ctl.type == "header" then
             page.lastHeader = ctl.label
@@ -663,9 +707,11 @@ function Schema.Controls(pageId)
     end
     local extra = page.build() or {}
     local section
+    local linkState = {}
     for i = 1, #extra do
         local ctl = extra[i]
         validate(ctl, pageId, true)
+        linkRow(linkState, ctl, pageId)
         ctl.page = pageId
         if ctl.type == "header" then
             section = ctl.label
