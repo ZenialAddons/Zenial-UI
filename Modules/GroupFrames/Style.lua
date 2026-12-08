@@ -289,7 +289,7 @@ end
 
 local function textHasName(frame)
     local m = frame.zuiGS and frame.zuiGS.text
-    return m == "name" or m == "name-deficit" or m == "name-percent"
+    return m == "name" or m == "name-deficit" or m == "name-percent" or m == "name-health-percent"
 end
 
 -- Content area of a plated frame: where the bars stand (absolute from the frame size, so a layout that runs again gives the same

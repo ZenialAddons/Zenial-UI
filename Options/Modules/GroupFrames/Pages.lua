@@ -317,6 +317,8 @@ local function display(kind)
                 { "name", L("Name", "Name") },
                 { "name-deficit", L("Name und Fehlbetrag", "Name and missing health") },
                 { "name-percent", L("Name und Prozent", "Name and percent") },
+                { "health-percent", L("Leben und Prozent", "Health and percent") },
+                { "name-health-percent", L("Name, Leben und Prozent", "Name, health and percent") },
                 { "deficit", L("Fehlbetrag", "Missing health") },
                 { "percent", L("Prozent", "Percent") },
                 { "none", L("Kein Text", "No text") },

@@ -8,8 +8,8 @@ local secret = C.secret
 local byte, sub, floor = string.byte, string.sub, math.floor
 
 -- The text of a group frame. Modes (`text`): name; name-deficit (the name, and the missing health below it when it
--- is not full); deficit; percent; none. The missing health and the percentage come from the library's formatter
--- (UnitHealthMissing / UnitHealthPercent through AbbreviateNumbers and SetFormattedText, a zero hidden by alpha), so
+-- is not full); deficit; percent; health-percent (health and percentage in one line); name-health-percent; none. The missing health and the percentage come from the library's formatter
+-- (UnitHealthMissing / UnitHealth / UnitHealthPercent through AbbreviateNumbers and SetFormattedText, a zero hidden by alpha), so
 -- secret health never meets Lua arithmetic. A name is cut by the width of its text (fixed width, word wrap off), never
 -- by measuring; a readable name that is longer than the box holds is shortened to whole characters first, so a narrow
 -- raid cell shows "Thessa" and not the client's "Th...". Dead, ghost and offline units show their word
@@ -18,10 +18,12 @@ local byte, sub, floor = string.byte, string.sub, math.floor
 -- A frame with the silhouette of a design family (Style.lua, frame.zuiIdBox) puts the name in the box `name` of its recipe (on the zone,
 -- cut at the width of that box and before the value when both share a row), the second text and a text that shows the value alone in
 -- the box `value`. A recipe without those boxes (the smallest raid frames) keeps the layout below inside the health bar.
-local MODES = { name = true, ["name-deficit"] = true, ["name-percent"] = true, deficit = true, percent = true,
-    none = true }
+local MODES = { name = true, ["name-deficit"] = true, ["name-percent"] = true, ["health-percent"] = true,
+    ["name-health-percent"] = true, deficit = true, percent = true, none = true }
 -- the modes with a second line under the name, and what that line shows
-local SUB = { ["name-deficit"] = "deficit", ["name-percent"] = "percent" }
+local SUB = { ["name-deficit"] = "deficit", ["name-percent"] = "percent", ["name-health-percent"] = "current-percent" }
+-- the mode that shows a value alone on the top line, and the format of the library it uses
+local VALUE_KIND = { ["health-percent"] = "current-percent" }
 local NAME_ONLY = { "UNIT_NAME_UPDATE" }
 local WITH_HEALTH = { "UNIT_NAME_UPDATE", "UNIT_HEALTH", "UNIT_MAXHEALTH" }
 local NO_EVENTS = {}
@@ -111,7 +113,7 @@ local function mainKind(frame)
     if frame.zuiState or m == "name" or SUB[m] then
         return "name"
     end
-    return m
+    return VALUE_KIND[m] or m
 end
 
 local function renderMain(frame)
@@ -219,7 +221,7 @@ local function updateValue(frame)
         return
     end
     local kind = frame.zuiMainKind
-    if (kind == "deficit" or kind == "percent") and frame.zuiMain:IsShown() then
+    if (kind == "deficit" or kind == "percent" or kind == "current-percent") and frame.zuiMain:IsShown() then
         renderMain(frame)
     end
     if frame.zuiSub:IsShown() then
