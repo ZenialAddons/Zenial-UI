@@ -64,21 +64,6 @@ local POSITIONED = { target = true, targetBuffs = true }
 
 -- The growth of the two rows of the target: only right or left is chosen, up or down follows the side of the row (the
 -- vertical part of a saved value is not read). A saved value with a "down" part keeps its key so the select still shows it.
-local function sideOf(value)
-    return type(value) == "string" and (value:find("^LEFT") and "LEFT" or value:find("^RIGHT") and "RIGHT") or nil
-end
-
--- Marked as changed only when the horizontal part differs from the default's (a saved RIGHT_DOWN acts like RIGHT_UP).
-local function sideIsDefault(path)
-    return function()
-        local node = ns.DB.defaults
-        for key in path:gmatch("[^.]+") do
-            node = type(node) == "table" and node[key] or nil
-        end
-        return sideOf(ns.DB.Get(path)) == sideOf(node)
-    end
-end
-
 local function sideValues(path)
     return function()
         local current = ns.Controls.Value(path)
@@ -162,7 +147,6 @@ local function controls(name, ownOptions)
                 or L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level may limit the maximum further.") },
         { type = "select", path = p .. "growth", values = POSITIONED[name] and sideValues(p .. "growth") or GROWTH,
-            isDefault = POSITIONED[name] and sideIsDefault(p .. "growth") or nil,
             label = L("Wachstumsrichtung", "Growth direction") },
     }
     if TIME_BELOW[name] then
