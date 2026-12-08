@@ -147,7 +147,13 @@ function Tip.Show(row, view, typeKey, src)
         return
     end
     local f = build()
+    f.kind:SetTextColor(D.color("muted"))
+    f.note:SetTextColor(D.color("muted"))
+    f.hint:SetTextColor(D.color("muted"))
     local list, reason = Data.Spells(view, typeKey, src)
+    if list and #list == 0 then
+        list, reason = nil, "none"
+    end
     if not list then
         if reason ~= "combat" then
             Tip.Hide()
