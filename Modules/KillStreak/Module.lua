@@ -55,15 +55,6 @@ local function ensureHolder()
     return holder
 end
 
--- world, dungeon, raid or pvp
-local SITUATION = { party = "dungeon", scenario = "dungeon", raid = "raid", pvp = "pvp", arena = "pvp" }
-
-local function situationAllowed(cfg)
-    local ok, _, instanceType = pcall(IsInInstance)
-    local key = ok and SITUATION[instanceType] or "world"
-    return cfg[key] ~= false
-end
-
 local function textList(cfg)
     local list = ns.DT.Texts.Split(cfg.texts)
     if #list == 0 then
@@ -84,7 +75,7 @@ local function showText(cfg, tier, preview)
     local size = clamp(cfg.size, 0.5, 3, 1)
     local opts = {
         text = text, font = cfg.font, color = cfg.color, color2 = cfg.color2, gradient = cfg.gradient == true,
-        anim = cfg.anim, duration = clamp(cfg.duration, 0.4, 3, 1.6), alpha = clamp(cfg.alpha, 0.2, 1, 1),
+        anim = cfg.anim, duration = clamp(cfg.duration, 0.4, 3, 1.6), alpha = 1,
         intensity = INTENSITY, flash = cfg.flash == true, rank = 4, mode = "fixed", size = size,
         sizeFactor = cfg.escalate == true and KS.SizeFactor(tier) or nil,
         preview = preview == true,
@@ -127,7 +118,7 @@ local function process(guid)
     pruneMemo(now)
     local replaced = false
     memo[guid] = { at = now, replaced = false }
-    if (cfg.text == true or cfg.sound == true) and situationAllowed(cfg)
+    if (cfg.text == true or cfg.sound == true)
         and (cfg.targets ~= "players" or KS.IsPlayerGUID(guid)) then
         local steps = KS.Steps(cfg.steps)
         local count, tier = KS.Step(state, now, KS.Window(cfg.window), steps)

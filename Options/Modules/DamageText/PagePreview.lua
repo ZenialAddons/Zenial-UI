@@ -106,7 +106,7 @@ local function spawnSelf(stage, cfg)
     local sample = SELF_SAMPLES[stage.selfIndex]
     local crit = sample.key == "crit"
     local file, flags, ox, oy = DT.Look.Face(cfg)
-    local size = crit and cfg.critSize or cfg.selfSize
+    local size = crit and DT.CritSize(cfg) or cfg.selfSize
     local fs = node.fs
     setFont(fs, file, size, plainFlags(flags))
     if ox ~= nil then
@@ -117,7 +117,7 @@ local function spawnSelf(stage, cfg)
     fs:SetTextColor(color(cfg, sample.key))
     stage.selfDir = -stage.selfDir
     node.live, node.t, node.crit, node.size = true, 0, crit, size
-    node.peak = floor(cfg.critSize * cfg.critPop + 0.5)
+    node.peak = floor(DT.CritSize(cfg) * cfg.critPop + 0.5)
     node.mode, node.dir = cfg.floatMode, stage.selfDir
     node.key = sample.key
     fs:Show()
@@ -569,7 +569,7 @@ local function textsTick(stage)
                 end
                 TB.Spawn(stage, {
                     text = text, font = set.font, color = set.color, color2 = set.color2, gradient = set.gradient == true,
-                    size = size, anim = set.anim, duration = set.duration, alpha = set.alpha,
+                    size = size, anim = set.anim, duration = set.duration, alpha = 1,
                     spacing = num(texts.spacing, 0, 120, 60), maxEffects = num(texts.maxEffects, 1, 6, 3),
                     plate = plate, side = texts.place == "nameplate" and not plate,
                 })
@@ -635,7 +635,7 @@ function TB.StreakSpec()
                     TB.Spawn(s, {
                         text = text, font = cfg.font, color = cfg.color, color2 = cfg.color2, gradient = cfg.gradient == true,
                         size = num(cfg.size, 0.5, 3, 1) * (cfg.escalate == true and KS.SizeFactor(s.step) or 1),
-                        anim = cfg.anim, duration = duration, alpha = cfg.alpha, spacing = 0, maxEffects = 6, plate = false,
+                        anim = cfg.anim, duration = duration, alpha = 1, spacing = 0, maxEffects = 6, plate = false,
                     })
                 end
                 return duration + 0.3

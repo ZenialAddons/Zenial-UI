@@ -109,7 +109,6 @@ local function build(content)
     local conflictTable = Kit.Table(child, { {}, { width = 220, align = "LEFT" } })
     local failBar = Kit.Bar(child)
     local probeBar = Kit.Bar(child)
-    local autoRow = Kit.Setting(child)
     local links = Kit.Pool(function()
         return Controls.Link(child, function(link)
             if link.run then
@@ -256,16 +255,6 @@ local function build(content)
         })
         flow:Row(probeBar.frame, Kit.BUTTON_H)
         flow:Gap(8)
-        autoRow:Set({ title = L("Automatisch prüfen", "Probe automatically"),
-            sub = L("Prüft einmal je Situation und Sitzung.",
-                "Checks once per situation and session."),
-            switch = { on = type(ZenialUIDB.global) == "table" and ZenialUIDB.global.probeAuto == true,
-                onChange = function(value)
-                    ns.Probe.SetAuto(value)
-                    p:Refresh()
-                end } })
-        flow:Row(autoRow.frame, Kit.ROW_H)
-        flow:Gap(8)
         note(string.format(L("Gespeicherte Kontexte: %d", "Stored contexts: %d"), storedContexts()), "text")
         if S.probeMessage then
             note(S.probeMessage, "muted")
@@ -302,7 +291,7 @@ local function build(content)
         end)
     end
     page.ui = { headers = headers, cards = cards, guards = guards, notes = notes, capTable = capTable, failTable = failTable,
-        conflictTable = conflictTable, failBar = failBar, probeBar = probeBar, autoRow = autoRow, links = links, state = S }
+        conflictTable = conflictTable, failBar = failBar, probeBar = probeBar, links = links, state = S }
     return page
 end
 

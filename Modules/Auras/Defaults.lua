@@ -62,9 +62,14 @@ function Auras.RowWidth(cfgName)
     return Auras.ROW_WIDTH[cfgName]
 end
 
--- Edge of the emphasised (pvp) group on target and focus: the own size when set, else 1.3 times the icon size.
+-- Edge of the group of the player's own debuffs and of the emphasised (pvp) group on target and focus: 1.3 times the icon
+-- size, rounded down (the saved "ownSize" is not read).
+function Auras.OwnSize(cfg)
+    return math.floor((cfg.size or 22) * 1.3)
+end
+
 function Auras.EmphasisSize(cfg)
-    return type(cfg.ownSize) == "number" and cfg.ownSize or math.floor((cfg.size or 22) * 1.3)
+    return Auras.OwnSize(cfg)
 end
 
 -- How many icons of `size` fit in one row of `width` (at least one).
@@ -75,8 +80,8 @@ end
 -- The largest icon of a debuff row.
 function Auras.LargestIcon(cfg, withEmphasis)
     local s = cfg.size
-    if cfg.ownFirst and type(cfg.ownSize) == "number" and cfg.ownSize > s then
-        s = cfg.ownSize
+    if cfg.ownFirst and Auras.OwnSize(cfg) > s then
+        s = Auras.OwnSize(cfg)
     end
     if withEmphasis and Auras.EmphasisSize(cfg) > s then
         s = Auras.EmphasisSize(cfg)

@@ -134,7 +134,7 @@ Schema.Preview("procfx.cards", {
     end,
     update = function(stage)
         local cfg = Cards.Cfg()
-        local scale = type(cfg.scale) == "number" and cfg.scale > 0 and cfg.scale or 1
+        local scale = 1
         local amounts = cfg.amounts == true
         local shown, totalW, maxH = {}, 0, 0
         for i, card in ipairs(stage.cards) do

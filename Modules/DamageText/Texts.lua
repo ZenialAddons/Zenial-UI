@@ -94,15 +94,6 @@ local function ensureHolder()
     return holder
 end
 
--- world, dungeon, raid or pvp, as Crit tells them apart
-local SITUATION = { party = "dungeon", scenario = "dungeon", raid = "raid", pvp = "pvp", arena = "pvp" }
-
-local function situationAllowed(texts)
-    local ok, _, instanceType = pcall(IsInInstance)
-    local key = ok and SITUATION[instanceType] or "world"
-    return texts[key] ~= false
-end
-
 local function clamp(value, lo, hi, default)
     if type(value) ~= "number" or value ~= value then
         return default
@@ -115,7 +106,7 @@ local function options(texts, kind, set, fixed, event)
     local opts = {
         text = nil,
         font = set.font, color = set.color, color2 = set.color2, gradient = set.gradient == true,
-        anim = set.anim, duration = clamp(set.duration, 0.4, 3, 0.85), alpha = clamp(set.alpha, 0.2, 1, 1), intensity = INTENSITY,
+        anim = set.anim, duration = clamp(set.duration, 0.4, 3, 0.85), alpha = 1, intensity = INTENSITY,
         maxEffects = math.floor(clamp(texts.maxEffects, 1, 6, 3)), spacing = clamp(texts.spacing, 0, 120, 60), combine = texts.combine == true,
     }
     if kind == "kill" then
@@ -146,7 +137,7 @@ local function onEvent(event)
     end
     local kind = event.kind
     local set = (kind == "crit" or kind == "heal" or kind == "kill") and texts[kind]
-    if type(set) ~= "table" or set.show ~= true or not situationAllowed(texts) then
+    if type(set) ~= "table" or set.show ~= true then
         return
     end
     if kind == "kill" then

@@ -108,7 +108,7 @@ local SPECS = {
         end
         if cfg.ownFirst then
             local own = math.max(1, math.ceil(rest / 2))
-            groups[#groups + 1] = { key = "own", filter = "HARMFUL|PLAYER" .. extra, size = cfg.ownSize, order = 3,
+            groups[#groups + 1] = { key = "own", filter = "HARMFUL|PLAYER" .. extra, size = Auras.OwnSize(cfg), order = 3,
                 own = true, max = math.min(own, rest) }
             groups[#groups + 1] = { key = "other", filter = "HARMFUL|!PLAYER" .. extra, order = 4,
                 max = math.max(0, rest - own) }

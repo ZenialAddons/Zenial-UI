@@ -482,7 +482,7 @@ function M:OnSettings(path)
     local comp = CBar.byId[key]
     if comp then
         applyComp(comp, rest)
-        if key == "totems" and (rest == "markRange" or rest == "range") and ns.TotemRange then
+        if key == "totems" and rest == "markRange" and ns.TotemRange then
             ns.TotemRange.Refresh()
         end
         if comp.id == "happiness" and comp.frame then

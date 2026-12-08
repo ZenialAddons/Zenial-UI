@@ -13,29 +13,10 @@ Schema.Page({ id = "auras", order = 200, icon = "auras", module = "auras",
     tabs = { { "_root", L("Übersicht", "Overview") }, { "displays", L("Anzeigen", "Displays") } },
     desc = L("Wo Buffs und Debuffs erscheinen.", "Where buffs and debuffs show.") })
 
--- One row of the overview: the setting at `path`, shown again with a link to the page of its own row. A setting of another
--- module (`module`) is locked while that module is off and the row disappears with its page. The row takes its values and
--- locks from the own row (Schema `like`), so both rows read and write alike.
-local function moduleOff(module)
-    return DB.Base("modules." .. module .. ".enabled") ~= true
-end
-
-local function overview(kind, path, label, link, module)
-    local row = { type = kind, path = path, like = path, noSearch = true, label = label, link = link }
-    if module then
-        row.disabled = function()
-            return moduleOff(module)
-        end
-        row.badge = function()
-            if moduleOff(module) then
-                return L("Modul aus", "Module off"), "muted"
-            end
-        end
-        row.hidden = function()
-            return not Schema.IsVisible(link.page)
-        end
-    end
-    return row
+-- One row of the overview: the setting at `path`, shown again with a link to the page of its own row. The row takes its
+-- values and locks from the own row (Schema `like`), so both rows read and write alike.
+local function overview(kind, path, label, link)
+    return { type = kind, path = path, like = path, noSearch = true, label = label, link = link }
 end
 
 Schema.Add("auras", {
@@ -61,18 +42,6 @@ Schema.Add("auras", {
         { page = "auras.targetBuffs" }),
     overview("toggle", "modules.auras.focus.enabled", L("Fokus", "Focus"), { page = "auras.focus" }),
     overview("toggle", "modules.auras.boss.enabled", L("Bosse", "Bosses"), { page = "auras.boss" }),
-
-    { type = "header", label = L("In Gruppe und Raid", "In party and raid") },
-    overview("toggle", "modules.groupframes.party.debuffs.enabled", L("Debuffs in der Gruppe", "Debuffs in party"),
-        { page = "groupframes.party", path = "modules.groupframes.party.debuffs.enabled" }, "groupframes"),
-    overview("toggle", "modules.groupframes.raid.debuffs.enabled", L("Debuffs im Raid", "Debuffs in raids"),
-        { page = "groupframes.raid", path = "modules.groupframes.raid.debuffs.enabled" }, "groupframes"),
-    overview("toggle", "modules.groupframes.party.dispel.enabled",
-        L("Bannbarer Debuff in der Gruppe", "Dispellable debuff in party"),
-        { page = "groupframes.party", path = "modules.groupframes.party.dispel.enabled" }, "groupframes"),
-    overview("toggle", "modules.groupframes.raid.dispel.enabled",
-        L("Bannbarer Debuff im Raid", "Dispellable debuff in raids"),
-        { page = "groupframes.raid", path = "modules.groupframes.raid.dispel.enabled" }, "groupframes"),
 })
 
 local GROWTH = {
@@ -92,6 +61,23 @@ local TIME_BELOW = { buffs = true, debuffs = true }
 
 -- The two rows of the target hang above or below its frame (modules.auras.<name>.position).
 local POSITIONED = { target = true, targetBuffs = true }
+
+-- The growth of the two rows of the target: only right or left is chosen, up or down follows the side of the row (the
+-- vertical part of a saved value is not read). A saved value with a "down" part keeps its key so the select still shows it.
+local function sideValues(path)
+    return function()
+        local current = ns.Controls.Value(path)
+        local right, left = "RIGHT_UP", "LEFT_UP"
+        if type(current) == "string" then
+            if current:find("^RIGHT") then
+                right = current
+            elseif current:find("^LEFT") then
+                left = current
+            end
+        end
+        return { { right, L("Rechts", "Right") }, { left, L("Links", "Left") } }
+    end
+end
 
 -- The select for the side. The note says so when the row stands on the other side than asked (the target's cast bar has a
 -- place of its own that the row would meet); what is stored stays what the player chose.
@@ -160,7 +146,7 @@ local function controls(name, ownOptions)
                 "At most this many icons, which wrap into more lines in the width of the target frame, and the performance level may limit the maximum further.")
                 or L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level may limit the maximum further.") },
-        { type = "select", path = p .. "growth", values = GROWTH,
+        { type = "select", path = p .. "growth", values = POSITIONED[name] and sideValues(p .. "growth") or GROWTH,
             label = L("Wachstumsrichtung", "Growth direction") },
     }
     if TIME_BELOW[name] then
@@ -205,8 +191,6 @@ local function controls(name, ownOptions)
             label = L("Eigene zuerst", "Own first"),
             desc = L("Zeigt deine eigenen Debuffs in einer eigenen, größeren Gruppe vor allen anderen.",
                 "Shows your own debuffs in a separate larger group ahead of all others.") }
-        list[#list + 1] = { type = "slider", menu = true, path = p .. "ownSize", min = 12, max = 64, step = 1,
-            label = L("Größe eigener Debuffs", "Size of own debuffs") }
     end
     return list
 end

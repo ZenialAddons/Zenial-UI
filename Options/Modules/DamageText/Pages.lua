@@ -79,10 +79,7 @@ local controls = {
         label = L("Kontur", "Outline") },
     { type = "select", menu = true, path = "modules.damagetext.selfShadow", values = DT.SHADOWS,
         label = L("Schatten", "Shadow") },
-    { type = "toggle", menu = true, path = "modules.damagetext.selfMonochrome", label = L("Monochrom", "Monochrome") },
-    { type = "slider", path = "modules.damagetext.critSize", min = 20, max = 80, step = 1,
-        label = L("Größe bei Krit", "Crit size") },
-    { type = "slider", menu = true, path = "modules.damagetext.critPop", min = 1, max = 3, step = 0.1,
+    { type = "slider", path = "modules.damagetext.critPop", min = 1, max = 3, step = 0.1,
         label = L("Aufpoppen", "Pop"),
         desc = L("Wie viel größer ein Krit zuerst erscheint.", "How much larger a crit first appears.") },
     { type = "toggle", path = "modules.damagetext.critColorOn", label = L("Eigene Farbe bei Krit", "Own crit colour") },
@@ -152,8 +149,6 @@ local function kindRows(kind, title, withFlash)
         { type = "select", path = base .. "anim", values = ANIMS, label = L("Animation", "Animation") },
         { type = "slider", menu = true, path = base .. "duration", min = 0.4, max = 3, step = 0.05,
             label = L("Dauer", "Duration") },
-        { type = "slider", path = base .. "alpha", min = 0.2, max = 1, step = 0.05,
-            label = L("Deckkraft", "Opacity") },
     }
     if withFlash then
         rows[#rows + 1] = { type = "toggle", path = base .. "flash", label = L("Bildschirmblitz", "Screen flash") }
@@ -180,10 +175,6 @@ local shared = {
         label = L("Gleichzeitige Texte", "Texts at once") },
     { type = "slider", path = TP .. "spacing", min = 0, max = 120, step = 1, label = L("Abstand", "Spacing") },
     { type = "toggle", path = TP .. "combine", label = L("Zusammenfassen (x2)", "Combine (x2)") },
-    { type = "toggle", path = TP .. "world", label = L("In der Welt", "In the world") },
-    { type = "toggle", path = TP .. "dungeon", label = L("In Dungeons", "In dungeons") },
-    { type = "toggle", path = TP .. "raid", label = L("In Schlachtzügen", "In raids") },
-    { type = "toggle", path = TP .. "pvp", label = L("Im PvP", "In PvP") },
 }
 for _, row in ipairs(shared) do
     textControls[#textControls + 1] = row

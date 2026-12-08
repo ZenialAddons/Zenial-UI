@@ -38,11 +38,7 @@ function Sources.xp(out, cfg)
     end
     local capped = C.guard("databars.maxlevel", atMaxLevel)
     if capped then
-        if cfg.showAtMax ~= true then
-            return false
-        end
-        out.value, out.max, out.full = 1, 1, true
-        return true
+        return false -- a bar that is always full shows nothing (the saved "showAtMax" is not read)
     end
     local cur, maximum = UnitXP("player"), UnitXPMax("player")
     out.value, out.max = cur, maximum

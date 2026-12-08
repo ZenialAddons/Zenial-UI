@@ -349,7 +349,6 @@ local function build(content)
         L("Erscheint, wenn deine DoTs für den Tod des Gegners reichen.", "Appears when your DoTs are enough to kill the enemy."))
     control(page, kill, "slider", { path = P .. "killSize", min = 10, max = 32, step = 1, unit = "px",
         label = L("Größe des Totenkopfs", "Skull size"), hidden = skullOff })
-    toggle(kill, "highlight", L("Schein hinter dem Totenkopf", "Glow behind the skull"), nil, skullOff)
     control(page, kill, "select", { path = P .. "caution", label = L("Prognose", "Forecast"), values = cautions,
         desc = L("Vorsichtig zeigt den Totenkopf erst, wenn die Prognose das Leben um ein Zehntel übertrifft.",
             "Careful shows the skull only once the forecast exceeds the health by a tenth."), hidden = skullOff })

@@ -21,7 +21,7 @@ ns.TotemRange = TR
 
 local OWNER, TICK = "classbar.totemrange", "zui_totemrange_tick"
 local INTERVAL, LEARN_TRIES = 1, 4
-local MIN_RANGE, MAX_RANGE, DEFAULT_RANGE = 10, 40, 20
+local DEFAULT_RANGE = 20
 
 -- standing[slot]: true, "maybe" (the slot is secret) or nil. pos: where the player stood. buff: the learned buff
 -- spell id of the standing totem. state: what is published (nil, "near", "far", "buff").
@@ -45,14 +45,11 @@ local function enabled()
     return c ~= nil and c.markRange == true
 end
 
+-- The range is fixed (the saved "range" is not read).
 local function limit()
-    local c = cfg()
-    local v = c and c.range
-    if type(v) ~= "number" or v ~= v then
-        return DEFAULT_RANGE
-    end
-    return v < MIN_RANGE and MIN_RANGE or (v > MAX_RANGE and MAX_RANGE or v)
+    return DEFAULT_RANGE
 end
+TR.Range = limit
 
 local function plainNumber(v)
     return type(v) == "number" and not secret(v)

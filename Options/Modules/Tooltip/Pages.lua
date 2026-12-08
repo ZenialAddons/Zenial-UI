@@ -14,10 +14,6 @@ local function utilityLoaded()
     return loaded == true
 end
 
-local function notAtCursor()
-    return ns.Controls.Value("modules.tooltip.anchor") ~= "cursor"
-end
-
 Schema.Add("tooltip", {
     { type = "text", hidden = function() return not utilityLoaded() end,
         text = function()
@@ -47,14 +43,6 @@ Schema.Add("tooltip", {
     { type = "select", path = "modules.tooltip.anchor", values = TT.ANCHORS,
         label = L("Position", "Position"),
         desc = L("Die feste Position legst du im Layout-Editor fest.", "Set the fixed position in the layout editor.") },
-    { type = "select", menu = true, path = "modules.tooltip.cursorSide", values = TT.CURSOR_SIDES, disabled = notAtCursor,
-        label = L("Seite", "Side") },
-    { type = "select", menu = true, path = "modules.tooltip.cursorDir", values = TT.CURSOR_DIRS, disabled = notAtCursor,
-        label = L("Richtung", "Direction") },
-    { type = "slider", menu = true, path = "modules.tooltip.cursorX", min = 0, max = 100, step = 1, disabled = notAtCursor,
-        label = L("Abstand seitlich", "Horizontal distance") },
-    { type = "slider", menu = true, path = "modules.tooltip.cursorY", min = 0, max = 100, step = 1, disabled = notAtCursor,
-        label = L("Abstand senkrecht", "Vertical distance") },
     { type = "header", label = L("Kampf", "Combat") },
     { type = "toggle", path = "modules.tooltip.hideInCombat",
         label = L("Im Kampf ausblenden", "Hide in combat"),

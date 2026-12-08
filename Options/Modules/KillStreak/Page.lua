@@ -169,14 +169,7 @@ local controls = {
         label = L("Zweite Farbe", "Second colour") },
     { type = "select", path = P .. "anim", values = ANIMS, label = L("Animation", "Animation") },
     { type = "slider", menu = true, path = P .. "duration", min = 0.4, max = 3, step = 0.05, label = L("Dauer", "Duration") },
-    { type = "slider", path = P .. "alpha", min = 0.2, max = 1, step = 0.05, label = L("Deckkraft", "Opacity") },
     { type = "toggle", path = P .. "flash", label = L("Bildschirmblitz", "Screen flash") },
-
-    { type = "header", label = L("Wo", "Where") },
-    { type = "toggle", path = P .. "world", label = L("In der Welt", "In the world") },
-    { type = "toggle", path = P .. "dungeon", label = L("In Dungeons", "In dungeons") },
-    { type = "toggle", path = P .. "raid", label = L("In Schlachtzügen", "In raids") },
-    { type = "toggle", path = P .. "pvp", label = L("Im PvP", "In PvP") },
 }
 
 Schema.Add("killstreak", controls)

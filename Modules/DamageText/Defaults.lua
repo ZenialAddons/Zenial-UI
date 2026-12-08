@@ -18,6 +18,11 @@ local DT = {
 }
 ns.DT = DT
 
+-- The size of a crit text: the size of the combat text on the player times 1.2, rounded (25 gives 30). The saved "critSize" is not read.
+function DT.CritSize(cfg)
+    return math.floor(cfg.selfSize * 1.2 + 0.5)
+end
+
 DT.defaults = {
     -- numbers over enemies
     worldFont = "keep",

@@ -37,9 +37,10 @@ function Look.Refresh(cfg)
     end
     S.size = cfg.selfSize
     S.sizeOn = differs(cfg.selfSize, B.messageHeight)
-    S.critMin = cfg.critSize
-    S.peak = floor(cfg.critSize * cfg.critPop + 0.5)
-    S.critOn = differs(cfg.critSize, B.critMin) or differs(cfg.critPop, B.critPop)
+    local critSize = DT.CritSize(cfg)
+    S.critMin = critSize
+    S.peak = floor(critSize * cfg.critPop + 0.5)
+    S.critOn = differs(critSize, B.critMin) or differs(cfg.critPop, B.critPop)
     S.critColorOn = cfg.critColorOn == true
     S.cr, S.cg, S.cb = cfg.critColor[1], cfg.critColor[2], cfg.critColor[3]
     S.colorsOn = cfg.colorsOn == true
@@ -222,9 +223,6 @@ function Look.Face(cfg)
     if cfg.selfOutline ~= "keep" then
         flags = DT.OUTLINE_FLAGS[cfg.selfOutline] or flags
     end
-    if cfg.selfMonochrome == true then
-        flags = flags == "" and "MONOCHROME" or (flags .. ",MONOCHROME")
-    end
     local ox, oy = base.ox, base.oy
     local offset = DT.SHADOW_OFFSETS[cfg.selfShadow]
     if offset then
@@ -235,7 +233,7 @@ end
 
 local function wantsChange(cfg)
     -- a font that cannot be applied (other language, refused file) counts as "keep"
-    return DT.UsablePath(cfg.selfFont) ~= nil or cfg.selfOutline ~= "keep" or cfg.selfShadow ~= "keep" or cfg.selfMonochrome == true
+    return DT.UsablePath(cfg.selfFont) ~= nil or cfg.selfOutline ~= "keep" or cfg.selfShadow ~= "keep"
 end
 
 -- The object goes back to what it had before the first change.

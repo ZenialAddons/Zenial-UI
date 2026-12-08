@@ -114,7 +114,7 @@ local function applyStyle(w)
         w.r, w.g, w.b, w.a = 1, 1, 1, 0.55
     end
     w.skullOn = cfg == nil or cfg.skull ~= false
-    w.glowOn = w.skullOn and (cfg == nil or cfg.highlight ~= false)
+    w.glowOn = w.skullOn -- the glow follows the skull (the saved "highlight" is not read)
     w.numOn = cfg ~= nil and cfg.number == true
     w.numTotal = nil
     local s = Dots.KillSize()

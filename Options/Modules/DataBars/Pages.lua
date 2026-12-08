@@ -63,11 +63,7 @@ add({
         end },
 })
 
-add(section("xp", nil, {
-    { type = "toggle", path = "modules.databars.xp.showAtMax",
-        label = L("Auch auf Maximalstufe anzeigen", "Show at maximum level"),
-        desc = L("Die Leiste ist dann voll.", "The bar is then full.") },
-}))
+add(section("xp", nil, {}))
 
 add(section("rep", nil, {
     { type = "toggle", path = "modules.databars.rep.colorByStanding",

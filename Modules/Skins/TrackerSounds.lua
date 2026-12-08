@@ -5,8 +5,8 @@ local SK = ns.Skins
 
 local type, pairs, ipairs = type, pairs, ipairs
 
--- Sounds of the quest tracker (area "tracker"): one when an objective becomes finished (setting trackerSoundObjective) and one when a
--- quest becomes complete (trackerSoundQuest), both off by default and each with a sound of the notification list (ns.Sound.LIST).
+-- Sounds of the quest tracker (area "tracker"): one when an objective becomes finished (setting trackerSoundObjectiveKey) and one when a
+-- quest becomes complete (trackerSoundQuestKey), both "none" (off) by default and each with a sound of the notification list (ns.Sound.LIST).
 -- Nothing is listened to while both are off. The state of every quest of the quest log (complete, finished objectives) is kept in
 -- a table and compared after QUEST_WATCH_UPDATE and QUEST_LOG_UPDATE, one pass per frame: a sound plays only when an objective that
 -- was known unfinished is finished now or a quest that was known incomplete is complete now. A quest the table does not know yet
@@ -36,12 +36,18 @@ local function cfg()
     return SK.Active(AREA)
 end
 
+-- A sound plays when its choice is not "none" (the saved switches "trackerSoundObjective" and "trackerSoundQuest" are not read).
 local function wantObjective(c)
-    return c ~= nil and c.trackerSoundObjective == true
+    return c ~= nil and type(c.trackerSoundObjectiveKey) == "string" and c.trackerSoundObjectiveKey ~= "none"
 end
 
 local function wantQuest(c)
-    return c ~= nil and c.trackerSoundQuest == true
+    return c ~= nil and type(c.trackerSoundQuestKey) == "string" and c.trackerSoundQuestKey ~= "none"
+end
+
+-- Which of the two sounds are wanted by the settings `c` (objective, quest).
+function Sounds.Wants(c)
+    return wantObjective(c), wantQuest(c)
 end
 
 local function questLog()

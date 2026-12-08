@@ -24,8 +24,17 @@ local followWorld, followUnit, leftAt
 -- the highest alpha the tooltip had while followed: a lower one means the client fades it (a tooltip another addon
 -- keeps translucent is not taken for a fading one)
 local fullAlpha
--- what the tooltip was placed for last: pointer, scale, size and the four settings
-local lx, ly, ls, lw, lh, lside, ldir, lox, loy
+-- what the tooltip was placed for last: pointer, scale and size
+local lx, ly, ls, lw, lh
+-- the fixed distance of the tooltip from the pointer (the saved "cursorX" and "cursorY" are not read)
+local OFFSET = 16
+
+-- Which side of the pointer the tooltip takes, from where the pointer stands on the screen (UI coordinates, `px` and `py`
+-- against the screen size `screenW` and `screenH`): above the pointer in the lower half of the screen, else below it; to
+-- the left in the right half, else to the right. The saved "cursorSide" and "cursorDir" are not read.
+function TT.CursorSides(px, py, screenW, screenH)
+    return py < screenH / 2 and "above" or "below", px > screenW / 2 and "left" or "right"
+end
 
 local function stopFollow()
     followTip, followOwner, lx = nil, nil, nil
@@ -40,17 +49,17 @@ local function place(tip, cfg)
     local cx, cy = GetCursorPosition()
     local scale = tip:GetEffectiveScale()
     local w, h = tip:GetWidth(), tip:GetHeight()
-    local side, dir, ox, oy = cfg.cursorSide, cfg.cursorDir, cfg.cursorX, cfg.cursorY
-    if cx == lx and cy == ly and scale == ls and w == lw and h == lh and side == lside and dir == ldir and ox == lox
-        and oy == loy then
+    if cx == lx and cy == ly and scale == ls and w == lw and h == lh then
         return
     end
-    lx, ly, ls, lw, lh, lside, ldir, lox, loy = cx, cy, scale, w, h, side, dir, ox, oy
+    lx, ly, ls, lw, lh = cx, cy, scale, w, h
+    local ox, oy = OFFSET, OFFSET
     local ui = _G.UIParent
     local uiScale = ui:GetEffectiveScale()
     local screenW, screenH = ui:GetWidth() * uiScale / scale, ui:GetHeight() * uiScale / scale
     local px, py = cx / scale, cy / scale
     -- the desired side, and the other one when the tooltip does not fit there (each axis on its own)
+    local side, dir = TT.CursorSides(px, py, screenW, screenH)
     local toRight, below = dir ~= "left", side ~= "above"
     if toRight then
         if px + ox + w > screenW then

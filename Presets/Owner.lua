@@ -25,7 +25,6 @@ Presets.OWNER_SETTINGS = {
     -- target
     { "modules.unitframes.target.powerHeight", 4 },
     { "modules.auras.targetBuffs.position", "below" },
-    { "modules.auras.target.ownSize", 30 },
     { "modules.unitframes.targettarget.health.text", "none" },
     -- party
     { "modules.groupframes.party.width", 164 },

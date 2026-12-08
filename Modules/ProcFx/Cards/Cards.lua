@@ -33,6 +33,12 @@ local function detach(card)
     card.attached, card.placedX, card.placedY = nil, nil, nil
 end
 
+-- How long a card fades out at the end of its life: a quarter of its duration (1.4 s gives 0.35 s). The saved "fade" and
+-- "scale" are not read; a card is always drawn at scale 1.
+function Cards.FadeTime(duration)
+    return duration * 0.25
+end
+
 function Cards.NewView(api)
     local view = {}
     local active, pool, offsets = {}, {}, {}
@@ -132,7 +138,7 @@ function Cards.NewView(api)
         Card.Fill(card, model, cfg)
         card.target, card.anchor, card.complete = target, anchor, proc.complete == true
         card.started, card.duration = now, cfg.duration
-        card.anim, card.fade, card.scale = cfg.anim, math.min(cfg.fade, card.duration), cfg.scale
+        card.anim, card.fade, card.scale = cfg.anim, Cards.FadeTime(card.duration), 1
         card.x, card.y = target and cfg.x or 0, target and cfg.y or 0
         if #active == 0 then nextValidation = now + REVALIDATE_INTERVAL end
         active[#active + 1] = card

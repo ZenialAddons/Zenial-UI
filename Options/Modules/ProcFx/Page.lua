@@ -289,12 +289,10 @@ Schema.Add("procfx.cards", {
     row({ type = "select", path = CP .. "layout", values = LAYOUTS, label = L("Anordnung", "Layout") }),
     { type = "header", label = L("Anzeige", "Display") },
     row({ type = "slider", path = CP .. "size", min = 10, max = 22, step = 1, label = L("Größe", "Size") }),
-    row({ type = "slider", path = CP .. "scale", min = 0.6, max = 2.5, step = 0.05, label = L("Maßstab", "Scale") }),
     row({ type = "color", path = CP .. "color", alpha = false, label = L("Farbe", "Colour") }),
     row({ type = "slider", path = CP .. "x", min = -40, max = 100, step = 1, label = L("Versatz horizontal", "Horizontal offset") }),
     row({ type = "slider", path = CP .. "y", min = -100, max = 100, step = 1, label = L("Versatz vertikal", "Vertical offset") }),
     row({ type = "select", path = CP .. "anim", values = ANIMS, label = L("Animation", "Animation") }),
     row({ type = "slider", menu = true, path = CP .. "duration", min = 0.4, max = 3, step = 0.05, label = L("Dauer", "Duration") }),
-    row({ type = "slider", path = CP .. "fade", min = 0, max = 1.5, step = 0.05, label = L("Ausblenden", "Fade-out") }),
     { type = "action", button = L("Anzeigen", "Show"), label = L("Vorschau", "Preview"), run = function() Manager.Preview() end },
 })

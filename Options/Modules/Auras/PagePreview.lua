@@ -60,14 +60,14 @@ end
 local function planLines(cfg, fit, list, side)
     local size, sp = cfg.size, cfg.spacing
     local want = max(1, min(40, type(cfg.max) == "number" and cfg.max or 8))
-    local ownFirst = cfg.ownFirst and type(cfg.ownSize) == "number"
+    local ownFirst = cfg.ownFirst == true
     local dh = dirs(cfg.growth)
     local places, lines, x, w = {}, {}, 0, 0
     local line = { h = 0, from = 1 }
     lines[1] = line
     for i = 1, want do
         local it = list[(i - 1) % #list + 1]
-        local sz = ownFirst and it.own and cfg.ownSize or size
+        local sz = ownFirst and it.own and ns.Auras.OwnSize(cfg) or size
         if x > 0 and x + sz > fit then
             line = { h = 0, from = i }
             lines[#lines + 1] = line
@@ -105,7 +105,7 @@ local function plan(name, cfg, fit, list, stageHeight, side)
     end
     local size, sp = cfg.size, cfg.spacing
     local single = SINGLE_ROW[name]
-    local ownFirst = single and cfg.ownFirst and type(cfg.ownSize) == "number"
+    local ownFirst = single and cfg.ownFirst == true
     local cols = max(1, floor((fit + sp) / (size + sp)))
     local want = limit(name, cfg)
     local count, perRow
@@ -124,7 +124,7 @@ local function plan(name, cfg, fit, list, stageHeight, side)
         for i = 1, count do
             local it = list[(i - 1) % #list + 1]
             local own = ownFirst and it.own
-            local sz = own and cfg.ownSize or size
+            local sz = own and ns.Auras.OwnSize(cfg) or size
             if i > 1 and x + sz > fit then
                 count = i - 1
                 break
