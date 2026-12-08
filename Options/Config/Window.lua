@@ -10,6 +10,9 @@ local DEFAULT_W, DEFAULT_H, MIN_W, MIN_H = 980, 640, 820, 520
 local SIDE_W, HEADER_H = 220, 64
 local EDITOR_W = 32 -- the layout button of the header is a symbol
 Config.SIDE_W, Config.HEADER_H = SIDE_W, HEADER_H
+local SCALE_MIN, SCALE_MAX, SCALE_STEP = 0.80, 1.25, 0.05
+local SCALE_TRACK, SCALE_BOX_W = 80, 126 -- window size slider in the header: track + percent text
+Config.SCALE_ZONE = SCALE_BOX_W + 10 -- room the slider takes left of the layout button
 
 local W -- window state, nil until the first Open
 local selected -- page id; remembered across opens
@@ -29,17 +32,37 @@ local function finite(v)
 end
 
 -- A stored rectangle is used only when the window would still be reachable on the current screen.
-local function validRect(r, rw, rh)
+-- r is in window units (unscaled); s is the window scale, the validity is measured on screen (units times s).
+local function validRect(r, rw, rh, s)
+    s = s or 1
     if type(r) ~= "table" or not (finite(r.x) and finite(r.y) and finite(r.w) and finite(r.h)) then
         return false
     end
-    if r.w < MIN_W or r.h < MIN_H or r.w > rw + 1 or r.h > rh + 1 then
+    if r.w < MIN_W or r.h < MIN_H or r.w * s > rw + 1 or r.h * s > rh + 1 then
         return false
     end
-    if r.x + r.w < 160 or r.x > rw - 160 then
+    if (r.x + r.w) * s < 160 or r.x * s > rw - 160 then
         return false
     end
-    return r.y <= 0 and -r.y <= rh - 80
+    return r.y <= 0 and -r.y * s <= rh - 80
+end
+
+local function clampScale(v)
+    v = tonumber(v)
+    if not v or v ~= v then
+        return 1
+    end
+    v = math.max(SCALE_MIN, math.min(SCALE_MAX, v))
+    return tonumber(string.format("%.2f", math.floor(v / SCALE_STEP + 0.5) * SCALE_STEP))
+end
+
+-- The window scale is account-wide (DB.global), not part of a profile.
+function Config.GetWindowScale()
+    local v = DB.global and DB.global.windowScale
+    if type(v) ~= "number" then
+        return 1
+    end
+    return clampScale(v)
 end
 
 local function applyGeometry()
@@ -47,14 +70,16 @@ local function applyGeometry()
     local rw, rh = rootSize()
     W.rootW, W.rootH = rw, rh
     local stored = DB.global and DB.global.window
+    local s = Config.GetWindowScale()
+    frame:SetScale(s)
     frame:ClearAllPoints()
-    frame:SetResizeBounds(MIN_W, MIN_H, math.max(rw, MIN_W), math.max(rh, MIN_H))
-    if validRect(stored, rw, rh) then
+    frame:SetResizeBounds(MIN_W, MIN_H, math.max(rw / s, MIN_W), math.max(rh / s, MIN_H))
+    if validRect(stored, rw, rh, s) then
         frame:SetSize(stored.w, stored.h)
         frame:SetPoint("TOPLEFT", ns.Root, "TOPLEFT", stored.x, stored.y)
         W.centered = false
     else
-        frame:SetSize(math.min(DEFAULT_W, math.max(MIN_W, rw - 40)), math.min(DEFAULT_H, math.max(MIN_H, rh - 40)))
+        frame:SetSize(math.min(DEFAULT_W, math.max(MIN_W, rw / s - 40)), math.min(DEFAULT_H, math.max(MIN_H, rh / s - 40)))
         frame:SetPoint("CENTER", ns.Root, "CENTER", 0, 0)
         W.centered = true
     end
@@ -66,14 +91,41 @@ local function saveGeometry()
     if not (left and top and rl and rt) or not DB.global then
         return
     end
-    local rect = { x = left - rl, y = top - rt, w = frame:GetWidth(), h = frame:GetHeight() }
+    -- the frame's own coordinates are in window units, the root's in root units: root units / s = window units
+    local s = Config.GetWindowScale()
+    local rect = { x = left - rl / s, y = top - rt / s, w = frame:GetWidth(), h = frame:GetHeight() }
     local rw, rh = rootSize()
-    if not validRect(rect, rw, rh) then
+    if not validRect(rect, rw, rh, s) then
         return
     end
     DB.global.window = rect
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", root, "TOPLEFT", rect.x, rect.y)
+end
+
+-- Sets the window scale (0.80 to 1.25 in steps of 0.05), stores it account-wide and applies it. The top left corner stays
+-- where it is on screen.
+function Config.SetWindowScale(v)
+    v = clampScale(v)
+    local old = Config.GetWindowScale()
+    if DB.global then
+        DB.global.windowScale = v
+    end
+    local stored = DB.global and DB.global.window
+    if W and old ~= v and not W.centered and type(stored) == "table" and finite(stored.x) and finite(stored.y) then
+        stored.x, stored.y = stored.x * old / v, stored.y * old / v
+    end
+    if W then
+        applyGeometry()
+        Config.SyncScaleSlider()
+        if Config.LayoutHeadModule then
+            Config.LayoutHeadModule()
+        end
+        if W.subtitleFull then
+            Config.SetSubtitle(W.subtitleFull)
+        end
+    end
+    return v
 end
 
 -- Events while open -----------------------------------------------------------------------------------------------------
@@ -316,8 +368,9 @@ local function build()
         end
     end)
     W.editor = editor
+    Config.BuildScaleSlider(header, editor.frame)
     -- title and subtitle stop before the button
-    W.title:SetPoint("TOPRIGHT", editor.frame, "TOPLEFT", -12, 14)
+    W.title:SetPoint("TOPRIGHT", W.scaleBox, "TOPLEFT", -12, 14)
     Config.UpdateEditorButton()
     Config.BuildHeadModule(W, header)
     Config.BuildPage(W, frame)
@@ -372,6 +425,130 @@ local function build()
     return W
 end
 
+-- The window size slider left of the layout button: a short track and the percentage. Dragging only moves the thumb and the
+-- text; the window takes the size on release.
+local function paintScaleSlider()
+    local box = W and W.scaleBox
+    if not box then
+        return
+    end
+    box.rail:SetColorTexture(D.color("lineStrong"))
+    box.fill:SetColorTexture(D.color("accent"))
+    box.thumb:SetColorTexture(D.color(box.dragging and "accent" or "text"))
+    box.pct:SetTextColor(D.color("muted"))
+end
+
+local function showScale(v)
+    local box = W.scaleBox
+    local frac = math.max(0, math.min(1, (v - SCALE_MIN) / (SCALE_MAX - SCALE_MIN)))
+    box.fill:SetWidth(math.max(frac * SCALE_TRACK, 0.01))
+    box.thumb:ClearAllPoints()
+    box.thumb:SetPoint("CENTER", box.track, "LEFT", frac * SCALE_TRACK, 0)
+    box.pct:SetText(string.format("%d %%", math.floor(v * 100 + 0.5)))
+end
+
+function Config.SyncScaleSlider()
+    if W and W.scaleBox and not W.scaleBox.dragging then
+        showScale(Config.GetWindowScale())
+    end
+end
+
+local function scaleFromCursor(box)
+    local x = GetCursorPosition()
+    local track = box.track
+    local left, width = track:GetLeft(), track:GetWidth()
+    if type(x) ~= "number" or not left or not width or width <= 0 then
+        return nil
+    end
+    local frac = math.max(0, math.min(1, (x / track:GetEffectiveScale() - left) / width))
+    return clampScale(SCALE_MIN + frac * (SCALE_MAX - SCALE_MIN))
+end
+
+local function endScaleDrag(box, apply)
+    if not box.dragging then
+        return
+    end
+    box.dragging = false
+    box.track:SetScript("OnUpdate", nil)
+    local v = box.preview
+    box.preview = nil
+    paintScaleSlider()
+    if apply and v then
+        Config.SetWindowScale(v)
+    else
+        Config.SyncScaleSlider()
+    end
+end
+
+function Config.BuildScaleSlider(header, editorFrame)
+    local box = CreateFrame("Frame", nil, header)
+    box:SetSize(SCALE_BOX_W, 26)
+    box:SetPoint("RIGHT", editorFrame, "LEFT", -10, 0)
+    local track = CreateFrame("Button", nil, box)
+    track:SetSize(SCALE_TRACK, 26)
+    track:SetPoint("LEFT", box, "LEFT", 0, 0)
+    box.track = track
+    box.rail = track:CreateTexture(nil, "ARTWORK")
+    box.rail:SetPoint("LEFT", track, "LEFT", 0, 0)
+    box.rail:SetPoint("RIGHT", track, "RIGHT", 0, 0)
+    box.rail:SetHeight(4)
+    box.fill = track:CreateTexture(nil, "ARTWORK", nil, 1)
+    box.fill:SetPoint("LEFT", track, "LEFT", 0, 0)
+    box.fill:SetHeight(4)
+    box.thumb = track:CreateTexture(nil, "OVERLAY")
+    box.thumb:SetSize(8, 18)
+    box.pct = D.text(box, "body", "small")
+    box.pct:SetPoint("LEFT", track, "RIGHT", 10, 0)
+    box.pct:SetJustifyH("LEFT")
+    W.scaleBox = box
+    local function drag()
+        if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+            endScaleDrag(box, true)
+            return
+        end
+        local v = scaleFromCursor(box)
+        if v then
+            box.preview = v
+            showScale(v)
+        end
+    end
+    track:SetScript("OnMouseDown", function(_, button)
+        if button and button ~= "LeftButton" then
+            return
+        end
+        box.dragging = true
+        paintScaleSlider()
+        drag()
+        if box.dragging then
+            track:SetScript("OnUpdate", drag)
+        end
+    end)
+    track:SetScript("OnMouseUp", function()
+        endScaleDrag(box, true)
+    end)
+    track:HookScript("OnHide", function()
+        endScaleDrag(box, false)
+    end)
+    track:SetScript("OnEnter", function(self)
+        local tip = _G.GameTooltip
+        if tip then
+            tip:SetOwner(self, "ANCHOR_BOTTOM")
+            tip:SetText(L("Fenstergröße", "Window size"), 1, 1, 1, 1, true)
+            tip:Show()
+        end
+    end)
+    track:SetScript("OnLeave", function()
+        local tip = _G.GameTooltip
+        if tip and tip.Hide then
+            tip:Hide()
+        end
+    end)
+    paintScaleSlider()
+    D.register(box, paintScaleSlider)
+    showScale(Config.GetWindowScale())
+    W.scaleBox = box
+end
+
 -- Sets the subtitle: one line, cut with an ellipsis where the header ends (the room before the layout button).
 function Config.SetSubtitle(text)
     if not W then
@@ -382,7 +559,7 @@ function Config.SetSubtitle(text)
     local fs, hit = W.subtitle, W.subtitleHit
     fs:SetText(text)
     local editor = W.editor and W.editor.frame
-    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + 14)
+    local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + Config.SCALE_ZONE + 14)
     if room > 60 and (fs:GetStringWidth() or 0) > room then
         local starts = {}
         for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do

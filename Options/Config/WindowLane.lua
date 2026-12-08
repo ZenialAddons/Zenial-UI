@@ -223,7 +223,7 @@ function Config.ApplyLane()
     -- the preview strip stands under the scope bar, the content under both
     Config.ApplyPreview()
     -- the title stops before the layout button
-    W.headRight = W.editor.frame
+    W.headRight = W.scaleBox or W.editor.frame
     Config.LayoutHeadModule()
 end
 

@@ -527,7 +527,7 @@ function Config.LayoutHeadModule()
     local x0 = Config.SIDE_W + 24
     Config.RefreshHeadModule() -- the state text uncut
     local editor = W.editor and W.editor.frame
-    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120)
+    local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + Config.SCALE_ZONE
     local headW = W.header:GetWidth() or 0
     local avail = headW > 0 and math.max(0, headW - x0 - zone - HEAD_SPACE) or math.huge
     local fixed = Controls.Switch.W + 8
