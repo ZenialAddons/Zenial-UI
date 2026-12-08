@@ -269,7 +269,7 @@ local function layoutChips(entry)
             on = states[1][1] -- a preview whose first state is its normal look shows it as chosen
         end
         chip.frame.zuiGold = on == chip.key
-        paintChip(chip)
+        Config.PaintChip(chip)
         chip.frame:Show()
     end
     for i = #states + 1, #p.chips do
