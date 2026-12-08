@@ -619,6 +619,7 @@ SK.meterSystem = ns.Systems.New({
     place = { point = "BOTTOMRIGHT", anchor = "screen", x = -264, y = 125 }, -- above the bag bar, left of the tooltip
     size = { 400, 200 }, measure = { w = true, h = true }, scalable = true, corner = "TOPLEFT",
     path = "modules.skins.damagemeterLayout",
+    blocked = function() return ns.DM ~= nil and ns.DM.holding == true end, -- the own damage meter holds the layout id
     find = function() return _G.DamageMeter end,
     fit = fitWidth,
     after = function(frame, owned)

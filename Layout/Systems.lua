@@ -41,6 +41,7 @@ local C, E, DB = ns.C, ns.E, ns.DB
 --   corner    the point of the frame that hangs on the same point of the holder (default "TOPLEFT")
 --   find      function() -> the frame (the frame may appear later: a load on demand addon, the first show)
 --   path      the setting that switches the system on (modules.<module>.<option>, a boolean)
+--   blocked   function() -> true while something else holds the layout id (the own damage meter): the system is not wanted then
 --   hooks     { { target = function() -> table, name = "Function" }, ... }: post-hooks that put the anchor back
 --   after     function(frame, owned): after the frame was anchored or given back (optional)
 --   extent    function(frame, holder) -> w, h, present: what the frame occupies, in units of the holder (nil = the size of
@@ -109,6 +110,9 @@ function Systems.New(spec)
 
     local function wanted()
         if not s.on or not DB.profile then
+            return false
+        end
+        if spec.blocked and spec.blocked() then
             return false
         end
         return DB.Get(spec.path) == true
