@@ -720,7 +720,7 @@ function Family.DropPortraitBound(frame, art, box)
             local zone = art.name and art.name.zone
             local text = level.text
             if cfg.level == true and cfg.name and cfg.name.enabled == true and zone and text and nb.shown and box.zone.shown then
-                local w = math.max(10, math.floor(text[3] * (box.sy or 1) + 0.5))
+                local w = math.max(10, math.floor(text[3] * (box.sx or box.sy or 1) + 0.5))
                 local lb = box.level
                 lb.l = box.mirror and nb.l or nb.l + nb.w - w
                 -- inside the label: the zone without its end pieces (candy ends, stars) and a margin of 3 px

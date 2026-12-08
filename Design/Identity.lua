@@ -192,11 +192,13 @@ end
 -- Placement (one formula for everything, spec 2.3) ------------------------------------------------------------------------------
 
 -- The state of the running Place call. Module locals instead of closures: nothing is allocated.
-local pW, pSY, pRW, pMirror, pTopFree = 0, 1, 1, false, true
+local pW, pSY, pSX, pRW, pMirror, pTopFree = 0, 1, 1, 1, false, true
 local pShift, pCX, pPY, pK = false, 0, 0, 1
 
 -- Box of a rect in frame units: l, t, w, h; nil when the element is dropped (top = "drop" without room above).
-local function place(rect, ax, portrait, top)
+-- Horizontal measures take pSX, vertical ones pSY (pSX < pSY: a unit frame taller than its width allows, the extra height goes to the
+-- bar). `fixed` = an image of a fixed aspect: it scales by pSX both ways and sits on the centre of its pSY box.
+local function place(rect, ax, portrait, top, fixed)
     local x, y, w, h = rect[1], rect[2], rect[3], rect[4]
     if portrait and pShift then
         x, y, w, h = pCX + (x - pCX) * pK, (y - pPY) * pK, w * pK, h * pK
@@ -208,24 +210,30 @@ local function place(rect, ax, portrait, top)
             y = 0
         end
     end
-    local sy, W = pSY, pW
+    local sy, sx, W = pSY, pSX, pW
     local l, r
     if ax == "L" then
-        l = x * sy
-        r = l + w * sy
+        l = x * sx
+        r = l + w * sx
     elseif ax == "R" then
-        r = W - (pRW - x - w) * sy
-        l = r - w * sy
+        r = W - (pRW - x - w) * sx
+        l = r - w * sx
     elseif ax == "S" then
-        l = x * sy
-        r = W - (pRW - x - w) * sy
+        l = x * sx
+        r = W - (pRW - x - w) * sx
     else
         local c = (x + w / 2) * W / pRW
-        l = c - w * sy / 2
-        r = l + w * sy
+        l = c - w * sx / 2
+        r = l + w * sx
     end
     l, r = rnd(l), rnd(r)
-    local t, b = rnd(y * sy), rnd((y + h) * sy)
+    local t, b
+    if fixed and sx ~= sy then
+        local cy, hh = (y + h / 2) * sy, h * sx / 2
+        t, b = rnd(cy - hh), rnd(cy + hh)
+    else
+        t, b = rnd(y * sy), rnd((y + h) * sy)
+    end
     if pMirror then
         l, r = W - r, W - l
     end
@@ -251,16 +259,16 @@ local function setBox(box, l, t, w, h)
 end
 
 -- A box of a recipe element (nil element: the box stays hidden).
-local function put(out, name, rect, ax, portrait, top)
+local function put(out, name, rect, ax, portrait, top, fixed)
     local box = boxOf(out, name)
     if not rect then
         box.shown = false
         return box
     end
-    return setBox(box, place(rect, ax, portrait, top))
+    return setBox(box, place(rect, ax, portrait, top, fixed))
 end
 
-local function putList(out, name, countKey, list)
+local function putList(out, name, countKey, list, fixed)
     local boxes = out[name]
     if not boxes then
         boxes = {}
@@ -274,7 +282,7 @@ local function putList(out, name, countKey, list)
             box = { l = 0, t = 0, w = 0, h = 0, shown = false }
             boxes[i] = box
         end
-        setBox(box, place(it.rect, it.ax, it.portrait, it.top))
+        setBox(box, place(it.rect, it.ax, it.portrait, it.top, fixed))
     end
     for i = n + 1, #boxes do
         boxes[i].shown = false
@@ -289,6 +297,11 @@ end
 function Identity.Place(art, W, H, mirror, topFree, power, out)
     local ref = art.ref
     pW, pSY, pRW, pMirror, pTopFree = W, H / ref[2], ref[1], mirror and true or false, topFree and true or false
+    -- unit arts (P, C): the width of the parts follows the width of the frame, so a taller frame gives its height to the bar
+    pSX = pSY
+    if art.zuiLetter == "P" or art.zuiLetter == "C" then
+        pSX = min(pSY, W / ref[1])
+    end
     local portrait = art.portrait
     pShift, pK = false, 1
     if portrait and not pTopFree and portrait.rect[2] < 0 then
@@ -299,7 +312,7 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
         pCX = portrait.rect[1] + portrait.rect[3] / 2
         pPY = portrait.rect[2]
     end
-    out.sy, out.mirror, out.k = pSY, pMirror, pShift and pK or 1
+    out.sy, out.sx, out.mirror, out.k = pSY, pSX, pMirror, pShift and pK or 1
 
     -- the plate and its end caps
     local plate = art.plate
@@ -312,7 +325,7 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
         local shape = useFlat and flat or plate
         local box = useFlat and fb or pb
         setBox(box, place(shape.rect, "S"))
-        capL, capR = rnd((plate.capL or 0) * pSY), rnd((plate.capR or 0) * pSY)
+        capL, capR = rnd((plate.capL or 0) * pSX), rnd((plate.capR or 0) * pSX)
         box.cl, box.cr = capL, capR
     end
     out.capL, out.capR = capL, capR
@@ -348,8 +361,8 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
 
     -- portrait, name, level, value
     if portrait then
-        put(out, "portrait", portrait.rect, portrait.ax, true)
-        put(out, "model", portrait.model, portrait.ax, true)
+        put(out, "portrait", portrait.rect, portrait.ax, true, nil, true)
+        put(out, "model", portrait.model, portrait.ax, true, nil, true)
     else
         boxOf(out, "portrait").shown = false
         boxOf(out, "model").shown = false
@@ -360,7 +373,7 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     local zbox = put(out, "zone", zone and zone.rect, zone and zone.ax)
     out.zoneCapL, out.zoneCapR = 0, 0
     if zone and zone.ax == "S" then
-        out.zoneCapL, out.zoneCapR = rnd((zone.capL or 0) * pSY), rnd((zone.capR or 0) * pSY)
+        out.zoneCapL, out.zoneCapR = rnd((zone.capL or 0) * pSX), rnd((zone.capR or 0) * pSX)
         zbox.cl, zbox.cr = out.zoneCapL, out.zoneCapR
     end
     local level = art.level
@@ -369,12 +382,12 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     put(out, "level", level and not follows and level.text, level and level.ax, level and level.portrait, level and level.top)
     local sprite = level and level.sprite
     put(out, "levelSprite", sprite and sprite.rect, sprite and sprite.ax, sprite and (sprite.portrait or level.portrait),
-        sprite and sprite.top)
+        sprite and sprite.top, true)
     local value = art.value
     put(out, "value", value and value.text, value and value.ax)
     put(out, "small", value and value.small, value and value.ax)
     local readout = value and value.readout
-    put(out, "readout", readout and readout.rect, readout and readout.ax)
+    put(out, "readout", readout and readout.rect, readout and readout.ax, nil, nil, true)
     -- the place of one aura icon at the far end of the health bar (group recipes): the layout of the frame sizes it to the bar
     local aura = art.aura
     put(out, "aura", aura and aura.rect, aura and aura.ax)
@@ -387,13 +400,13 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
             out.crestRect = rect
         end
         rect[1], rect[2], rect[3], rect[4] = crest.cx - crest.r, crest.cy - crest.r, 2 * crest.r, 2 * crest.r
-        setBox(cbox, place(rect, "L", crest.portrait))
+        setBox(cbox, place(rect, "L", crest.portrait, nil, true))
     else
         cbox.shown = false
     end
 
-    putList(out, "orn", "nOrn", art.orn)
-    putList(out, "elite", "nElite", art.elite)
+    putList(out, "orn", "nOrn", art.orn, true)
+    putList(out, "elite", "nElite", art.elite, true)
     putList(out, "lines", "nLines", art.lines)
     return out
 end
