@@ -236,7 +236,7 @@ local SECTION_TOP, SECTION_GAP, SECTION_AFTER = 12, 14, 8
 function Config.Layout()
     local W = window()
     local child, y = W.scroll.child, SECTION_TOP
-    local rowW = (child:GetWidth() or 0) - 2 * CARD_INSET
+    local rowW = math.max(0, (child:GetWidth() or 0) - 2 * CARD_INSET)
     local cols = rowW >= Controls.TWO_COLUMNS_MIN and 2 or 1
     local cellW = cols == 2 and math.floor((rowW - Controls.COL_GAP) / 2) or rowW
     W.columns, W.layoutWidth = cols, rowW
@@ -315,8 +315,9 @@ function Config.Layout()
         y = y + pair
     end
     if Controls.lane then
+        -- the room of "Default: ..." depends on the width of the cell the row stands in
         for i = 1, #W.rows do
-            if W.rows[i].linkOn and not W.rows[i].hiddenNow then
+            if W.rows[i].laneMark and not W.rows[i].hiddenNow then
                 W.rows[i]:UpdateLane()
             end
         end

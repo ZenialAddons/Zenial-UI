@@ -570,10 +570,9 @@ function Schema.Add(pageId, controls)
 end
 
 -- A row that points to the page that holds a setting: the label, the button "Open" and nothing else (no second control for the
--- setting). `target` is the page: a search result for the row opens it directly. `more` is the old level mark: it is kept on the
--- row like on every other row until the pages are converted, and the page ignores it.
-function Schema.LinkRow(label, pageId, more)
-    return { type = "action", button = L("Öffnen", "Open"), label = label, more = more, target = pageId,
+-- setting). `target` is the page: a search result for the row opens it directly. A third argument (the old `more`) is ignored.
+function Schema.LinkRow(label, pageId)
+    return { type = "action", button = L("Öffnen", "Open"), label = label, target = pageId,
         run = function()
             ns.Config.Select(pageId)
         end }

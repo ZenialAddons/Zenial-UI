@@ -213,7 +213,13 @@ end
 -- links of a page stay in line.
 function Controls.StdFits(c)
     if not c.linkOn then
-        return true
+        -- a row of a grid cell: the label keeps MIN_LABEL after the control zone and the room of "Default: ..."
+        local width = c.width
+        if type(width) ~= "number" or width < 200 then
+            return true
+        end
+        local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
+        return width - (left + Controls.RowZone(c) + STD_W + 8) >= MIN_LABEL
     end
     if Controls.linkRoom ~= nil then
         return Controls.linkRoom
