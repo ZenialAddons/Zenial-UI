@@ -21,6 +21,7 @@ local IDS = { "damagemeter", "damagemeter2", "damagemeter3" }
 local PLACES = { -264, -520, -776 }
 local MAX_WINDOWS = 3
 local KEY_REFRESH, KEY_CVAR, KEY_CVAR_BACK = "zui_dm_refresh", "zui_dm_cvar", "zui_dm_cvar_back"
+local KEY_CVAR_CHECK = "zui_dm_cvar_check"
 local CVAR = "damageMeterEnabled"
 
 M.windows, M.views = {}, {}
@@ -56,29 +57,39 @@ local function setRaw(value)
     return ok and result ~= false
 end
 
--- The client's meter goes off; the value it had is kept (once, per character) and put back when the module is switched off.
--- It has its own field: the damage text module restores everything in cvarOriginals when it is switched off.
+-- The client's meter goes off; the value it had is kept (once) and put back when the module is switched off. The CVar is
+-- account-wide, so the value is kept account-wide too (ZenialUIDB.global): a character with the module off puts it back at the
+-- next world entry (checkCvar). It has its own field: the damage text module restores everything in cvarOriginals.
+local function store()
+    local db = _G.ZenialUIDB
+    local global = type(db) == "table" and db.global
+    if type(global) ~= "table" then
+        return nil
+    end
+    return global
+end
+
 local function writeCvar()
     local current = getRaw()
-    if current == nil or current == "0" then
+    local global = store()
+    if current == nil or current == "0" or not global then
         return
     end
-    local char = DB.Char()
-    if char.damageMeterCvarOriginal == nil then
-        char.damageMeterCvarOriginal = current
+    if global.damageMeterCvarOriginal == nil then
+        global.damageMeterCvarOriginal = current
     end
     setRaw("0")
 end
 
 local function restoreCvar()
-    local char = DB.Char()
-    local saved = char.damageMeterCvarOriginal
+    local global = store()
+    local saved = global and global.damageMeterCvarOriginal
     if saved == nil then
         return
     end
     local current = getRaw()
     if current == nil or current == saved or setRaw(saved) then
-        char.damageMeterCvarOriginal = nil
+        global.damageMeterCvarOriginal = nil
     end
 end
 
@@ -117,7 +128,7 @@ local function holderSpec(i, width)
     local cfg = M.db
     return {
         title = titleFor(i), group = "combat",
-        size = { width, Window.Height(cfg.rows, cfg.rowHeight) },
+        size = { width, Window.Height(Window.Rows(cfg.rows), cfg.rowHeight) },
         default = { point = "BOTTOMRIGHT", anchor = "screen", x = PLACES[i], y = 125 },
         resizable = false,
         protected = false,
@@ -169,6 +180,18 @@ local function openFight(i)
     end)
 end
 
+-- A window faded out by its visibility (alpha only, Core/Visibility.lua) still takes the mouse: its rows then show no tip and
+-- open nothing. In mouse-over mode the window is faded until the mouse is there, so it answers.
+local function hidden(win)
+    if M.db and M.db.visibility == "mouseover" then
+        return false
+    end
+    local frame = win.frame
+    local get = frame.GetEffectiveAlpha or frame.GetAlpha
+    local alpha = get and get(frame)
+    return type(alpha) == "number" and not C.secret(alpha) and alpha < 0.05
+end
+
 local function create(i)
     if M.windows[i] then
         return M.windows[i]
@@ -182,15 +205,35 @@ local function create(i)
     win.onType = function() openType(i) end
     win.onFight = function() openFight(i) end
     win.onReset = function() Data.Reset() end
-    win.onRowEnter = function(row, src) DM.Tip.Show(row, M.views[i], typeOf(i), src) end
+    win.onRowEnter = function(row, src)
+        if not hidden(win) then
+            DM.Tip.Show(row, M.views[i], typeOf(i), src)
+        end
+    end
     win.onRowLeave = function() DM.Tip.Hide() end
-    win.onRowClick = function(src) DM.Detail.Open(M.views[i], typeOf(i), src) end
+    win.onRowClick = function(src)
+        if not hidden(win) then
+            DM.Detail.Open(M.views[i], typeOf(i), src)
+        end
+    end
     M.windows[i] = win
     M.views[i] = M.views[i] or savedView(i)
-    ns.Visibility.Attach(IDS[i], { frame = win.frame, read = function()
-        return M.db and M.db.visibility or "always"
-    end })
     return win
+end
+
+-- The visibility steers a shown window only; a closed or switched-off window is given back.
+local function attach(i)
+    if not ns.Visibility.Attached(IDS[i]) then
+        ns.Visibility.Attach(IDS[i], { frame = M.windows[i].frame, read = function()
+            return M.db and M.db.visibility or "always"
+        end })
+    end
+end
+
+local function detach(i)
+    if ns.Visibility.Attached(IDS[i]) then
+        ns.Visibility.Detach(IDS[i])
+    end
 end
 
 -- Sizes, texts and visibility of the windows by the settings.
@@ -207,12 +250,14 @@ local function applyAll()
             ns.Layout.Register(IDS[i], holderSpec(i, width))
             ns.Layout.SetExtent(IDS[i], nil, nil, true)
             win.frame:Show()
+            attach(i)
         else
             if M.windows[i] or i == 1 then
                 ns.Layout.SetExtent(IDS[i], nil, nil, false)
             end
             if M.windows[i] then
                 M.windows[i].frame:Hide()
+                detach(i)
             end
         end
     end
@@ -316,6 +361,7 @@ local function onUpdated()
 end
 
 local function onReset()
+    DM.Detail.Close()
     checkViews()
     request()
 end
@@ -371,6 +417,22 @@ local function releaseSkin()
     end
 end
 
+-- Every world entry: with the module not running, a kept value while the client's meter is off goes back (another character
+-- switched the module off, or it did not start). Registered outside the module, so it also runs while the module is off.
+local function checkCvar()
+    if M.active or DM.holding then
+        return
+    end
+    local global = store()
+    if global and global.damageMeterCvarOriginal ~= nil and getRaw() == "0" then
+        restoreCvar()
+    end
+end
+
+E.On("PLAYER_ENTERING_WORLD", function()
+    E.AfterCombat(KEY_CVAR_CHECK, checkCvar)
+end, "damagemeter.cvar")
+
 function M:OnEnable()
     DM.holding = true -- before the skin lets go of the layout id (ns.Modules.IsActive is still false in here)
     E.AfterCombat(KEY_CVAR, writeCvar)
@@ -404,9 +466,8 @@ function M:OnDisable()
     for i = 1, MAX_WINDOWS do
         if M.windows[i] then
             M.windows[i].frame:Hide()
-        end
-        if M.windows[i] then
             ns.Layout.SetExtent(IDS[i], nil, nil, false)
+            detach(i)
         end
     end
     DM.Tip.Hide()
@@ -419,8 +480,11 @@ function M:OnDisable()
     releaseSkin()
 end
 
+-- The position of the detail window (Detail.lua, two writes per move) does not touch the windows.
+local DETAIL_PATHS = { ["modules.damagemeter.detailX"] = true, ["modules.damagemeter.detailY"] = true }
+
 function M:OnSettings(path)
-    if not on then
+    if not on or DETAIL_PATHS[path] then
         return
     end
     if path == nil then

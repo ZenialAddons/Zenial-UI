@@ -390,6 +390,11 @@ function DB.Validate()
         db.global = {}
     end
     db.global.perfRuns = cleanRuns(db.global.perfRuns)
+    -- the value the client's damage meter CVar had before the damage meter module switched it off (account-wide like the
+    -- CVar; Modules/DamageMeter/Module.lua puts it back)
+    if type(db.global.damageMeterCvarOriginal) ~= "string" then
+        db.global.damageMeterCvarOriginal = nil
+    end
     local withoutSaved = db.global.perfWithout
     if type(db.probe) ~= "table" then
         db.probe = {}
