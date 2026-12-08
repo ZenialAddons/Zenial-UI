@@ -309,6 +309,8 @@ Modules\LootRoll\Cards.lua
 Modules\LootRoll\Demo.lua
 Modules\LootRoll\History.lua
 Modules\LootRoll\Module.lua
+Modules\DamageMeter\Defaults.lua
+Modules\DamageMeter\Data.lua
 
 # Presets
 Presets\Catalog.lua
