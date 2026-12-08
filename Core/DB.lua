@@ -141,6 +141,10 @@ DB.RegisterDefaults("auto", { enabled = false, solo = "", party = "", dungeon = 
 -- Sanitizing ---------------------------------------------------------------------------
 
 local function bounds(path)
+    local fixed = ns.Bounds and ns.Bounds[path]
+    if fixed then
+        return fixed[1], fixed[2]
+    end
     local schema = ns.Schema
     if schema and schema.Bounds then
         return schema.Bounds(path)

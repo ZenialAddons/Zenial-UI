@@ -419,7 +419,7 @@ local function planLayouts(c, fresh)
             local base = Presets.Key(c.style, situation, role, c.density)
             local plain = names[situation]
             if #roles > 1 then
-                plain = plain .. " (" .. ns.Config.Kit.RoleName(role) .. ")"
+                plain = plain .. " (" .. ns.Names.Role(role) .. ")"
             end
             local name, reuse = pickName(known, plain, base)
             if not reuse then

@@ -465,17 +465,16 @@ function Adjust.Apply()
 end
 
 local function names(situation, role)
-    local kit = ns.Config and ns.Config.Kit
     local out = {}
     if Adjust.Count("roles", role) > 0 then
-        out[#out + 1] = kit and kit.RoleName(role) or role
+        out[#out + 1] = ns.Names.Role(role)
     end
     local first, second = situationLanes(situation)
     if Adjust.Count("situations", first) > 0 then
-        out[#out + 1] = kit and kit.SituationName(first) or first
+        out[#out + 1] = ns.Names.Situation(first)
     end
     if second and Adjust.Count("situations", second) > 0 then
-        out[#out + 1] = kit and kit.SituationName(second) or second
+        out[#out + 1] = ns.Names.Situation(second)
     end
     return out
 end

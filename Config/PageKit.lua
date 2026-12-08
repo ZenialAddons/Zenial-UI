@@ -362,27 +362,9 @@ end
 
 -- Plain sentences the pages share ---------------------------------------------------------------------------------------
 
-function Kit.SituationName(situation)
-    if situation == "raid" then
-        return L("Raid", "Raid")
-    elseif situation == "party" then
-        return L("Gruppe", "Group")
-    elseif situation == "dungeon" then
-        return L("Dungeon", "Dungeon")
-    elseif situation == "pvp" then
-        return "PvP"
-    end
-    return L("Solo", "Solo")
-end
-
-function Kit.RoleName(role)
-    if role == "TANK" then
-        return L("Tank", "Tank")
-    elseif role == "HEALER" then
-        return L("Heiler", "Healer")
-    end
-    return L("Schaden", "Damage")
-end
+-- The names live in the core (Core/Names.lua); the pages keep these references.
+Kit.SituationName = ns.Names.Situation
+Kit.RoleName = ns.Names.Role
 
 -- Page id of the settings page that belongs to a module, or nil.
 function Kit.ModulePage(moduleId)

@@ -17,11 +17,13 @@ Core\Events.lua
 Core\Blizzard.lua
 Core\Perf.lua
 Core\PerfStress.lua
+Core\Bounds.lua
 Core\DB.lua
 Core\Modules.lua
 Core\Owns.lua
 Core\Situation.lua
 Core\Adjust.lua
+Core\Names.lua
 Core\Visibility.lua
 Core\Serialize.lua
 Core\ProbeChecks.lua
@@ -74,6 +76,7 @@ Config\WindowScroll.lua
 Config\Window.lua
 Config\WindowPage.lua
 Config\WindowLane.lua
+Config\Chips.lua
 Config\WindowPreview.lua
 Config\WindowTabs.lua
 Config\WindowCopy.lua
