@@ -121,6 +121,9 @@ function Controls.RowTip(c)
             lines[2] = desc
         end
     end
+    if c.laneStdTip and not c.laneStd:IsShown() then
+        lines[#lines + 1] = c.laneStdTip
+    end
     if c.laneLocked then
         if c.layoutBound then
             lines[#lines + 1] = L("Die Größe gehört zum Layout. Jede Rolle und Situation hat ihr eigenes Layout.",
@@ -258,6 +261,8 @@ function Control:UpdateLane()
         state = DB.Adjust.IsActive(path) and "active" or "std"
     end
     local room = Controls.StdFits(self)
+    -- "Default: ..." that has no room beside the control is a line of the tooltip of the row instead
+    self.laneStdTip = not room and text and string.format(L("Standard: %s", "Default: %s"), text) or nil
     if not room then
         text = nil
     end
