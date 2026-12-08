@@ -312,6 +312,7 @@ Modules\LootRoll\Module.lua
 Modules\DamageMeter\Defaults.lua
 Modules\DamageMeter\Data.lua
 Modules\DamageMeter\Popups.lua
+Modules\DamageMeter\Window.lua
 
 # Presets
 Presets\Catalog.lua
