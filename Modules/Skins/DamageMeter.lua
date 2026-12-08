@@ -117,7 +117,7 @@ end
 
 local function readableSize(text)
     local _, size = text:GetFont()
-    if type(size) == "number" and size >= D.type.body then
+    if plainNumber(size) and size >= D.type.body then
         return size
     end
     return D.type.body
@@ -139,7 +139,9 @@ local function nativeRight(name)
     end
     for i = 1, name:GetNumPoints() do
         local point, relativeTo, relativePoint, x, y = name:GetPoint(i)
-        if point == "RIGHT" then
+        -- in combat Blizzard's points can be secret: such a point is skipped, never compared or stored
+        if not C.secret(point) and point == "RIGHT" and not C.secret(relativeTo) and not C.secret(relativePoint)
+            and plainNumber(x) and plainNumber(y) then
             return { relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y }
         end
     end
@@ -157,7 +159,7 @@ local function entryGap(bar, rec, compact)
             rec.native = nativeRight(name)
         end
         local native = rec.native
-        if native and native.relativeTo == bar.Value and plainNumber(native.y) then
+        if native and native.relativeTo == bar.Value and plainNumber(native.y) and plainNumber(native.x) then
             name:SetPoint("RIGHT", native.relativeTo, native.relativePoint, COMPACT_GAP, native.y)
             rec.shifted = true
         end
