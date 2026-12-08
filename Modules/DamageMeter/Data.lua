@@ -226,9 +226,6 @@ function Data.Spells(view, typeKey, src)
     if type(cid) ~= "number" or cid <= 0 then
         cid = nil
     end
-    if guid ~= nil then
-        cid = nil -- the creature id only stands in for a missing GUID
-    end
     if guid == nil and hidden then
         local mine = src.isLocalPlayer
         if not C.secret(mine) and mine == true then
