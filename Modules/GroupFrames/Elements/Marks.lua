@@ -151,7 +151,7 @@ local function rowWidth(frame, which, cfg)
     if d and d.width then
         return d.width
     end
-    return cfg.max * cfg.size + (cfg.max - 1) * 2
+    return cfg.max * GF.AuraSize(frame, which) + (cfg.max - 1) * 2
 end
 
 local function fill(frame)
@@ -171,11 +171,11 @@ local function fill(frame)
     end
     it.corner = CORNER[position] and position or nil
     it = ITEM.debuffs
-    it.on, it.w, it.h, it.icon = gs.debuffs.enabled == true, rowWidth(frame, "debuffs", gs.debuffs), gs.debuffs.size, false
+    it.on, it.w, it.h, it.icon = gs.debuffs.enabled == true, rowWidth(frame, "debuffs", gs.debuffs), GF.AuraSize(frame, "debuffs"), false
     it.corner = CORNER[gs.debuffs.position] and gs.debuffs.position or "bottomleft"
     it = ITEM.ownBuffs
     it.on, it.w, it.h, it.icon, it.corner = gs.ownBuffs.enabled == true, rowWidth(frame, "ownBuffs", gs.ownBuffs),
-        gs.ownBuffs.size, false, "topright"
+        GF.AuraSize(frame, "ownBuffs"), false, "topright"
     -- the rows that stand in the aura zone of the health bar (Style.lua) take no corner
     local z = frame.zuiAuraZone
     if z and z.on and frame.zuiGeo and frame.zuiGeo.identity then
@@ -217,7 +217,7 @@ function GF.IconSlots(frame)
     end
     local gs, geo = frame.zuiGS, frame.zuiGeo
     local dispel = gs.dispel
-    local dSize = dispel.size
+    local dSize = GF.AuraSize(frame, "dispel")
     local dOn = dispel.enabled == true
     -- the aura zone of a family with an identity: the symbols of a right corner keep clear of it (the zone fills the height of the bar)
     local zone = frame.zuiAuraZone

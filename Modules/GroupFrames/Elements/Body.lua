@@ -60,6 +60,12 @@ local function updateRange(frame)
     end
 end
 
+-- The fade is on when the opacity out of range is below 1.
+local function rangeOn(range)
+    local alpha = range.alpha
+    return type(alpha) == "number" and alpha < 1
+end
+
 local function rangeOut(range)
     local alpha = range.alpha
     if type(alpha) ~= "number" or alpha ~= alpha then
@@ -74,19 +80,19 @@ UF.Element("grouprange", {
     Update = updateRange,
 
     Enabled = function(frame)
-        return frame.zuiGS.range.enabled == true
+        return rangeOn(frame.zuiGS.range)
     end,
 
     Style = function(frame)
         local range = frame.zuiGS.range
         frame.zuiRangeOut = rangeOut(range)
-        if range.enabled ~= true then
+        if not rangeOn(range) then
             frame:SetAlpha(ALPHA_ON)
         end
     end,
 
     Preview = function(frame, fake)
-        frame:SetAlpha((frame.zuiGS.range.enabled == true and fake.inRange == false) and frame.zuiRangeOut or ALPHA_ON)
+        frame:SetAlpha((rangeOn(frame.zuiGS.range) and fake.inRange == false) and frame.zuiRangeOut or ALPHA_ON)
     end,
 })
 

@@ -51,7 +51,7 @@ end
 
 local function compact(over)
     return unit(merge({
-        width = 120, height = 28, powerHeight = 4,
+        width = 120, height = 28, powerHeight = 0,
         health = { text = "percent" },
         power = { enabled = false, text = "none" },
         level = false,

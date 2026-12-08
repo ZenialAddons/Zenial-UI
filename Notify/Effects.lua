@@ -42,14 +42,13 @@ FX.EFFECTS = { "pop", "glow", "pulse", "flash", "ring", "burst", "fade" }
 
 -- Gating ----------------------------------------------------------------------------------------------------------------------------
 
--- 3 full, 2 alpha effects only (reduce motion or animation level 0), 1 flash and static glow only (performance
+-- 3 full, 2 alpha effects only (animation level 0), 1 flash and static glow only (performance
 -- profile). Unlike D.glow this does not look at Perf.k.glow: these are the notifications themselves.
 local function tier()
     if Perf.profile == "performance" then
         return 1
     end
-    local general = DB.profile and DB.profile.general
-    if Perf.k.animLevel < 1 or (general and general.reduceMotion == true) then
+    if Perf.k.animLevel < 1 then
         return 2
     end
     return 3

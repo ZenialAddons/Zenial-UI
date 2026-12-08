@@ -161,8 +161,8 @@ local function placeIdentity(frame)
         box = {}
         frame.zuiIdBox = box
     end
-    local height, power, want = cfg.powerHeight, cfg.power, 0
-    if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
+    local height, want = cfg.powerHeight, 0
+    if UF.PowerOn(cfg) and frame.zuiPowerAvail ~= false then
         want = height
     end
     local topFree = Identity.TopFree(frame)
@@ -186,7 +186,7 @@ end
 
 function UF.Geometry(frame)
     local cfg, theme, geo = frame.zuiCfg, ns.Theme, frame.zuiGeo
-    local mirror = cfg.mirror == true
+    local mirror = UF.MirrorOf(frame)
     local side = mirror and "RIGHT" or "LEFT"
     -- the recipe of a design family on this frame (nil: the family look of before, the pill, or none), before everything that asks
     -- for the pill, the medallion or the portrait
@@ -258,8 +258,8 @@ function UF.Geometry(frame)
         end
     end
     local lead = PAD
-    if theme.edge == true then
-        lead = lead + px(clamp(theme.edgeWidth, 1, 4))
+    if ns.Themes.EdgeOn(theme) then
+        lead = lead + px(clamp(ns.Themes.EdgeWidth(theme), 1, 4))
     end
     if medal then
         -- rectangular bars, the medallion on the outer end reaches over the frame edge; the panel starts beside it
@@ -299,9 +299,8 @@ function UF.LayoutBars(frame)
         return
     end
     local height = cfg.powerHeight
-    local power = cfg.power
     local ph = 0
-    if power and power.enabled and type(height) == "number" and height > 0 and frame.zuiPowerAvail ~= false then
+    if UF.PowerOn(cfg) and frame.zuiPowerAvail ~= false then
         ph = height
         if UF.Family then
             ph = UF.Family.PowerRoom(frame, ph) -- a small plated frame: the power bar gives way to the health bar (setting unchanged)
@@ -374,7 +373,7 @@ end
 -- Elite, rare and boss units: the edge takes the classification colour (before the class colour, which only players have).
 local function classEdge(frame)
     local kind = frame.zuiClassKind
-    if kind and ns.Theme.edge == true then
+    if kind and ns.Themes.EdgeOn(ns.Theme) then
         setEdge(frame, UF.Class.Colors(kind))
         return true
     end
@@ -413,7 +412,7 @@ local function updateChromePreview(frame, fake)
     if classEdge(frame) then
         return
     end
-    if theme.classColorEdge == true and theme.edge == true and fake.class then
+    if theme.classColorEdge == true and ns.Themes.EdgeOn(theme) and fake.class then
         setEdge(frame, D.classColor(fake.class))
     else
         setEdge(frame, nil)

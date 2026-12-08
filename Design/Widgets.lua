@@ -777,7 +777,7 @@ local function restylePanel(p)
                 lr, lg, lb, la = c[1], c[2], c[3], c[4] or 1
             end
         end
-        if pill and theme.edge == true then
+        if pill and ns.Themes.EdgeOn(theme) then
             -- no straight accent edge on a pill: the outline carries the edge colour
             lr, lg, lb = D.color("accent")
             if p.er then
@@ -879,12 +879,11 @@ local function restylePanel(p)
 
     -- accent edge
     if p.edgeTex then
-        if theme.edge == true and not p.pill then
-            local width = theme.edgeWidth
-            if type(width) ~= "number" then
-                width = 2
+        if ns.Themes.EdgeOn(theme) and not p.pill then
+            local width = ns.Themes.EdgeWidth(theme)
+            if width < 1 then
+                width = 1
             end
-            width = width < 1 and 1 or (width > 4 and 4 or width)
             layoutEdge(p.edgeTex, frame, p.edgeSide, px(width), rounded and corner or 0)
             local er, eg, eb = D.color("accent")
             if p.er then

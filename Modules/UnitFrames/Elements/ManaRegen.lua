@@ -153,8 +153,8 @@ local function listen(frame, on)
 end
 
 local function enabled(frame, cfg)
-    return frame.unit == "player" and frame.zuiOwner == nil and cfg.power ~= nil and cfg.power.enabled == true
-        and cfg.power.fiveSecond == true and cfg.powerHeight > 0 and C.has.timerDuration == true
+    return frame.unit == "player" and frame.zuiOwner == nil and cfg.power ~= nil
+        and cfg.power.fiveSecond == true and UF.PowerOn(cfg) and C.has.timerDuration == true
         and C.has.durationObjects == true
 end
 

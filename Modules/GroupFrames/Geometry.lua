@@ -74,8 +74,7 @@ end
 -- The frame that shows the target of a party member (settings: memberTarget): its size and its distance to the member,
 -- or nil when it is off or the kind is not the party. Beside the member (vertical stack) it is `width` wide and as high
 -- as the member; below it (horizontal stack) it is as wide as the member and half as high.
-GF.MEMBER_TARGET_MIN, GF.MEMBER_TARGET_MAX, GF.MEMBER_TARGET_WIDTH = 40, 160, 70
-
+-- The width beside a member follows the width of the member: 47 percent, rounded down (150 gives 70).
 function GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
     local mt = kind == "party" and gs.memberTarget
     if type(mt) ~= "table" or mt.enabled ~= true then
@@ -83,25 +82,35 @@ function GF.MemberTargetSize(kind, gs, vertical, w, h, spacing)
     end
     local gap = spacing > 2 and spacing or 2
     if vertical then
-        local tw = type(mt.width) == "number" and mt.width or GF.MEMBER_TARGET_WIDTH
-        tw = tw < GF.MEMBER_TARGET_MIN and GF.MEMBER_TARGET_MIN or (tw > GF.MEMBER_TARGET_MAX and GF.MEMBER_TARGET_MAX or tw)
-        return tw, h, gap
+        return floor(w * 47 / 100), h, gap
     end
     return w, h >= 2 and floor(h / 2) or 1, gap
 end
 
 -- The cast bar under each party member (settings: memberCast): its height and its distance to the member, or nil
 -- when it is off or the kind is not the party. The members move apart by both, so the bar never covers the next one.
-GF.MEMBER_CAST_MIN, GF.MEMBER_CAST_MAX, GF.MEMBER_CAST_HEIGHT, GF.MEMBER_CAST_GAP = 4, 16, 8, 2
+-- The height follows the height of the member: 18 percent, rounded, at least 4 (44 gives 8).
+GF.MEMBER_CAST_MIN, GF.MEMBER_CAST_GAP = 4, 2
 
-function GF.MemberCastSize(kind, gs)
+function GF.MemberCastSize(kind, gs, memberHeight)
     local mc = kind == "party" and gs.memberCast
     if type(mc) ~= "table" or mc.enabled ~= true then
         return nil
     end
-    local h = type(mc.height) == "number" and mc.height or GF.MEMBER_CAST_HEIGHT
-    h = h < GF.MEMBER_CAST_MIN and GF.MEMBER_CAST_MIN or (h > GF.MEMBER_CAST_MAX and GF.MEMBER_CAST_MAX or h)
-    return h, GF.MEMBER_CAST_GAP
+    local h = floor(memberHeight * 18 / 100 + 0.5)
+    return h < GF.MEMBER_CAST_MIN and GF.MEMBER_CAST_MIN or h, GF.MEMBER_CAST_GAP
+end
+
+-- The size of the aura icons follows the height of the member: the dispellable debuff 42 percent, the debuffs 32, the own
+-- effects 28, rounded (44 gives 18, 14 and 12).
+local AURA_PERCENT = { dispel = 42, debuffs = 32, ownBuffs = 28 }
+
+function GF.AuraSize(frame, which)
+    local h = frame.zuiH
+    if type(h) ~= "number" then
+        h = 40
+    end
+    return floor(h * AURA_PERCENT[which] / 100 + 0.5)
 end
 
 -- The action buttons beside each member (settings: actions). One row of slots: first the fixed ones, then the context ones
@@ -274,7 +283,8 @@ end
 --   attrs for the header: point, xOffset, yOffset, columnAnchorPoint (raid), columnSpacing, unitsPerColumn, maxColumns
 function GF.Spec(kind, gs, bracket, out)
     out = out or {}
-    local orientation = gs.orientation == "horizontal" and "horizontal" or "vertical"
+    -- the orientation follows the growth direction: down or up is a column, right or left a row
+    local orientation = (gs.growth == "RIGHT" or gs.growth == "LEFT") and "horizontal" or "vertical"
     local member = MEMBER[GF.MemberGrowth(orientation, gs.growth)]
     local group = GROUP[GF.GroupGrowth(orientation, kind == "raid" and gs.groupGrowth or nil)]
     local w, h = GF.FrameSize(kind, gs, bracket)
@@ -296,7 +306,7 @@ function GF.Spec(kind, gs, bracket, out)
     out.w, out.h, out.spacing = w, h, spacing
     out.capacity, out.perColumn, out.columns = capacity, perColumn, columns
     local vertical = member[3] == "vertical"
-    out.castH, out.castGap = GF.MemberCastSize(kind, gs)
+    out.castH, out.castGap = GF.MemberCastSize(kind, gs, h)
     local cast = out.castH and out.castH + out.castGap or 0
     out.castExtra = out.castH and cast or nil
     out.mstep = (vertical and h + cast or w) + spacing

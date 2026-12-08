@@ -48,8 +48,8 @@ Schema.Add("auras", {
             { "off", L("Aus", "Off") } } },
     { type = "toggle", path = "modules.auras.pvpEmphasis",
         label = L("Kontrolleffekte hervorheben", "Emphasise control effects"),
-        desc = L("Zeigt Kontrolleffekte und wichtige Auren an Ziel und Fokus als zusätzliche größere Gruppe.",
-            "Shows control effects and important auras on target and focus as an additional larger group.") },
+        desc = L("Zeigt Kontrolleffekte und wichtige Auren an Ziel und Fokus als zusätzliche größere Gruppe und hebt gegnerische Zauber an Ziel, Fokus und Namensplaketten hervor.",
+            "Shows control effects and important auras on target and focus as an additional larger group and emphasises enemy casts on target, focus and nameplates.") },
 
     { type = "header", label = L("An dir", "On you") },
     overview("toggle", "modules.auras.buffs.enabled", L("Buffs", "Buffs"), { page = "auras.buffs" }),

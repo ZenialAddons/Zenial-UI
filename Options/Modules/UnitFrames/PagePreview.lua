@@ -110,7 +110,7 @@ local function spec(unit)
             return {
                 { frame = frame.zuiHealth, path = ROOT .. unit .. ".health.color" },
                 { frame = frame.zuiName, path = ROOT .. unit .. ".name.enabled" },
-                { frame = frame.zuiPower, path = ROOT .. unit .. ".power.enabled" },
+                { frame = frame.zuiPower, path = ROOT .. unit .. ".powerHeight" },
                 { frame = frame.zuiPortrait, path = ROOT .. unit .. ".portrait" },
             }
         end,

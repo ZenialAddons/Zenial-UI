@@ -777,9 +777,8 @@ local function layout(bar)
         body:SetAllPoints(bar)
     end
     local lead = px(1)
-    if ns.Theme.edge == true then
-        local width = ns.Theme.edgeWidth
-        lead = lead + px(type(width) == "number" and width or 2)
+    if ns.Themes.EdgeOn(ns.Theme) then
+        lead = lead + px(ns.Themes.EdgeWidth(ns.Theme))
     end
     Art.Unscale(bar) -- the layout below is made at scale 1; Art.Apply scales the bar again
     sb:ClearAllPoints()

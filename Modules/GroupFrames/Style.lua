@@ -36,6 +36,7 @@ local function newCfg()
         status = { combat = false, resting = false, leader = false, assist = false, state = false, pvp = false },
         healPrediction = false, lowHealth = { enabled = false, threshold = 0.35 },
         mirror = false,
+        groupCell = true, -- a member cell: never mirrored, and its power bar follows its role (UF.MirrorOf, UF.PowerOn)
         shadow = false, -- no drop shadow: up to 40 frames sit close together (UF.CreateChrome honours it)
     }
 end

@@ -401,4 +401,17 @@ end
 -- The active layout changed: the holders were resized by the layout; only the boss stack follows the gap.
 function M:OnLayout()
     placeBoss()
+    -- the side of a frame follows its place on the screen: a frame that moved over the middle is styled again
+    for _, unit in ipairs(ORDER) do
+        local frames = M.frames[unit]
+        for i = 1, frames and #frames or 0 do
+            local frame = frames[i]
+            if frame.zuiGeo and frame.zuiGeo.mirror ~= nil and frame.zuiGeo.mirror ~= UF.MirrorOf(frame) then
+                E.AfterCombat("zui_uf_mirror_" .. unit, function()
+                    restyle(unit)
+                end)
+                break
+            end
+        end
+    end
 end

@@ -127,7 +127,7 @@ end
 
 local function applyEmphasis(bar)
     local unit, on = bar.unit, false
-    if M.db.emphasizeEnemy == true and (unit == "target" or unit == "focus") and type(UnitCanAttack) == "function" then
+    if ns.DB.Get("modules.auras.pvpEmphasis") == true and (unit == "target" or unit == "focus") and type(UnitCanAttack) == "function" then
         on = UnitCanAttack("player", unit) == true
     end
     Cast.SetEmphasis(bar, on)
@@ -303,6 +303,11 @@ end
 local function onForeignSetting(_, path)
     if type(path) == "string" and path:sub(1, 23) == "modules.unitframes.boss" then
         ensureBossLater()
+    elseif path == "modules.auras.pvpEmphasis" then
+        -- the emphasis of enemy casts follows the emphasis of control effects (Auras)
+        for i = 1, #M.list do
+            applyEmphasis(M.list[i])
+        end
     end
 end
 
@@ -421,12 +426,6 @@ function M:OnSettings(path)
     end
     if not path then
         all()
-        return
-    end
-    if path == "modules.castbars.emphasizeEnemy" then
-        for i = 1, #M.list do
-            applyEmphasis(M.list[i])
-        end
         return
     end
     local whole = string.match(path, "^modules%.castbars%.([^%.]+)$")

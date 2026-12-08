@@ -42,10 +42,6 @@ Schema.Add("general", {
             { 0, L("Aus", "Off") }, { 1, L("Reduziert", "Reduced") },
             { 2, L("Standard", "Standard") }, { 3, L("Auffällig", "Prominent") },
         } },
-    { type = "toggle", path = "general.reduceMotion",
-        label = L("Bewegung reduzieren", "Reduce motion"),
-        desc = L("Schaltet alle Animationen außer der Balkenbewegung ab.",
-            "Turns off all animations except the movement of bars.") },
 
     { type = "header", label = L("Barrierefreiheit", "Accessibility") },
     { type = "select", path = "general.contrast",
@@ -356,13 +352,9 @@ Schema.Add("appearance", {
             { 0, L("Eckig", "Square") }, { 3, L("Leicht gerundet", "Slightly rounded") },
             { 6, L("Gerundet", "Rounded") },
         } },
-    { type = "toggle", path = "theme.edge",
-        label = L("Akzentkante", "Accent edge") },
-    { type = "slider", menu = true, path = "theme.edgeWidth", min = 1, max = 4, step = 1, unit = "px",
-        label = L("Breite der Akzentkante", "Accent edge width"),
-        disabled = function()
-            return ns.Controls.Value("theme.edge") ~= true
-        end },
+    { type = "slider", path = "theme.edgeWidth", min = 0, max = 4, step = 1, unit = "px",
+        label = L("Akzentkante", "Accent edge"),
+        desc = L("Breite in Pixel; bei 0 ist sie aus.", "Width in pixels; at 0 it is off.") },
     { type = "toggle", menu = true, path = "theme.classColorEdge",
         label = L("Akzentkante in Klassenfarbe", "Class-coloured accent edge"),
         desc = L("Gilt für Einheitenframes.",

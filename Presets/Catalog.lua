@@ -104,7 +104,7 @@ end
 function Presets.Size(id, role, bracket)
     if id == "party" then
         local p = Presets.GroupSizes(role).party
-        if role == "HEALER" then -- healers get the party frames in a row (Apply sets the orientation)
+        if role == "HEALER" then -- healers get the party frames in a row (Apply sets the growth direction)
             return 5 * p[1] + 4 * SPACING, p[2]
         end
         return p[1], 5 * p[2] + 4 * SPACING

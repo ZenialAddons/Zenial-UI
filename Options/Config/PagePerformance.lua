@@ -516,7 +516,7 @@ local function build(content)
     end
 
     local function onSetting(path)
-        if path == "general.perfProfile" or path == "general.animLevel" or path == "general.reduceMotion" then
+        if path == "general.perfProfile" or path == "general.animLevel" then
             page:Refresh()
         end
     end

@@ -59,7 +59,7 @@ local function specFor(frame, which)
             tooltips = false, kind = "group" }
     end
     if which == "dispel" then
-        return { filter = FILTER.dispel, max = 1, size = cfg.size, spacing = 2, perRow = 1, growth = "LEFT_DOWN",
+        return { filter = FILTER.dispel, max = 1, size = GF.AuraSize(frame, "dispel"), spacing = 2, perRow = 1, growth = "LEFT_DOWN",
             showDuration = true, showTime = false, showStacks = false, dispelBorder = true, tooltips = false,
             kind = "group" }
     end
@@ -71,7 +71,7 @@ local function specFor(frame, which)
         max = fit and math.min(max, fit) or max
         frame.zuiDebuffMax = max
     end
-    return { filter = FILTER[which], max = max, size = cfg.size, spacing = 2, perRow = max,
+    return { filter = FILTER[which], max = max, size = GF.AuraSize(frame, which), spacing = 2, perRow = max,
         growth = which == "debuffs" and (CORNER_GROWTH[cfg.position] or "RIGHT_UP") or "LEFT_DOWN", showDuration = true, showTime = false,
         showStacks = true, dispelBorder = border, tooltips = false, kind = "group" }
 end
@@ -94,7 +94,7 @@ local function place(frame, which)
         end
         d:SetAnchor(frame, "TOPLEFT", at, -z.t)
     elseif which == "dispel" then
-        d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - gs.dispel.size) / 2, 2))
+        d:SetAnchor(frame, "TOPRIGHT", -3, -math.max((frame.zuiH - GF.AuraSize(frame, "dispel")) / 2, 2))
     else
         local slot = GF.IconSlots(frame)
         local s = slot[which]

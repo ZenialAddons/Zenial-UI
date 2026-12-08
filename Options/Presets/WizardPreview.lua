@@ -570,11 +570,7 @@ local function themedBox(cv, st, x, y, w, h, surface)
 end
 
 local function edgeWidth(st)
-    if not st.edge then
-        return 0
-    end
-    local width = type(st.edgeWidth) == "number" and st.edgeWidth or 2
-    return width < 1 and 1 or (width > 4 and 4 or width)
+    return ns.Themes.EdgeWidth(st)
 end
 
 local function fontFor(fs, st)

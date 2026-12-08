@@ -243,7 +243,7 @@ UF.Element("power", {
     on = ON_CAST,
 
     Enabled = function(_, cfg)
-        return cfg.power.enabled == true and cfg.powerHeight > 0
+        return UF.PowerOn(cfg)
     end,
 
     Create = function(frame)
@@ -253,7 +253,7 @@ UF.Element("power", {
     end,
 
     Style = function(frame, cfg)
-        local on = cfg.power.enabled == true and cfg.powerHeight > 0
+        local on = UF.PowerOn(cfg)
         frame.zuiPowerRender = Text.Power(cfg.power.text)
         frame.zuiPowerAfter = frame.unit == "player" and Text.PowerAfter(cfg.power.text) or nil
         frame.zuiPowerShowText = on and cfg.power.text ~= "none" and Text.available == true

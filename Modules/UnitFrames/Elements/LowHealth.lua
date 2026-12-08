@@ -73,10 +73,7 @@ UF.Element("lowhealth", {
     Style = function(frame, cfg)
         local r, g, b = D.color("danger")
         frame.zuiLowTex:SetColorTexture(r, g, b, 0.45)
-        local threshold = cfg.lowHealth.threshold
-        if type(threshold) ~= "number" or threshold <= 0 or threshold >= 1 then
-            threshold = 0.35
-        end
+        local threshold = 0.35 -- fixed: 35 percent, as in the group frames
         if threshold ~= frame.zuiLowThreshold then
             frame.zuiLowThreshold = threshold
             frame.zuiLowCurve = C.guard(KEY, buildCurve, threshold)

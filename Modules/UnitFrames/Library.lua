@@ -486,6 +486,47 @@ function UF.SetUnit(frame, unit)
     E.AfterCombat(frame.zuiUnitKey, apply)
 end
 
+-- Values the frames work out themselves (the settings no longer ask for them) --------------------------------------------------
+
+-- Which side the portrait stands on: mirrored when the centre of the frame lies right of the middle of the screen. A frame
+-- without a position yet (or a preview) keeps the side of its unit in the defaults.
+function UF.MirrorOf(frame)
+    if frame.zuiCfg and frame.zuiCfg.groupCell == true then
+        return false
+    end
+    local cx = (frame.zuiOwner == nil and not frame.zuiPreview and frame.GetCenter) and frame:GetCenter() or nil -- previews have no place of their own
+    local root = UIParent
+    if type(cx) == "number" and root and root.GetWidth and root.GetEffectiveScale then
+        local rw = root:GetWidth()
+        if type(rw) == "number" and rw > 0 then
+            local scale = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
+            return cx * scale > rw * root:GetEffectiveScale() / 2
+        end
+    end
+    local base = UF.defaults and UF.defaults[frame.zuiKey]
+    return base ~= nil and base.mirror == true
+end
+
+-- The resource bar is on when its height is above 0. The settings of the group frames (cfg.groupCell, built by the group
+-- module, not stored) add the gate of their own: the bar of a member is on only when its role asks for it.
+function UF.PowerOn(cfg)
+    local height = cfg and cfg.powerHeight
+    if type(height) ~= "number" or height <= 0 then
+        return false
+    end
+    return cfg.groupCell ~= true or (cfg.power ~= nil and cfg.power.enabled == true)
+end
+
+-- The height of the combo points follows the frame: 14 percent of its height, rounded, at least 3.
+function UF.ComboHeight(frame)
+    local h = frame.zuiH or (frame.zuiCfg and frame.zuiCfg.height)
+    if type(h) ~= "number" then
+        return nil
+    end
+    local value = math.floor(h * 14 / 100 + 0.5)
+    return value < 3 and 3 or value
+end
+
 -- Styles every element for the (possibly new) settings and the current size, rebuilds the event tables for
 -- the enabled elements and updates. Touches only children of the protected frame, so it runs in combat.
 function UF.Restyle(frame, cfg)

@@ -166,7 +166,7 @@ local function compute(frame, unit, s, wanted)
     wanted.resting = player and s.resting and IsResting() == true
     local grouped = IsInGroup()
     wanted.leader = s.leader and grouped and readableTrue(UnitIsGroupLeader(unit))
-    wanted.assist = s.assist and grouped and readableTrue(UnitIsGroupAssistant(unit))
+    wanted.assist = s.leader and grouped and readableTrue(UnitIsGroupAssistant(unit))
     wanted.dead = s.state and UnitIsDeadOrGhost(unit) == true
     wanted.offline = s.state and UnitIsConnected(unit) == false
     wanted.pvp = s.pvp and readableTrue(UnitIsPVP(unit))
@@ -237,7 +237,7 @@ UF.Element("status", {
 
     Enabled = function(_, cfg)
         local s = cfg.status
-        return s.combat or s.resting or s.leader or s.assist or s.state or s.pvp
+        return s.combat or s.resting or s.leader or s.state or s.pvp
     end,
 
     Create = function(frame)

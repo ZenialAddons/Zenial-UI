@@ -80,7 +80,7 @@ end
 function Family.PowerWanted(frame)
     local cfg = frame.zuiCfg
     local height = cfg.powerHeight
-    if cfg.power and cfg.power.enabled and type(height) == "number" and height > 0 then
+    if UF.PowerOn(cfg) then
         return height + px(1)
     end
     return 0
@@ -295,7 +295,7 @@ local function drawDivider(frame)
     end
     local mirror = geo.mirror == true
     local r, g, b, width
-    if ns.Theme.edge == true then
+    if ns.Themes.EdgeOn(ns.Theme) then
         if frame.zuiClassKind then
             r, g, b = UF.Class.Colors(frame.zuiClassKind)
         elseif ns.Theme.classColorEdge == true then
@@ -355,7 +355,7 @@ function Family.PaintLine(frame)
     if frame.zuiClassKind then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
         w = 2
-    elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
+    elseif ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
         r, g, b = classColor(frame)
     end
     local key, line = r and (r + g * 3 + b * 7) or false, w or false
@@ -430,7 +430,7 @@ function Family.Layout(frame)
         -- modern: the seam between a square portrait and the bars, one inner edge in the accent colour
         if geo.portraitW > 0 and not geo.medal then
             local at = geo.portraitInset + geo.portraitW
-            local accent = ns.Theme.edge == true and px(math.max(1, math.min(ns.Theme.edgeWidth or 2, 4))) or 0
+            local accent = ns.Themes.EdgeOn(ns.Theme) and px(math.max(1, ns.Themes.EdgeWidth(ns.Theme))) or 0
             if at > accent then
                 deco:Seam(VD.Style(view, mirror and "joinRight" or "joinLeft", compact and "compact" or "normal"), at, geo.top, geo.bottom, mirror)
             end
@@ -573,7 +573,7 @@ local function lineColor(frame, view)
     end
     if frame.zuiClassKind then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
-    elseif ns.Theme.edge == true and ns.Theme.classColorEdge == true then
+    elseif ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
         r, g, b = classColor(frame)
     end
     local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))

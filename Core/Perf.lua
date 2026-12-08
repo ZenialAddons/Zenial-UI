@@ -39,9 +39,6 @@ function Perf.Recompute()
     local level = type(g.animLevel) == "number" and g.animLevel or base.animLevel
     level = math.max(0, math.min(3, math.floor(level)))
     level = math.min(level, base.animLevel)
-    if g.reduceMotion == true then
-        level = 0
-    end
     for i = 1, #KEYS do
         local key = KEYS[i]
         local value = base[key]
@@ -59,7 +56,6 @@ end
 local WATCHED = {
     ["general.perfProfile"] = true,
     ["general.animLevel"] = true,
-    ["general.reduceMotion"] = true,
 }
 
 local function refresh()

@@ -45,15 +45,14 @@ Presets.ROLE_SETTINGS = {
         { "modules.nameplates.threat.enabled", true },
         { "modules.nameplates.threat.role", "TANK" },                   -- enemy plates coloured by aggro
         { "modules.cooldowns.groups.1.enabled", true },                 -- the defensive group
-        { "modules.groupframes.party.orientation", "vertical" },        -- the party frames as a column at the left
+        { "modules.groupframes.party.growth", "DOWN" },                  -- the party frames as a column at the left
     },
     HEALER = {
         { "modules.unitframes.target.health.text", "deficit" },        -- missing health instead of the percentage
-        { "modules.unitframes.player.power.enabled", true },           -- mana stays prominent
         { "modules.unitframes.player.power.text", "current-percent" },
         { "modules.nameplates.threat.role", "auto" },
         { "modules.auras.debuffs.dispelBorder", true },
-        { "modules.groupframes.party.orientation", "horizontal" },     -- the party frames as a row above the bars
+        { "modules.groupframes.party.growth", "RIGHT" },                 -- the party frames as a row above the bars
     },
     DAMAGER = {
         { "modules.unitframes.target.health.text", "current-percent" },
@@ -61,7 +60,7 @@ Presets.ROLE_SETTINGS = {
         { "modules.classbar.visibility", "always" },                    -- the class resource stays central
         { "modules.cooldowns.procs.enabled", true },
         { "modules.nameplates.threat.role", "auto" },
-        { "modules.groupframes.party.orientation", "vertical" },        -- the party frames as a column at the left
+        { "modules.groupframes.party.growth", "DOWN" },                  -- the party frames as a column at the left
     },
 }
 
@@ -77,7 +76,6 @@ Presets.CLASS_SETTINGS = {
 
 -- The PvP emphasis switches (style tactical or mode pvp).
 Presets.PVP_SETTINGS = {
-    { "modules.castbars.emphasizeEnemy", true },
     { "modules.auras.pvpEmphasis", true },
 }
 

@@ -176,13 +176,10 @@ local function arrangement(kind)
     out[#out + 1] = { type = "slider", path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
         protected = true,
         label = L("Abstand", "Spacing") }
-    out[#out + 1] = { type = "select", path = base .. "orientation", protected = true,
-        label = L("Ausrichtung", "Orientation"),
-        values = { { "vertical", L("Senkrecht", "Vertical") }, { "horizontal", L("Waagerecht", "Horizontal") } } }
     out[#out + 1] = { type = "select", path = base .. "growth", protected = true, values = GROWTH,
         label = L("Wachstumsrichtung", "Growth direction"),
-        desc = L("Bei senkrechter Ausrichtung gelten oben und unten, bei waagerechter links und rechts.",
-            "Vertical orientation uses up and down, horizontal uses left and right.") }
+        desc = L("Nach unten oder oben stehen die Mitglieder in einer Spalte, nach rechts oder links in einer Reihe.",
+            "Down or up puts the members in a column, right or left in a row.") }
     if kind == "raid" then
         out[#out + 1] = { type = "select", path = base .. "groupGrowth", protected = true, values = GROWTH,
             label = L("Richtung der Gruppen", "Group direction"),
@@ -217,23 +214,9 @@ local function arrangement(kind)
         out[#out + 1] = { type = "toggle", path = base .. "memberTarget.enabled", protected = true,
             label = L("Ziele der Mitglieder", "Member targets"),
             desc = L("Zeigt neben jedem Mitglied dessen Ziel.", "Shows each member's target next to them.") }
-        local width = size(base .. "memberTarget.width", { L("Breite der Ziele", "Target width") }, GF.MEMBER_TARGET_MIN,
-            GF.MEMBER_TARGET_MAX)
-        width.menu = true
-        width.disabled = function()
-            return ns.Controls.Value(base .. "memberTarget.enabled") ~= true
-        end
-        out[#out + 1] = width
         out[#out + 1] = { type = "toggle", path = base .. "memberCast.enabled", protected = true,
             label = L("Zauber der Mitglieder", "Member casts"),
             desc = L("Zeigt unter jedem Mitglied, was es gerade wirkt.", "Shows below each member what they are casting.") }
-        local height = size(base .. "memberCast.height", { L("Höhe der Castbar", "Cast bar height") }, GF.MEMBER_CAST_MIN,
-            GF.MEMBER_CAST_MAX)
-        height.menu = true
-        height.disabled = function()
-            return ns.Controls.Value(base .. "memberCast.enabled") ~= true
-        end
-        out[#out + 1] = height
     end
     return out
 end
@@ -352,10 +335,10 @@ local function display(kind)
         { type = "slider", menu = true, path = base .. "power.height", min = 1, max = 12, step = 1, unit = "px",
             label = L("Höhe der Ressourcenleiste", "Resource bar height") },
         { type = "header", label = L("Reichweite", "Range") },
-        { type = "toggle", path = base .. "range.enabled",
-            label = L("Außer Reichweite ausblenden", "Fade out of range") },
-        { type = "slider", menu = true, path = base .. "range.alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
-            label = L("Deckkraft außer Reichweite", "Opacity out of range") },
+        { type = "slider", path = base .. "range.alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+            label = L("Deckkraft außer Reichweite", "Opacity out of range"),
+            desc = L("Bei 1 bleiben Mitglieder außer Reichweite unverändert.",
+                "At 1 members out of range stay as they are.") },
         { type = "header", label = L("Symbole und Hervorhebungen", "Icons and highlights") },
         { type = "toggle", path = base .. "role",
             label = L("Rollensymbol", "Role icon") },
@@ -389,8 +372,6 @@ local function auras(kind)
         { type = "toggle", path = base .. "dispel.enabled",
             label = L("Bannbarer Debuff", "Dispellable debuff"),
             desc = L("Der Rahmen hat die Farbe der Bannart.", "The border has the colour of the dispel type.") },
-        { type = "slider", menu = true, path = base .. "dispel.size", min = 8, max = 40, step = 1, unit = "px",
-            label = L("Größe des bannbaren Debuffs", "Size of the dispellable debuff") },
         { type = "toggle", path = base .. "debuffs.enabled",
             label = L("Debuffs", "Debuffs"),
             desc = L("Zeigt nur Debuffs, die für den Raid wichtig sind.",
@@ -402,8 +383,6 @@ local function auras(kind)
             label = L("Anzahl der Debuffs", "Number of debuffs"),
             desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level can limit the maximum further.") },
-        { type = "slider", path = base .. "debuffs.size", min = 8, max = 32, step = 1, unit = "px",
-            label = L("Größe der Debuffs", "Size of the debuffs") },
         { type = "toggle", path = base .. "ownBuffs.enabled",
             label = L("Eigene Heilungseffekte", "Own healing effects"),
             desc = L("Zeigt deine Buffs wie Heilung über Zeit oben rechts.",
@@ -412,8 +391,6 @@ local function auras(kind)
             label = L("Anzahl der eigenen Effekte", "Number of own effects"),
             desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level can limit the maximum further.") },
-        { type = "slider", menu = true, path = base .. "ownBuffs.size", min = 8, max = 32, step = 1, unit = "px",
-            label = L("Größe der eigenen Effekte", "Size of the own effects") },
         { type = "toggle", path = base .. "missingBuffs",
             label = L("Fehlende Buffs anzeigen", "Show missing buffs"),
             desc = L("Zeigt unten rechts, welchen deiner Buffs ein Mitglied außerhalb des Kampfes nicht hat.",

@@ -17,8 +17,7 @@ local PER_BAR = AB.PER_BAR
 -- Protected work waits for the end of combat; the player is told once per fight (shared setting).
 function AB.Defer(key, fn)
     if C.inCombat() then
-        local shared = AB.Shared()
-        if shared and shared.lockInCombatNote and not AB.noted then
+        if not AB.noted then
             AB.noted = true
             ns.Print(L("Änderungen an den Aktionsleisten werden nach dem Kampf angewendet.",
                 "Changes to the action bars are applied after combat."))

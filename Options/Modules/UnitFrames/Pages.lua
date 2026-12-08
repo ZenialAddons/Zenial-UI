@@ -83,6 +83,12 @@ local SECTION = {
     show = L("Statussymbole", "Status icons"),
 }
 
+-- The resource bar is off at a height of 0.
+local function powerOff(unit)
+    local height = ns.Controls.Value(ROOT .. unit .. ".powerHeight")
+    return type(height) ~= "number" or height <= 0
+end
+
 local function color(unit)
     return ns.Controls.Value(ROOT .. unit .. ".health.color")
 end
@@ -107,10 +113,6 @@ local SPEC = {
             "Tall frames show name and health in two lines."),
         descBoss = L("Hohe Frames zeigen Name und Lebenswert in zwei Zeilen.",
             "Tall frames show name and health in two lines.") },
-    { section = "size", type = "toggle", key = "mirror",
-        label = L("Gespiegelt", "Mirrored"),
-        desc = L("Porträt, Name und Zahlen stehen auf der anderen Seite.",
-            "Portrait, name and numbers sit on the other side.") },
 
     { section = "health", type = "select", key = "health.color",
         label = L("Farbe des Lebensbalkens", "Health bar colour"),
@@ -134,22 +136,14 @@ local SPEC = {
     { section = "health", type = "toggle", key = "lowHealth.enabled",
         label = L("Warnung bei wenig Leben", "Low health warning"),
         desc = L("Der Rand des Frames leuchtet auf.", "The border of the frame glows.") },
-    { section = "health", type = "slider", menu = true, key = "lowHealth.threshold", min = 0.05, max = 0.9, step = 0.05,
-        format = "%.2f",
-        label = L("Schwelle der Warnung", "Warning threshold"),
-        desc = L("0,35 bedeutet 35 Prozent.", "0.35 means 35 percent."),
-        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".lowHealth.enabled") ~= true end },
 
-    { section = "power", type = "toggle", key = "power.enabled",
-        label = L("Ressourcenbalken", "Resource bar") },
     { section = "power", type = "slider", key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
         desc = function()
             local min = UF.POWER_TEXT_MIN_HEIGHT
             return L(string.format("Text im Balken erscheint erst ab %d px Höhe.", min),
                 string.format("Text in the bar only shows from %d px height.", min))
-        end,
-        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+        end },
     { section = "power", type = "select", key = "power.text",
         label = L("Ressourcentext", "Resource text"),
         values = valueFormats(L("Fehlende Ressource", "Missing resource")),
@@ -161,13 +155,13 @@ local SPEC = {
             end
             return L(string.format("Der Balken ist zu niedrig: Text erscheint ab %d px.", min),
                 string.format("The bar is too low: text shows from %d px.", min))
-        end,        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+        end,        hidden = powerOff },
 
     { section = "power", type = "toggle", key = "power.fiveSecond",
         label = L("Fünf-Sekunden-Regel anzeigen", "Show five-second rule"),
         desc = L("Ein Streifen füllt sich nach jedem Zauber, der Mana kostet.",
             "A strip fills after every spell that costs mana."),
-        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".power.enabled") ~= true end },
+        hidden = powerOff },
 
     { section = "combo", type = "toggle", key = "combo.enabled",
         label = L("Combopunkte anzeigen", "Show combo points"),
@@ -175,9 +169,6 @@ local SPEC = {
     { section = "combo", type = "select", menu = true, key = "combo.style",
         label = L("Stil", "Style"),
         values = function() return ns.ComboStyle.Values() end,
-        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
-    { section = "combo", type = "slider", menu = true, key = "combo.height", min = 3, max = 20, step = 1, unit = "px",
-        label = L("Höhe", "Height"),
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
     { section = "combo", type = "select", menu = true, key = "combo.position",
         label = L("Lage", "Position"),
@@ -232,9 +223,7 @@ local SPEC = {
         hidden = function(unit) return unit ~= "player" end },
     { section = "show", type = "toggle", key = "status.leader",
         label = L("Gruppenleiter", "Group leader"),
-        hidden = function(unit) return not groupMember(unit) end },
-    { section = "show", type = "toggle", key = "status.assist",
-        label = L("Assistent", "Assistant"),
+        desc = L("Gilt auch für Assistenten.", "Applies to assistants too."),
         hidden = function(unit) return not groupMember(unit) end },
     { section = "show", type = "toggle", key = "status.state",
         label = L("Tot und Offline", "Dead and offline") },

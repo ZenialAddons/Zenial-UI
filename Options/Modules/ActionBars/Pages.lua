@@ -20,11 +20,6 @@ Schema.Add("actionbars", {
         label = L("Globale Abklingzeit anzeigen", "Show global cooldown") },
     { type = "toggle", path = "modules.actionbars.rangeTint",
         label = L("Außer Reichweite rot färben", "Tint out of range red") },
-    { type = "header", label = L("Kampf", "Combat") },
-    { type = "toggle", path = "modules.actionbars.lockInCombatNote",
-        label = L("Hinweis bei verschobenen Änderungen", "Note about postponed changes"),
-        desc = L("Meldet im Chat, wenn eine Änderung an den Leisten erst nach dem Kampf wirkt.",
-            "Reports in the chat when a change to the bars only takes effect after combat.") }
 })
 
 local function barControls(n)
@@ -153,20 +148,10 @@ local function microControls()
         { type = "toggle", path = base .. "enabled", protected = true, reload = true, layoutItem = "micromenu",
             label = L("Eigenes Mikromenü verwenden", "Use own micro menu"),
             desc = L("Macht das Mikromenü im Layout-Editor verschiebbar.", "Makes the micro menu movable in the layout editor.") },
-        -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
-        { type = "toggle", path = "modules.skins.micromenuButtons",
-            label = L("Eigene Symbole", "Own icons"),
-            desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
-                "Flat buttons with own icons instead of Blizzard's art."),
-            hidden = function()
-                local DB = ns.DB
-                return not (DB.Get("modules.skins.enabled") == true and ns.Controls.Value("modules.skins.micromenu") == true)
-            end },
         orientation(base),
         spacing(base),
         visibility(base),
-        -- one setting, its own row is on the page of the bag bar
-        { type = "toggle", path = "modules.actionbars.menuBlock", like = "modules.actionbars.menuBlock",
+        { type = "toggle", path = "modules.actionbars.menuBlock", protected = true,
             label = MENU_BLOCK_LABEL, desc = MENU_BLOCK_DESC },
     }
 end
@@ -185,20 +170,9 @@ local function bagControls()
                 { "all", L("Alle Taschen", "All bags") },
                 { "compact", L("Kompakt", "Compact") },
             } },
-        -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
-        { type = "toggle", path = "modules.skins.bagbarButtons",
-            label = L("Eigene Symbole", "Own icons"),
-            desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
-                "Flat buttons with own icons instead of Blizzard's art."),
-            hidden = function()
-                local DB = ns.DB
-                return not (DB.Get("modules.skins.enabled") == true and ns.Controls.Value("modules.skins.bags") == true)
-            end },
         orientation(base),
         spacing(base),
         visibility(base),
-        { type = "toggle", path = "modules.actionbars.menuBlock", protected = true,
-            label = MENU_BLOCK_LABEL, desc = MENU_BLOCK_DESC },
 
         { type = "header", label = L("Inhalt", "Content") },
         { type = "toggle", path = base .. "freeSlots",

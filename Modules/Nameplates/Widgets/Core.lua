@@ -375,7 +375,7 @@ local function refreshCastCfg(P)
     copyColor(cfg, source and source.colorCast, "colorCast")
     copyColor(cfg, source and source.colorChannel, "colorChannel")
     copyColor(cfg, source and source.colorShielded, "colorShielded")
-    return shared and shared.emphasizeEnemy == true
+    return ns.DB.Get("modules.auras.pvpEmphasis") == true
 end
 
 -- The line under (or over) the cast bar with the target of the spell. Text only: the client's value goes to SetText unread.

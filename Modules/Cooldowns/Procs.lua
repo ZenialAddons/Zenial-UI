@@ -111,7 +111,7 @@ local function paintGlow(icon, cfg, mode)
     end
     if Perf.k.glow then
         glow:Show()
-        Anim.pulse(host, cfg.pulse == true)
+        Anim.pulse(host, Perf.k.animLevel >= 2) -- pulses at the animation level "Standard" or "Prominent"
     else
         glow:Hide()
         Anim.pulse(host, false)

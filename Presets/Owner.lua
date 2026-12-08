@@ -22,7 +22,6 @@ Presets.OWNER_SETTINGS = {
     -- player
     { "modules.unitframes.player.power.text", "current-percent" },
     { "modules.unitframes.player.power.fiveSecond", true },
-    { "modules.unitframes.player.lowHealth.threshold", 0.25 },
     -- target
     { "modules.unitframes.target.powerHeight", 4 },
     { "modules.auras.targetBuffs.position", "below" },
@@ -80,7 +79,7 @@ Presets.OWNER_SETTINGS = {
 Presets.OWNER_HEALER = {
     { "modules.groupframes.party.height", 52 },
     { "modules.groupframes.party.width", 170 },
-    { "modules.groupframes.party.orientation", "horizontal" },
+    { "modules.groupframes.party.growth", "RIGHT" },
     { "modules.groupframes.party.ownBuffs.enabled", true },
     { "modules.groupframes.party.power.mode", "healers" },
     { "modules.groupframes.party.range.alpha", 0.3 },

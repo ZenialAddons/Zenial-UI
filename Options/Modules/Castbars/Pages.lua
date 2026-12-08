@@ -12,10 +12,7 @@ Schema.Page({ id = "castbars", order = 150, icon = "castbar", module = "castbars
 
 Schema.Add("castbars", {
     { type = "header", label = L("PvP", "PvP") },
-    { type = "toggle", path = "modules.castbars.emphasizeEnemy",
-        label = L("Gegnerische Zauber hervorheben", "Emphasise enemy casts"),
-        desc = L("Stärkerer Rahmen und größerer Name an Ziel, Fokus und Namensplaketten.",
-            "Stronger border and larger name on target, focus and nameplates.") },
+    Schema.LinkRow(L("Gegnerische Zauber folgen „Kontrolleffekte hervorheben“", "Enemy casts follow \"Emphasise control effects\""), "auras"),
 })
 
 local TITLE = {

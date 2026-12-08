@@ -34,7 +34,7 @@ register("minimal", L("ZENIAL Minimal", "ZENIAL Minimal"),
     L("Zurückhaltend: flache Balken, fast transparente Flächen, keine Porträts.",
         "Restrained: flat bars, nearly transparent panels, no portraits."),
     { barTexture = "Flat", corner = 0, shadow = false, bgAlpha = 0.35, borderAlpha = 0.5, edge = false,
-        edgeWidth = 1, fontScale = 1.0, hudOutline = "thin", portrait = "none", gap = 2, barBgDim = 0.7,
+        edgeWidth = 0, fontScale = 1.0, hudOutline = "thin", portrait = "none", gap = 2, barBgDim = 0.7,
         classColorBars = true, classColorEdge = false, classTint = 0.45, barStyle = "plain",
         portraitShape = "square", portraitRing = "off" })
 register("tactical", L("ZENIAL Tactical", "ZENIAL Tactical"),
@@ -55,11 +55,25 @@ register("classic", L("ZENIAL Classic", "ZENIAL Classic"),
     L("Nah am Original: glänzende Balken, leicht gerundete Ecken, Modellporträts.",
         "Close to the original: glossy bars, slightly rounded corners, model portraits."),
     { barTexture = "BarGloss", corner = 3, shadow = true, bgAlpha = 1.0, borderAlpha = 1.0, edge = false,
-        edgeWidth = 2, fontScale = 1.0, hudOutline = "thin", portrait = "model", gap = 4, barBgDim = 0.5,
+        edgeWidth = 0, fontScale = 1.0, hudOutline = "thin", portrait = "model", gap = 4, barBgDim = 0.5,
         classColorBars = false, classColorEdge = false, classTint = 0.20, barStyle = "structured",
         portraitShape = "square", portraitRing = "off" })
 
 Themes.keys = KEYS
+
+-- The accent edge follows its width: on when the width is above 0 (the width slider starts at 0). The saved
+-- `edge` switch is no longer read.
+function Themes.EdgeWidth(theme)
+    local width = theme and theme.edgeWidth
+    if type(width) ~= "number" or width ~= width or width <= 0 then
+        return 0
+    end
+    return width > 4 and 4 or width
+end
+
+function Themes.EdgeOn(theme)
+    return Themes.EdgeWidth(theme) > 0
+end
 
 local function copy(value)
     if type(value) == "table" then

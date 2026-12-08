@@ -108,10 +108,7 @@ local function place(frame)
     if not (view and combo and geo and geo.barWidth) then
         return
     end
-    local height = combo.height
-    if type(height) ~= "number" then
-        height = DEFAULT_HEIGHT
-    end
+    local height = UF.ComboHeight(frame) or DEFAULT_HEIGHT
     local Pixel, style = ns.Pixel, ns.ComboStyle.Normalize(combo.style)
     local at, anchor, count = combo.position, view.frame, frame.zuiComboMax or DEFAULT_MAX
     local inside = at ~= "above" and at ~= "below"
