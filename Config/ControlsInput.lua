@@ -66,7 +66,8 @@ end
 
 -- Slider -------------------------------------------------------------------------------------------------------------
 
-local TRACK_W, EDIT_W = 110, 48
+-- the field holds "150 px" or "100 %" in the number font; the track gives up what the field needs (same total width)
+local TRACK_W, EDIT_W = 102, 56
 
 local function snap(def, v)
     local lo, hi, step = def.min, def.max, def.step
@@ -108,6 +109,9 @@ local function visual(c, v)
     c.thumb:SetPoint("CENTER", c.track, "LEFT", frac * TRACK_W, 0)
     if not c.edit:HasFocus() then
         c.edit:SetText(display(def, v))
+        if c.edit.SetCursorPosition then
+            c.edit:SetCursorPosition(0) -- a text wider than the field shows its start, not its end
+        end
     end
 end
 
