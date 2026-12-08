@@ -37,9 +37,9 @@ local function barControls(n)
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.VISIBILITY) },
-        { type = "slider", more = true, path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Deckkraft", "Opacity") },
-        { type = "slider", more = true, path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
             desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
@@ -49,12 +49,12 @@ local function barControls(n)
         { type = "slider", path = base .. "perRow", min = 1, max = 12, step = 1, protected = true,
             label = L("Tasten pro Zeile", "Buttons per row"),
             desc = L("1 ergibt eine senkrechte Leiste.", "1 makes a vertical bar.") },
-        { type = "toggle", more = true, path = base .. "rowsUp", protected = true,
+        { type = "toggle", menu = true, path = base .. "rowsUp", protected = true,
             label = L("Zeilen von unten nach oben", "Rows from the bottom up"),
             desc = L("Taste 1 steht in der untersten Zeile.", "Button 1 sits in the bottom row.") },
         { type = "slider", path = base .. "buttonSize", min = 24, max = 64, step = 1, unit = "px", protected = true,
             label = L("Tastengröße", "Button size") },
-        { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
+        { type = "slider", path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
         { type = "header", label = L("Beschriftung und leere Tasten", "Labels and empty buttons") },
@@ -62,7 +62,7 @@ local function barControls(n)
             label = L("Tastenbelegung anzeigen", "Show key bindings") },
         { type = "toggle", path = base .. "showMacroNames",
             label = L("Makronamen anzeigen", "Show macro names") },
-        { type = "toggle", more = true, path = base .. "showCount",
+        { type = "toggle", path = base .. "showCount",
             label = L("Anzahl anzeigen", "Show count"),
             desc = L("Zeigt Gegenstandsanzahl und Aufladungen.", "Shows item counts and charges.") },
         { type = "toggle", path = base .. "showEmpty",
@@ -89,9 +89,9 @@ local function specialControls(key)
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.SPECIAL_VISIBILITY) },
-        { type = "slider", more = true, path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Deckkraft", "Opacity") },
-        { type = "slider", more = true, path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
             desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
@@ -101,7 +101,7 @@ local function specialControls(key)
             desc = L("1 ergibt eine senkrechte Leiste.", "1 makes a vertical bar.") },
         { type = "slider", path = base .. "buttonSize", min = 24, max = 64, step = 1, unit = "px", protected = true,
             label = L("Tastengröße", "Button size") },
-        { type = "slider", more = true, path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
+        { type = "slider", path = base .. "spacing", min = 0, max = 12, step = 1, unit = "px", protected = true,
             label = L("Abstand der Tasten", "Button spacing") },
 
         { type = "header", label = L("Beschriftung und leere Tasten", "Labels and empty buttons") },
@@ -132,13 +132,13 @@ local function orientation(base)
         } }
 end
 
-local function spacing(base, more)
-    return { type = "slider", more = more, path = base .. "spacing", min = -10, max = 16, step = 1, unit = "px", protected = true,
+local function spacing(base)
+    return { type = "slider", path = base .. "spacing", min = -10, max = 16, step = 1, unit = "px", protected = true,
         label = L("Abstand der Tasten", "Button spacing") }
 end
 
 local function visibility(base)
-    return { type = "select", more = true, path = base .. "visibility",
+    return { type = "select", path = base .. "visibility",
         label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.EXTRA_VISIBILITY) }
 end
 
@@ -186,7 +186,7 @@ local function bagControls()
                 { "compact", L("Kompakt", "Compact") },
             } },
         -- the look of the buttons is a setting of the skins module; it is offered here because this is where it is looked for
-        { type = "toggle", more = true, path = "modules.skins.bagbarButtons",
+        { type = "toggle", path = "modules.skins.bagbarButtons",
             label = L("Eigene Symbole", "Own icons"),
             desc = L("Flache Tasten mit eigenen Symbolen statt der Grafik von Blizzard.",
                 "Flat buttons with own icons instead of Blizzard's art."),
@@ -195,17 +195,17 @@ local function bagControls()
                 return not (DB.Get("modules.skins.enabled") == true and ns.Controls.Value("modules.skins.bags") == true)
             end },
         orientation(base),
-        spacing(base, true),
+        spacing(base),
         visibility(base),
         { type = "toggle", path = "modules.actionbars.menuBlock", protected = true,
             label = MENU_BLOCK_LABEL, desc = MENU_BLOCK_DESC },
 
         { type = "header", label = L("Inhalt", "Content") },
-        { type = "toggle", more = true, path = base .. "freeSlots",
+        { type = "toggle", path = base .. "freeSlots",
             label = L("Freie Plätze je Tasche anzeigen", "Show free slots per bag") },
-        { type = "toggle", more = true, path = base .. "ammo",
+        { type = "toggle", path = base .. "ammo",
             label = L("Munition anzeigen", "Show ammunition") },
-        { type = "toggle", more = true, path = base .. "money",
+        { type = "toggle", path = base .. "money",
             label = L("Geld anzeigen", "Show money") },
     }
 end

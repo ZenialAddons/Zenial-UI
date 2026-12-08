@@ -170,10 +170,10 @@ local function arrangement(kind)
         for _, bracket in ipairs(GF.BRACKETS) do
             out[#out + 1] = size(base .. "sizes." .. bracket .. ".width", TEXT[bracket][1], 40, 240)
             out[#out + 1] = size(base .. "sizes." .. bracket .. ".height", TEXT[bracket][2], 16, 120)
-            out[#out - 1].more, out[#out].more = true, true
+            out[#out - 1].menu, out[#out].menu = true, true
         end
     end
-    out[#out + 1] = { type = "slider", more = true, path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
+    out[#out + 1] = { type = "slider", path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
         protected = true,
         label = L("Abstand", "Spacing") }
     out[#out + 1] = { type = "select", path = base .. "orientation", protected = true,
@@ -192,44 +192,44 @@ local function arrangement(kind)
             label = L("Sortierung", "Sorting"),
             values = { { "group", L("Raidgruppe", "Raid group") }, { "role", L("Rolle", "Role") },
                 { "class", L("Klasse", "Class") } } }
-        out[#out + 1] = { type = "select", more = true, path = base .. "layoutMode", protected = true,
+        out[#out + 1] = { type = "select", menu = true, path = base .. "layoutMode", protected = true,
             label = L("Anordnung der Raidgruppen", "Raid group arrangement"),
             desc = L("Wählbar nur bei Sortierung nach Raidgruppe.", "Only available when sorted by raid group."),
             values = { { "groups", L("Je Gruppe", "By group") }, { "flow", L("Fließend", "Flowing") } },
             disabled = function()
                 return ns.Controls.Value(base .. "sort") ~= "group"
             end }
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "hideEmptyGroups", protected = true,
+        out[#out + 1] = { type = "toggle", menu = true, path = base .. "hideEmptyGroups", protected = true,
             label = L("Leere Gruppen ausblenden", "Hide empty groups"),
             desc = L("Die übrigen Gruppen rücken zusammen.", "The other groups close up."),
             disabled = function()
                 return ns.Controls.Value(base .. "sort") ~= "group" or ns.Controls.Value(base .. "layoutMode") ~= "groups"
             end }
     else
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "showPlayer", protected = true,
+        out[#out + 1] = { type = "toggle", path = base .. "showPlayer", protected = true,
             label = L("Mich selbst anzeigen", "Show myself") }
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "showSolo", protected = true,
+        out[#out + 1] = { type = "toggle", path = base .. "showSolo", protected = true,
             label = L("Auch allein anzeigen", "Also show when solo") }
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "useRaidStyle", protected = true,
+        out[#out + 1] = { type = "toggle", path = base .. "useRaidStyle", protected = true,
             label = L("Raid-Darstellung nutzen", "Use the raid style"),
             desc = L("Gruppen mit fünf Spielern nutzen Größen und Sortierung des Raids.",
                 "Groups of five players use the sizes and sorting of the raid.") }
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "memberTarget.enabled", protected = true,
+        out[#out + 1] = { type = "toggle", path = base .. "memberTarget.enabled", protected = true,
             label = L("Ziele der Mitglieder", "Member targets"),
             desc = L("Zeigt neben jedem Mitglied dessen Ziel.", "Shows each member's target next to them.") }
         local width = size(base .. "memberTarget.width", { L("Breite der Ziele", "Target width") }, GF.MEMBER_TARGET_MIN,
             GF.MEMBER_TARGET_MAX)
-        width.more = true
+        width.menu = true
         width.disabled = function()
             return ns.Controls.Value(base .. "memberTarget.enabled") ~= true
         end
         out[#out + 1] = width
-        out[#out + 1] = { type = "toggle", more = true, path = base .. "memberCast.enabled", protected = true,
+        out[#out + 1] = { type = "toggle", path = base .. "memberCast.enabled", protected = true,
             label = L("Zauber der Mitglieder", "Member casts"),
             desc = L("Zeigt unter jedem Mitglied, was es gerade wirkt.", "Shows below each member what they are casting.") }
         local height = size(base .. "memberCast.height", { L("Höhe der Castbar", "Cast bar height") }, GF.MEMBER_CAST_MIN,
             GF.MEMBER_CAST_MAX)
-        height.more = true
+        height.menu = true
         height.disabled = function()
             return ns.Controls.Value(base .. "memberCast.enabled") ~= true
         end
@@ -286,11 +286,11 @@ local function quickSpells(kind)
             ns.DB.Reset(base .. "revive")
         end }
     out[#out + 1] = slots("missingSlots", L("Fehlende Buffs", "Missing buffs"), lim.missing)
-    out[#out + 1] = { type = "select", more = true, path = base .. "side", protected = true, disabled = off,
+    out[#out + 1] = { type = "select", path = base .. "side", protected = true, disabled = off,
         label = L("Seite der Zauber", "Spell side"),
         values = { { "auto", L("Automatisch", "Automatic") }, { "left", L("Links", "Left") }, { "right", L("Rechts", "Right") },
             { "top", L("Oben", "Top") }, { "bottom", L("Unten", "Bottom") } } }
-    out[#out + 1] = { type = "slider", more = true, path = base .. "gap", min = lim.gap[1], max = lim.gap[2], step = 1, unit = "px",
+    out[#out + 1] = { type = "slider", path = base .. "gap", min = lim.gap[1], max = lim.gap[2], step = 1, unit = "px",
         protected = true, label = L("Abstand der Zauber", "Spell gap"), disabled = off }
     return out
 end
@@ -306,7 +306,7 @@ local SHARED_CORNER = L("Symbole in derselben Ecke stehen nebeneinander.", "Icon
 
 -- A row for the place of a symbol: only while its switch is on.
 local function place(path, switch, values, label, desc)
-    return { type = "select", more = true, path = path, protected = true, values = values, label = label, desc = desc,
+    return { type = "select", menu = true, path = path, protected = true, values = values, label = label, desc = desc,
         disabled = function()
             return ns.Controls.Value(switch) ~= true
         end }
@@ -321,7 +321,7 @@ local function display(kind)
         { type = "select", path = base .. "healthColor",
             label = L("Farbe der Lebensleiste", "Health bar colour"),
             values = { { "class", L("Klassenfarbe", "Class colour") }, { "single", L("Eine Farbe", "Single colour") } } },
-        { type = "color", more = true, path = base .. "healthSingle", alpha = false,
+        { type = "color", swatch = true, path = base .. "healthSingle", alpha = false,
             label = L("Einzelne Farbe", "Single colour"),
             disabled = function()
                 return ns.Controls.Value(base .. "healthColor") ~= "single"
@@ -340,42 +340,42 @@ local function display(kind)
             } },
         { type = "toggle", path = base .. "healPrediction",
             label = L("Eingehende Heilung", "Incoming heals") },
-        { type = "toggle", more = true, path = base .. "lowHealth",
+        { type = "toggle", path = base .. "lowHealth",
             label = L("Warnung bei wenig Leben", "Low health warning"),
             desc = L("Färbt die Leiste rot, wenn das Leben unter 35 Prozent fällt.",
                 "Tints the bar red when health falls below 35 percent.") },
         { type = "header", label = L("Ressource", "Resource") },
-        { type = "select", more = true, path = base .. "power.mode",
+        { type = "select", path = base .. "power.mode",
             label = L("Ressourcenleiste", "Resource bar"),
             values = { { "all", L("Für alle", "For everyone") }, { "healers", L("Nur Heiler", "Healers only") },
                 { "none", L("Keine", "None") } } },
-        { type = "slider", more = true, path = base .. "power.height", min = 1, max = 12, step = 1, unit = "px",
+        { type = "slider", menu = true, path = base .. "power.height", min = 1, max = 12, step = 1, unit = "px",
             label = L("Höhe der Ressourcenleiste", "Resource bar height") },
         { type = "header", label = L("Reichweite", "Range") },
-        { type = "toggle", more = true, path = base .. "range.enabled",
+        { type = "toggle", path = base .. "range.enabled",
             label = L("Außer Reichweite ausblenden", "Fade out of range") },
-        { type = "slider", more = true, path = base .. "range.alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", menu = true, path = base .. "range.alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
             label = L("Deckkraft außer Reichweite", "Opacity out of range") },
         { type = "header", label = L("Symbole und Hervorhebungen", "Icons and highlights") },
-        { type = "toggle", more = true, path = base .. "role",
+        { type = "toggle", path = base .. "role",
             label = L("Rollensymbol", "Role icon") },
         place(base .. "rolePosition", base .. "role", CORNERS, L("Platz des Rollensymbols", "Role icon position"),
             SHARED_CORNER),
-        { type = "toggle", more = true, path = base .. "leader",
+        { type = "toggle", path = base .. "leader",
             label = L("Anführer und Assistenten", "Leader and assistants") },
-        { type = "toggle", more = true, path = base .. "raidTarget",
+        { type = "toggle", path = base .. "raidTarget",
             label = L("Zielmarkierung", "Raid marker") },
         place(base .. "raidTargetPosition", base .. "raidTarget", MARKER_PLACES,
             L("Platz der Zielmarkierung", "Raid marker position")),
-        { type = "toggle", more = true, path = base .. "threat",
+        { type = "toggle", path = base .. "threat",
             label = L("Bedrohungsrahmen", "Threat outline") },
-        { type = "toggle", more = true, path = base .. "targetHighlight",
+        { type = "toggle", path = base .. "targetHighlight",
             label = L("Ziel hervorheben", "Highlight the target") },
-        { type = "toggle", more = true, path = base .. "readyCheck",
+        { type = "toggle", path = base .. "readyCheck",
             label = L("Bereitschaftscheck", "Ready check") },
-        { type = "toggle", more = true, path = base .. "resurrect",
+        { type = "toggle", path = base .. "resurrect",
             label = L("Eingehende Wiederbelebung", "Incoming resurrection") },
-        { type = "toggle", more = true, path = base .. "summon",
+        { type = "toggle", path = base .. "summon",
             label = L("Ausstehende Beschwörung", "Pending summon") },
     }
 end
@@ -389,7 +389,7 @@ local function auras(kind)
         { type = "toggle", path = base .. "dispel.enabled",
             label = L("Bannbarer Debuff", "Dispellable debuff"),
             desc = L("Der Rahmen hat die Farbe der Bannart.", "The border has the colour of the dispel type.") },
-        { type = "slider", more = true, path = base .. "dispel.size", min = 8, max = 40, step = 1, unit = "px",
+        { type = "slider", menu = true, path = base .. "dispel.size", min = 8, max = 40, step = 1, unit = "px",
             label = L("Größe des bannbaren Debuffs", "Size of the dispellable debuff") },
         { type = "toggle", path = base .. "debuffs.enabled",
             label = L("Debuffs", "Debuffs"),
@@ -404,17 +404,17 @@ local function auras(kind)
                 "The performance level can limit the maximum further.") },
         { type = "slider", path = base .. "debuffs.size", min = 8, max = 32, step = 1, unit = "px",
             label = L("Größe der Debuffs", "Size of the debuffs") },
-        { type = "toggle", more = true, path = base .. "ownBuffs.enabled",
+        { type = "toggle", path = base .. "ownBuffs.enabled",
             label = L("Eigene Heilungseffekte", "Own healing effects"),
             desc = L("Zeigt deine Buffs wie Heilung über Zeit oben rechts.",
                 "Shows your buffs such as healing over time at the top right.") },
-        { type = "slider", more = true, path = base .. "ownBuffs.max", min = 1, max = 6, step = 1,
+        { type = "slider", menu = true, path = base .. "ownBuffs.max", min = 1, max = 6, step = 1,
             label = L("Anzahl der eigenen Effekte", "Number of own effects"),
             desc = L("Die Leistungsstufe kann die Höchstzahl weiter begrenzen.",
                 "The performance level can limit the maximum further.") },
-        { type = "slider", more = true, path = base .. "ownBuffs.size", min = 8, max = 32, step = 1, unit = "px",
+        { type = "slider", menu = true, path = base .. "ownBuffs.size", min = 8, max = 32, step = 1, unit = "px",
             label = L("Größe der eigenen Effekte", "Size of the own effects") },
-        { type = "toggle", more = true, path = base .. "missingBuffs",
+        { type = "toggle", path = base .. "missingBuffs",
             label = L("Fehlende Buffs anzeigen", "Show missing buffs"),
             desc = L("Zeigt unten rechts, welchen deiner Buffs ein Mitglied außerhalb des Kampfes nicht hat.",
                 "Shows at the bottom right which of your buffs a member lacks out of combat.") },
@@ -426,7 +426,7 @@ local function extras(kind)
     local id = "groupframes." .. kind
     return {
         { type = "header", label = L("Extras", "Extras") },
-        { type = "action", more = true, button = L("Übertragen", "Copy"), label = L("Auf andere übertragen", "Copy to others"),
+        { type = "action", button = L("Übertragen", "Copy"), label = L("Auf andere übertragen", "Copy to others"),
             disabled = function()
                 return ns.C.inCombat()
             end,

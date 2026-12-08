@@ -36,9 +36,9 @@ add({
                 "There is no class display for your character's class.")
         end },
     { type = "header", label = L("Allgemein", "General"), hidden = function() return not CBar.AnyApplies() end },
-    { type = "select", more = true, path = "modules.classbar.visibility", hidden = function() return not CBar.AnyApplies() end,
+    { type = "select", path = "modules.classbar.visibility", hidden = function() return not CBar.AnyApplies() end,
         label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat", "mouseover" }) },
-    { type = "toggle", more = true, path = "modules.classbar.background", hidden = function() return not CBar.AnyApplies() end,
+    { type = "toggle", path = "modules.classbar.background", hidden = function() return not CBar.AnyApplies() end,
         label = L("Hintergrund", "Background") },
 })
 
@@ -51,7 +51,7 @@ add(section("combo", {
         label = L("Höhe", "Height") },
     { type = "select", path = "modules.classbar.combo.style", label = L("Stil", "Style"),
         values = ns.ComboStyle.Values() },
-    { type = "color", more = true, path = "modules.classbar.combo.colorFull", alpha = false,
+    { type = "color", path = "modules.classbar.combo.colorFull", alpha = false,
         label = L("Farbe bei voller Leiste", "Colour when full") },
 }))
 
@@ -60,16 +60,16 @@ add(section("totems", {
         label = L("Totems anzeigen", "Show totems") },
     { type = "slider", path = "modules.classbar.totems.size", min = 16, max = 64, step = 1, unit = "px",
         label = L("Symbolgröße", "Icon size") },
-    { type = "slider", more = true, path = "modules.classbar.totems.spacing", min = 0, max = 20, step = 1, unit = "px",
+    { type = "slider", path = "modules.classbar.totems.spacing", min = 0, max = 20, step = 1, unit = "px",
         label = L("Abstand", "Spacing") },
-    { type = "toggle", more = true, path = "modules.classbar.totems.showTimer",
+    { type = "toggle", path = "modules.classbar.totems.showTimer",
         label = L("Restzeit als Zahl", "Time left as number") },
-    { type = "toggle", more = true, path = "modules.classbar.totems.destroyOnRightClick", protected = true,
+    { type = "toggle", path = "modules.classbar.totems.destroyOnRightClick", protected = true,
         label = L("Rechtsklick zerstört das Totem", "Right click destroys the totem"),
         desc = L("Die Änderung gilt erst nach dem Kampf.", "The change applies only after combat.") },
-    { type = "toggle", more = true, path = "modules.classbar.totems.markRange",
+    { type = "toggle", path = "modules.classbar.totems.markRange",
         label = L("Totems außer Reichweite markieren", "Mark totems out of range") },
-    { type = "slider", more = true, path = "modules.classbar.totems.range", min = 10, max = 40, step = 1, unit = "yd",
+    { type = "slider", menu = true, path = "modules.classbar.totems.range", min = 10, max = 40, step = 1, unit = "yd",
         label = L("Reichweite", "Range"),
         desc = L("Gemessen ab dem Ort, an dem du das Totem gestellt hast.", "Measured from where you placed the totem.") },
 }))
@@ -81,7 +81,7 @@ add(section("mana", {
             "Shows a slim mana bar while you are in cat or bear form.") },
     { type = "slider", path = "modules.classbar.mana.height", min = 4, max = 30, step = 1, unit = "px",
         label = L("Höhe", "Height") },
-    { type = "toggle", more = true, path = "modules.classbar.mana.text",
+    { type = "toggle", path = "modules.classbar.mana.text",
         label = L("Prozenttext", "Percent text") },
 }))
 

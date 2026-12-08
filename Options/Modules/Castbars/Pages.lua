@@ -93,13 +93,13 @@ local function controls(key)
                 or L("Die Leiste wird rot und zeigt kurz „Unterbrochen“, wenn das Spiel die Unterbrechung meldet.",
                     "The bar turns red and briefly shows \"Interrupted\" when the game reports the interruption.") },
         { type = "header", label = L("Farben", "Colours") },
-        { type = "color", more = true, path = base .. "colorCast", alpha = false,
+        { type = "color", path = base .. "colorCast", alpha = false,
             label = L("Farbe: Zauber", "Colour: cast"),
             desc = L("Nur im Stil Schlicht.", "Only in the plain style."), disabled = themed },
-        { type = "color", more = true, path = base .. "colorChannel", alpha = false,
+        { type = "color", path = base .. "colorChannel", alpha = false,
             label = L("Farbe: Kanalisierung", "Colour: channel"),
             desc = L("Nur im Stil Schlicht.", "Only in the plain style."), disabled = themed },
-        { type = "color", more = true, path = base .. "colorShielded", alpha = false,
+        { type = "color", path = base .. "colorShielded", alpha = false,
             label = L("Farbe: nicht unterbrechbar", "Colour: uninterruptible") },
     }
     for i = 1, #more do
@@ -108,15 +108,15 @@ local function controls(key)
     -- extras, all off: the rank for the player and the pet, latency and channel ticks for the player
     local extras = {}
     if key == "player" or key == "pet" then
-        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showRank",
+        extras[#extras + 1] = { type = "toggle", path = base .. "showRank",
             label = L("Zauberrang im Namen", "Spell rank in the name") }
     end
     if key == "player" then
-        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showLatency",
+        extras[#extras + 1] = { type = "toggle", path = base .. "showLatency",
             label = L("Latenz-Streifen", "Latency strip"),
             desc = L("Ein Streifen am Ende der Leiste zeigt die Wartezeit zum Server.",
                 "A strip at the end of the bar shows the wait for the server.") }
-        extras[#extras + 1] = { type = "toggle", more = true, path = base .. "showTicks",
+        extras[#extras + 1] = { type = "toggle", path = base .. "showTicks",
             label = L("Ticks bei Kanalzaubern", "Channel ticks"),
             desc = L("Marken für jeden Schadenstick.", "Marks for every damage tick.") }
     end
