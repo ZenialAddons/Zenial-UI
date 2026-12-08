@@ -21,7 +21,7 @@ Schema.Add("damagemeter", {
     { type = "header", label = L("Kopfzeile", "Header") },
     { type = "toggle", path = BASE .. "timer", label = L("Kampfdauer", "Fight duration") },
     { type = "header", label = L("Leisten", "Bars") },
-    { type = "slider", path = BASE .. "rows", min = 3, max = 25, step = 1, label = L("Zeilen", "Rows") },
+    { type = "slider", path = BASE .. "rows", min = 3, max = 20, step = 1, label = L("Zeilen", "Rows") },
     { type = "slider", path = BASE .. "rowHeight", min = 14, max = 30, step = 1, label = L("Zeilenhöhe", "Row height") },
     { type = "toggle", path = BASE .. "classColors", label = L("Klassenfarben", "Class colours") },
     { type = "color", path = BASE .. "barColor", swatch = true, label = L("Leistenfarbe", "Bar colour") },

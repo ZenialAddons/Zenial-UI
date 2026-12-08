@@ -23,6 +23,11 @@ function Window.Height(rows, rowHeight)
     return HEADER + rows * rowHeight + (rows - 1) * GAP + PAD
 end
 
+-- The row count a window shows (1 to 20); the module sizes the layout item with it as well.
+function Window.Rows(rows)
+    return math.min(math.max(rows or 8, 1), MAX_ROWS)
+end
+
 local function secret(v)
     return C.secret(v)
 end
@@ -191,7 +196,7 @@ local function buildHead(win)
         win.confirming = true
         win.confirmToken = (win.confirmToken or 0) + 1
         local token = win.confirmToken
-        win.titleText:SetText(L("Nochmal klicken zum Zurücksetzen", "Click again to reset"))
+        win.titleText:SetText(L("Nochmal klicken", "Click again"))
         sizeTitle(win)
         paintHead(win)
         C_Timer.After(CONFIRM_SECONDS, function()
@@ -228,7 +233,7 @@ end
 function Proto:Apply(cfg, width)
     self.cfg = cfg
     self.width = width or self.width
-    local rows = math.min(math.max(cfg.rows or 8, 1), MAX_ROWS)
+    local rows = Window.Rows(cfg.rows)
     self.rowCount = rows
     self.frame:SetSize(self.width, Window.Height(rows, cfg.rowHeight))
     self.panel:SetBackgroundAlpha((cfg.background or 60) / 100)
@@ -281,13 +286,26 @@ local function paintTimer(self, view, duration)
     self.timer:Show()
 end
 
-local function paintValue(row, src, mode)
-    if mode == "persecond" then
-        row.value:SetText(AbbreviateNumbers(src.amountPerSecond))
-    elseif mode == "both" then
-        row.value:SetFormattedText("%s (%s)", AbbreviateNumbers(src.totalAmount), AbbreviateNumbers(src.amountPerSecond))
+-- Counts (interrupts, dispels, deaths) show only their total. A missing value (type nil, safe for secrets) is never abbreviated.
+local COUNTS = { Interrupts = true, Dispels = true, Deaths = true }
+
+local function present(v)
+    return type(v) ~= "nil"
+end
+
+local function paintValue(row, src, mode, typeKey)
+    local total, per = src.totalAmount, src.amountPerSecond
+    if COUNTS[typeKey] then
+        mode = "total"
+    end
+    if mode == "persecond" and present(per) then
+        row.value:SetText(AbbreviateNumbers(per))
+    elseif mode == "both" and present(total) and present(per) then
+        row.value:SetFormattedText("%s (%s)", AbbreviateNumbers(total), AbbreviateNumbers(per))
+    elseif present(total) then
+        row.value:SetText(AbbreviateNumbers(total))
     else
-        row.value:SetText(AbbreviateNumbers(src.totalAmount))
+        row.value:SetText("")
     end
 end
 
@@ -305,7 +323,7 @@ local function paintRow(self, row, src, top)
         row.icon:SetTexture(src.specIconID)
     end
     row.name:SetText(src.name)
-    paintValue(row, src, cfg.numbers)
+    paintValue(row, src, cfg.numbers, self.typeKey)
     row.frame:Show()
 end
 
