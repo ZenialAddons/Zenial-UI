@@ -154,7 +154,11 @@ function Data.Fights()
         if type(name) ~= "string" or name == "" then
             name = L("Kampf", "Fight")
         end
-        out[#out + 1] = { id = entry.sessionID, name = name, duration = C.plain(entry.durationSeconds) }
+        local duration = C.plain(entry.durationSeconds)
+        if type(duration) ~= "number" then
+            duration = nil
+        end
+        out[#out + 1] = { id = entry.sessionID, name = name, duration = duration }
     end
     return out
 end
