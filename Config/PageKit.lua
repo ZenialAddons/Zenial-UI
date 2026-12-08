@@ -363,8 +363,8 @@ end
 -- Plain sentences the pages share ---------------------------------------------------------------------------------------
 
 -- The names live in the core (Core/Names.lua); the pages keep these references.
-Kit.SituationName = ns.Names.Situation
-Kit.RoleName = ns.Names.Role
+Kit.SituationName = ns.Names and ns.Names.Situation
+Kit.RoleName = ns.Names and ns.Names.Role
 
 -- Page id of the settings page that belongs to a module, or nil.
 function Kit.ModulePage(moduleId)

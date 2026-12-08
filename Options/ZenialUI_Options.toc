@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: ZENIAL UI – Einstellungen
+## Title: ZENIAL UI – Settings
 ## Title-deDE: ZENIAL UI – Einstellungen
 ## Notes: Settings window, setup wizard and layout editor of ZENIAL UI
 ## Notes-deDE: Einstellungsfenster, Einrichtungsassistent und Layout-Editor von ZENIAL UI

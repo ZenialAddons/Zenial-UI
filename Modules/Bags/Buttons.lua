@@ -259,7 +259,10 @@ end
 
 -- Lower case without umlauts (ns.Names.Fold, also used by the settings search), so "öl" finds "Ölfläschchen".
 function Buttons.Fold(text)
-    return ns.Names.Fold(text)
+    if ns.Names and ns.Names.Fold then
+        return ns.Names.Fold(text)
+    end
+    return string.lower(text)
 end
 
 -- Whether the item of the slot has a name that contains needle (folded by Buttons.Fold, not empty). Compares the client's

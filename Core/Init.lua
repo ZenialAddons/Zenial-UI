@@ -70,8 +70,19 @@ function api.ModuleEnabled(id)
     return ns.Modules ~= nil and ns.Modules.IsActive(id)
 end
 
+-- Runs fn through the options addon. Without Core/Options.lua (an update that was only reloaded: the client reads the
+-- file lists at start) it prints one line and returns nil.
+function ns.OptionsCall(fn)
+    if not ns.Options then
+        ns.Print(ns.L("ZENIAL UI wurde aktualisiert. Bitte das Spiel komplett neu starten.",
+            "ZENIAL UI was updated. Please restart the game."))
+        return nil
+    end
+    return ns.Options.Call(fn)
+end
+
 function api.Open(pageId)
-    return ns.Options.Call(function()
+    return ns.OptionsCall(function()
         if ns.Config and ns.Config.Open then
             return ns.Config.Open(pageId)
         end
@@ -80,7 +91,7 @@ function api.Open(pageId)
 end
 
 function api.Toggle()
-    return ns.Options.Call(function()
+    return ns.OptionsCall(function()
         if ns.Config and ns.Config.Toggle then
             return ns.Config.Toggle()
         end

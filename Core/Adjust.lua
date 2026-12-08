@@ -464,17 +464,25 @@ function Adjust.Apply()
     return resync(true)
 end
 
+local function roleName(role)
+    return ns.Names and ns.Names.Role(role) or tostring(role)
+end
+
+local function situationName(situation)
+    return ns.Names and ns.Names.Situation(situation) or tostring(situation)
+end
+
 local function names(situation, role)
     local out = {}
     if Adjust.Count("roles", role) > 0 then
-        out[#out + 1] = ns.Names.Role(role)
+        out[#out + 1] = roleName(role)
     end
     local first, second = situationLanes(situation)
     if Adjust.Count("situations", first) > 0 then
-        out[#out + 1] = ns.Names.Situation(first)
+        out[#out + 1] = situationName(first)
     end
     if second and Adjust.Count("situations", second) > 0 then
-        out[#out + 1] = ns.Names.Situation(second)
+        out[#out + 1] = situationName(second)
     end
     return out
 end

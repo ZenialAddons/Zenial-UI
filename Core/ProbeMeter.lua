@@ -94,7 +94,7 @@ local function sample(r)
         return r:put("session", errValue(session))
     end
     r:put("session", session ~= nil and "ok" or "nil")
-    if session == nil or tableSecret(session) then
+    if tableSecret(session) or session == nil then
         return r:put("sources", session ~= nil and "secret" or "nil")
     end
     local list = field(session, "combatSources")
@@ -183,6 +183,9 @@ local function onCombatStart()
 end
 
 local function onCombatEnd()
+    if not done.combat then
+        return -- a fight too short for the combat sample does not use up the after slot
+    end
     later("after", AFTER_DELAY, false)
 end
 

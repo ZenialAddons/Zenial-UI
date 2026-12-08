@@ -16,11 +16,19 @@ E.On("PLAYER_LOGIN", function()
     DB.Adjust.Start() -- the first role and situation: their adjustments apply without a message
     if DB.Char().setupDone then
         Modules.EnableAll()
-    elseif ns.Options.Load() and ns.Setup and ns.Setup.Begin then
-        ns.Setup.Begin()
+    elseif not ns.Options then
+        Print(L("ZENIAL UI wurde aktualisiert. Bitte das Spiel komplett neu starten.",
+            "ZENIAL UI was updated. Please restart the game."))
     else
-        Print(L("ZENIAL UI ist noch nicht aktiv. Mit /zui start wird die Oberfläche aktiviert.",
-            "ZENIAL UI is not active yet. Type /zui start to activate the interface."))
+        local loaded, reason = ns.Options.Load()
+        if loaded and ns.Setup and ns.Setup.Begin then
+            ns.Setup.Begin()
+        elseif reason == "VERSION" then
+            ns.Options.Hint("VERSION")
+        else
+            Print(L("ZENIAL UI ist noch nicht aktiv. Mit /zui start wird die Oberfläche aktiviert.",
+                "ZENIAL UI is not active yet. Type /zui start to activate the interface."))
+        end
     end
 end, "boot")
 
@@ -82,8 +90,8 @@ local function handle(message)
     if BUILTIN[command] then
         return BUILTIN[command](rest)
     end
-    if ns.Options.Owns(command) then
-        return ns.Options.Call(function()
+    if command == "edit" or command == "setup" or (ns.Options and ns.Options.Owns(command)) then
+        return ns.OptionsCall(function()
             Slash.Run(command, rest)
         end)
     end

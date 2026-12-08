@@ -55,7 +55,9 @@ end
 local function paintChip(chip, state)
     chip.state = state
     chip.frame.zuiGold = state ~= "off"
-    Config.PaintChip(chip)
+    if Config.PaintChip then
+        Config.PaintChip(chip)
+    end
     if state == "pending" then
         chip.text:SetTextColor(D.color("warning"))
     end
@@ -167,7 +169,7 @@ function Bar.Build(win)
     bar:SetSize(1, Bar.ROW)
     win.bar = bar
     win.viewChips = {}
-    for i = 1, #Bar.VIEWS do
+    for i = 1, #(Config.NewChip and Bar.VIEWS or {}) do -- without Config/Chips.lua (update not yet restarted) no chips
         local key = Bar.VIEWS[i]
         local chip = Config.NewChip(bar, function(c)
             win:SetView(c.key)
@@ -225,8 +227,10 @@ function Bar.Arrange(win, width)
     local x = 0
     for i = 1, #Bar.VIEWS do
         local chip = win.viewChips[Bar.VIEWS[i]]
-        place(chip, x, 0)
-        x = x + chip.frame:GetWidth() + Bar.CHIP_GAP
+        if chip then
+            place(chip, x, 0)
+            x = x + chip.frame:GetWidth() + Bar.CHIP_GAP
+        end
     end
     local lineX = x - Bar.CHIP_GAP + floor(Bar.SEP / 2)
     x = x - Bar.CHIP_GAP + Bar.SEP
@@ -235,7 +239,7 @@ function Bar.Arrange(win, width)
     for i = 1, #order do
         local key = order[i]
         keys[key] = nil
-        if wanted(win, key) then
+        if Config.NewChip and wanted(win, key) then
             keys[key] = true
             n = n + 1
             local chip = win.chips[n] or newChip(win, n)
@@ -279,7 +283,9 @@ function Bar.Paint(win)
         if key == win.view then
             state = viewPending and "pending" or "on"
         end
-        paintChip(views[key], state)
+        if views[key] then
+            paintChip(views[key], state)
+        end
     end
     local filterPending = win.filter ~= win.shownFilter
     local pressed = filterPending and (win.filter or win.shownFilter) or nil
