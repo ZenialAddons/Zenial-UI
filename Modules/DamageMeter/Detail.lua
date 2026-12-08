@@ -137,6 +137,7 @@ local function build()
     close:SetScript("OnClick", function() Detail.Close() end)
     if type(_G.UISpecialFrames) == "table" then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = NAME end
 
+    f:SetScript("OnHide", function() state, frozen, dirty = nil, false, false end)
     f.typeButton = Kit.Button(f)
     f.typeButton.frame:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(PAD + 28))
     f.summary = D.text(f, "body", "small")
@@ -172,10 +173,11 @@ end
 local function sortedSpells(list)
     local out = {}
     for i, spell in ipairs(list) do
-        if type(spell.totalAmount) == "number" then out[#out + 1] = { spell = spell, index = i } end
+        local amount = C.plain(spell.totalAmount)
+        if type(amount) == "number" then out[#out + 1] = { spell = spell, index = i, amount = amount } end
     end
     table.sort(out, function(a, b)
-        if a.spell.totalAmount ~= b.spell.totalAmount then return a.spell.totalAmount > b.spell.totalAmount end
+        if a.amount ~= b.amount then return a.amount > b.amount end
         return a.index < b.index
     end)
     return out
@@ -190,8 +192,10 @@ local function targetRows(view, name)
             local sum = 0
             for _, spell in ipairs(spells) do
                 local details = spell.combatSpellDetails
-                if type(details) == "table" and details.unitName == name and type(spell.totalAmount) == "number" then
-                    sum = sum + spell.totalAmount
+                local unit = type(details) == "table" and C.plain(details.unitName) or nil
+                local amount = C.plain(spell.totalAmount)
+                if unit == name and type(amount) == "number" then
+                    sum = sum + amount
                 end
             end
             if sum > 0 then out[#out + 1] = { name = C.plain(enemy.name), class = enemy.classFilename, amount = sum, index = #out } end
@@ -203,6 +207,16 @@ local function targetRows(view, name)
     end)
     while #out > MAX_TARGETS do out[#out] = nil end
     return out
+end
+
+local function paintColors(f)
+    f.summary:SetTextColor(D.color("muted"))
+    f.empty:SetTextColor(D.color("muted"))
+    f.targetsTitle:SetTextColor(D.color("text"))
+    for _, row in ipairs(f.rows) do
+        row.text:SetTextColor(D.color("text"))
+        row.value:SetTextColor(D.color("text"))
+    end
 end
 
 local function paint(f, src, list, groupTotal)
@@ -232,13 +246,15 @@ local function paint(f, src, list, groupTotal)
 
     for _, row in ipairs(f.rows) do row.frame:Hide() end
     f.targetsTitle:Hide()
+    paintColors(f)
     local sorted = sortedSpells(list or {})
     local n = math.min(#sorted, MAX_SPELLS)
     local y = 0
-    local top = sorted[1] and sorted[1].spell.totalAmount or 0
+    local top = sorted[1] and sorted[1].amount or 0
     local base = type(total) == "number" and total > 0 and total or top
     for i = 1, n do
-        local spell = sorted[i].spell
+        local spell, amount = sorted[i].spell, sorted[i].amount
+        local over, rate = C.plain(spell.overkillAmount), C.plain(spell.amountPerSecond)
         local row = rowAt(f, i)
         row.kind = "spell"
         row.frame:ClearAllPoints()
@@ -247,17 +263,17 @@ local function paint(f, src, list, groupTotal)
         row.icon:SetTexture(spellTexture(spell.spellID))
         row.icon:Show()
         local text = spellName(spell.spellID) or ""
-        if type(spell.overkillAmount) == "number" and spell.overkillAmount > 0 then
-            text = text .. "  " .. L("Overkill", "Overkill") .. " " .. fmt(spell.overkillAmount)
+        if type(over) == "number" and over > 0 then
+            text = text .. "  " .. L("Overkill", "Overkill") .. " " .. fmt(over)
         end
-        if spell.isDeadly == true then text = text .. "  " .. L("tödlich", "deadly") end
-        if spell.isAvoidable == true then text = text .. "  " .. L("vermeidbar", "avoidable") end
+        if C.plain(spell.isDeadly) == true then text = text .. "  " .. L("tödlich", "deadly") end
+        if C.plain(spell.isAvoidable) == true then text = text .. "  " .. L("vermeidbar", "avoidable") end
         row.text:SetText(text)
-        D.setBar(row.bar, spell.totalAmount, top > 0 and top or 1)
+        D.setBar(row.bar, amount, top > 0 and top or 1)
         D.barColor(row.bar, D.classColor(class))
-        local value = fmt(spell.totalAmount)
-        if type(spell.amountPerSecond) == "number" then value = value .. "  " .. fmt(spell.amountPerSecond) .. "/s" end
-        local p = pct(spell.totalAmount, base)
+        local value = fmt(amount)
+        if type(rate) == "number" then value = value .. "  " .. fmt(rate) .. "/s" end
+        local p = pct(amount, base)
         if p then value = value .. "  " .. p .. "%" end
         row.value:SetText(value)
         row.frame:Show()
@@ -329,8 +345,8 @@ function Detail.Open(view, typeKey, src)
         local id = C.plain(src.deathRecapID)
         if id and type(_G.OpenDeathRecapUI) == "function" then
             _G.OpenDeathRecapUI(id)
-            return
         end
+        return
     end
     local name = C.plain(src.name)
     if type(name) ~= "string" then return end
@@ -364,7 +380,7 @@ function Detail.PickType()
     if not state or C.inCombat() then return end
     local items = {}
     for _, entry in ipairs(Data.Types()) do
-        items[#items + 1] = { value = entry.key, label = entry.label, active = entry.key == state.typeKey }
+        if entry.key ~= "Deaths" then items[#items + 1] = { value = entry.key, label = entry.label, active = entry.key == state.typeKey } end
     end
     DM.Popups.Pick(Detail.frame.typeButton.frame, items, function(key) Detail.SetType(key) end)
 end
