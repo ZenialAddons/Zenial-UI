@@ -23,6 +23,10 @@ local POSITION_LABEL = {
 -- "Position über ZENIAL UI" of the element, further down on this page) is off, or its module does not run. Returns
 -- the reason or nil.
 local function lockReason(switchPath, moduleId, key)
+    -- the damage meter of ZENIAL UI needs no switch of the skin: it is placed by the column as soon as its module runs
+    if key == "damagemeter" and ns.Modules.IsActive("damagemeter") then
+        return nil
+    end
     if ns.DB.Get(switchPath) ~= true then
         return string.format(L("„%s“ ist aus. Weiter unten auf dieser Seite einschalten.",
             "\"%s\" is off. Switch it on further down on this page."), POSITION_LABEL[key])
@@ -137,7 +141,10 @@ Schema.Add("smartlayout", {
     { type = "toggle", path = "modules.skins.trackerLayout", protected = true,
         label = POSITION_LABEL.tracker, desc = POSITION_DESC },
     { type = "toggle", path = "modules.skins.damagemeterLayout", protected = true,
-        label = POSITION_LABEL.damagemeter, desc = POSITION_DESC },
+        label = POSITION_LABEL.damagemeter, desc = POSITION_DESC,
+        hidden = function()
+            return ns.Modules.IsActive("damagemeter")
+        end },
     { type = "action", button = L("Öffnen", "Open"),
         label = L("Form, Zonentext und Schaltflächen der Minimap", "Shape, zone text and buttons of the minimap"),
         run = openPage("minimap") },

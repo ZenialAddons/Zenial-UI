@@ -86,6 +86,7 @@ Modules\DamageText\PagePreview.lua
 Modules\KillStreak\Page.lua
 Modules\Bags\Pages.lua
 Modules\LootRoll\Pages.lua
+Modules\DamageMeter\Pages.lua
 Notify\Preview.lua
 Notify\Pages.lua
 Presets\WizardPreview.lua

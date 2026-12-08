@@ -132,6 +132,12 @@ Schema.Add("skins", {
         desc = L("Betrifft die Leisten für Atem, Erschöpfung und Totstellen.",
             "Affects the bars for breath, exhaustion and feign death.") },
     { type = "header", label = SK.TITLES.damagemeter },
+    { type = "text",
+        hidden = function()
+            return not ns.Modules.IsActive("damagemeter")
+        end,
+        text = L("Der ZENIAL-Schadensmesser ist an. Diese Einstellungen gelten nur für Blizzards Messer.",
+            "The ZENIAL damage meter is on. These settings only apply to Blizzard's meter.") },
     { type = "toggle", path = "modules.skins.damagemeter",
         label = L("Schadensmesser gestalten", "Restyle the damage meter"),
         desc = function()
