@@ -56,45 +56,16 @@ Layout\Avoid.lua
 Layout\Stack.lua
 Layout\Systems.lua
 Layout\Preview.lua
-Layout\EditorSnap.lua
-Layout\EditorHistory.lua
-Layout\EditorView.lua
-Layout\EditorToolbar.lua
-Layout\EditorPanel.lua
-Layout\EditorPanelSettings.lua
-Layout\EditorPanelSmart.lua
-Layout\Editor.lua
 
 # Config
-Config\Schema.lua
 Config\Controls.lua
 Config\ControlsWidgets.lua
 Config\ControlsInput.lua
-Config\ControlsPickers.lua
-Config\ControlsLane.lua
 Config\WindowScroll.lua
-Config\Window.lua
-Config\WindowPage.lua
-Config\WindowLane.lua
 Config\Chips.lua
-Config\WindowPreview.lua
-Config\WindowTabs.lua
-Config\WindowCopy.lua
-Config\PreviewBoxes.lua
-Config\WindowNav.lua
-Config\Search.lua
-Config\Pages.lua
 Config\PageKit.lua
 Config\PageKitInputs.lua
 Config\PageKitBlocks.lua
-Config\PageDashboard.lua
-Config\PageHud.lua
-Config\PageRoles.lua
-Config\PageProfiles.lua
-Config\PageLayouts.lua
-Config\PageSmartLayout.lua
-Config\PagePerformance.lua
-Config\PageDiagnostics.lua
 
 # Notify (effects, sounds, alerts: shared by the modules)
 Notify\Defaults.lua
@@ -128,8 +99,6 @@ Modules\UnitFrames\Defaults.lua
 Modules\UnitFrames\Blizzard.lua
 Modules\UnitFrames\PreviewMode.lua
 Modules\UnitFrames\Module.lua
-Modules\UnitFrames\Pages.lua
-Modules\UnitFrames\PagePreview.lua
 Modules\ActionBars\Defaults.lua
 Modules\ActionBars\Secure.lua
 Modules\ActionBars\Cooldown.lua
@@ -147,15 +116,11 @@ Modules\ActionBars\MenuBlock.lua
 Modules\ActionBars\TotemBar.lua
 Modules\ActionBars\VehicleLeave.lua
 Modules\ActionBars\Blizzard.lua
-Modules\ActionBars\Pages.lua
-Modules\ActionBars\PagePreview.lua
 Modules\ActionBars\Module.lua
 Modules\Radial\Store.lua
 Modules\Radial\Actions.lua
 Modules\Radial\Secure.lua
 Modules\Radial\View.lua
-Modules\Radial\KeyField.lua
-Modules\Radial\Page.lua
 Modules\Radial\Module.lua
 Modules\Castbars\ArtData.lua
 Modules\Castbars\Defaults.lua
@@ -163,17 +128,12 @@ Modules\Castbars\Art.lua
 Modules\Castbars\Cast.lua
 Modules\Castbars\Extras.lua
 Modules\Castbars\Blizzard.lua
-Modules\Castbars\Pages.lua
-Modules\Castbars\PagePreview.lua
 Modules\Castbars\Module.lua
 Modules\SwingTimer\Defaults.lua
 Modules\SwingTimer\Swing.lua
-Modules\SwingTimer\Pages.lua
-Modules\SwingTimer\PagePreview.lua
 Modules\SwingTimer\Module.lua
 Modules\Threat\Defaults.lua
 Modules\Threat\List.lua
-Modules\Threat\Pages.lua
 Modules\Threat\Module.lua
 Modules\Auras\Defaults.lua
 Modules\Auras\Flow.lua
@@ -184,8 +144,6 @@ Modules\Auras\Warn.lua
 Modules\Auras\WarnClick.lua
 Modules\Auras\Blizzard.lua
 Modules\Auras\Module.lua
-Modules\Auras\Pages.lua
-Modules\Auras\PagePreview.lua
 Modules\ClassBar\Defaults.lua
 Modules\ClassBar\ComboStyle.lua
 Modules\ClassBar\Combo.lua
@@ -196,8 +154,6 @@ Modules\ClassBar\TotemRangeBar.lua
 Modules\ClassBar\Mana.lua
 Modules\ClassBar\Pet.lua
 Modules\ClassBar\Shards.lua
-Modules\ClassBar\Pages.lua
-Modules\ClassBar\PagePreview.lua
 Modules\ClassBar\Module.lua
 Modules\Nameplates\Defaults.lua
 Modules\Nameplates\WidgetRegistry.lua
@@ -223,15 +179,6 @@ Modules\Nameplates\Templates.lua
 Modules\Nameplates\DesignExchange.lua
 Modules\Nameplates\DesignDraft.lua
 Modules\Nameplates\DesignWords.lua
-Modules\Nameplates\DesignShared.lua
-Modules\Nameplates\Designer.lua
-Modules\Nameplates\DesignerExchange.lua
-Modules\Nameplates\DesignerCanvas.lua
-Modules\Nameplates\DesignerParts.lua
-Modules\Nameplates\DesignerInspector.lua
-Modules\Nameplates\RuleEditor.lua
-Modules\Nameplates\PageBehavior.lua
-Modules\Nameplates\PagePreview.lua
 BuffData.lua
 Modules\GroupFrames\Defaults.lua
 Modules\GroupFrames\Geometry.lua
@@ -255,31 +202,23 @@ Modules\GroupFrames\ActionContext.lua
 Modules\GroupFrames\Blizzard.lua
 Modules\GroupFrames\Preview.lua
 Modules\GroupFrames\Roles.lua
-Modules\GroupFrames\Pages.lua
-Modules\GroupFrames\PagePreview.lua
-Modules\GroupFrames\SpellPicker.lua
-Modules\GroupFrames\ClicksPage.lua
 Modules\GroupFrames\Module.lua
 Modules\DataBars\Defaults.lua
 Modules\DataBars\Sources.lua
 Modules\DataBars\Bars.lua
 Modules\DataBars\Blizzard.lua
-Modules\DataBars\Pages.lua
-Modules\DataBars\PagePreview.lua
 Modules\DataBars\Module.lua
 Modules\Minimap\Defaults.lua
 Modules\Minimap\Frame.lua
 Modules\Minimap\Blizzard.lua
 Modules\Minimap\Buttons.lua
 Modules\Minimap\Collector.lua
-Modules\Minimap\Pages.lua
 Modules\Minimap\Module.lua
 Modules\Tooltip\Defaults.lua
 Modules\Tooltip\Style.lua
 Modules\Tooltip\Unit.lua
 Modules\Tooltip\Stock.lua
 Modules\Tooltip\Anchor.lua
-Modules\Tooltip\Pages.lua
 Modules\Tooltip\Module.lua
 Modules\Cooldowns\Defaults.lua
 Modules\Cooldowns\Spells.lua
@@ -291,9 +230,6 @@ Modules\Cooldowns\Alerts.lua
 Modules\Cooldowns\Group.lua
 Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Tracked.lua
-Modules\Cooldowns\Pages.lua
-Modules\Cooldowns\PagePreview.lua
-Modules\Cooldowns\Editor.lua
 Modules\Cooldowns\Module.lua
 Modules\ProcFx\Defaults.lua
 Modules\ProcFx\Data.lua
@@ -307,8 +243,6 @@ Modules\ProcFx\Cards\AmountProbe.lua
 Modules\ProcFx\Module.lua
 Modules\ProcFx\Display.lua
 Modules\ProcFx\Probe.lua
-Modules\ProcFx\Page.lua
-Modules\ProcFx\PagePreview.lua
 Modules\DotForecast\Defaults.lua
 Modules\DotForecast\SpellText.lua
 Modules\DotForecast\SpellData.lua
@@ -320,11 +254,9 @@ Modules\DotForecast\Cast.lua
 Modules\DotForecast\Refresh.lua
 Modules\DotForecast\Widget.lua
 Modules\DotForecast\Module.lua
-Modules\DotForecast\Pages.lua
 Modules\Skins\Kit.lua
 Modules\Chat\Defaults.lua
 Modules\Chat\Style.lua
-Modules\Chat\Pages.lua
 Modules\Chat\Module.lua
 Modules\Skins\Defaults.lua
 Modules\Skins\Tracker.lua
@@ -346,7 +278,6 @@ Modules\Skins\Trade.lua
 Modules\Skins\Social.lua
 Modules\Skins\Map.lua
 Modules\Skins\Misc.lua
-Modules\Skins\Pages.lua
 Modules\Skins\Module.lua
 Modules\CombatText\Fonts.lua
 Modules\CombatText\Engine.lua
@@ -357,13 +288,10 @@ Modules\DamageText\CVars.lua
 Modules\DamageText\Look.lua
 Modules\DamageText\Texts.lua
 Modules\DamageText\Module.lua
-Modules\DamageText\Pages.lua
-Modules\DamageText\PagePreview.lua
 Modules\KillStreak\Defaults.lua
 Modules\KillStreak\Logic.lua
 Modules\KillStreak\Sounds.lua
 Modules\KillStreak\Module.lua
-Modules\KillStreak\Page.lua
 Modules\Bags\Defaults.lua
 Modules\Bags\Data.lua
 Modules\Bags\Buttons.lua
@@ -371,7 +299,6 @@ Modules\Bags\Window.lua
 Modules\Bags\Bar.lua
 Modules\Bags\Bank.lua
 Modules\Bags\Module.lua
-Modules\Bags\Pages.lua
 Modules\LootRoll\Defaults.lua
 Modules\LootRoll\Model.lua
 Modules\LootRoll\Native.lua
@@ -379,12 +306,7 @@ Modules\LootRoll\LootRoll.lua
 Modules\LootRoll\Cards.lua
 Modules\LootRoll\Demo.lua
 Modules\LootRoll\History.lua
-Modules\LootRoll\Pages.lua
 Modules\LootRoll\Module.lua
-
-# Notify: preview and settings page (after the modules)
-Notify\Preview.lua
-Notify\Pages.lua
 
 # Presets
 Presets\Catalog.lua
@@ -394,13 +316,6 @@ Presets\Check.lua
 Presets\Density.lua
 Presets\Apply.lua
 Presets\Owner.lua
-Presets\WizardPreview.lua
-Presets\WizardCards.lua
-Presets\Wizard.lua
-Presets\WizardSteps.lua
-Presets\WizardScreen.lua
-Presets\WizardModules.lua
-Presets\WizardProfiles.lua
 
 # Boot
 Boot.lua

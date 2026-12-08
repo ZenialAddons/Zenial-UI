@@ -1,0 +1,430 @@
+local ADDON, ns = ...
+
+local D, Layout = ns.D, ns.Layout
+local Editor = ns.Editor
+local Geo, View, History = Editor.Geo, Editor.View, Editor.History
+local L = ns.L
+
+local format = string.format
+
+-- The toolbar of the layout editor: a compact movable panel at the top centre. Built on the first Open.
+local Toolbar = {}
+Editor.Toolbar = Toolbar
+
+local SPACINGS = { 4, 8, 16, 32 }
+local GROUPS = { 0, 5, 10, 25, 40 }
+local CONFIRM_SECONDS = 4
+
+local bar, status, hint, layoutName, tip
+local buttons = {}
+Toolbar.buttons = buttons
+local confirmArmed = false
+local armGeneration = 0
+
+-- Tooltip -----------------------------------------------------------------------------------------------------------------------
+
+local function showTip(button)
+    local text = button.zuiTip and button.zuiTip()
+    if not text or text == "" then
+        return
+    end
+    if not tip then
+        tip = CreateFrame("Frame", nil, View.Stage())
+        tip:SetFrameLevel(View.LEVEL.toolbar + 20)
+        D.panel(tip, { surface = "raised", shadow = false })
+        tip.text = D.text(tip, "body", "small")
+        tip.text:SetPoint("CENTER", tip, "CENTER", 0, 0)
+        tip:Hide()
+    end
+    tip.text:SetText(text)
+    tip:SetSize(tip.text:GetStringWidth() + 18, 24)
+    tip:ClearAllPoints()
+    tip:SetPoint("TOP", button, "BOTTOM", 0, -6)
+    tip:Show()
+end
+
+local function hideTip()
+    if tip then
+        tip:Hide()
+    end
+end
+
+-- Buttons ------------------------------------------------------------------------------------------------------------------------
+
+local function paint(b)
+    local panel = b.zuiPanel
+    local lit = b.zuiActive or b.zuiHover
+    if b.zuiDisabled then
+        panel:SetBorderColor(D.color("line"))
+    elseif lit then
+        panel:SetBorderColor(D.color("accent"))
+    else
+        panel:SetBorderColor(D.color("lineStrong"))
+    end
+    local key = b.zuiDisabled and "muted" or (b.zuiActive and "accent" or "text")
+    local r, g, bl = D.color(key)
+    local a = b.zuiDisabled and 0.45 or 1
+    if b.zuiIcon then
+        b.zuiIcon:SetVertexColor(r, g, bl, a)
+    end
+    if b.zuiText then
+        b.zuiText:SetTextColor(r, g, bl, a)
+    end
+end
+
+-- opts: icon or label, tip (function returning text), click (function).
+local function button(width, opts)
+    local b = CreateFrame("Button", nil, bar)
+    b:SetSize(width, 26)
+    b:SetFrameLevel(View.LEVEL.toolbar + 2)
+    b.zuiPanel = D.panel(b, { surface = "raised", shadow = false })
+    if opts.icon then
+        b.zuiIcon = b:CreateTexture(nil, "ARTWORK")
+        b.zuiIcon:SetSize(16, 16)
+        b.zuiIcon:SetPoint("CENTER", b, "CENTER", 0, 0)
+        D.setIcon(b.zuiIcon, opts.icon)
+    end
+    if opts.label then
+        b.zuiText = D.text(b, "strong", "small")
+        b.zuiText:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.zuiText:SetText(opts.label)
+    end
+    b.zuiTip = opts.tip
+    b:SetScript("OnClick", function()
+        if not b.zuiDisabled then
+            opts.click()
+        end
+    end)
+    b:SetScript("OnEnter", function()
+        b.zuiHover = true
+        paint(b)
+        showTip(b)
+    end)
+    b:SetScript("OnLeave", function()
+        b.zuiHover = false
+        paint(b)
+        hideTip()
+    end)
+    D.register(b, paint)
+    paint(b)
+    buttons[#buttons + 1] = b
+    return b
+end
+
+local function setState(b, active, disabled)
+    b.zuiActive, b.zuiDisabled = active == true, disabled == true
+    paint(b)
+end
+
+-- Actions -----------------------------------------------------------------------------------------------------------------------
+
+local function cycle(list, value)
+    for i = 1, #list do
+        if list[i] == value then
+            return list[i % #list + 1]
+        end
+    end
+    return list[1]
+end
+
+local function disarm(generation)
+    if generation ~= armGeneration then
+        return
+    end
+    confirmArmed = false
+    if bar and buttons.resetAll then
+        Toolbar.Refresh()
+    end
+end
+
+local function resetAll()
+    if not confirmArmed then
+        confirmArmed = true
+        armGeneration = armGeneration + 1
+        local generation = armGeneration
+        if C_Timer and C_Timer.After then
+            C_Timer.After(CONFIRM_SECONDS, function()
+                disarm(generation)
+            end)
+        end
+        Toolbar.Refresh()
+        return
+    end
+    confirmArmed = false
+    Editor.ResetAll()
+end
+
+local function togglePreview(key)
+    local active = ns.Preview.active
+    if active then
+        ns.Preview.Set(key, not active[key])
+    end
+end
+
+-- Build -----------------------------------------------------------------------------------------------------------------------------
+
+function Toolbar.Build()
+    if bar then
+        return bar
+    end
+    local stage = View.Stage()
+    bar = CreateFrame("Frame", "ZenialUIEditorToolbar", stage)
+    bar:SetFrameLevel(View.LEVEL.toolbar)
+    bar:SetPoint("TOP", stage, "TOP", 0, -14)
+    bar:SetSize(660, 126)
+    bar:SetClampedToScreen(true)
+    bar:SetMovable(true)
+    bar:EnableMouse(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", function(self)
+        self:StartMoving()
+    end)
+    bar:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+    end)
+    D.panel(bar, { surface = "panel", edge = "TOP" })
+
+    local gap = 4
+    local x = 10
+    local function put(widget, width, space)
+        widget:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -10)
+        x = x + width + (space or gap)
+    end
+
+    -- layout switch
+    buttons.prev = button(26, { icon = "left", click = function()
+        Editor.SwitchLayout(-1)
+    end, tip = function()
+        return L("Vorheriges Layout", "Previous layout")
+    end })
+    put(buttons.prev, 26)
+    layoutName = D.text(bar, "strong", "label")
+    layoutName:SetSize(120, 26)
+    layoutName:SetJustifyH("CENTER")
+    layoutName:SetWordWrap(false)
+    layoutName:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -10)
+    x = x + 120 + gap
+    buttons.next = button(26, { icon = "right", click = function()
+        Editor.SwitchLayout(1)
+    end, tip = function()
+        return L("Nächstes Layout", "Next layout")
+    end })
+    put(buttons.next, 26, 14)
+
+    -- grid and snapping
+    buttons.grid = button(26, { icon = "grid", click = function()
+        Editor.SetGrid(not View.gridOn, View.spacing)
+    end, tip = function()
+        return L("Raster umschalten", "Toggle grid")
+    end })
+    put(buttons.grid, 26)
+    buttons.spacing = button(34, { label = tostring(View.spacing), click = function()
+        Editor.SetGrid(View.gridOn, cycle(SPACINGS, View.spacing))
+    end, tip = function()
+        return format(L("Rasterabstand wechseln (%d)", "Change grid spacing (%d)"), View.spacing)
+    end })
+    put(buttons.spacing, 34)
+    buttons.snap = button(26, { icon = "magnet", click = function()
+        Editor.SetSnap(not Editor.snap)
+    end, tip = function()
+        return L("Einrasten umschalten (Umschalttaste pausiert)", "Toggle snapping (Shift pauses it)")
+    end })
+    put(buttons.snap, 26)
+    buttons.bags = button(26, { icon = "bags", click = function()
+        Editor.SetBagsHidden(not View.bagsOff)
+    end, tip = function()
+        return View.bagsOff and L("Taschen und Bank zeigen", "Show bags and bank")
+            or L("Taschen und Bank ausblenden", "Hide bags and bank")
+    end })
+    put(buttons.bags, 26, 14)
+
+    -- history and reset
+    buttons.undo = button(26, { icon = "undo", click = function()
+        Editor.Undo()
+    end, tip = function()
+        return L("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)")
+    end })
+    put(buttons.undo, 26)
+    buttons.redo = button(26, { icon = "redo", click = function()
+        Editor.Redo()
+    end, tip = function()
+        return L("Wiederholen (Strg+Y)", "Redo (Ctrl+Y)")
+    end })
+    put(buttons.redo, 26, 14)
+    buttons.resetItem = button(26, { icon = "reset", click = function()
+        Editor.ResetSelected()
+    end, tip = function()
+        return L("Gewähltes Element zurücksetzen (Entf)", "Reset selected item (Del)")
+    end })
+    put(buttons.resetItem, 26)
+    buttons.resetAll = button(56, { label = L("Alle", "All"), click = resetAll, tip = function()
+        return L("Ganzes Layout zurücksetzen (zweimal klicken)", "Reset the whole layout (click twice)")
+    end })
+    put(buttons.resetAll, 56, 14)
+
+    -- visibility and anchor of the selected item
+    buttons.hide = button(26, { icon = "eye", click = function()
+        Editor.ToggleHidden()
+    end, tip = function()
+        return L("Gewähltes Element ein-/ausblenden", "Show or hide the selected item")
+    end })
+    put(buttons.hide, 26)
+    buttons.anchor = button(78, { label = "HUD", click = function()
+        Editor.SwitchAnchor()
+    end, tip = function()
+        return L("Verankerung wechseln (HUD-Fläche oder Bildschirm)",
+            "Switch anchor (HUD area or screen)")
+    end })
+    put(buttons.anchor, 78, 14)
+    buttons.done = button(64, { label = L("Fertig", "Done"), click = function()
+        Editor.Close()
+    end, tip = function()
+        return L("Editor schließen (Esc)", "Close the editor (Esc)")
+    end })
+    put(buttons.done, 64)
+    bar:SetWidth(x + 6)
+
+    -- preview row
+    x = 10
+    local label = D.text(bar, "body", "small")
+    label:SetTextColor(D.color("muted"))
+    label:SetText(L("Vorschau", "Preview"))
+    label:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -46)
+    x = x + 56
+    local function previewChip(key, text, tipDe, tipEn)
+        local b = button(62, { label = text, click = function()
+            togglePreview(key)
+        end, tip = function()
+            return L(tipDe, tipEn)
+        end })
+        b:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -42)
+        x = x + 66
+        buttons["preview_" .. key] = b
+    end
+    previewChip("target", L("Ziel", "Target"), "Ziel mit Zauber zeigen", "Show a target")
+    previewChip("focus", L("Fokus", "Focus"), "Fokus zeigen", "Show a focus")
+    previewChip("pet", L("Begleiter", "Pet"), "Begleiter zeigen", "Show a pet")
+    previewChip("boss", L("Bosse", "Bosses"), "Boss-Frames zeigen", "Show boss frames")
+    previewChip("casts", L("Zauber", "Casts"), "Zauberleisten zeigen", "Show cast bars")
+    previewChip("auras", L("Auren", "Auras"), "Auren zeigen", "Show auras")
+    x = x + 14
+    local groupLabel = D.text(bar, "body", "small")
+    groupLabel:SetTextColor(D.color("muted"))
+    groupLabel:SetText(L("Gruppe", "Group"))
+    groupLabel:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -46)
+    x = x + 48
+    for i = 1, #GROUPS do
+        local size = GROUPS[i]
+        local b = button(32, { label = tostring(size), click = function()
+            if ns.Preview.active then
+                ns.Preview.Set("group", size)
+            end
+        end, tip = function()
+            return size == 0 and L("Keine Gruppe", "No group")
+                or format(L("Gruppe mit %d Spielern", "Group of %d players"), size)
+        end })
+        b:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -42)
+        x = x + 36
+        buttons["group_" .. size] = b
+    end
+    if x + 6 > bar:GetWidth() then
+        bar:SetWidth(x + 6)
+    end
+
+    status = D.text(bar, "body", "small")
+    status:SetTextColor(D.color("muted"))
+    status:SetJustifyH("LEFT")
+    status:SetWordWrap(false)
+    status:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -80)
+    status:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -80)
+    -- how the editor is used, dimmed, under the values of the chosen element
+    hint = D.text(bar, "body", "small")
+    hint:SetTextColor(D.color("muted"))
+    hint:SetAlpha(0.75)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -100)
+    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -100)
+    if bar:GetWidth() < 780 then
+        bar:SetWidth(780) -- room for the hint line in both languages
+    end
+    return bar
+end
+
+-- Refresh -----------------------------------------------------------------------------------------------------------------------
+
+local function anchorText(anchor, point)
+    return format("%s · %s", anchor == "screen" and L("Bildschirm", "Screen") or "HUD", point)
+end
+
+function Toolbar.Refresh()
+    if not bar then
+        return
+    end
+    local id = Editor.Selected()
+    local item = id and Layout.Item(id)
+    local point, anchor, w, h, scale, hidden, x, y, auto, autoBy
+    if item then
+        local st = Layout.State(id, Geo.env())
+        anchor, hidden = st.anchor, st.hidden
+        auto = st.auto and #Editor.Selection() == 1
+        autoBy = st.autoBy
+        local _, _, _, _, ax, ay, aw, ah, as, ap = Geo.resolve(item, st, Geo.env())
+        x, y, w, h, scale, point = ax, ay, aw, ah, as, ap
+    end
+    layoutName:SetText(Layout.active or "")
+    setState(buttons.grid, View.gridOn)
+    buttons.spacing.zuiText:SetText(tostring(View.spacing))
+    setState(buttons.spacing, false, not View.gridOn)
+    setState(buttons.snap, Editor.snap)
+    setState(buttons.bags, View.bagsOff)
+    setState(buttons.undo, false, not History.CanUndo())
+    setState(buttons.redo, false, not History.CanRedo())
+    setState(buttons.resetItem, false, not item)
+    buttons.resetAll.zuiText:SetText(confirmArmed and L("Sicher?", "Sure?") or L("Alle", "All"))
+    setState(buttons.resetAll, confirmArmed)
+    setState(buttons.hide, hidden == true, not item)
+    D.setIcon(buttons.hide.zuiIcon, hidden and "eyeoff" or "eye")
+    buttons.anchor.zuiText:SetText(item and (anchor == "screen" and L("Bildschirm", "Screen") or "HUD") or "HUD")
+    setState(buttons.anchor, false, not item)
+    local preview = ns.Preview.active
+    for _, key in ipairs({ "target", "focus", "pet", "boss", "casts", "auras" }) do
+        setState(buttons["preview_" .. key], preview ~= nil and preview[key] == true, preview == nil)
+    end
+    for i = 1, #GROUPS do
+        setState(buttons["group_" .. GROUPS[i]], preview ~= nil and preview.group == GROUPS[i], preview == nil)
+    end
+    if Editor.Attaching() then
+        hint:SetText(L("Klicke das Element an, dem dieses folgen soll. Esc bricht ab.",
+            "Click the element this one should follow. Esc cancels."))
+    elseif auto and autoBy == "menublock" then
+        hint:SetText(L("Steht über der Taschenleiste (Mikromenü und Taschen zusammen).",
+            "Stands above the bag bar (micro menu and bags together)."))
+    elseif auto then
+        hint:SetText(L("Smart Layout bestimmt diesen Platz.", "Smart Layout sets this place."))
+    else
+        hint:SetText(L("Klicken wählt aus · Ziehen verschiebt · Umschalt-Klick wählt mehrere · Pfeiltasten verschieben genau",
+            "Click selects · Drag moves · Shift-click selects several · Arrow keys move precisely"))
+    end
+    if item then
+        status:SetText(format(L("%s   x %.1f   y %.1f   Breite %d   Höhe %d   Skalierung %.2f   %s",
+            "%s   x %.1f   y %.1f   width %d   height %d   scale %.2f   %s"), item.spec.title or id, x, y,
+            math.floor(w + 0.5), math.floor(h + 0.5), scale, anchorText(anchor, point)))
+    else
+        status:SetText(L("Element anklicken und ziehen. Pfeiltasten verschieben, Mausrad skaliert, Esc beendet.",
+            "Click and drag an item. Arrow keys nudge, the mouse wheel scales, Esc closes."))
+    end
+end
+
+function Toolbar.Status()
+    return status
+end
+
+function Toolbar.Hint()
+    return hint
+end
+
+function Toolbar.Hide()
+    hideTip()
+    confirmArmed = false
+end
