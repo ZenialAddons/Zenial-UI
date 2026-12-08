@@ -229,6 +229,14 @@ end
 
 local SECTION_TOP, SECTION_GAP, SECTION_AFTER = 12, 14, 8
 
+-- True when the label of a row with colour fields or a menu button would keep less than MIN_LABEL in a cell: the row takes the
+-- full width then (Config.Layout).
+function Config.RowTooNarrow(c)
+    local W = window()
+    return c.extraW ~= nil and W ~= nil and type(W.cellW) == "number" and W.columns == 2
+        and W.cellW - Controls.RowZone(c) < Controls.MIN_LABEL
+end
+
 -- Lays the rows out in a grid. A section heading (SECTION_H high, a divider under it) starts a section; the rows of a section
 -- stand in pairs, left cell then right cell, when the page is wide enough for two columns (Controls.TWO_COLUMNS_MIN), else one
 -- below the other. A row with `wide`, a row of a wide kind (text, links, lines) and every row of a one-column page ends an open
@@ -240,7 +248,7 @@ function Config.Layout()
     local rowW = math.max(0, (child:GetWidth() or 0) - 2 * CARD_INSET)
     local cols = rowW >= Controls.TWO_COLUMNS_MIN and 2 or 1
     local cellW = cols == 2 and math.floor((rowW - Controls.COL_GAP) / 2) or rowW
-    W.columns, W.layoutWidth = cols, rowW
+    W.columns, W.layoutWidth, W.cellW = cols, rowW, cellW
     -- the width of a row with a link (it is a wide row): "Default: ..." next to the link depends on it (Controls.StdFits)
     if rowW > 100 then
         Controls.rowWidth = rowW
@@ -295,7 +303,7 @@ function Config.Layout()
                 y = y + c.height + SECTION_AFTER
             else
                 local h = c.height or Controls.Height(c.kind)
-                if cols == 1 or Controls.IsWide(c) then
+                if cols == 1 or Controls.IsWide(c) or Config.RowTooNarrow(c) then
                     if pair then
                         y, pair = y + pair, nil
                     end

@@ -78,10 +78,17 @@ end
 local function tipOf(def)
     local label = Controls.Resolve(def.label)
     local desc = Controls.Resolve(def.desc)
-    if desc ~= "" then
-        return label .. "\n" .. desc
+    local text = desc ~= "" and (label .. "\n" .. desc) or label
+    -- a setting that cannot differ per role or situation says so while a lane is chosen (as a row does)
+    if Controls.lane ~= nil and not Controls.CanAdjust(def) then
+        if def.path and ns.DB.Adjust.Denied(def.path) then
+            text = text .. "\n" .. L("Die Größe gehört zum Layout. Jede Rolle und Situation hat ihr eigenes Layout.",
+                "The size belongs to the layout. Every role and situation has its own layout.")
+        else
+            text = text .. "\n" .. L("Gilt für alle Rollen und Situationen.", "Applies to all roles and situations.")
+        end
     end
-    return label
+    return text
 end
 
 local function makeSwatch(c)
@@ -213,8 +220,6 @@ function RowExtras.Attach(c)
         if not c.menuButton then
             makeMenuButton(c)
         end
-        c.menuButton:ClearAllPoints()
-        c.menuButton:SetPoint("RIGHT", c.reset, "LEFT", -GAP, 0)
         for i = 1, #c.menuDefs do
             watch(c.menuDefs[i])
         end
@@ -223,6 +228,21 @@ function RowExtras.Attach(c)
         c.menuDot:Hide()
     end
     RowExtras.Refresh(c)
+end
+
+-- The reset symbol stands left of the control, or, with colour fields, left of the leftmost field (`left`); the menu button stands
+-- left of the reset symbol. Without `left` the anchor is the one Controls.build gives it.
+local function placeReset(c, left)
+    if not c.reset then
+        return
+    end
+    c.reset:ClearAllPoints()
+    if left then
+        c.reset:SetPoint("RIGHT", left, "LEFT", -GAP, 0)
+        return
+    end
+    local beside = c.input and not c.class.inputLeft
+    c.reset:SetPoint("RIGHT", beside and c.input or c.frame, beside and "LEFT" or "RIGHT", beside and -8 or -Controls.PAD, 0)
 end
 
 -- Takes everything off the row again (before it goes back to the pool).
@@ -248,7 +268,8 @@ function RowExtras.Detach(c)
     if c.changedMark then
         c.changedMark:Hide()
     end
-    c.swatchDefs, c.menuDefs, c.extraW, c.extraOff = nil, nil, nil, nil
+    c.swatchDefs, c.menuDefs, c.extraW, c.extraOff, c.extraWide = nil, nil, nil, nil, nil
+    placeReset(c, nil)
     if c.zone then
         c.zone:SetWidth(Controls.RowZone(c))
     end
@@ -263,9 +284,13 @@ function RowExtras.Refresh(c)
     local off = ownDisabled(def)
     c.extraOff = off
     local modified = Controls.IsModified(def)
-    local anchor = (#c.menuDefs > 0) and c.menuButton or c.reset
-    local width = 0
-    -- the swatch next to the control is the last one; the chain grows to the left
+    -- [menu button][reset][colour fields][control]: the fields stand directly left of the control, the last one next to it
+    local beside = c.input and not c.class.inputLeft
+    local anchor, anchorPoint, gap = c.frame, "RIGHT", -Controls.PAD
+    if beside then
+        anchor, anchorPoint, gap = c.input, "LEFT", -8
+    end
+    local width, leftmost = 0, nil
     for i = #c.swatchDefs, 1, -1 do
         local btn = c.swatches[i]
         local sdef = c.swatchDefs[i]
@@ -277,34 +302,51 @@ function RowExtras.Refresh(c)
             btn:SetEnabled(not owner.disabled)
             btn:SetAlpha(owner.disabled and 0.5 or 1)
             btn:ClearAllPoints()
-            btn:SetPoint("RIGHT", anchor, "LEFT", -GAP, 0)
+            btn:SetPoint("RIGHT", anchor, anchorPoint, gap, 0)
             btn:Show()
             paintSwatch(owner)
-            anchor = btn
+            anchor, anchorPoint, gap = btn, "LEFT", -GAP
+            leftmost = btn
             width = width + SWATCH + GAP
         end
         if Controls.IsModified(sdef) then
             modified = true
         end
     end
-    local menuModified = false
+    placeReset(c, leftmost)
+    local menuModified, menuShown = false, false
     if #c.menuDefs > 0 then
         for i = 1, #c.menuDefs do
+            if not ownHidden(c.menuDefs[i]) then
+                menuShown = true
+            end
             if Controls.IsModified(c.menuDefs[i]) then
                 menuModified = true
             end
         end
+        c.menuButton:ClearAllPoints()
+        c.menuButton:SetPoint("RIGHT", c.reset, "LEFT", -GAP, 0)
         c.menuButton:SetEnabled(not off)
         c.menuButton:SetAlpha(off and 0.5 or 1)
-        c.menuButton:Show()
-        c.menuDot:SetShown(menuModified)
-        width = width + BTN_W + GAP
+        c.menuButton:SetShown(menuShown)
+        c.menuDot:SetShown(menuShown and menuModified)
+        if menuShown then
+            width = width + BTN_W + GAP
+        end
     end
     c.extraW = width > 0 and width or nil
     if c.laneMark then
         c:UpdateLane() -- sets the width of the zone with the room of "Default: ..."
     elseif c.zone then
         c.zone:SetWidth(Controls.RowZone(c))
+    end
+    -- a row whose label would be squeezed in a cell takes the whole width (Config.Layout)
+    local wide = Config.RowTooNarrow(c)
+    if wide ~= (c.extraWide == true) then
+        c.extraWide = wide
+        if window() and window().columns then
+            Config.Layout()
+        end
     end
     c.changedMark:SetShown(modified == true)
     local W = window()
@@ -368,15 +410,12 @@ function RowExtras.CloseMenu()
     menu.owner = nil
     menu.frame:Hide()
     menu.catcher:Hide()
-    -- releasing takes the focus from an edit box, which writes its text: the window must not lay out the page then
-    local was = W.releasing
-    W.releasing = true
+    -- releasing takes the focus from an edit box, which writes its text: the page follows (Config.OnSetting) as for any change
     local ok, err = pcall(function()
         for i = #menu.rows, 1, -1 do
             menu.rows[i]:Release()
         end
     end)
-    W.releasing = was
     menu.rows, menu.byDef = {}, {}
     if not ok then
         error(err, 0)
@@ -398,7 +437,11 @@ local function layoutMenu(menu)
             r.frame:ClearAllPoints()
             r.frame:SetPoint("TOPLEFT", menu.frame, "TOPLEFT", MENU_PAD, -y)
             r.frame:SetWidth(MENU_W - 2 * MENU_PAD)
+            r.width = MENU_W - 2 * MENU_PAD -- the room of "Default: ..." depends on it
             r.frame:Show()
+            if r.laneMark then
+                r:UpdateLane()
+            end
             y = y + (r.height or Controls.ROW_H)
         end
     end
@@ -444,6 +487,7 @@ function RowExtras.OpenMenu(c, focusDef)
             local def = c.menuDefs[i]
             local r = Controls.Acquire(def.type, menu.frame)
             r.extraW = nil
+            r.width = MENU_W - 2 * MENU_PAD
             r:Bind(def)
             menu.rows[i] = r
             menu.byDef[def] = r
@@ -474,6 +518,10 @@ function RowExtras.RefreshMenu(path)
         end
     end
     layoutMenu(menu)
+    local W = window()
+    if menu.owner.menuButton and menu.owner.menuButton:IsShown() then
+        placeMenu(W, menu, menu.owner.menuButton) -- the height may have changed
+    end
 end
 
 -- The rows refresh themselves through Controls.Refresh: the parts of a row follow every refresh of it.

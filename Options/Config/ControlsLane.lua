@@ -15,6 +15,7 @@ local PAD = Controls.PAD
 local STD_W = 130 -- the room "Default: ..." takes at the right of the description
 Controls.STD_W = STD_W
 local MIN_LABEL = 100 -- the room the label keeps in a row with a link; "Default: ..." gives way first
+Controls.MIN_LABEL = MIN_LABEL
 local RESET_W = 18
 local MARK = 8
 
