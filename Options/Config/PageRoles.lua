@@ -21,6 +21,9 @@ local function lineText(path, value)
     local title = page and Controls.Resolve(page.title)
     local label = def and Controls.Resolve(def.label)
     local text = (title and label) and (title .. ": " .. label) or path
+    if not def then -- a path without a control (an older wizard run wrote it): shown as unused, the X removes it
+        return L("nicht mehr verwendet", "no longer used")
+    end
     local from = def and Controls.FormatValue(def, DB.Base(path))
     local to = def and Controls.FormatValue(def, value)
     if from and to then

@@ -700,6 +700,11 @@ function Config.Select(pageId, exact)
 end
 
 function Config.Open(pageId, exact)
+    if not Config.RowExtras then -- RowExtras.lua is new: an update that was only reloaded still has the old file list
+        ns.Print(L("ZENIAL UI wurde aktualisiert. Bitte das Spiel komplett neu starten.",
+            "ZENIAL UI was updated. Please restart the game."))
+        return false
+    end
     pageId = pageId and Schema.Landing(pageId, exact)
     if usable(pageId) then
         selected = pageId
