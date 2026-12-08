@@ -25,7 +25,7 @@ local active = false
 local done = {}    -- tag -> true, once per session
 local pending = {} -- tag -> true while a timer runs
 local sinkHost, sinkBar, sinkText
-local shared = {} -- session read by P-70 for P-71 (first, list, n); reset per sample
+local shared = {} -- session read by P-70 for P-72 (first, list, n); reset per sample
 
 local function delay(seconds, fn)
     if C_Timer and C_Timer.After then
@@ -139,7 +139,7 @@ local function sample(r)
     end
 end
 
--- P-71: what an own damage meter could use: API surface, per-skill breakdown of one source, the meter types, group order.
+-- P-72: what an own damage meter could use: API surface, per-skill breakdown of one source, the meter types, group order.
 -- Only function and enum names, key names, counts and secrecy classes are stored.
 local SPELL_FUNCTIONS = { "GetCombatSessionSourceFromType", "GetCombatSessionSourceFromID", "GetCombatSessionSourceFromSession" }
 
@@ -300,7 +300,7 @@ function Meter.Sample(tag)
     if not ok then
         run:put(prefix .. "error", errValue(err))
     end
-    local prefix71 = "P-71." .. tag .. "."
+    local prefix71 = "P-72." .. tag .. "."
     local scoped71 = { tag = tag }
     function scoped71:put(id, v) return run:put(prefix71 .. id, v) end
     ok, err = pcall(sample71, scoped71, shared)
