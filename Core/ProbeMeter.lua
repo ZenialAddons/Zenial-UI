@@ -54,8 +54,10 @@ local function sortedDesc(list, n)
     local last
     for i = 1, n do
         local v = field(list[i], "totalAmount")
-        if type(v) ~= "number" then
+        if isSecret(v) then
             return "secret"
+        elseif type(v) ~= "number" then
+            return v == nil and "missing" or "type:" .. type(v)
         end
         if last and v > last then
             return false
@@ -69,7 +71,13 @@ local function sample(r)
     local available = resolve("C_DamageMeter.IsDamageMeterAvailable")
     if type(available) == "function" then
         local ok, value = pcall(available)
-        r:put("available", ok and (type(value) == "boolean" and value or sec(value)) or errValue(value))
+        if not ok then
+            r:put("available", errValue(value))
+        elseif type(value) == "boolean" then
+            r:put("available", value)
+        else
+            r:put("available", sec(value))
+        end
     else
         r:put("available", "missing")
         if resolve("C_DamageMeter") == nil then
@@ -107,10 +115,8 @@ local function sample(r)
     r:accepts("sinkBar.minMax", bar, "SetMinMaxValues", 0, amountFirst)
     r:accepts("sinkBar.value", bar, "SetValue", amountLast)
     r:secOf("sinkBar.read", 1, bar.GetValue, bar)
-    local abbreviated
     local okAbbr, text1 = pcall(AbbreviateNumbers, amountFirst)
     if okAbbr then
-        abbreviated = text1
         r:put("abbrev", sec(text1))
         r:accepts("sinkText", text, "SetText", text1)
     else
