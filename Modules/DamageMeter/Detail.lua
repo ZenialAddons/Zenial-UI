@@ -29,18 +29,21 @@ local function pct(part, whole)
     return nil
 end
 
+-- A secret spell id (in combat) gives a secret name and icon: only type() looks at them, never a truth test.
 local function spellName(id)
     local api = _G.C_Spell
-    if not (api and api.GetSpellName) then return nil end
+    if not (api and api.GetSpellName) then return "" end
     local ok, name = pcall(api.GetSpellName, id)
-    return ok and name or nil
+    if ok and type(name) ~= "nil" then return name end
+    return ""
 end
 
 local function spellTexture(id)
     local api = _G.C_Spell
     if not (api and api.GetSpellTexture) then return nil end
     local ok, tex = pcall(api.GetSpellTexture, id)
-    return ok and tex or nil
+    if ok and type(tex) ~= "nil" then return tex end
+    return nil
 end
 
 local function savePosition(x, y)
@@ -137,7 +140,10 @@ local function build()
     close:SetScript("OnClick", function() Detail.Close() end)
     if type(_G.UISpecialFrames) == "table" then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = NAME end
 
-    f:SetScript("OnHide", function() state, frozen, dirty = nil, false, false end)
+    -- only the window's own hide (close, ESC) drops the state; a hidden parent (Alt-Z) keeps it
+    f:SetScript("OnHide", function(self)
+        if not self:IsShown() then state, frozen, dirty = nil, false, false end
+    end)
     f.typeButton = Kit.Button(f)
     f.typeButton.frame:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(PAD + 28))
     f.summary = D.text(f, "body", "small")
@@ -262,7 +268,7 @@ local function paint(f, src, list, groupTotal)
         row.frame:SetPoint("TOPRIGHT", f.scroll.child, "TOPRIGHT", -8, -y)
         row.icon:SetTexture(spellTexture(spell.spellID))
         row.icon:Show()
-        local text = spellName(spell.spellID) or ""
+        local text = spellName(spell.spellID)
         if type(over) == "number" and over > 0 then
             text = text .. "  " .. L("Overkill", "Overkill") .. " " .. fmt(over)
         end

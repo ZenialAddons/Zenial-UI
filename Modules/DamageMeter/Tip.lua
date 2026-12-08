@@ -70,18 +70,21 @@ local function build()
     return f
 end
 
+-- A secret spell id (in combat) gives a secret name and icon: only type() looks at them, never a truth test.
 local function spellName(id)
     local api = _G.C_Spell
-    if not (api and api.GetSpellName) then return nil end
+    if not (api and api.GetSpellName) then return "" end
     local ok, name = pcall(api.GetSpellName, id)
-    return ok and name or nil
+    if ok and type(name) ~= "nil" then return name end
+    return ""
 end
 
 local function spellTexture(id)
     local api = _G.C_Spell
     if not (api and api.GetSpellTexture) then return nil end
     local ok, tex = pcall(api.GetSpellTexture, id)
-    return ok and tex or nil
+    if ok and type(tex) ~= "nil" then return tex end
+    return nil
 end
 
 -- Plain geometry: the row's screen centre against the screen centre; the tip goes to the side with more room.
@@ -190,7 +193,7 @@ function Tip.Show(row, view, typeKey, src)
         local spell = i <= used and shown[i] or nil
         if spell then
             line.icon:SetTexture(spellTexture(spell.spellID))
-            line.text:SetText(spellName(spell.spellID) or "")
+            line.text:SetText(spellName(spell.spellID))
             D.setBar(line.bar, spell.totalAmount, top.totalAmount)
             D.barColor(line.bar, D.classColor(src.classFilename))
             if plain and total > 0 then

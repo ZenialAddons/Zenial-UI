@@ -39,6 +39,20 @@ local function call(name, ...)
     return C.guard("damagemeter." .. name, fn, ...)
 end
 
+-- The lookups of one fight or one source fail on single entries (a source gone, an argument the client refuses); they answer nil
+-- then, without the breaker of C.guard, which would switch them off until the next load.
+local function lookup(name, ...)
+    local fn = api(name)
+    if not fn then
+        return nil
+    end
+    local ok, result = pcall(fn, ...)
+    if ok then
+        return result
+    end
+    return nil
+end
+
 local function typeValue(key)
     local enum = Enum and Enum.DamageMeterType
     return enum and enum[key]
@@ -83,7 +97,7 @@ function Data.Session(view, typeKey)
         if not view.id then
             return nil
         end
-        return call("GetCombatSessionFromID", view.id, meterType)
+        return lookup("GetCombatSessionFromID", view.id, meterType)
     end
     local sessionType = sessionTypeValue(view)
     if sessionType == nil then
@@ -123,7 +137,8 @@ end
 
 function Data.LocalIndex(list)
     for i = 1, #list do
-        if list[i].isLocalPlayer == true then
+        local mine = list[i].isLocalPlayer
+        if not C.secret(mine) and mine == true then
             return i
         end
     end
@@ -197,30 +212,33 @@ function Data.Duration(view)
     return value
 end
 
--- The spells of one source. In combat the GUID of another source is secret and cannot be asked for; the own source takes the
--- player GUID, which is plain.
+-- The spells of one source, asked for by GUID and creature id (enemies may carry only the creature id). In combat the GUID of
+-- another source is secret and cannot be asked for; the own source takes the player GUID, which is plain. Nothing readable:
+-- "combat" when a secret was in the way, else "none".
 function Data.Spells(view, typeKey, src)
     local meterType = typeValue(typeKey)
     if meterType == nil or type(src) ~= "table" then
         return nil, "none"
     end
-    local guid = src.sourceGUID
-    if C.secret(guid) then
-        if src.isLocalPlayer ~= true then
-            return nil, "combat"
+    local guid, cid = src.sourceGUID, src.sourceCreatureID
+    local hidden = C.secret(guid) or C.secret(cid)
+    guid, cid = C.plain(guid), C.plain(cid)
+    if guid == nil and hidden then
+        local mine = src.isLocalPlayer
+        if not C.secret(mine) and mine == true then
+            guid = C.plain(UnitGUID("player"))
         end
-        guid = UnitGUID("player")
     end
-    if guid == nil or C.secret(guid) then
-        return nil, "combat"
+    if guid == nil and cid == nil then
+        return nil, hidden and "combat" or "none"
     end
     local detail
     if view and view.kind == "id" then
-        detail = call("GetCombatSessionSourceFromID", view.id, meterType, guid, nil)
+        detail = lookup("GetCombatSessionSourceFromID", view.id, meterType, guid, cid)
     else
         local sessionType = sessionTypeValue(view)
         if sessionType ~= nil then
-            detail = call("GetCombatSessionSourceFromType", sessionType, meterType, guid, nil)
+            detail = lookup("GetCombatSessionSourceFromType", sessionType, meterType, guid, cid)
         end
     end
     local spells = detail and detail.combatSpells
