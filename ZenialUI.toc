@@ -311,6 +311,7 @@ Modules\LootRoll\History.lua
 Modules\LootRoll\Module.lua
 Modules\DamageMeter\Defaults.lua
 Modules\DamageMeter\Data.lua
+Modules\DamageMeter\Popups.lua
 
 # Presets
 Presets\Catalog.lua
