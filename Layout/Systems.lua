@@ -477,7 +477,7 @@ function Systems.New(spec)
             return
         end
         local f = frame()
-        if not s.holder then
+        if not s.holder or not s.active then -- also when taken back from another owner of the id: its spec is replaced
             w, h = measure(f)
             s.holder = ns.Layout.Register(id, layoutSpec(w, h))
         end

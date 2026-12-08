@@ -22,12 +22,12 @@ local PLACES = { -264, -520, -776 }
 local MAX_WINDOWS = 3
 local KEY_REFRESH, KEY_CVAR, KEY_CVAR_BACK = "zui_dm_refresh", "zui_dm_cvar", "zui_dm_cvar_back"
 local CVAR = "damageMeterEnabled"
-local TIMER_KEY = "zui_dm_pending"
 
 M.windows, M.views = {}, {}
 local holders = {}
 local on = false
 local lastRun, pending = -1, false
+local gen = 0                 -- bumped to drop a waiting timer
 local fightStart = nil          -- GetTime() at the start of the fight (plain clock for the timer of the current fight)
 local lastInstance = nil
 
@@ -206,7 +206,9 @@ local function applyAll()
             ns.Layout.SetExtent(IDS[i], nil, nil, true)
             win.frame:Show()
         else
-            ns.Layout.SetExtent(IDS[i], nil, nil, false)
+            if M.windows[i] or i == 1 then
+                ns.Layout.SetExtent(IDS[i], nil, nil, false)
+            end
             if M.windows[i] then
                 M.windows[i].frame:Hide()
             end
@@ -253,7 +255,10 @@ local function interval()
     return (ns.Perf and ns.Perf.k and ns.Perf.k.animLevel == 0) and 2 or 1
 end
 
-local function onPending()
+local function onPending(mine)
+    if mine ~= gen then
+        return
+    end
     pending = false
     if on then
         run()
@@ -278,7 +283,8 @@ local function request()
         return
     end
     pending = true
-    C_Timer.After(wait, onPending)
+    local mine = gen
+    C_Timer.After(wait, function() onPending(mine) end)
 end
 
 function M.Refresh()
@@ -322,6 +328,7 @@ end
 local function onCombatEnd()
     fightStart = nil
     pending = false
+    gen = gen + 1
     E.NextFrame(KEY_REFRESH, run)
 end
 
@@ -369,6 +376,9 @@ function M:OnEnable()
     applyAll()
     on = true
     lastRun, pending, fightStart = -1, false, nil
+    if IsInInstance() == true then
+        lastInstance = instanceId()
+    end
     if C.inCombat() then
         fightStart = GetTime()
     end
@@ -384,14 +394,15 @@ end
 
 function M:OnDisable()
     on, pending, fightStart = false, false, nil
+    gen = gen + 1
     DM.holding = false
-    E.Cancel(KEY_REFRESH)
-    E.Cancel(TIMER_KEY)
     for i = 1, MAX_WINDOWS do
         if M.windows[i] then
             M.windows[i].frame:Hide()
         end
-        ns.Layout.SetExtent(IDS[i], nil, nil, false)
+        if M.windows[i] then
+            ns.Layout.SetExtent(IDS[i], nil, nil, false)
+        end
     end
     Popups.Close()
     if Popups.ask then
