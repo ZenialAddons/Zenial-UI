@@ -3,7 +3,7 @@ local ADDON, ns = ...
 local L, Schema = ns.L, ns.Schema
 
 -- The settings page of the damage meter module. Meter type and fight of each window are chosen in the window head.
-Schema.Page({ id = "damagemeter", order = 260, icon = "damage", module = "damagemeter",
+Schema.Page({ id = "damagemeter", order = 260, icon = "combat", module = "damagemeter",
     title = L("Schadensmesser", "Damage meter"),
     desc = L("Eigener Schadensmesser im Design, mit Fähigkeiten beim Überfahren und Details per Klick.",
         "Own damage meter in the design, with skills on hover and details on click.") })
