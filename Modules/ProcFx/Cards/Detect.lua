@@ -283,28 +283,35 @@ local function attachLines(s, result, root, extra, late)
     local list = selectLines(s, fam, root, extra, late)
     result.lineCount = #list
     if fam == "weapon" then
-        -- A totem proc on the same swing writes one more spell line (a shaman's own totem), and it comes first.
-        -- The weapon takes the strikes after it and leaves the first line to the totem; a single line is the totem's.
-        local skip = 0
+        -- A totem proc on the same swing writes one more spell line (a shaman's own totem), before or after the strikes
+        -- (both orders seen, 2026-11-29 and 2026-12-11) and as unreadable as they are. Weapon and totem become one card
+        -- with all three lines in log order (owner's choice 2026-12-11); the totem's own card is dropped.
+        local want = STRIKES_MAX
         for _, candidate in ipairs(s.candidates) do
-            if candidate.family == "totem" and candidate.anchor == root then skip = 1 end
+            if candidate.family == "totem" and candidate.anchor == root and not candidate.merged then
+                candidate.merged = true
+                result.alsoSpellID = candidate.spellID
+                want = STRIKES_MAX + 1
+            end
         end
         -- An innate on-hit effect (a Flametongue totem) writes one more line per landed hit, after the strikes: while
         -- one is known (the run that also keeps the spell cards away), more lines are no ambiguity and the strikes are
-        -- the first ones.
-        if #list >= 1 + skip and (#list <= STRIKES_MAX + skip or s.candRun >= INNATE_RUN) then
+        -- the first ones. Any other line more leaves the card without figures (never a foreign figure).
+        if #list >= 1 and (#list <= want or s.candRun >= INNATE_RUN) then
             picked = {}
-            for index = 1 + skip, math.min(#list, STRIKES_MAX + skip) do picked[#picked + 1] = list[index] end
+            for index = 1, math.min(#list, want) do picked[#picked + 1] = list[index] end
         end
+        result.want = want
     elseif #list == 1 then
         picked = list
     end
-    if not picked then result.note = #list == 0 and "none" or "many"; return end
+    if not picked then result.note = #list == 0 and "none" or "many"; result.want = nil; return end
     result.note = "ok"
     local hits = {}
     for _, entry in ipairs(picked) do hits[#hits + 1] = lineHit(entry) end
     result.hits = hits
-    result.complete = #hits == (fam == "weapon" and STRIKES_MAX or 1)
+    result.complete = #hits == (result.want or 1)
+    result.want = nil
 end
 
 local function publish(s, result)
@@ -409,7 +416,12 @@ local function expireRecords(s, now, inclusive)
         if not ready[candidate] then retained[#retained + 1] = candidate end
     end
     for _, candidate in ipairs(order) do
-        local target, why = fallbackTarget(s, candidate)
+        local target, why
+        if candidate.merged then
+            why = "card_merged"
+        else
+            target, why = fallbackTarget(s, candidate)
+        end
         if target then
             local claimed = claimUnkeyed(s, candidate.family, target, candidate.at)
             if claimed then
@@ -424,7 +436,12 @@ local function expireRecords(s, now, inclusive)
             stat(s, why)
         end
     end
-    s.candidates = retained
+    -- a totem merged into the weapon's card on the same swing has no card of its own, even when it is not due yet
+    local kept = {}
+    for _, candidate in ipairs(retained) do
+        if candidate.merged then stat(s, "card_merged") else kept[#kept + 1] = candidate end
+    end
+    s.candidates = kept
 end
 
 -- Spell source ---------------------------------------------------------------------------------------------------
@@ -520,7 +537,7 @@ local function flush(s)
         local proc = {
             id = result.id, source = result.source, spellID = result.spellID, family = result.family,
             target = copyTarget(result.targetRef), time = result.triggerAt, lines = result.hits,
-            complete = result.complete, note = result.note,
+            complete = result.complete, note = result.note, alsoSpellID = result.alsoSpellID,
         }
         if s.onProc then s.onProc(proc) end
     end

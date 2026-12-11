@@ -75,6 +75,10 @@ function Card.Content(env, proc, cfg, amountsOn)
     if cfg.group and proc.complete == true and count > 1 then
         sub = "\195\151" .. count
     end
+    -- Windfury Weapon and Totem on the same swing: one card for both (their lines cannot be told apart)
+    if type(proc.alsoSpellID) == "number" and cfg.name then
+        sub = env.tr("+ Totem", "+ Totem")
+    end
     local items = {}
     if amountsOn and proc.note ~= "many" then
         for _, entry in ipairs(lines) do
