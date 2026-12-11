@@ -5,13 +5,16 @@ local SK = ns.Skins
 
 local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
 
--- Tracking the quests of the area by itself (area "tracker", setting trackerAuto, off by default). The quests of the quest log that
+-- Tracking the quests of the area by itself (area "tracker", setting trackerAuto, on by default since 2026-12-11). The quests of the quest log that
 -- belong to the player's map (SK.Hint.AreaQuests: the map id and C_QuestLog.GetQuestsOnMap, no text of the game's language) are
 -- tracked while there is room, and the ones this module tracked are untracked again when the player leaves the area. Three filters
 -- (finished, too low, repeatable) leave quests out.
 -- What the player does is never taken back. The module compares the watch list with the one it saw last: a quest that appeared
 -- without the module's own edit is the player's (it is never untracked by the module), a quest the player took off, an automatic one
--- or any other, is remembered as "off" and not tracked again by the module until it leaves the quest log. The two sets are kept per
+-- or any other, is remembered as "off" and not tracked again by the module until it leaves the quest log. A quest the client
+-- tracks by itself when it is accepted (the game's own automatic tracking) counts as automatic too, so it is untracked again when
+-- the area is left. On the first look of a character (data.adopted unset) every tracked quest but the super-tracked one counts as
+-- automatic once, which clears the list the game filled before (owner's choice 2026-12-11: "Aufräumen + grob sortiert"). The two sets are kept per
 -- character (DB.Char().trackerAuto = { auto = { [quest id] = true }, off = { [quest id] = true } }). A quest that is super-tracked
 -- when the area is left stays tracked (the player picked it). Turning the setting off changes nothing in the watch list and
 -- listens to nothing.
@@ -33,6 +36,9 @@ local active = false     -- the events are listened to
 local owed = false       -- the area has to be looked at (zone, accepted quest, start)
 local pending = false
 local known = nil        -- set of the tracked quest ids after the last pass; nil until the first one
+local accepted = {}      -- quest ids accepted since the last comparison (QUEST_ACCEPTED); their new watch is the client's
+local leaving = false    -- a zone event or the start asked for the pass: automatic quests of another area are untracked
+                         -- (not after accepting a quest alone, so a quest just accepted for another area stays until the area changes)
 local mapHooked = false
 
 local function plain(v)
@@ -133,10 +139,23 @@ local function compare(data, ids)
                 data.auto[id] = nil
             end
         end
+        if not data.adopted then
+            local super = superTracked()
+            for id in pairs(now) do
+                if id ~= super and not data.off[id] then
+                    data.auto[id] = true
+                end
+            end
+            data.adopted = true
+        end
     else
         for id in pairs(now) do
             if not known[id] then
-                data.auto[id], data.off[id] = nil, nil -- tracked by the player
+                if accepted[id] then
+                    data.auto[id], data.off[id] = true, nil -- tracked by the client on accepting
+                else
+                    data.auto[id], data.off[id] = nil, nil -- tracked by the player
+                end
             end
         end
         for id in pairs(known) do
@@ -147,6 +166,7 @@ local function compare(data, ids)
         end
     end
     known = now
+    accepted = {}
 end
 
 -- Quests that left the quest log (abandoned, turned in) leave both sets.
@@ -310,9 +330,11 @@ local function pass()
         return -- not ready (a loading screen): the next quest log event asks again
     end
     owed = false
+    local untrack = leaving
+    leaving = false
     SK.BeginOwnEdit()
     local ok, edits = pcall(function()
-        local n = release(QL, data, area, ids)
+        local n = untrack and release(QL, data, area, ids) or 0
         local kept = readWatches(QL) or ids
         return n + track(QL, c, data, area, kept)
     end)
@@ -340,6 +362,18 @@ end
 -- Events ------------------------------------------------------------------------------------------------------------------------
 
 local function onArea()
+    owed, leaving = true, true
+    request()
+end
+
+-- QUEST_ACCEPTED: (questID) or (questLogIndex, questID) depending on the client; every plain number is remembered.
+local function onAccepted(_, ...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if plain(v) then
+            accepted[v] = true
+        end
+    end
     owed = true
     request()
 end
@@ -358,7 +392,7 @@ local function onLog()
 end
 
 local EVENTS = { { "ZONE_CHANGED", onArea }, { "ZONE_CHANGED_INDOORS", onArea }, { "ZONE_CHANGED_NEW_AREA", onArea },
-    { "PLAYER_ENTERING_WORLD", onArea }, { "QUEST_ACCEPTED", onArea }, { "QUEST_LOG_UPDATE", onLog },
+    { "PLAYER_ENTERING_WORLD", onArea }, { "QUEST_ACCEPTED", onAccepted }, { "QUEST_LOG_UPDATE", onLog },
     { "QUEST_WATCH_LIST_CHANGED", onWatch }, { "ENCOUNTER_END", request } }
 
 local function listen(on)
@@ -376,7 +410,7 @@ function Auto.Sync()
     local c = SK.Switch(AREA)
     if c ~= nil and c.trackerAuto == true then
         if not active then
-            active, known, owed = true, nil, true
+            active, known, owed, leaving = true, nil, true, true
             listen(true)
             request()
         end
@@ -389,5 +423,6 @@ function Auto.Restore()
     if active then
         listen(false)
     end
-    active, known, owed, pending = false, nil, false, false
+    active, known, owed, pending, leaving = false, nil, false, false, false
+    accepted = {}
 end

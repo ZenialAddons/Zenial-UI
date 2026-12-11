@@ -23,9 +23,17 @@ local type, ipairs, tostring = type, ipairs, tostring
 -- player is restricted by the new player experience, when a quest that would move is disabled for the session, while the area or
 -- the module is off or its breaker is open. A right order is not touched; the player's own changes of the watch list stay until the
 -- next map change; the pass's own edits start no pass (no watch event is listened to, a pass inside a pass returns at once).
+-- Nearest first (owner's choice 2026-12-11, "Aufräumen + grob sortiert"): within each part the quests are ordered by their distance
+-- (C_QuestLog.GetDistanceSqToQuest), in steps of NEAR yards so that neighbouring quests keep their order instead of swapping on
+-- every step; a quest without a distance (another continent, no position) keeps its place behind the ones with one. Besides the
+-- map change, the order is looked at every LOOK seconds while the player stands still and is not fighting, so moving watches
+-- never makes the tracker flicker while walking. Without the distance API the parts keep the order they had.
 local AREA = "tracker"
+local NEAR = 50
+local LOOK = 5
 local CVAR = "trackQuestSorting"
 local KEY = "zui_skins_tracker_sort"
+local LOOK_KEY = "zui_skins_tracker_sort_look"
 local GUARD = "skins." .. AREA .. ".sort"
 
 local Sort = {}
@@ -187,6 +195,34 @@ local function movable(ids, want)
         return want, first, #want
     end
     return want, 1, #want
+end
+
+-- The distance step of a quest (NEAR yards per step), nil without one.
+local function distanceStep(QL, id)
+    if type(QL.GetDistanceSqToQuest) ~= "function" then
+        return nil
+    end
+    local sq, onContinent = C.call(QL.GetDistanceSqToQuest, id)
+    if type(sq) ~= "number" or C.secret(sq) or sq < 0 or onContinent == false then
+        return nil
+    end
+    return math.floor(math.sqrt(sq) / NEAR)
+end
+
+-- Sorts one part nearest first; equal steps and quests without a distance keep the order they had.
+local function byDistance(QL, part)
+    local key = {}
+    for i, id in ipairs(part) do
+        key[id] = { step = distanceStep(QL, id) or math.huge, at = i }
+    end
+    table.sort(part, function(a, b)
+        local x, y = key[a], key[b]
+        if x.step ~= y.step then
+            return x.step < y.step
+        end
+        return x.at < y.at
+    end)
+    return part
 end
 
 local function disabledForSession(QL, ids, want)
@@ -361,16 +397,17 @@ local function pass()
         return
     end
     owed, force, lastMap = false, false, mapID
-    local want = {}
+    local here, rest = {}, {}
     for _, id in ipairs(ids) do
         if area[id] then
-            want[#want + 1] = id
+            here[#here + 1] = id
+        else
+            rest[#rest + 1] = id
         end
     end
-    for _, id in ipairs(ids) do
-        if not area[id] then
-            want[#want + 1] = id
-        end
+    local want = byDistance(QL, here)
+    for _, id in ipairs(byDistance(QL, rest)) do
+        want[#want + 1] = id
     end
     if same(ids, want) or disabledForSession(QL, ids, want) then
         return
@@ -434,6 +471,18 @@ local function onZone()
     Sort.Request()
 end
 
+-- While standing out of combat: a pass on the same map, which edits the list only when the nearest-first order changed.
+local function look()
+    if mode ~= "reorder" or busy or pending or C.inCombat() then
+        return
+    end
+    local moving = _G.IsPlayerMoving
+    if type(moving) == "function" and C.call(moving) == true then
+        return
+    end
+    Sort.Request(true)
+end
+
 -- Switching -----------------------------------------------------------------------------------------------------------------------
 
 -- The area applied its settings (start, a setting, the profile): the order follows them.
@@ -443,12 +492,14 @@ function Sort.Sync()
     end
     if mode ~= "reorder" then
         mode = "reorder"
+        E.Every(LOOK_KEY, LOOK, look)
         Sort.Request(true)
     end
 end
 
 -- The setting or the area went off: no more passes.
 function Sort.Restore()
+    E.Cancel(LOOK_KEY)
     mode, owed, force, lastMap = "off", false, false, nil
 end
 
