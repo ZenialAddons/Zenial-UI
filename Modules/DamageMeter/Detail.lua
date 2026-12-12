@@ -19,7 +19,7 @@ local frozen = false
 local dirty = false
 
 local function fmt(n)
-    return AbbreviateNumbers(n)
+    return Data.Abbr(n)
 end
 
 local function pct(part, whole)

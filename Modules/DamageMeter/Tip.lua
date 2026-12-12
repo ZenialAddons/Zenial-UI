@@ -197,10 +197,10 @@ function Tip.Show(row, view, typeKey, src)
             D.setBar(line.bar, spell.totalAmount, top.totalAmount)
             D.barColor(line.bar, D.classColor(src.classFilename))
             if plain and total > 0 then
-                line.value:SetFormattedText("%s  %d%%", AbbreviateNumbers(spell.totalAmount),
+                line.value:SetFormattedText("%s  %d%%", Data.Abbr(spell.totalAmount),
                     math.floor(spell.totalAmount / total * 100 + 0.5))
             else
-                line.value:SetText(AbbreviateNumbers(spell.totalAmount))
+                line.value:SetText(Data.Abbr(spell.totalAmount))
             end
             line:Show()
         else

@@ -26,6 +26,26 @@ local TYPES = {
 }
 Data.TYPES = TYPES
 
+-- Number text of the meter (window, tip, detail). The client's default table abbreviates only from 1000 on and hands smaller
+-- values back unrounded, so a per-second amount showed all its decimals. The last breakpoint cuts those to whole numbers.
+-- Secret-safe: the value goes only through AbbreviateNumbers.
+local ABBREVIATION = {
+    locale = GetLocale(),
+    breakpointData = {
+        { breakpoint = 1000000000, abbreviation = "B", significandDivisor = 100000000, fractionDivisor = 10,
+            abbreviationIsGlobal = false },
+        { breakpoint = 1000000, abbreviation = "M", significandDivisor = 100000, fractionDivisor = 10,
+            abbreviationIsGlobal = false },
+        { breakpoint = 1000, abbreviation = "K", significandDivisor = 100, fractionDivisor = 10,
+            abbreviationIsGlobal = false },
+        { breakpoint = 0, abbreviation = "", significandDivisor = 1, fractionDivisor = 1, abbreviationIsGlobal = false },
+    },
+}
+
+function Data.Abbr(v)
+    return AbbreviateNumbers(v, ABBREVIATION)
+end
+
 local function api(name)
     local meter = C_DamageMeter
     return meter and meter[name]

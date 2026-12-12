@@ -299,11 +299,11 @@ local function paintValue(row, src, mode, typeKey)
         mode = "total"
     end
     if mode == "persecond" and present(per) then
-        row.value:SetText(AbbreviateNumbers(per))
+        row.value:SetText(Data.Abbr(per))
     elseif mode == "both" and present(total) and present(per) then
-        row.value:SetFormattedText("%s (%s)", AbbreviateNumbers(total), AbbreviateNumbers(per))
+        row.value:SetFormattedText("%s (%s)", Data.Abbr(total), Data.Abbr(per))
     elseif present(total) then
-        row.value:SetText(AbbreviateNumbers(total))
+        row.value:SetText(Data.Abbr(total))
     else
         row.value:SetText("")
     end
