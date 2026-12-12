@@ -86,7 +86,9 @@ function Anim.flash(region, seconds)
         f = { group = group, up = group:CreateAnimation("Alpha"), down = group:CreateAnimation("Alpha"), base = base }
         f.up:SetOrder(1)
         f.down:SetOrder(2)
-        group:SetToFinalAlpha(true)
+        -- The flash never writes its alpha into the region: the client may stop the group without OnFinished (seen on
+        -- the target frame shown on the first target), and a written alpha would stay where the stop left it.
+        group:SetToFinalAlpha(false)
         group:SetScript("OnFinished", function()
             region:SetAlpha(f.base)
         end)
