@@ -53,6 +53,48 @@ function SK.OwnEditing()
     return ownDepth > 0
 end
 
+-- Watch edits go to the server, which answers too many requests in a short time with ERR_GENERIC_THROTTLE ("Ihr macht das zu
+-- schnell"; 18 adds and removes within one frame on entering Undercity did, ZThrottle 2026-12-13). Both parts share one budget:
+-- a new edit (a remove, an add, a move of two) starts only while it fits into WatchLimits.calls per WatchLimits.window seconds; a pass
+-- that runs out stops and is asked for again when the window is over. Re-adding a quest a pass took off always runs (spent too),
+-- so the budget never costs a tracked quest.
+SK.WatchLimits = { calls = 6, window = 2 } -- a table so the tests can widen it
+local watchSpent, watchStart = 0, nil
+
+local function watchClock()
+    local now = _G.GetTime and _G.GetTime() or 0
+    if watchStart == nil or now - watchStart >= SK.WatchLimits.window then
+        watchStart, watchSpent = now, 0
+    end
+    return now
+end
+
+-- Whether `n` more watch calls fit into the current window.
+function SK.WatchRoom(n)
+    watchClock()
+    return watchSpent + n <= SK.WatchLimits.calls
+end
+
+-- Counts `n` watch calls made.
+function SK.WatchSpend(n)
+    watchClock()
+    watchSpent = watchSpent + n
+end
+
+-- Calls `fn` once when the current window is over (one timer per key).
+local watchWaits = {}
+function SK.WatchLater(key, fn)
+    if watchWaits[key] or not (_G.C_Timer and _G.C_Timer.After) then
+        return
+    end
+    watchWaits[key] = true
+    local left = SK.WatchLimits.window - (watchClock() - watchStart)
+    _G.C_Timer.After(math.max(left, 0.1) + 0.05, function()
+        watchWaits[key] = nil
+        fn()
+    end)
+end
+
 local mode = "off"       -- "reorder", "off"
 local lastMap = nil      -- the map of the last finished pass
 local owed = false       -- a pass is owed (a zone event, the setting on, a wait that ended)
@@ -130,12 +172,19 @@ end
 
 -- The live AddQuestWatch takes only the quest id; the client decides the watch type itself.
 local function add(QL, id)
+    SK.WatchSpend(1)
     return C.call(QL.AddQuestWatch, id)
 end
+
+-- Set when a pass stopped for the watch budget: the rest of the order follows when the window is over, heading for the same order
+-- (goal) while the map and the tracked quests are the same; a new order from the moved list would turn its rest round each time.
+local short = false
+local goal = nil -- { map = map id, want = quest ids in order }
 
 -- Removes and adds one quest with the watch type it had. False (and the pass stops, no further pass this session) when the quest
 -- is not tracked afterwards; it is then added once more, without a watch type.
 local function move(QL, id)
+    SK.WatchSpend(1)
     C.call(QL.RemoveQuestWatch, id)
     add(QL, id)
     local now = readWatches(QL)
@@ -160,24 +209,64 @@ local function bounds(now, want)
     return first, last
 end
 
+-- How many quests at the start of `want` have to move to the top: the quests after them already stand in `now` in the order of
+-- `want` (each move puts one at the top, so the ones not moved keep their order). A pass cut short by the budget left the moved ones
+-- at the top in order, so the next pass goes on from there instead of moving them again.
+local function toMoveTop(now, want)
+    local j, k = #now, #want
+    while k >= 1 do
+        while j >= 1 and now[j] ~= want[k] do
+            j = j - 1
+        end
+        if j < 1 then
+            break
+        end
+        j, k = j - 1, k - 1
+    end
+    return k
+end
+
+-- The same for a client that adds at the end: how many quests at the start of `want` already stand in `now` in that order.
+local function keptAtStart(now, want)
+    local j, k = 1, 1
+    while k <= #want do
+        while j <= #now and now[j] ~= want[k] do
+            j = j + 1
+        end
+        if j > #now then
+            break
+        end
+        j, k = j + 1, k + 1
+    end
+    return k - 1
+end
+
 -- Moves quests until the list is `want` (an order of the same quests), for a client that adds at `where`.
 local function arrange(QL, want, where)
     local now = readWatches(QL)
     if not now or #now ~= #want then
         return
     end
-    local first, last = bounds(now, want)
+    local first = bounds(now, want)
     if not first then
         return
     end
     if where == "top" then
-        for i = last, 1, -1 do
+        for i = toMoveTop(now, want), 1, -1 do
+            if not SK.WatchRoom(2) then
+                short = true
+                return
+            end
             if not move(QL, want[i]) then
                 return
             end
         end
     else
-        for i = first, #want do
+        for i = keptAtStart(now, want) + 1, #want do
+            if not SK.WatchRoom(2) then
+                short = true
+                return
+            end
             if not move(QL, want[i]) then
                 return
             end
@@ -241,6 +330,10 @@ end
 local function reorder(QL, ids, want)
     if insertAt == nil then
         -- the first move tells where the client adds: the last quest out of place goes to the top or to the end
+        if not SK.WatchRoom(2) then
+            short = true
+            return
+        end
         local _, last = bounds(ids, want)
         if not move(QL, want[last]) then
             return
@@ -258,7 +351,7 @@ local function reorder(QL, ids, want)
     if insertAt == "top" or insertAt == "end" then
         arrange(QL, want, insertAt)
         local now = readWatches(QL)
-        if insertAt ~= "unknown" and not (now and same(now, want)) then
+        if not short and insertAt ~= "unknown" and not (now and same(now, want)) then
             insertAt = "unknown" -- the client does not take this order: no further pass this session
         end
     end
@@ -409,17 +502,37 @@ local function pass()
     for _, id in ipairs(byDistance(QL, rest)) do
         want[#want + 1] = id
     end
+    local aim = goal
+    goal = nil
+    if aim and aim.map == mapID and #aim.want == #ids then
+        local inList = {}
+        for _, id in ipairs(ids) do
+            inList[id] = true
+        end
+        local all = true
+        for _, id in ipairs(aim.want) do
+            all = all and inList[id] == true
+        end
+        if all then
+            want = aim.want
+        end
+    end
     if same(ids, want) or disabledForSession(QL, ids, want) then
         return
     end
     local super = superTracked()
-    busy = true
+    busy, short = true, false
     SK.BeginOwnEdit()
     local ok, err = pcall(reorder, QL, ids, want)
     local kept, keptErr = pcall(keepSet, QL, ids)
     local tracked, trackErr = pcall(keepSuperTrack, QL, super)
     SK.EndOwnEdit()
     busy = false
+    if short then
+        -- out of watch budget: the rest of the order when the window is over
+        goal = { map = mapID, want = want }
+        SK.WatchLater(KEY, function() Sort.Request(true) end)
+    end
     if not ok then
         insertAt = "unknown"
         error(err, 0)

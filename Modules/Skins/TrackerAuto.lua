@@ -40,6 +40,7 @@ local accepted = {}      -- quest ids accepted since the last comparison (QUEST_
 local leaving = false    -- a zone event or the start asked for the pass: automatic quests of another area are untracked
                          -- (not after accepting a quest alone, so a quest just accepted for another area stays until the area changes)
 local mapHooked = false
+local short = false      -- the pass stopped for the shared watch budget (TrackerSort.lua): the rest follows when the window is over
 
 local function plain(v)
     return type(v) == "number" and not C.secret(v)
@@ -222,7 +223,11 @@ local function release(QL, data, area, ids)
         elseif not area[id] then
             if id == super then
                 data.auto[id] = nil -- the player picked it
+            elseif not SK.WatchRoom(1) then
+                short = true
+                return edits
             else
+                SK.WatchSpend(1)
                 C.call(QL.RemoveQuestWatch, id)
                 data.auto[id] = nil
                 known[id] = nil
@@ -254,6 +259,11 @@ local function track(QL, c, data, area, kept)
         end
         local info = C.call(QL.GetInfo, entry.index)
         if not skipped(QL, c, entry.id, info) then
+            if not SK.WatchRoom(1) then
+                short = true
+                break
+            end
+            SK.WatchSpend(1)
             C.call(QL.AddQuestWatch, entry.id)
             local now = readWatches(QL)
             if not (now and setOf(now)[entry.id]) then
@@ -329,7 +339,7 @@ local function pass()
     if area == nil or entries == 0 then
         return -- not ready (a loading screen): the next quest log event asks again
     end
-    owed = false
+    owed, short = false, false
     local untrack = leaving
     leaving = false
     SK.BeginOwnEdit()
@@ -339,6 +349,15 @@ local function pass()
         return n + track(QL, c, data, area, kept)
     end)
     SK.EndOwnEdit()
+    if short then
+        -- out of watch budget: the same pass again when the window is over
+        owed, leaving = true, untrack
+        SK.WatchLater(KEY, function()
+            if active then
+                request()
+            end
+        end)
+    end
     if not ok then
         error(edits, 0)
     end
