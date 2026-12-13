@@ -18,7 +18,60 @@ Schema.Page({ id = "cooldowns.procs", parent = "cooldowns", order = 10, icon = "
     desc = L("Zeigt Procs und zurückgesetzte Abklingzeiten als Symbole in der Bildmitte.",
         "Shows procs and reset cooldowns as icons in the centre of the screen.") })
 
-Schema.Add("cooldowns.procs", {
+-- Blizzard's own cooldown bars (Essential and Utility): a note and one button on top of the first page and of the group
+-- pages. Nothing shows while the module is off or the bars do not exist ("missing"). The button writes
+-- modules.cooldowns.hideBlizzard; the bars follow at once or, in combat, after it.
+local function barState()
+    local module = ns.Cooldowns
+    local state = module and module.State and module.State()
+    if not (state and state.active) or not CD.BlizzBars then
+        return "missing"
+    end
+    return CD.BlizzBars.State()
+end
+
+local function afterCombatNote()
+    if CD.BlizzBars and CD.BlizzBars.Pending() then
+        return L("Folgt nach dem Kampf.", "Applies after combat.")
+    end
+    return ""
+end
+
+local function setHidden(on)
+    return function()
+        ns.DB.Set("modules.cooldowns.hideBlizzard", on)
+        ns.Config.OnSetting("modules.cooldowns.hideBlizzard")
+    end
+end
+
+local function barControls(n)
+    return {
+        { type = "action", key = "blizzBarsHide" .. n, noSearch = true, button = L("Ausblenden", "Hide"),
+            label = L("Blizzards Abklingzeit-Leisten werden zusätzlich angezeigt.",
+                "Blizzard's cooldown bars are shown as well."),
+            desc = afterCombatNote, hidden = function() return barState() ~= "shown" end, run = setHidden(true) },
+        { type = "action", key = "blizzBarsShow" .. n, noSearch = true, button = L("Wieder zeigen", "Show again"),
+            label = L("Blizzards Leisten Essenziell und Strategisch sind ausgeblendet.",
+                "Blizzard's Essential and Utility bars are hidden."),
+            desc = afterCombatNote, hidden = function() return barState() ~= "hidden" end, run = setHidden(false) },
+    }
+end
+
+-- The pages start with the heading "Anzeige" and its switch (test_zenialui_pages_sections): the notes follow right after.
+local function withBars(n, controls)
+    local out, bars = {}, barControls(n)
+    for i = 1, #controls do
+        out[#out + 1] = controls[i]
+        if i == 2 then
+            for j = 1, #bars do
+                out[#out + 1] = bars[j]
+            end
+        end
+    end
+    return out
+end
+
+Schema.Add("cooldowns.procs", withBars(0, {
     { type = "header", label = L("Anzeige", "Display") },
     { type = "toggle", path = "modules.cooldowns.procs.enabled", layoutItem = "procs",
         label = L("Anzeigen", "Show") },
@@ -37,7 +90,7 @@ Schema.Add("cooldowns.procs", {
         label = L("Procs bei voller Stapelzahl hervorheben", "Highlight procs at full stacks"),
         desc = L("Hält für jeden Proc mit Stapeln einen Platz der Höchstzahl frei.",
             "Keeps one place of the maximum free for each proc with stacks.") },
-})
+}))
 
 local function groupControls(n)
     local base = "modules.cooldowns.groups." .. CD.KEY[n] .. "."
@@ -51,6 +104,15 @@ local function groupControls(n)
             label = L("Name", "Name"),
             desc = L("Erscheint in den Einstellungen und im Layout-Editor.",
                 "Shown in the settings and in the layout editor.") },
+        { type = "select", path = base .. "source",
+            label = L("Zauberquelle", "Spell source"),
+            desc = L("Blizzard-Listen änderst du in Blizzards Abklingzeiten-Einstellungen.",
+                "Change Blizzard's lists in Blizzard's cooldown settings."),
+            values = {
+                { "essential", L("Blizzard: Essenziell", "Blizzard: Essential") },
+                { "utility", L("Blizzard: Strategisch", "Blizzard: Utility") },
+                { "own", L("Eigene Liste", "Own list") },
+            } },
         { type = "action", label = L("Zauberliste bearbeiten", "Edit spell list"),
             desc = L("Die Liste gilt für die Klasse deines Charakters.",
                 "The list applies to your character's class."),
@@ -100,7 +162,7 @@ for n = 1, CD.GROUPS do
         module = "cooldowns", title = string.format(L("Gruppe %d", "Group %d"), n), tab = "groups", pill = tostring(n),
         pillState = "modules.cooldowns.groups." .. CD.KEY[n] .. ".enabled", copyGroup = "groups",
         copyBase = "modules.cooldowns.groups." .. CD.KEY[n] .. "." })
-    Schema.Add("cooldowns.group" .. n, groupControls(n))
+    Schema.Add("cooldowns.group" .. n, withBars(n, groupControls(n)))
     Schema.Page({ id = "cooldowns.list" .. n, parent = "cooldowns", order = 25 + n * 10, icon = "cooldowns",
         module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n), tab = "lists", pill = tostring(n) })
 end

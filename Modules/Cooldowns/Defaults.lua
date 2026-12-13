@@ -10,6 +10,8 @@ local type, floor, pairs, ipairs = type, math.floor, pairs, ipairs
 --
 -- Stored per group and class:   modules.cooldowns.groups.<n>.spells.<CLASS> = { spellId, ... }   (open map)
 -- Stored per class:             modules.cooldowns.init.<CLASS> = true   (the class got its template lists)
+-- Source of a group:            modules.cooldowns.groups.<n>.source = "essential" | "utility" | "own"   (which list the
+--                               group shows: Blizzard's Essential or Utility list, or the stored own list)
 local CD = { GROUPS = 4, MAX_SPELLS = 16, MAX_SPELL_ID = 1000000000 }
 ns.CD = CD
 
@@ -25,17 +27,21 @@ CD.KEY = { "1", "2", "3", "4" }
 
 CD.MODES = { "all", "cooling", "ready" }
 CD.GROWTH = { "RIGHT", "LEFT", "DOWN", "UP" }
+CD.SOURCES = { "essential", "utility", "own" }
+CD.SOURCE_DEFAULT = { "essential", "utility", "own", "own" }
 
-local function group(enabled)
+local function group(enabled, source)
     return {
-        enabled = enabled, title = "", mode = "all", size = 36, spacing = 4, perRow = 8, growth = "RIGHT",
+        enabled = enabled, source = source, title = "", mode = "all", size = 36, spacing = 4, perRow = 8, growth = "RIGHT",
         showSwipe = true, showCountdown = true, desaturate = true, flashOnReady = true, visibility = "always",
     }
 end
 
 CD.defaults = {
-    groups = { ["1"] = group(true), ["2"] = group(true), ["3"] = group(false), ["4"] = group(false) },
+    groups = { ["1"] = group(true, "essential"), ["2"] = group(true, "utility"), ["3"] = group(false, "own"),
+        ["4"] = group(false, "own") },
     procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always", maxStackGlow = false },
+    hideBlizzard = false,
 }
 
 DB.RegisterDefaults("modules.cooldowns", CD.defaults)
@@ -135,6 +141,40 @@ function CD.List(n, class)
     local cfg = CD.Cfg(n)
     local spells = cfg and cfg.spells
     return class and spells and spells[class] or nil
+end
+
+-- The source of group n: one of CD.SOURCES; a stored value that is not one of them counts as the default of the group.
+function CD.Source(n)
+    local cfg = CD.Cfg(n)
+    local source = cfg and cfg.source
+    for _, v in ipairs(CD.SOURCES) do
+        if source == v then
+            return v
+        end
+    end
+    return CD.SOURCE_DEFAULT[n] or "own"
+end
+
+local EMPTY = {}
+
+-- The list group n shows for the class, and where it comes from: "own" (the stored list), "blizzard" (the list of
+-- Blizzard's cooldown manager, CD.BlizzardList) or "fallback" (Blizzard's list is empty or unreadable: the class
+-- template, not stored). The returned table is never to be changed.
+function CD.Effective(n, class)
+    class = class or CD.Class()
+    local source = CD.Source(n)
+    if source == "own" then
+        return CD.List(n, class) or EMPTY, "own"
+    end
+    local list = CD.BlizzardList and CD.BlizzardList(source)
+    if type(list) == "table" and #list > 0 then
+        return list, "blizzard"
+    end
+    local kind = CD.TemplateKind and CD.TemplateKind(n, ns.Situation and ns.Situation.role)
+    if class and kind and CD.KnownTemplate then
+        return CD.KnownTemplate(class, kind), "fallback"
+    end
+    return EMPTY, "fallback"
 end
 
 function CD.ListPath(n, class)

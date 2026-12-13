@@ -102,8 +102,13 @@ end
 -- "Take over my main abilities" (page HUD): switches group 1 on and adds the known spells of the offensive and of the
 -- defensive template (tanks: defensive first) to its list, the way ApplyTemplate does: held spells and their order stay.
 -- Returns nil when the class has no template, false when the list could not be stored, else the number of spells added
--- and the numbers that did not fit and that were held already.
+-- and the numbers that did not fit and that were held already. When group 1 follows a list of Blizzard's cooldown
+-- manager it only switches the group on and writes no template: the result is "blizzard".
 function CD.SetupMain()
+    if CD.Source(1) ~= "own" then
+        DB.Set("modules.cooldowns.groups.1.enabled", true)
+        return "blizzard"
+    end
     local class = CD.Class()
     if not class or not CD.templates[class] then
         return nil

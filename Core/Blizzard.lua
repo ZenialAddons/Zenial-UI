@@ -11,7 +11,7 @@ local C, E = ns.C, ns.E
 local Blizz = {}
 ns.Blizz = Blizz
 
-local type, pairs = type, pairs
+local type, pairs, ipairs, next = type, pairs, ipairs, next
 
 local hidden
 local function hiddenParent()
@@ -209,6 +209,139 @@ local function retry()
     end
 end
 
+-- Veiling ------------------------------------------------------------------------------------------------------------------
+-- Makes a Blizzard frame invisible and unclickable without touching what runs behind it: alpha 0 and no mouse on the frame
+-- and on its children (the item frames of a cooldown viewer). Events, parent, Show and Hide stay as they are, so the frame
+-- keeps running and building its data; nothing is hooked by SetScript or HookScript. The old alpha and mouse state are
+-- kept and given back by Unveil. Blizzard code may set the alpha again (SetAlpha, a layout pass): a post-hook on SetAlpha
+-- and RefreshLayout veils the frame once more on the next frame (and out of combat). Out of combat only.
+local veiled, veilBusy = {}, false
+
+local function applyVeil(frame, rec)
+    local key = rec.key
+    veilBusy = true
+    if type(frame.SetAlpha) == "function" and (type(frame.GetAlpha) ~= "function" or frame:GetAlpha() ~= 0) then
+        C.guard(key .. ".alpha", frame.SetAlpha, frame, 0)
+    end
+    if type(frame.EnableMouse) == "function" and type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() then
+        C.guard(key .. ".mouse", frame.EnableMouse, frame, false)
+    end
+    if type(frame.GetChildren) == "function" then
+        local ok, kids = pcall(function()
+            return { frame:GetChildren() }
+        end)
+        for i = 1, ok and #kids or 0 do
+            local kid = kids[i]
+            if type(kid) == "table" and type(kid.EnableMouse) == "function" and type(kid.IsMouseEnabled) == "function" then
+                if rec.kids[kid] == nil then
+                    rec.kids[kid] = kid:IsMouseEnabled() == true
+                    rec.kidList[#rec.kidList + 1] = kid
+                end
+                if kid:IsMouseEnabled() then
+                    C.guard(key .. ".mouse", kid.EnableMouse, kid, false)
+                end
+            end
+        end
+    end
+    veilBusy = false
+end
+
+local function reveil()
+    if C.inCombat() then
+        return
+    end
+    for frame, rec in pairs(veiled) do
+        applyVeil(frame, rec)
+    end
+end
+
+-- Veils every veiled frame again. In combat only the alpha goes back to 0 at once (SetAlpha of these plain frames is
+-- allowed there); the mouse follows when combat ends.
+function Blizz.Reveil()
+    if next(veiled) == nil then
+        return
+    end
+    if C.inCombat() then
+        veilBusy = true
+        for frame, rec in pairs(veiled) do
+            if type(frame.GetAlpha) ~= "function" or frame:GetAlpha() ~= 0 then
+                C.guard(rec.key .. ".alpha", frame.SetAlpha, frame, 0)
+            end
+        end
+        veilBusy = false
+    end
+    E.AfterCombat("zui_blizz_reveil", reveil)
+end
+
+local function onVeilReset()
+    if not veilBusy and next(veiled) ~= nil then
+        E.NextFrame("zui_blizz_reveil_hook", Blizz.Reveil)
+    end
+end
+
+local function hookVeil(frame, rec)
+    if rec.hooked or type(_G.hooksecurefunc) ~= "function" then
+        return
+    end
+    rec.hooked = true
+    for _, name in ipairs({ "SetAlpha", "RefreshLayout" }) do
+        if type(frame[name]) == "function" then
+            C.guard(rec.key .. ".hook", _G.hooksecurefunc, frame, name, function()
+                if veiled[frame] then
+                    onVeilReset()
+                end
+            end)
+        end
+    end
+end
+
+function Blizz.IsVeiled(frame)
+    return veiled[frame] ~= nil
+end
+
+-- Returns true when the frame is veiled (now or already). key is the prefix of the guard keys.
+function Blizz.Veil(frame, key)
+    if type(frame) ~= "table" then
+        return false
+    end
+    if C.inCombat() then
+        C.LogFailure(key .. ".combat", "Blizz.Veil refused in combat")
+        return false
+    end
+    local rec = veiled[frame]
+    if not rec then
+        rec = { key = key, kids = {}, kidList = {},
+            alpha = type(frame.GetAlpha) == "function" and frame:GetAlpha() or 1,
+            mouse = type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == true }
+        veiled[frame] = rec
+        hookVeil(frame, rec)
+    end
+    applyVeil(frame, rec)
+    return true
+end
+
+-- Gives a veiled frame its old alpha and mouse state back (the item frames too). Out of combat only.
+function Blizz.Unveil(frame)
+    local rec = type(frame) == "table" and veiled[frame]
+    if not rec or C.inCombat() then
+        return false
+    end
+    veiled[frame] = nil
+    veilBusy = true
+    if type(frame.SetAlpha) == "function" then
+        C.guard(rec.key .. ".alpha", frame.SetAlpha, frame, rec.alpha)
+    end
+    if type(frame.EnableMouse) == "function" then
+        C.guard(rec.key .. ".mouse", frame.EnableMouse, frame, rec.mouse)
+    end
+    for i = 1, #rec.kidList do
+        local kid = rec.kidList[i]
+        C.guard(rec.key .. ".mouse", kid.EnableMouse, kid, rec.kids[kid])
+    end
+    veilBusy = false
+    return true
+end
+
 -- Modules call this at suitable moments (a cast ended, the pet changed); the plain triggers are wired below.
 function Blizz.Retry()
     if #soft == 0 then
@@ -248,6 +381,7 @@ local function register()
         EventRegistry:RegisterCallback("EditMode.Exit", function()
             Blizz.Reapply()
             Blizz.Retry()
+            Blizz.Reveil()
         end, "ZenialUIBlizzard")
         return true
     end) == true
@@ -258,6 +392,10 @@ E.On("PLAYER_ENTERING_WORLD", function()
     register()
     Blizz.Reapply()
     Blizz.Retry()
+    Blizz.Reveil()
 end, "blizzard")
-E.On("PLAYER_REGEN_ENABLED", Blizz.Retry, "blizzard")
+E.On("PLAYER_REGEN_ENABLED", function()
+    Blizz.Retry()
+    Blizz.Reveil()
+end, "blizzard")
 register()

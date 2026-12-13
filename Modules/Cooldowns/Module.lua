@@ -16,7 +16,7 @@ local M = ns.Modules.New("cooldowns", {
 ns.Cooldowns = M
 
 local KEY_PASS, KEY_SPELLS, KEY_WORLD = "zui_cooldowns_pass", "zui_cooldowns_spells", "zui_cooldowns_world"
-local KEY_VIEWER, KEY_TALENTS = "zui_cooldowns_viewer", "zui_cooldowns_talents"
+local KEY_VIEWER, KEY_TALENTS, KEY_BLIZZ = "zui_cooldowns_viewer", "zui_cooldowns_talents", "zui_cooldowns_blizzlists"
 local WORLD_SETTLE = 5      -- seconds after entering the world in which talent events are noise
 
 -- Everything the module owns lives here; tests read it through M.State().
@@ -59,21 +59,54 @@ local function initClass()
     CD.InitClass(ns.Situation and ns.Situation.role)
 end
 
+-- True when an enabled group follows a list of Blizzard's cooldown manager.
+local function followsBlizzard()
+    for n = 1, CD.GROUPS do
+        local g = CD.groups[n]
+        if g and g.on and CD.Source(n) ~= "own" then
+            return true
+        end
+    end
+    return false
+end
+
 -- The spell book or the talents changed: templates may apply now, the known spells are asked again.
-local function refreshSpells()
+local refreshSpells
+refreshSpells = function()
     if not state.active then
         return
     end
     initClass()
+    -- Blizzard's lists are read out of combat only; in combat the cache answers and the read follows after combat
+    if C.inCombat() then
+        if followsBlizzard() then
+            E.AfterCombat(KEY_BLIZZ, refreshSpells)
+        end
+    else
+        CD.BlizzardRead()
+    end
+    local changed = false
     for n = 1, CD.GROUPS do
         local g = CD.groups[n]
         -- a spell book event that left the known spells of the list as they were (stance and form changes) rebinds nothing
         if g and g.on and (g.sig == nil or g.sig ~= CD.GroupSig(g)) then
             CD.RebuildGroup(g)
+            changed = true
         end
+    end
+    if changed and CD.ProcState.on then
+        CD.ProcsRebuild()
     end
     CD.Watch.Refresh()
     CD.AlertsDirty()
+end
+
+-- Blizzard's lists may have changed (data loaded, hotfix, the settings window of the manager closed): read them again,
+-- bundled per frame and run out of combat.
+local function onBlizzLists()
+    E.NextFrame(KEY_BLIZZ, function()
+        E.AfterCombat(KEY_BLIZZ, refreshSpells)
+    end)
 end
 
 local function onSpells()
@@ -131,6 +164,26 @@ end
 
 local function onViewer()
     E.NextFrame(KEY_VIEWER, refreshViewer)
+    onBlizzLists()
+end
+
+-- The settings window of the manager closed (EventRegistry; OnDataChanged is not used: it fires while the player edits).
+local function hookSettingsWindow()
+    if state.registry or type(EventRegistry) ~= "table" or type(EventRegistry.RegisterCallback) ~= "function" then
+        return
+    end
+    state.registry = C.guard("cooldowns.registry", function()
+        EventRegistry:RegisterCallback("CooldownViewerSettings.OnHide", onBlizzLists, "ZenialUICooldowns")
+        return true
+    end) == true
+end
+
+local function onAddonLoaded(_, name)
+    if name == "Blizzard_CooldownViewer" then
+        hookSettingsWindow()
+        CD.BlizzBars.Sync()
+        onBlizzLists()
+    end
 end
 
 -- Procs ---------------------------------------------------------------------------------------------------------------------
@@ -230,6 +283,9 @@ function M:OnEnable()
     end
     -- unknown events are refused quietly (pcall inside the registration)
     self:On("COOLDOWN_VIEWER_DATA_LOADED", onViewer)
+    self:On("COOLDOWN_VIEWER_TABLE_HOTFIXED", onBlizzLists)
+    self:On("ADDON_LOADED", onAddonLoaded)
+    hookSettingsWindow()
     self:On("ZUI_WATCH_CHANGED", CD.AlertsDirty)
     self:On("ZUI_SETTING_CHANGED", onSettingChanged)
     for _, event in ipairs(TALENT_EVENTS) do
@@ -246,6 +302,7 @@ function M:OnEnable()
     state.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
     CD.UpdateGroups()
+    CD.BlizzBars.Sync()
 end
 
 function M:OnDisable()
@@ -260,6 +317,8 @@ function M:OnDisable()
     CD.HintsClear()
     CD.AlertsStop()
     CD.Watch.Clear()
+    -- Blizzard's bars come back (after combat when it is combat now)
+    CD.BlizzBars.Sync()
 end
 
 -- Settings ---------------------------------------------------------------------------------------------------------------------
@@ -274,6 +333,7 @@ local function fullRefresh()
         CD.ProcsStyle()
     end
     syncPreview()
+    CD.BlizzBars.Sync()
 end
 
 function M:OnSettings(path)
@@ -287,9 +347,16 @@ function M:OnSettings(path)
     local n, key = string.match(path, "^modules%.cooldowns%.groups%.(%d)%.([^%.]+)")
     if n then
         CD.GroupSetting(tonumber(n), key)
-        if key == "enabled" or key == "spells" then
+        if key == "enabled" or key == "spells" or key == "source" then
             CD.Watch.Refresh()
         end
+        if key == "source" and CD.ProcState.on then
+            CD.ProcsRebuild()
+        end
+        return
+    end
+    if path == "modules.cooldowns.hideBlizzard" then
+        CD.BlizzBars.Sync()
         return
     end
     key = string.match(path, "^modules%.cooldowns%.procs%.(.+)$")

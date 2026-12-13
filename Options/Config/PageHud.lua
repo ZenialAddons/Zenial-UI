@@ -225,13 +225,19 @@ local function build(content)
         if main.frame:IsShown() then
             main:Configure({ label = L("Meine wichtigsten Fähigkeiten übernehmen", "Take over my main abilities"),
                 run = function()
-                    S.message = { message(CD.SetupMain()) }
+                    local added, skipped, present = CD.SetupMain()
+                    S.message = added ~= "blizzard" and { message(added, skipped, present) } or nil
                     p:Refresh()
                 end })
             flow:Row(main.frame, Kit.BUTTON_H)
             flow:Gap(6)
-            note(L("Füllt Gruppe 1 mit den Fähigkeiten deiner Klasse, die eine längere Abklingzeit haben.",
-                "Fills group 1 with the abilities of your class that have a longer cooldown."), "muted")
+            if type(CD.Source) == "function" and CD.Source(1) ~= "own" then
+                note(string.format(L("Schaltet Gruppe 1 ein. Sie zeigt Blizzards Liste %s.",
+                    "Turns on group 1. It shows Blizzard's %s list."), CD.BlizzardListName(CD.Source(1))), "muted")
+            else
+                note(L("Füllt Gruppe 1 mit den Fähigkeiten deiner Klasse, die eine längere Abklingzeit haben.",
+                    "Fills group 1 with the abilities of your class that have a longer cooldown."), "muted")
+            end
             if S.message then
                 flow:Gap(6)
                 note(S.message[1], S.message[2])

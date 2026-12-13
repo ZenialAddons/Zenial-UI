@@ -223,6 +223,7 @@ Modules\Tooltip\Anchor.lua
 Modules\Tooltip\Module.lua
 Modules\Cooldowns\Defaults.lua
 Modules\Cooldowns\Spells.lua
+Modules\Cooldowns\BlizzardLists.lua
 Modules\Cooldowns\TemplateData.lua
 Modules\Cooldowns\Templates.lua
 Modules\Cooldowns\Watch.lua
@@ -231,6 +232,7 @@ Modules\Cooldowns\Alerts.lua
 Modules\Cooldowns\Group.lua
 Modules\Cooldowns\Procs.lua
 Modules\Cooldowns\Tracked.lua
+Modules\Cooldowns\BlizzardBars.lua
 Modules\Cooldowns\Module.lua
 Modules\ProcFx\Defaults.lua
 Modules\ProcFx\Data.lua

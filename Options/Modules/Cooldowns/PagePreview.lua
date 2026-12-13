@@ -4,7 +4,7 @@ local D, Schema, CD = ns.D, ns.Schema, ns.CD
 
 -- The preview strip of the cooldown group pages: the icons of the group drawn from its settings, because the real group is
 -- one holder with its own icons. The arrangement is that of the group (CD.Dimensions and the placing of the real group:
--- size, spacing, icons per row, growth direction). The textures come from the stored spell list of the class (the spells
+-- size, spacing, icons per row, growth direction). The textures come from the list the group shows (the spells
 -- the character knows); a group without such a spell shows neutral squares. One icon shows a running cooldown (swipe and
 -- numbers as the settings ask), the others are ready; the display mode dims the icons it would hide. A group that is
 -- switched off is dimmed. The icons are plain frames of the design system.
@@ -19,8 +19,8 @@ local floor, max = math.floor, math.max
 
 -- The textures of the group: the known spells of the stored list, nil entries for the placeholders.
 local function textures(n)
-    local list, out = CD.List(n), {}
-    for i = 1, list and #list or 0 do
+    local list, out = CD.Effective(n), {}
+    for i = 1, #list do
         if CD.Known(list[i]) then
             out[#out + 1] = CD.Texture(list[i])
         end

@@ -511,8 +511,8 @@ function CD.ProcsRebuild()
     end
     local class = CD.Class()
     for n = 1, CD.GROUPS do
-        local list = CD.List(n, class)
-        for i = 1, list and #list or 0 do
+        local list = CD.Effective(n, class)
+        for i = 1, #list do
             consider(list[i], found)
         end
     end

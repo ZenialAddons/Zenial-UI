@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, L, Config, CD = ns.D, ns.L, ns.Config, ns.CD
+local D, L, Config, CD, DB = ns.D, ns.L, ns.Config, ns.CD, ns.DB
 local Kit = Config.Kit
 
 local max = math.max
@@ -212,6 +212,49 @@ local function build(n, content)
         end
         bar.frame:Show()
         search.frame:Show()
+        local source = CD.Source(n)
+        if source ~= "own" then
+            -- the group follows Blizzard's list: it is shown, not edited; it can become the player's own list
+            local shownList, origin = CD.Effective(n, class)
+            local ids = copy(shownList)
+            header(string.format(L("Zauberliste für %s", "Spell list for %s"), className(class)))
+            note(string.format(L("Diese Gruppe zeigt Blizzards Liste „%s“.", "This group shows Blizzard's \"%s\" list."),
+                CD.BlizzardListName(source)), "muted")
+            if origin == "fallback" then
+                note(L("Blizzards Liste ist leer oder nicht lesbar. Bis dahin zeigt die Gruppe die Klassenvorlage.",
+                    "Blizzard's list is empty or unreadable. Until then the group shows the class template."), "muted")
+            end
+            bar:Set({
+                { label = L("Als eigene Liste übernehmen", "Copy as own list"), enabled = true, run = function()
+                    if CD.SetList(n, ids, class) == true
+                        and DB.Set("modules.cooldowns.groups." .. CD.KEY[n] .. ".source", "own") then
+                        S.message = { L("Die Liste ist jetzt deine eigene.", "The list is now your own."), "success" }
+                    else
+                        S.message = { L("Die Liste konnte nicht gespeichert werden.", "The list could not be saved."),
+                            "danger" }
+                    end
+                    refresh()
+                end },
+            })
+            flow:Row(bar.frame, Kit.BUTTON_H)
+            flow:Gap(8)
+            if S.message then
+                note(S.message[1], S.message[2])
+            end
+            header(string.format(L("Aktuelle Zauber (%d von %d)", "Current spells (%d of %d)"), #ids, CD.MAX_SPELLS))
+            for i = 1, #ids do
+                local id = ids[i]
+                local known = CD.Known(id)
+                local row = listRows:Next()
+                row:Set({ texture = CD.Texture(id), title = CD.Name(id),
+                    status = known and L("bekannt", "known") or L("nicht bekannt", "not known"),
+                    statusColor = known and "success" or "muted", buttons = {} })
+                flow:Row(row.frame, ROW_H)
+                flow:Gap(4)
+            end
+            search.frame:Hide()
+            return
+        end
         local list = copy(CD.List(n, class))
 
         header(string.format(L("Zauberliste für %s", "Spell list for %s"), className(class)))

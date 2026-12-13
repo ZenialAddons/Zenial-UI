@@ -434,8 +434,8 @@ local function collectGroups(newSet, newEntries, class)
     for n = 1, CD.GROUPS do
         local cfg = CD.Cfg(n)
         if cfg and cfg.enabled == true then
-            local list = CD.List(n, class)
-            for i = 1, list and #list or 0 do
+            local list = CD.Effective(n, class)
+            for i = 1, #list do
                 local id = list[i]
                 if CD.ValidId(id) and CD.Known(id) then
                     add(newSet, newEntries, id, "group")
