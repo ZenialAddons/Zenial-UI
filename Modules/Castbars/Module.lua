@@ -173,6 +173,8 @@ end
 DB.Adjust.Deny("modules.castbars.*.width")
 DB.Adjust.Deny("modules.castbars.*.height")
 
+local CAST_LEVEL = 40 -- levels above the other layout holders (unit frames and their portraits)
+
 local function onHolderSize(key, w, h)
     local cfg = M.db and M.db[key]
     if not cfg then
@@ -229,6 +231,9 @@ function M.Create(key)
     local cfg = M.db[key]
     local holder = ns.Layout.Register(LAYOUT_ID[key], holderSpec(key))
     M.holders[key] = holder
+    -- a cast goes before the unit frames it may overlap: above their portrait medallion (+10 to +12), texts (+20) and
+    -- threat box (+30); every holder hangs at the same level below ns.Root, the bar's own layers follow from here
+    holder:SetFrameLevel(holder:GetFrameLevel() + CAST_LEVEL)
     local bar = Cast.Create(holder, cfg, { owner = "castbars", onIdle = onIdle })
     bar:ClearAllPoints()
     bar:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
