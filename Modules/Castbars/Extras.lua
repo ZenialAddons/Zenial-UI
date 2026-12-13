@@ -50,20 +50,21 @@ function X.ExtraEvents(bar)
     end
 end
 
--- The answer of the cast info of an own unit: name, start and end (ms) and spell id; every value only when it is plain.
+-- The answer of the cast info of an own unit: label (Cast.Label), start and end (ms) and spell id; every value only when it is
+-- plain.
 local function ownInfo(unit, kind)
     local name, startMs, endMs, spellID
     if kind == "channel" then
         local fn = api("UnitChannelInfo")
         if fn then
-            local n, _, _, s, e, _, _, id = fn(unit)
-            name, startMs, endMs, spellID = n, s, e, id
+            local n, t, _, s, e, _, _, id = fn(unit)
+            name, startMs, endMs, spellID = Cast.Label(n, t), s, e, id
         end
     else
         local fn = api("UnitCastingInfo")
         if fn then
-            local n, _, _, s, e, _, _, _, id = fn(unit)
-            name, startMs, endMs, spellID = n, s, e, id
+            local n, t, _, s, e, _, _, _, id = fn(unit)
+            name, startMs, endMs, spellID = Cast.Label(n, t), s, e, id
         end
     end
     if issecret(name) or issecret(startMs) or issecret(endMs) or issecret(spellID) then

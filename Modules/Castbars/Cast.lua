@@ -348,13 +348,24 @@ end
 
 -- Presenting a cast ---------------------------------------------------------------------------------------------------
 
-local function fillInfo(bar, unit, kind)
-    local _, name, icon, castID, flag
-    if kind == "channel" then
-        name, _, icon, _, _, _, flag = UnitChannelInfo(unit)
-    else
-        name, _, icon, _, _, _, castID, flag = UnitCastingInfo(unit)
+-- The label of a cast: its display text, the second answer of UnitCastingInfo / UnitChannelInfo and what Blizzard's bar
+-- shows ("Opening" for the spell "Opening - No Text" of a clicked item); the spell name when the text is missing or empty.
+-- A secret text cannot be compared and goes on as it is.
+function Cast.Label(name, text)
+    if issecret(text) or (type(text) == "string" and text ~= "") then
+        return text
     end
+    return name
+end
+
+local function fillInfo(bar, unit, kind)
+    local _, name, text, icon, castID, flag
+    if kind == "channel" then
+        name, text, icon, _, _, _, flag = UnitChannelInfo(unit)
+    else
+        name, text, icon, _, _, _, castID, flag = UnitCastingInfo(unit)
+    end
+    name = Cast.Label(name, text)
     if name then
         bar.zuiName:SetText(name)
     else
