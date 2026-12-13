@@ -4,14 +4,28 @@ local D, UF, Anim = ns.D, ns.UF, ns.Anim
 
 local UnitExists = UnitExists
 
--- Mouse-over highlight; on the target frame a short flash when the target changes.
+-- Mouse-over highlight; on the target frame a short flash when the target changes. A frame with an identity flashes the line of
+-- its plate (Family.lua, PlateFlash), never a rectangle over its silhouette; a recipe without a line does not flash.
 
 local FLASH_SECONDS = 0.4
 
 local function onTarget(frame)
-    if frame.zuiKey == "target" and UnitExists("target") then
-        Anim.flash(frame.zuiFlash, FLASH_SECONDS)
+    if frame.zuiKey ~= "target" or not UnitExists("target") then
+        return
     end
+    local geo = frame.zuiGeo
+    if geo and geo.identity then
+        local tex = frame.zuiIdFlashTex
+        if tex then
+            for i = 1, 3 do
+                if tex[i] then
+                    Anim.flash(tex[i], FLASH_SECONDS)
+                end
+            end
+        end
+        return
+    end
+    Anim.flash(frame.zuiFlash, FLASH_SECONDS)
 end
 
 UF.Element("highlight", {

@@ -464,6 +464,7 @@ end
 
 local PLATE_LEVEL, DECO_LEVEL, TOP_LEVEL = 0, 9, 13
 local LINE_NAMES = { "PlateLine1", "PlateLine2", "PlateLine3" }
+local FLASH_NAMES = { "PlateFlash1", "PlateFlash2", "PlateFlash3" }
 
 local function clamp01(v)
     v = type(v) == "number" and v or 1
@@ -806,6 +807,12 @@ function Family.LayoutIdentity(frame, view)
         frame.zuiIdLineTex = lineTex
     end
     lineTex[1], lineTex[2], lineTex[3] = nil, nil, nil
+    local flashTex = frame.zuiIdFlashTex
+    if not flashTex then
+        flashTex = {}
+        frame.zuiIdFlashTex = flashTex
+    end
+    flashTex[1], flashTex[2], flashTex[3] = nil, nil, nil
     local shape, pbox, element
     if box.plate.shown then
         shape, pbox, element = art.plate, box.plate, "Plate"
@@ -831,6 +838,17 @@ function Family.LayoutIdentity(frame, view)
             if plate:Strip("PlateLine", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 1, 1, 1, 1, 0) then
                 for i = 1, 3 do
                     lineTex[i] = plate.tex[LINE_NAMES[i]]
+                end
+            end
+            -- the target flash follows the silhouette: the line once more in the accent, invisible until it flashes
+            if frame.zuiKey == "target" then
+                local ar, ag, ab = D.color("accent")
+                if plate:Strip("PlateFlash", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 2,
+                    ar, ag, ab, 1) then
+                    for i = 1, 3 do
+                        flashTex[i] = plate.tex[FLASH_NAMES[i]]
+                        flashTex[i]:SetAlpha(0)
+                    end
                 end
             end
         end
