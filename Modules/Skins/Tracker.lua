@@ -260,8 +260,8 @@ local function paint(fontString, r, g, b)
     fontString:SetTextColor(r, g, b)
 end
 
--- Progress in colour (setting trackerColors, off): an objective with a counter goes from danger over warning to success with its
--- share, a finished one is dimmed (muted). The objectives come from C_QuestLog.GetQuestObjectives (readable in combat too); a line
+-- Progress in colour (setting trackerColors, off): the counter of an objective goes from danger over warning to success with its
+-- share, a finished objective is dimmed (muted). The objectives come from C_QuestLog.GetQuestObjectives (readable in combat too); a line
 -- belongs to the objective with the key the client gave it (the quest module keys its lines by the objective index), never by its
 -- text. A value that is secret, a block that is no quest and a line the client coloured as failed or timed keep the client's colour.
 local function colorsOn()
@@ -414,6 +414,57 @@ local function familyPanel(host, off)
     panel:SetFamilyPlate((view and not border.native) and border or nil, {})
 end
 
+-- Only the counter of an open objective ("3/8") takes the progress colour: a colour escape round it, the rest of the line keeps
+-- the client's colour. The client writes the text anew on every layout; the own text is known by comparison and never wrapped
+-- twice, and the plain text comes back when the counter is no longer coloured. A line without the counter in its text, a secret
+-- text and an objective whose numbers cannot be read stay as the client wrote them.
+local function shownText(line, fs)
+    local current = type(fs.GetText) == "function" and fs:GetText() or nil
+    if type(current) ~= "string" or C.secret(current) then
+        return nil
+    end
+    if current == line.zuiTintText then
+        return line.zuiBaseText, current
+    end
+    return current, current
+end
+
+local function untint(line, fs)
+    local tint = line.zuiTintText
+    if tint == nil then
+        return
+    end
+    local base, current = shownText(line, fs)
+    if current == tint then
+        fs:SetText(base)
+    end
+    line.zuiTintText, line.zuiBaseText = nil, nil
+end
+
+local function channel(v)
+    v = math.floor(v * 255 + 0.5)
+    return v < 0 and 0 or (v > 255 and 255 or v)
+end
+
+local function tintCounter(line, fs, objective, r, g, b)
+    local base, current = shownText(line, fs)
+    local counter = base and tostring(objective.numFulfilled) .. "/" .. tostring(objective.numRequired)
+    local from, to
+    if counter then
+        from, to = string.find(base, counter, 1, true)
+    end
+    if not from then
+        untint(line, fs)
+        return
+    end
+    local tinted = string.format("%s|cff%02x%02x%02x%s|r%s", base:sub(1, from - 1), channel(r), channel(g), channel(b), counter,
+        base:sub(to + 1))
+    line.zuiBaseText, line.zuiTintText = base, tinted
+    if current ~= tinted then
+        fs:SetText(tinted)
+    end
+end
+
 local function paintLine(line, objective)
     local text = line.Text
     if type(text) == "table" then
@@ -421,9 +472,15 @@ local function paintLine(line, objective)
         if objective ~= nil and not failedStyle(text.colorStyle) then
             r, g, b = progressColor(objective)
         end
-        if r then
+        if r and objective.finished ~= true then
+            paint(text, lineColor(text.colorStyle))
+            tintCounter(line, text, objective, r, g, b)
+        elseif r then
+            -- finished: the whole line dimmed
+            untint(line, text)
             paint(text, r, g, b)
         else
+            untint(line, text)
             paint(text, lineColor(text.colorStyle))
         end
     end
