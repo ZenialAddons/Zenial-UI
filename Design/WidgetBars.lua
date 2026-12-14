@@ -23,9 +23,30 @@ end
 
 -- Status bars -------------------------------------------------------------------------------------------------------
 
+-- A bar with a damage trail (D.barTrail, zuiTrailOn) counts as a focus bar; the performance profile (trail "none") still
+-- switches every trail off.
 local function trailAllowed(bar)
+    if not bar.zuiTrailWanted then
+        return false
+    end
     local mode = k.trail
-    return bar.zuiTrailWanted and (mode == "all" or (mode == "focus" and bar.zuiFocus))
+    return mode == "all" or (mode == "focus" and (bar.zuiFocus or bar.zuiTrailOn == true))
+end
+
+-- The trail takes its own colour (damage trail) or a lighter shade of the fill; a secret fill colour gives no shade.
+local function paintTrail(bar)
+    local trail = bar.zuiTrailFrame
+    if not trail then
+        return
+    end
+    local own = bar.zuiTrailColor
+    if own then
+        trail:SetStatusBarColor(own[1], own[2], own[3], 0.85)
+    elseif not bar.zuiSecretColor then
+        local c = bar.zuiColor
+        local r, g, b = c[1], c[2], c[3]
+        trail:SetStatusBarColor(r + (1 - r) * 0.4, g + (1 - g) * 0.4, b + (1 - b) * 0.4, 0.85)
+    end
 end
 
 local function paintBar(bar)
@@ -42,10 +63,7 @@ local function paintBar(bar)
     local keep = 1 - (dim < 0 and 0 or (dim > 1 and 1 or dim))
     bar:SetStatusBarColor(r, g, b, 1)
     bar.bg:SetColorTexture(r * keep, g * keep, b * keep, 1)
-    local trail = bar.zuiTrailFrame
-    if trail then
-        trail:SetStatusBarColor(r + (1 - r) * 0.4, g + (1 - g) * 0.4, b + (1 - b) * 0.4, 0.85)
-    end
+    paintTrail(bar)
 end
 
 local function createTrail(bar)
@@ -278,7 +296,10 @@ local function restyleBar(bar)
     local path = barTexture(ns.Theme.barTexture) -- the trail keeps the theme's plain texture
     local trail = bar.zuiTrailFrame
     if trailAllowed(bar) then
-        trail = trail or createTrail(bar)
+        if not trail then
+            trail = createTrail(bar)
+            paintTrail(bar)
+        end
         trail:Show()
         bar.trail = trail
     else
@@ -392,12 +413,71 @@ function D.barColor(bar, r, g, b)
     paintBar(bar)
 end
 
+-- Damage trail (D.barTrail): the trail holds the last value for `hold` seconds, then eases to the newest one. The values
+-- may be secret: they are only stored and handed to the trail, never compared. One timer at a time: a value that comes
+-- while the trail holds only replaces the stored one, so the trail runs down at least every `hold` seconds.
+local function drain(bar)
+    bar.zuiTrailDue = nil
+    local trail = bar.trail
+    if not trail or bar.zuiTrailMax == nil then
+        return
+    end
+    trail:SetMinMaxValues(0, bar.zuiTrailMax)
+    if EXP then
+        trail:SetValue(bar.zuiTrailValue, EXP)
+    else
+        trail:SetValue(bar.zuiTrailValue)
+    end
+    bar.zuiTrailAt, bar.zuiTrailAtMax = bar.zuiTrailValue, bar.zuiTrailMax
+end
+
+-- True when the trail already shows these plain numbers: a full update without a change starts no timer. A secret
+-- number on either side is never compared (it counts as a change).
+local secret = C.secret
+local function trailAt(bar, value, maximum)
+    local at, atMax = bar.zuiTrailAt, bar.zuiTrailAtMax
+    if secret(value) or secret(maximum) or secret(at) or secret(atMax) then
+        return false
+    end
+    return value == at and maximum == atMax
+end
+
+-- on: the bar shows a trail like a focus bar (only a bar made with opts.trail can; not at the performance profile); hold: seconds the
+-- trail waits before it runs down (nil or 0: at once, as without a damage trail); color: { r, g, b } of the trail or nil (a
+-- lighter shade of the fill). Off puts the bar back to the trail of the performance profile.
+function D.barTrail(bar, on, hold, color)
+    on = on == true
+    bar.zuiTrailOn = on
+    bar.zuiTrailHold = (on and type(hold) == "number" and hold > 0) and hold or nil
+    bar.zuiTrailColor = on and color or nil
+    if bar.zuiTrailHold and not bar.zuiTrailDrain then
+        bar.zuiTrailDrain = function()
+            drain(bar)
+        end
+    end
+    restyleBar(bar)
+    paintTrail(bar)
+end
+
 -- The one setter for bar values. `value` and `max` may be secret: they only go to SetMinMaxValues and
--- SetValue. With a trail the fill moves at once and the trail eases down behind it.
-function D.setBar(bar, value, maximum)
+-- SetValue. With a trail the fill moves at once and the trail eases down behind it; with a damage trail
+-- (D.barTrail) it holds first. snap: the bar shows another unit now, a held trail jumps to the value at once.
+function D.setBar(bar, value, maximum, snap)
     bar:SetMinMaxValues(0, maximum)
     local trail = bar.trail
-    if trail then
+    local hold = bar.zuiTrailHold
+    if trail and hold then
+        bar:SetValue(value)
+        bar.zuiTrailValue, bar.zuiTrailMax = value, maximum
+        if snap then
+            trail:SetMinMaxValues(0, maximum)
+            trail:SetValue(value)
+            bar.zuiTrailAt, bar.zuiTrailAtMax = value, maximum
+        elseif not bar.zuiTrailDue and not trailAt(bar, value, maximum) then
+            bar.zuiTrailDue = true
+            C_Timer.After(hold, bar.zuiTrailDrain)
+        end
+    elseif trail then
         bar:SetValue(value)
         trail:SetMinMaxValues(0, maximum)
         if EXP then

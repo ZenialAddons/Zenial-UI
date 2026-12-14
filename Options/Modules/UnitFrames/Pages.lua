@@ -93,6 +93,15 @@ local function color(unit)
     return ns.Controls.Value(ROOT .. unit .. ".health.color")
 end
 
+local function trailOff(unit)
+    return ns.Controls.Value(ROOT .. unit .. ".damageTrail.enabled") ~= true
+end
+
+-- Frames without unit events (target of target, focus target) get no hit numbers.
+local function hitOff(unit)
+    return UF.IsEventless(unit) or ns.Controls.Value(ROOT .. unit .. ".hitText.enabled") ~= true
+end
+
 -- key: path below modules.unitframes.<unit>; big/small: slider limits as the layout item of the unit allows them
 -- (Module.lua holderSpec); hidden: function(unit) returning true when the control does not apply; menu / swatch:
 -- fine setting or colour field of the row before it.
@@ -136,6 +145,20 @@ local SPEC = {
     { section = "health", type = "toggle", key = "lowHealth.enabled",
         label = L("Warnung bei wenig Leben", "Low health warning"),
         desc = L("Der Rand des Frames leuchtet auf.", "The border of the frame glows.") },
+    { section = "health", type = "toggle", key = "damageTrail.enabled",
+        label = L("Schadensspur", "Damage trail"),
+        desc = L("Verlorenes Leben bleibt kurz sichtbar und läuft dann nach.",
+            "Lost health stays visible for a moment, then runs down.") },
+    { section = "health", type = "slider", menu = true, key = "damageTrail.hold", min = 0.2, max = 3, step = 0.1, unit = "s",
+        label = L("Haltezeit", "Hold time"),
+        hidden = function(unit) return trailOff(unit) end },
+    { section = "health", type = "select", menu = true, key = "damageTrail.color",
+        label = L("Farbe der Spur", "Trail colour"),
+        values = {
+            { "red", L("Rot", "Red") },
+            { "light", L("Hellere Balkenfarbe", "Lighter bar colour") },
+        },
+        hidden = function(unit) return trailOff(unit) end },
 
     { section = "power", type = "slider", key = "powerHeight", min = 0, max = 20, step = 1, unit = "px",
         label = L("Höhe des Ressourcenbalkens", "Resource bar height"),
@@ -203,6 +226,17 @@ local SPEC = {
             { "model", L("3D-Modell", "3D model") },
             { "none", L("Kein Porträt", "No portrait") },
         } },
+    { section = "portrait", type = "toggle", key = "hitText.enabled",
+        label = L("Trefferzahlen", "Hit numbers"),
+        desc = L("Schaden, Heilung und Ausweichen am Porträt, ohne Porträt am Lebensbalken.",
+            "Damage, healing and avoidance on the portrait, without a portrait on the health bar."),
+        hidden = function(unit) return UF.IsEventless(unit) end },
+    { section = "portrait", type = "toggle", menu = true, key = "hitText.heals",
+        label = L("Heilung anzeigen", "Show healing"),
+        hidden = function(unit) return hitOff(unit) end },
+    { section = "portrait", type = "slider", menu = true, key = "hitText.size", min = 10, max = 40, step = 1, unit = "px",
+        label = L("Größe der Trefferzahlen", "Hit number size"),
+        hidden = function(unit) return hitOff(unit) end },
 
     { section = "show", type = "toggle", key = "threat",
         label = L("Bedrohung", "Threat"),

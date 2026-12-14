@@ -124,7 +124,12 @@ end
 
 local function updateValue(frame)
     local unit = frame.unit
-    setBar(frame.zuiHealth, UnitHealth(unit), UnitHealthMax(unit))
+    -- a damage trail jumps when the frame shows another unit (zuiSwitchGen counts the switches, Library.lua): no false trail
+    -- from the health of the last target
+    local gen = frame.zuiSwitchGen or 0
+    local snap = frame.zuiTrailGen ~= gen
+    frame.zuiTrailGen = gen
+    setBar(frame.zuiHealth, UnitHealth(unit), UnitHealthMax(unit), snap)
     if frame.zuiHealthShowText then
         local fs = frame.zuiHealthText
         local word = stateWord(unit)
@@ -333,6 +338,16 @@ UF.Element("health", {
         frame.zuiHealthText:SetShown(frame.zuiHealthShowText)
         frame.zuiHr = nil
         curve = nil
+        -- the damage trail: lost health stays visible for a moment (the group frames have no such setting)
+        local trail = cfg.damageTrail
+        if type(trail) == "table" then
+            local on = trail.enabled == true
+            local color = nil
+            if on and trail.color == "red" then
+                color = { D.color("danger") }
+            end
+            D.barTrail(frame.zuiHealth, on, trail.hold, color)
+        end
     end,
 
     Layout = function(frame)

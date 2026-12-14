@@ -41,11 +41,12 @@ end
 
 -- Dispatch ----------------------------------------------------------------------------------------------------
 
-local function onEvent(frame, event)
+-- The arguments of the event go to the handlers too (UNIT_COMBAT needs them, Elements/HitText.lua).
+local function onEvent(frame, event, ...)
     local list = frame.zuiEvents[event]
     if list then
         for i = 1, #list do
-            local ok, err = pcall(list[i], frame, event)
+            local ok, err = pcall(list[i], frame, event, ...)
             if not ok then
                 report(err)
             end

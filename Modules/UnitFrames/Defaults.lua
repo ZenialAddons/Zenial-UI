@@ -45,6 +45,10 @@ local function unit(over)
         status = { combat = false, resting = false, leader = false, assist = false, state = true, pvp = true },
         healPrediction = false,
         lowHealth = { enabled = false, threshold = 0.35 },
+        -- damage trail: lost health stays on the bar for `hold` seconds, then runs down; color "red" | "light"
+        damageTrail = { enabled = false, hold = 1, color = "red" },
+        -- hit numbers on the portrait (without one: on the health bar); size in root units
+        hitText = { enabled = false, heals = true, size = 20 },
         mirror = false,
     }, over or {})
 end
@@ -66,6 +70,8 @@ UF.defaults = {
         status = { combat = true, resting = true, leader = true, assist = true },
         healPrediction = true,
         lowHealth = { enabled = true },
+        damageTrail = { enabled = true },
+        hitText = { enabled = true },
         power = { fiveSecond = false },
     }),
     target = unit({
