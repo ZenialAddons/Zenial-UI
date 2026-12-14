@@ -65,9 +65,20 @@ local function heldByTank(token)
     return not secret(role) and role == "TANK"
 end
 
--- Another tank holds the enemy: the target of the enemy is a tank who is not the player (the player does not hold it,
--- or the threat status would say so). Anything unreadable is "no".
+-- Another tank holds the enemy: first from the group (ns.Holders: a member with a threat state of 2 or more on it who has the
+-- tank role), otherwise the target of the enemy is a tank who is not the player (the player does not hold it, or the threat
+-- status would say so). Anything unreadable is "no".
 local function otherTankHolds(P, unit)
+    local holders = ns.Holders
+    if holders then
+        -- the group says who holds it, also where the target of the enemy is secret; "none" and nil leave it to the target
+        local kind = holders.Of(unit)
+        if kind == "tank" then
+            return true
+        elseif kind == "me" or kind == "other" or kind == "pet" then
+            return false
+        end
+    end
     local token = P.targetToken
     if P.targetTokenOf ~= unit then
         token = unit .. "target"
@@ -95,6 +106,17 @@ local function holderOf(token)
 end
 
 local function holder(P, unit)
+    local holders = ns.Holders
+    if holders then
+        local kind = holders.Of(unit)
+        if kind == "tank" then
+            return "tank"
+        elseif kind == "other" or kind == "pet" then
+            return "other"
+        elseif kind == "me" then
+            return nil
+        end
+    end
     local token = P.targetToken
     if P.targetTokenOf ~= unit then
         token = unit .. "target"

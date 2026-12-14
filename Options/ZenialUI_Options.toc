@@ -4,7 +4,7 @@
 ## Notes: Settings window, setup wizard and layout editor of ZENIAL UI
 ## Notes-deDE: Einstellungsfenster, Einrichtungsassistent und Layout-Editor von ZENIAL UI
 ## Author: ZENIAL
-## Version: 2.3.2-alpha.2
+## Version: 2.3.2-alpha.3
 ## Dependencies: ZenialUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\ZenialUI_Options\Media\Icon.tga
@@ -52,6 +52,7 @@ Modules\Castbars\PagePreview.lua
 Modules\SwingTimer\Pages.lua
 Modules\SwingTimer\PagePreview.lua
 Modules\Threat\Pages.lua
+Modules\Tank\Pages.lua
 Modules\Auras\Pages.lua
 Modules\Auras\PagePreview.lua
 Modules\ClassBar\Pages.lua

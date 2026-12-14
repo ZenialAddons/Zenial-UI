@@ -35,6 +35,7 @@ local RECIPES = {
     expire = { { "pulse" }, { "pulse" }, { "pulse" } },
     missing = { { "fade" }, { "fade" }, { "fade" } },
     threat = { { "flash" }, { "flash" }, { "flash" } },
+    aggroLost = { { "flash" }, { "flash" }, { "flash" } },
 }
 local EMPTY = {}
 

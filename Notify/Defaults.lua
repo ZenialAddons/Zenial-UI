@@ -6,12 +6,13 @@ local C, DB = ns.C, ns.DB
 local Notify = {}
 ns.Notify = Notify
 
-Notify.KINDS = { "reset", "ready", "proc", "expire", "missing", "threat" }
+Notify.KINDS = { "reset", "ready", "proc", "expire", "missing", "threat", "aggroLost" }
 Notify.CATEGORY = {
     reset = "cooldowns", ready = "cooldowns",
     proc = "procs",
     expire = "auras", missing = "auras",
     threat = "threat",
+    aggroLost = "threat",
 }
 
 local IS_CATEGORY = { cooldowns = true, procs = true, auras = true }
@@ -30,6 +31,7 @@ DB.RegisterDefaults("notify", {
         proc = { sound = "bell" },
         missing = { sound = "none" },
         threat = { sound = "bell" },
+        aggroLost = { sound = "ring" }, -- the warning of the aggro overview (Modules/Tank); it has its own switch there
     },
     expireAt = 5,
     iconStates = true,

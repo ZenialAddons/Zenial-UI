@@ -299,8 +299,15 @@ local function threatOf(P, el, unit)
         if status >= 2 then
             return LOSING
         end
-        if NP.Holder(P, unit) == "other" then
-            local fighting = UnitAffectingCombat and UnitAffectingCombat(unit)
+        -- a member that holds it, found through the group (works where the target of the enemy is secret): TAUNT. Without an
+        -- answer from the group ("none" or nil) the target of the enemy decides, as before.
+        local kind = ns.Holders and ns.Holders.Of(unit)
+        local fighting = UnitAffectingCombat and UnitAffectingCombat(unit)
+        if kind == "other" or kind == "pet" then
+            if yes(fighting) then
+                return TAUNT
+            end
+        elseif kind ~= "tank" and kind ~= "me" and NP.Holder(P, unit) == "other" then
             if yes(fighting) then
                 local token = targetOf(el, unit)
                 local party, raid = UnitInParty, UnitInRaid
