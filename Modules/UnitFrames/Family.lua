@@ -465,6 +465,7 @@ end
 local PLATE_LEVEL, DECO_LEVEL, TOP_LEVEL = 0, 9, 13
 local LINE_NAMES = { "PlateLine1", "PlateLine2", "PlateLine3" }
 local FLASH_NAMES = { "PlateFlash1", "PlateFlash2", "PlateFlash3" }
+local HOVER_NAMES = { "PlateHover1", "PlateHover2", "PlateHover3" }
 
 local function clamp01(v)
     v = type(v) == "number" and v or 1
@@ -813,6 +814,12 @@ function Family.LayoutIdentity(frame, view)
         frame.zuiIdFlashTex = flashTex
     end
     flashTex[1], flashTex[2], flashTex[3] = nil, nil, nil
+    local hoverTex = frame.zuiIdHoverTex
+    if not hoverTex then
+        hoverTex = {}
+        frame.zuiIdHoverTex = hoverTex
+    end
+    hoverTex[1], hoverTex[2], hoverTex[3] = nil, nil, nil
     local shape, pbox, element
     if box.plate.shown then
         shape, pbox, element = art.plate, box.plate, "Plate"
@@ -840,9 +847,16 @@ function Family.LayoutIdentity(frame, view)
                     lineTex[i] = plate.tex[LINE_NAMES[i]]
                 end
             end
-            -- the target flash follows the silhouette: the line once more in the accent, invisible until it flashes
+            -- mouse-over and target flash follow the silhouette: the line once more in the accent, invisible until used
+            local ar, ag, ab = D.color("accent")
+            if plate:Strip("PlateHover", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 2,
+                ar, ag, ab, 1) then
+                for i = 1, 3 do
+                    hoverTex[i] = plate.tex[HOVER_NAMES[i]]
+                    hoverTex[i]:SetAlpha(0)
+                end
+            end
             if frame.zuiKey == "target" then
-                local ar, ag, ab = D.color("accent")
                 if plate:Strip("PlateFlash", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 2,
                     ar, ag, ab, 1) then
                     for i = 1, 3 do
