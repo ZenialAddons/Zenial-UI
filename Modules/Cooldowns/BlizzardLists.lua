@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, CD = ns.C, ns.CD
 
-local type, ipairs, pairs = type, ipairs, pairs
+local type, ipairs, pairs, tonumber = type, ipairs, pairs, tonumber
 
 -- The lists of Blizzard's cooldown manager (categories Essential and Utility) that a group follows when its source is
 -- "essential" or "utility". They are read into a cache and only out of combat; in combat the cache answers.
@@ -10,11 +10,18 @@ local type, ipairs, pairs = type, ipairs, pairs
 -- First choice is the player's own arrangement from the settings window of the manager (CooldownViewerSettings:
 -- GetDataProvider():GetDisplayData(): the order of orderedCooldownIDs, the category of each entry after the player moved
 -- it; hidden entries sit in HiddenActive / HiddenPassive and drop out). Its getters build Blizzard's tables when the provider
--- is dirty, and that would run Blizzard's code from tainted code: a dirty or incomplete provider is never read. Then the
--- last list stays, or, without one, the base set of the client (C_CooldownViewer.GetCooldownViewerCategorySet(cat, false),
--- the known entries in the client's own order). SpecAgnosticEssential is not part of it.
+-- is dirty, and that would run Blizzard's code from tainted code: a dirty or incomplete provider is never read.
+--
+-- While Blizzard's bars are not shown, the provider stays dirty after a reload until the settings window opens. Then the
+-- same arrangement is put together here, in tables of our own, from the saved layout the client has already loaded
+-- (CooldownViewerSettings:GetLayoutManager()) and the static data, as CheckBuildDisplayData does it. Only plain getters
+-- of the layout manager are called; IsLoaded and GetBestLayoutForSpec write to Blizzard's tables and are left alone.
+--
+-- Without a loaded layout manager the last list stays, or, without one, the base set of the client
+-- (C_CooldownViewer.GetCooldownViewerCategorySet(cat, false), the known entries in the client's own order).
 
 local KEY_PROVIDER, KEY_BASE = "cooldowns.blizzlist.provider", "cooldowns.blizzlist.base"
+local KEY_LAYOUT = "cooldowns.blizzlist.layout"
 
 local CATEGORY = { essential = "Essential", utility = "Utility" }
 local FALLBACK_VALUE = { Essential = 0, Utility = 1 }
@@ -91,6 +98,114 @@ local function fromProvider(category)
     return out
 end
 
+-- The categories in the order of CooldownViewerSettingsDataProvider_GetCategories.
+local ALL_CATEGORIES = { "Essential", "Utility", "TrackedBuff", "TrackedBar", "EquipSlotEssential", "EquipSlotTracked",
+    "SpecAgnosticEssential", "SpecAgnosticTracked" }
+-- Entries of these categories are hidden while they carry the flag HideByDefault; the others stay where they are.
+local HIDES = { Essential = true, Utility = true, TrackedBuff = true, TrackedBar = true }
+local DEFAULT_LAYOUT = 0
+
+-- The bit HideByDefault (2) of Enum.CooldownSetSpellFlags.
+local function hiddenByDefault(info)
+    return type(info.flags) == "number" and math.floor(info.flags / 2) % 2 == 1
+end
+
+-- The saved layout in use for the class and specialisation tag; nil: the client's default arrangement.
+local function layoutFor(manager, tag)
+    local function matching(id)
+        local layout = id ~= nil and manager:GetLayout(id) or nil
+        return type(layout) == "table" and layout.classAndSpecTag == tag and layout or nil
+    end
+    local active = matching(manager:GetActiveLayoutID())
+    if active then
+        return active
+    end
+    local last = manager:GetPreviouslyActiveLayoutIDForSpec(tag)
+    if last == DEFAULT_LAYOUT then
+        return nil
+    end
+    local layout = matching(last)
+    if layout then
+        return layout
+    end
+    for id in pairs(manager.layouts) do
+        layout = matching(id)
+        if layout then
+            return layout
+        end
+    end
+    return nil
+end
+
+-- The player's arrangement from the loaded layouts: { ordered = { cooldownID }, infos = { [id] = info },
+-- category = { [id] = category } }; nil while the layout manager or the specialisation is not there yet.
+local function readLayout()
+    local settings, util, viewer = _G.CooldownViewerSettings, _G.CooldownViewerUtil, C_CooldownViewer
+    if type(settings) ~= "table" or type(settings.GetLayoutManager) ~= "function" or type(util) ~= "table"
+        or type(viewer) ~= "table" then
+        return nil
+    end
+    local manager = settings:GetLayoutManager()
+    if type(manager) ~= "table" or type(manager.layouts) ~= "table" then
+        return nil
+    end
+    local tag = util.GetCurrentClassAndSpecTag()
+    if type(tag) ~= "number" then
+        return nil
+    end
+    local out = { ordered = {}, infos = {}, category = {} }
+    local defaults = {}
+    for _, name in ipairs(ALL_CATEGORIES) do
+        local value = categoryValue(name)
+        for _, id in ipairs(value ~= nil and viewer.GetCooldownViewerCategorySet(value, true) or {}) do
+            local info = viewer.GetCooldownViewerCooldownInfo(id)
+            if type(info) == "table" and not out.infos[id] then
+                defaults[#defaults + 1] = id
+                out.infos[id] = info
+                local hidden = HIDES[name] and hiddenByDefault(info)
+                out.category[id] = not hidden and value or nil
+            end
+        end
+    end
+    -- no static data yet
+    if #defaults == 0 then
+        return nil
+    end
+    local layout = layoutFor(manager, tag)
+    local placed = {}
+    local function place(ids)
+        for i = 1, #ids do
+            local id = ids[i]
+            if out.infos[id] and not placed[id] then
+                placed[id] = true
+                out.ordered[#out.ordered + 1] = id
+            end
+        end
+    end
+    -- the player's order first; entries the layout does not know yet follow in the client's order
+    if layout and type(layout.orderedCooldownIDs) == "table" then
+        place(layout.orderedCooldownIDs)
+    end
+    place(defaults)
+    for id, block in pairs(layout and layout.cooldownInfo or {}) do
+        if type(block) == "table" and block.category ~= nil then
+            out.category[id] = tonumber(block.category)
+        end
+    end
+    return out
+end
+
+local function fromLayout(data, category)
+    local out, seen = {}, {}
+    for i = 1, #data.ordered do
+        local id = data.ordered[i]
+        if data.category[id] == category then
+            add(out, seen, data.infos[id])
+        end
+    end
+    return out
+end
+
 -- The base set of the client for one category; nil when the client has no manager.
 local function fromBase(category)
     local viewer = C_CooldownViewer
@@ -128,10 +243,17 @@ function CD.BlizzardRead()
         return false
     end
     read = true
+    local layout
     for source, name in pairs(CATEGORY) do
         local category = categoryValue(name)
         local list = category ~= nil and C.guard(KEY_PROVIDER, fromProvider, category) or nil
         local kind = "player"
+        if not list and category ~= nil then
+            if layout == nil then
+                layout = C.guard(KEY_LAYOUT, readLayout) or false
+            end
+            list = layout and C.guard(KEY_LAYOUT, fromLayout, layout, category) or nil
+        end
         if not list and cache[source] == nil then
             list = category ~= nil and C.guard(KEY_BASE, fromBase, category) or nil
             kind = "base"
