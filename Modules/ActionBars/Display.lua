@@ -99,11 +99,12 @@ local function setGlow(b, on)
 end
 
 -- Border priority: proc (without glow), current action, equipped item. A proc with the glow knob shows the
--- glow instead and leaves the border to the other states.
+-- glow instead and leaves the border to the other states. An ability that pays off now (Ready.lua) looks like a proc.
 function AB.PaintState(b)
     local bf = b.zuiBf
-    local glowOn = b.zuiProc == true and k.glow == true
-    local staticProc = b.zuiProc == true and not glowOn
+    local proc = b.zuiProc == true or b.zuiReady == true
+    local glowOn = proc and k.glow == true
+    local staticProc = proc and not glowOn
     local kind, r, g, bl, a
     if staticProc or b.zuiCurrent then
         kind = 1
@@ -359,6 +360,7 @@ function AB.RefreshButton(b)
     AB.PaintIcon(b)
     AB.UpdateProc(b)
     AB.UpdateRefresh(b)
+    AB.Ready.Update(b)
     AB.PaintState(b)
     AB.UpdateTexts(b)
     AB.UpdateEmpty(b)

@@ -366,7 +366,7 @@ end
 -- Events ------------------------------------------------------------------------------------------------------------------------
 
 local GLOBAL = {
-    PLAYER_TARGET_CHANGED = onTarget, PLAYER_TOTEM_UPDATE = onTotem, BAG_UPDATE_DELAYED = onBags,
+    PLAYER_TARGET_CHANGED = onTarget, COMBO_TARGET_CHANGED = onTarget, PLAYER_TOTEM_UPDATE = onTotem, BAG_UPDATE_DELAYED = onBags,
 }
 local REFRESH = { "PLAYER_ENTERING_WORLD", "UPDATE_SHAPESHIFT_FORM", "PLAYER_TALENT_UPDATE",
     "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED" }

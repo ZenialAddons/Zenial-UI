@@ -18,12 +18,15 @@ local floor, max, min = math.floor, math.max, math.min
 -- ZUI_COMBO, which a small private frame sends for the power events of the player while a part is bound: the registry only
 -- dispatches unit events of the plate's own unit, and listening to UNIT_POWER_UPDATE as a global event would wake the part for the
 -- power of every unit in the world.
+-- With the option `others` the plate of any other enemy that still holds points shows them too, paler and without empty places: in
+-- Forever the points stay on an enemy until another one gets some, and GetComboPoints answers for every unit.
 -- The count and the energy are never compared: they go to the sinks of ComboStyle / the status bar. The only decisions in Lua are
 -- plain ones (the class, the form, a readable count for the colour of a full bar).
 
 local LEVEL = 12
 local DEFAULT_MAX, MAX_POINTS = 5, 12
 local ENERGY_GAP = 2
+local OTHER_ALPHA = 0.6 -- the points left on an enemy that is not the target
 
 local DEFAULT_STYLE = "orbs"
 local STYLE = { type = "string", default = DEFAULT_STYLE, values = { "orbs", "segments", "dots", "diamonds", "bars", "digit" } }
@@ -58,10 +61,10 @@ local function readMax(last)
 end
 
 -- The count as the class bar reads it; a secret count is passed on untouched.
-local function readCount()
+local function readCount(unit)
     local n
     if type(GetComboPoints) == "function" then
-        n = C.guard("plates.combo.count", GetComboPoints, "player", "target")
+        n = C.guard("plates.combo.count", GetComboPoints, "player", unit)
     elseif pt() and type(UnitPower) == "function" then
         n = C.guard("plates.combo.power", UnitPower, "player", pt().ComboPoints)
     end
@@ -209,15 +212,19 @@ local function legacyFit(o, size)
 end
 
 local function paint(el, inst)
-    local o = inst.options
-    local c = el.zFull and o.colorFull or o.color
+    local o, view = inst.options, el.view
+    local c, full = o.color, o.colorFull
     if c then
-        el.view:Color(c[1], c[2], c[3])
-    elseif el.zFull then
-        el.view:Color(style().Full())
+        view:Color(c[1], c[2], c[3])
     else
-        el.view:Color(style().Gold())
+        view:Color(style().Gold())
     end
+    if full then
+        view:FullColor(full[1], full[2], full[3])
+    else
+        view:FullColor(style().Full())
+    end
+    view:Pulse(o.pulseFull)
 end
 
 -- Sizes and places the parts inside the element (as big as the part is): the points on one side, the energy bar on the other. The
@@ -291,36 +298,61 @@ local function drawEnergy(el, o, class)
     bar:Show()
 end
 
-local function update(P, el, inst)
-    local flag = NP.IsTargetQuiet(P)
-    if not secret(flag) and flag ~= true then
-        el:SetAlpha(ALPHA_OFF)
-        return
+-- Nothing to see: the pulse of full points must not run on.
+local function off(el)
+    el:SetAlpha(ALPHA_OFF)
+    if el.view.pulsing then
+        el.view:Value(0)
     end
-    local class = ns.CBar and ns.CBar.Class()
-    local count = readCount()
-    if not wantsPoints(class, count) then
-        el:SetAlpha(ALPHA_OFF)
-        return
-    end
-    local o = inst.options
+end
+
+local function fitMax(el, inst)
     local maximum = readMax(el.zMax)
     if maximum ~= el.zMax then
         el.zMax = maximum
         lay(el, inst)
     end
-    el.view:Value(count)
-    local full = number(count) and count >= maximum
-    if full ~= el.zFull then
-        el.zFull = full
-        paint(el, inst)
+end
+
+-- The plate of an enemy that is not the target: the points it still holds, without empty places and without energy.
+local function updateOther(P, el, inst)
+    if not (inst.options.others and P.unit and type(GetComboPoints) == "function") then
+        off(el)
+        return
     end
-    drawEnergy(el, o, class)
+    local count = readCount(P.unit)
+    if (number(count) and count < 1) or not wantsPoints(ns.CBar and ns.CBar.Class(), count) then
+        off(el)
+        return
+    end
+    fitMax(el, inst)
+    el.view:FilledOnly(true)
+    el.view:Value(count)
+    el.energy:Hide()
+    el:SetAlpha(OTHER_ALPHA)
+end
+
+local function update(P, el, inst)
+    local flag = NP.IsTargetQuiet(P)
+    if not secret(flag) and flag ~= true then
+        updateOther(P, el, inst)
+        return
+    end
+    local class = ns.CBar and ns.CBar.Class()
+    local count = readCount("target")
+    if not wantsPoints(class, count) then
+        off(el)
+        return
+    end
+    fitMax(el, inst)
+    el.view:FilledOnly(false)
+    el.view:Value(count)
+    drawEnergy(el, inst.options, class)
     show(el, flag)
 end
 
 local function clear(el)
-    el:SetAlpha(ALPHA_OFF)
+    off(el)
     el.energy:Hide()
 end
 
@@ -334,6 +366,8 @@ Widgets.Register("comboPoints", {
         spacing = { type = "number", default = 2, min = 0, max = 12 },
         color = { type = "color" },
         colorFull = { type = "color" },
+        pulseFull = { type = "boolean", default = false },
+        others = { type = "boolean", default = false },
         energy = { type = "boolean", default = false },
         energyHide = { type = "boolean", default = false },
         energyPos = { type = "string", default = "below", values = { "below", "above" } },
@@ -365,7 +399,7 @@ Widgets.Register("comboPoints", {
             el = make(P)
             P.comboEl = el
         end
-        el.zMax, el.zFull = P.preview and DEFAULT_MAX or readMax(el.zMax), false
+        el.zMax = P.preview and DEFAULT_MAX or readMax(el.zMax)
         return el
     end,
     Apply = function(P, el, inst, rect, env)
@@ -407,6 +441,7 @@ Widgets.Register("comboPoints", {
         end
         local o = inst.options
         lay(el, inst)
+        el.view:FilledOnly(false)
         el.view:Value(3)
         el:SetAlpha(ALPHA_ON)
         el:Show()

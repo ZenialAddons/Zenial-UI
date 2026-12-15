@@ -107,6 +107,7 @@ end
 
 DB.RegisterDefaults("modules.actionbars", {
     showGcd = true, rangeTint = true, lockInCombatNote = true,
+    finisherGlow = false, -- finishers at full combo points and Riposte glow (Ready.lua)
     bar1 = bar(true, 12, true), bar2 = bar(true, 12, true), bar3 = bar(true, 12, true),
     bar4 = bar(true, 1, false), bar5 = bar(true, 1, false),
     bar6 = bar(false, 1, true), bar7 = bar(false, 1, true), bar8 = bar(false, 1, true),

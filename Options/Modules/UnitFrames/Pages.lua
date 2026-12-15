@@ -201,6 +201,12 @@ local SPEC = {
             { "below", L("Unter dem Frame", "Below the frame") },
         },
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
+    { section = "combo", type = "color", swatch = true, key = "combo.colorFull", alpha = false,
+        label = L("Farbe bei voller Leiste", "Colour when full"),
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
+    { section = "combo", type = "toggle", key = "combo.pulseFull",
+        label = L("Bei vollen Punkten pulsieren", "Pulse at full points"),
+        hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
 
     { section = "name", type = "toggle", key = "name.enabled",
         label = L("Name anzeigen", "Show name") },

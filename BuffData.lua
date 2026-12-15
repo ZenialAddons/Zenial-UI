@@ -73,13 +73,18 @@ NS.BuffData = {
         {key = "gather_treasure", bar = "general", kind = "tracking", de = "Schätze suchen", en = "Find Treasure", tracking = {2481}},
         {key = "camp", bar = "general", exact = true, de = "Lagerboni", en = "Camp Benefits", ranks = {{1229741}}},
     },
-    -- Nothing here is on until chosen. Matched by exact spell ID, because many names are generic.
+    -- Nothing here is on until chosen or used once. Matched by exact spell ID, because many names are generic.
+    -- `one`: only one of its kind can be active, so any of them answers for all.
     consumables = {
         {key = "food", free = true, de = "Satt (Essen)", en = "Well Fed (food)", ranks = {{19705}}},
-        {key = "flask_titans", exact = true, ranks = {{17626}}},
-        {key = "flask_wisdom", exact = true, ranks = {{17627}}},
-        {key = "flask_power", exact = true, ranks = {{17628}}},
-        {key = "flask_chromatic", exact = true, ranks = {{17629}}},
+        {key = "flask_titans", one = "flask", exact = true, ranks = {{17626}}},
+        {key = "flask_wisdom", one = "flask", exact = true, ranks = {{17627}}},
+        {key = "flask_power", one = "flask", exact = true, ranks = {{17628}}},
+        {key = "flask_chromatic", one = "flask", exact = true, ranks = {{17629}}},
+        {key = "flask_accuracy", one = "flask", exact = true, ranks = {{1293740}}},
+        {key = "flask_aggression", one = "flask", exact = true, ranks = {{1293741}}},
+        {key = "flask_precision", one = "flask", exact = true, ranks = {{1293742}}},
+        {key = "flask_swiftness", one = "flask", exact = true, ranks = {{1293743}}},
         {key = "elixir_mongoose", exact = true, ranks = {{17538}}},
         {key = "elixir_giants", exact = true, de = "Elixier der Riesen", en = "Elixir of the Giants", ranks = {{11405}}},
         {key = "elixir_agility", exact = true, de = "Elixier der großen Beweglichkeit", en = "Elixir of Greater Agility", ranks = {{11334}}},
@@ -92,6 +97,13 @@ NS.BuffData = {
         {key = "elixir_sages", exact = true, ranks = {{17535}}},
         {key = "weapon_main", kind = "weapon", slot = "main", de = "Öl oder Stein (Waffenhand)", en = "Oil or stone (main hand)"},
         {key = "weapon_off", kind = "weapon", slot = "off", de = "Öl oder Stein (Schildhand)", en = "Oil or stone (off hand)"},
+    },
+    -- The spells of sharpening stones, weightstones and weapon oils (items with a temporary enchant in the game tables of build
+    -- 1.60.1.71427, without poisons and fishing lures).
+    weaponItems = {
+        2828, 2829, 2830, 9900, 16138, 22756, 28891, -- sharpening stones
+        3112, 3113, 3114, 9903, 16622, -- weightstones
+        3594, 3595, 25117, 25118, 25119, 25120, 25121, 25122, 25123, 28898, -- oils
     },
     icons = {
         weapon = "Interface\\Icons\\INV_Stone_SharpeningStone_05",

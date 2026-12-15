@@ -64,7 +64,13 @@ end
 local function paint(frame)
     local view = frame.zuiComboView
     if view then
+        local combo = frame.zuiCfg and frame.zuiCfg.combo
+        local c = combo and combo.colorFull
         view:Color(ns.ComboStyle.Gold())
+        if c then
+            view:FullColor(c[1], c[2], c[3])
+        end
+        view:Pulse(combo ~= nil and combo.pulseFull)
     end
 end
 

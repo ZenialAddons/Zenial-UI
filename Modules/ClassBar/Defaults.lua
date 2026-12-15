@@ -28,7 +28,8 @@ local hasItemCount = type(C_Item) == "table" and type(C_Item.GetItemCount) == "f
 CBar.defaults = {
     visibility = "always",
     background = false,
-    combo = { enabled = true, height = 14, width = CBar.WIDTH, colorFull = { 1, 0.8784, 0.4 }, style = "segments" },
+    combo = { enabled = true, height = 14, width = CBar.WIDTH, colorFull = { 1, 0.8784, 0.4 }, pulseFull = false,
+        style = "segments" },
     totems = { enabled = true, size = 28, spacing = 4, showTimer = true, destroyOnRightClick = true,
         markRange = true, range = 20 },
     mana = { enabled = true, height = 8, text = true },

@@ -8,10 +8,11 @@ local floor = math.floor
 
 -- Combo points drawn by ComboStyle (orbs, a segmented status bar, dots, diamonds, strokes or a digit, the setting `style`; gold by default): the value goes
 -- straight into the sinks (it may be a secret), the maximum is a plain number that only drives the parts. This flavour reads the count the way ComboFrame.lua does:
--- GetComboPoints("player", "target") and UnitPowerMax("player", Enum.PowerType.ComboPoints).
+-- GetComboPoints("player", "target") and UnitPowerMax("player", Enum.PowerType.ComboPoints). Points that move to another enemy keep
+-- their number and send no power event, only COMBO_TARGET_CHANGED.
 local comp = { id = "combo", order = 20, fixedWidth = true,
     unitEvents = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" },
-    globalEvents = { "PLAYER_TARGET_CHANGED" }, power = true }
+    globalEvents = { "PLAYER_TARGET_CHANGED", "COMBO_TARGET_CHANGED" }, power = true }
 CBar.Register(comp)
 
 local PT_COMBO, PT_ENERGY = CBar.PT.ComboPoints, CBar.PT.Energy
@@ -87,12 +88,10 @@ end
 
 local function paint()
     local cfg = CBar.Cfg("combo")
-    if comp.full then
-        local c = cfg.colorFull
-        comp.view:Color(c[1], c[2], c[3])
-    else
-        comp.view:Color(ComboStyle.Gold())
-    end
+    local c = cfg.colorFull
+    comp.view:Color(ComboStyle.Gold())
+    comp.view:FullColor(c[1], c[2], c[3])
+    comp.view:Pulse(cfg.pulseFull)
 end
 
 local function setMax(max)
@@ -109,7 +108,7 @@ function comp.create(parent)
     comp.view = view
     comp.frame = view.frame
     comp.bar, comp.over, comp.dividers = view.bar, view.over, view.dividers
-    comp.max, comp.full, comp.count = DEFAULT_MAX, false, 0
+    comp.max, comp.count = DEFAULT_MAX, 0
     comp.previewing, comp.isDruid = false, CBar.Class() == "DRUID"
 end
 
@@ -118,7 +117,7 @@ function comp.style()
     paint()
 end
 
--- Hot path: the value is passed on untouched, a plain count only decides the colour.
+-- Hot path: the value is passed on untouched, the view shows full points by itself.
 function comp.update()
     if not comp.frame or comp.previewing then
         return
@@ -137,17 +136,7 @@ function comp.update()
         setMax(max)
     end
     comp.view:Value(count)
-    local full = false
-    if CBar.Number(count) then
-        full = count >= max
-        comp.zero = count == 0
-    else
-        comp.zero = false
-    end
-    if full ~= comp.full then
-        comp.full = full
-        paint()
-    end
+    comp.zero = CBar.Number(count) and count == 0
     CBar.Fade()
 end
 
@@ -163,8 +152,6 @@ function comp.preview(on)
     if on then
         setMax(DEFAULT_MAX)
         comp.view:Value(PREVIEW_VALUE)
-        comp.full = false
-        paint()
     else
         comp.update()
     end

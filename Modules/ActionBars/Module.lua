@@ -378,6 +378,7 @@ function AB.ApplyShared()
             AB.SetRange(b, false)
         end
     end
+    AB.Ready.Sync()
     E.NextFrame("zui_ab_cd", AB.CooldownPass)
 end
 

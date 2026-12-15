@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, Pixel, L = ns.D, ns.Pixel, ns.L
+local C, D, Pixel, Anim, L = ns.C, ns.D, ns.Pixel, ns.Anim, ns.L
 
 -- The drawing of combo points in six styles, shared by the class bar (ClassBar/Combo.lua, its settings preview), the target frame
 -- (UnitFrames/Elements/Combo.lua) and the plate part "comboPoints" (Nameplates/Widgets/Combo.lua). The count may be a secret value
@@ -18,6 +18,10 @@ local D, Pixel, L = ns.D, ns.Pixel, ns.L
 --   view:Layout(width, height, gap, max)      sizes the holder and the parts (the round and diamond points sit together in the middle)
 --   view:Value(count)                         plain or secret, passed on untouched (nil = 0)
 --   view:Color(r, g, b)                       plain numbers; ComboStyle.Gold() / ComboStyle.Full() are the standard colours
+--   view:FullColor(r, g, b)                   the colour at full points: a second bar from max-1 to max over every fill, so the client
+--                                             decides and it works for a secret count too (the digit needs a readable one)
+--   view:Pulse(on)                            at full points a light over the fill pulses (the digit pulses itself)
+--   view:FilledOnly(on)                       no empty places: only the points that are there (a row on another enemy)
 -- The class bar keeps its own look: no edge of a visual design family is drawn on the holder or the segments.
 local ComboStyle = {}
 ns.ComboStyle = ComboStyle
@@ -104,6 +108,19 @@ end
 local View = {}
 View.__index = View
 
+local FLASH_ALPHA = 0.6 -- the light of the pulse over the fill
+
+-- The count when it is a readable number, else nil.
+local function plainValue(view)
+    local value = view.value
+    if value == nil then
+        return 0
+    end
+    if not C.secret(value) and type(value) == "number" then
+        return value
+    end
+end
+
 local function solid(texture, c)
     texture:SetTexture(FLAT)
     texture:SetVertexColor(c[1], c[2], c[3], c[4])
@@ -112,7 +129,7 @@ end
 function ComboStyle.New(parent)
     local frame = CreateFrame("Frame", nil, parent)
     local view = setmetatable({ frame = frame, style = ComboStyle.DEFAULT, count = 5, w = 0, h = 0, gap = 0,
-        r = GOLD[1], g = GOLD[2], b = GOLD[3], points = {}, dividers = {} }, View)
+        r = GOLD[1], g = GOLD[2], b = GOLD[3], fr = FULL[1], fg = FULL[2], fb = FULL[3], points = {}, dividers = {} }, View)
     -- the dark channel of the segment bar: edge, then the empty colour inside it
     view.edge = frame:CreateTexture(nil, "BACKGROUND")
     solid(view.edge, EDGE)
@@ -121,9 +138,13 @@ function ComboStyle.New(parent)
     solid(view.slot, EMPTY)
     view.bar = D.bar(frame, {})
     view.bar.bg:Hide() -- the channel below is the background of the segments
+    view.full = D.bar(frame, {}) -- the segments in the colour of full points
+    view.full.bg:Hide()
+    view.full:SetAllPoints(view.bar)
+    view.full:SetFrameLevel(view.bar:GetFrameLevel() + 1)
     view.over = CreateFrame("Frame", nil, frame)
     view.over:SetAllPoints(frame)
-    view.over:SetFrameLevel(view.bar:GetFrameLevel() + 2)
+    view.over:SetFrameLevel(view.bar:GetFrameLevel() + 3) -- (the light of the pulse is + 2)
     return view
 end
 
@@ -135,6 +156,8 @@ end
 
 local function placeChannel(view)
     local ins = inset(view)
+    view.edge:ClearAllPoints()
+    view.edge:SetAllPoints(view.frame)
     view.slot:ClearAllPoints()
     view.slot:SetPoint("TOPLEFT", view.frame, "TOPLEFT", ins, -ins)
     view.slot:SetPoint("BOTTOMRIGHT", view.frame, "BOTTOMRIGHT", -ins, ins)
@@ -175,8 +198,11 @@ local function newPoint(view, index)
     bar:SetMinMaxValues(index - 1, index) -- the client fills it from the count: full from i on, empty up to i - 1
     bar:SetValue(0)
     point.bar = bar
+    point.full = CreateFrame("StatusBar", nil, point) -- the same shape in the colour of full points (range in placePoints)
+    point.full:SetAllPoints(bar)
+    point.full:SetFrameLevel(bar:GetFrameLevel() + 1)
     local gloss = CreateFrame("StatusBar", nil, point)
-    gloss:SetFrameLevel(bar:GetFrameLevel() + 1)
+    gloss:SetFrameLevel(bar:GetFrameLevel() + 2)
     gloss:SetMinMaxValues(index - 1, index)
     gloss:SetValue(0)
     point.gloss = gloss
@@ -186,6 +212,7 @@ end
 
 local function paintPoint(view, point)
     point.bar:SetStatusBarColor(view.r, view.g, view.b)
+    point.full:SetStatusBarColor(view.fr, view.fg, view.fb)
     point.bg:SetVertexColor(EMPTY[1], EMPTY[2], EMPTY[3], EMPTY[4])
     point.edge:SetVertexColor(EDGE[1], EDGE[2], EDGE[3], EDGE[4])
     point.gloss:SetStatusBarColor(1, 1, 1)
@@ -223,7 +250,11 @@ local function placePoints(view)
             point.bg:ClearAllPoints()
             point.bg:SetPoint("TOPLEFT", point, "TOPLEFT", ins, -ins)
             point.bg:SetPoint("BOTTOMRIGHT", point, "BOTTOMRIGHT", -ins, ins)
+            point.edge:Show()
+            point.bg:Show()
             point.bar:SetStatusBarTexture(fillTexture)
+            point.full:SetStatusBarTexture(fillTexture)
+            point.full:SetMinMaxValues(count - 1, count)
             point.bar:ClearAllPoints()
             point.bar:SetPoint("TOPLEFT", point, "TOPLEFT", ins, -ins)
             point.bar:SetPoint("BOTTOMRIGHT", point, "BOTTOMRIGHT", -ins, ins)
@@ -250,7 +281,9 @@ end
 local function placeDigit(view)
     local text = view.text
     if not text then
-        text = D.text(view.frame, "strong", 10, "thick")
+        view.digit = CreateFrame("Frame", nil, view.frame) -- a frame of its own, so the pulse does not touch the holder
+        view.digit:SetAllPoints(view.frame)
+        text = D.text(view.digit, "strong", 10, "thick")
         text:SetJustifyH("CENTER")
         text:SetWordWrap(false)
         view.text = text
@@ -262,12 +295,132 @@ local function placeDigit(view)
     text:Show()
 end
 
+-- Full points ----------------------------------------------------------------------------------------------------------------------
+
+local function flashBar(view, level)
+    local bar = CreateFrame("StatusBar", nil, view.flash)
+    bar:SetStatusBarTexture(FLAT)
+    bar:SetStatusBarColor(1, 1, 1, FLASH_ALPHA)
+    bar:SetFrameLevel(level)
+    return bar
+end
+
+-- The light of the pulse: one white bar from max-1 to max per fill, all in one frame whose alpha pulses. Made on first use.
+local function placeFlash(view)
+    if not view.pulse then
+        return
+    end
+    local style, count = view.style, view.count
+    if not view.flash then
+        view.flash = CreateFrame("Frame", nil, view.frame)
+        view.flash:SetAllPoints(view.frame)
+        view.flash:Hide()
+        view.flash.points = {}
+    end
+    local flash = view.flash
+    local segments = style == "segments"
+    if segments and not flash.bar then
+        flash.bar = flashBar(view, view.bar:GetFrameLevel() + 2)
+        flash.bar:SetAllPoints(view.bar)
+    end
+    if flash.bar then
+        flash.bar:SetMinMaxValues(count - 1, count)
+        flash.bar:SetShown(segments)
+    end
+    local shape = SHAPE[style]
+    for i = 1, MAX_POINTS do
+        local bar, point = flash.points[i], view.points[i]
+        local on = not segments and style ~= "digit" and i <= count and point ~= nil
+        if on and not bar then
+            bar = flashBar(view, point.bar:GetFrameLevel() + 3)
+            bar:SetAllPoints(point.bar)
+            flash.points[i] = bar
+        end
+        if bar then
+            if on then
+                bar:SetStatusBarTexture(shape and shape.fill or FLAT)
+                bar:SetStatusBarColor(1, 1, 1, FLASH_ALPHA)
+                bar:SetMinMaxValues(count - 1, count)
+            end
+            bar:SetShown(on)
+        end
+    end
+end
+
+-- The pulse runs only while the points are full; a secret count cannot say so: then it runs and the client keeps the bars empty.
+local function runPulse(view, value)
+    local digit = view.style == "digit"
+    local on = view.pulse == true
+    if on then
+        if value then
+            on = value >= view.count
+        else
+            on = not digit
+        end
+    end
+    local region = digit and view.digit or view.flash
+    local running = view.pulsing
+    if running and (not on or running ~= region) then
+        Anim.pulse(running, false)
+        if running == view.flash then
+            running:Hide()
+        else
+            running:SetAlpha(1)
+        end
+        view.pulsing = nil
+    end
+    if on and region and view.pulsing ~= region then
+        if not digit then
+            region:Show()
+        end
+        Anim.pulse(region, true)
+        view.pulsing = region
+    end
+end
+
+-- Without empty places. A readable count shows exactly its points with their edge; a secret one leaves the fills, which the client
+-- keeps empty above the count. The number has no way to hide a secret zero, so it stays away.
+local function fillOnly(view, value)
+    local style, count = view.style, view.count
+    local known = value ~= nil
+    if style == "digit" then
+        if view.text then
+            view.text:SetShown(known)
+        end
+    elseif style == "segments" then
+        view.edge:SetShown(known)
+        view.slot:SetShown(known)
+        view.over:SetShown(known)
+        if known then
+            local ins, n = inset(view), min(value, count)
+            local x = Pixel.snap(view.w * n / count)
+            view.edge:ClearAllPoints()
+            view.edge:SetPoint("TOPLEFT", view.frame, "TOPLEFT", 0, 0)
+            view.edge:SetPoint("BOTTOMRIGHT", view.frame, "BOTTOMLEFT", x, 0)
+            view.slot:ClearAllPoints()
+            view.slot:SetPoint("TOPLEFT", view.frame, "TOPLEFT", ins, -ins)
+            view.slot:SetPoint("BOTTOMRIGHT", view.frame, "BOTTOMLEFT", max(x - ins, ins), ins)
+            for i = 1, #view.dividers do
+                view.dividers[i]:SetShown(i < n)
+            end
+        end
+    else
+        for i = 1, min(count, #view.points) do
+            local point = view.points[i]
+            point:SetShown(not known or i <= value)
+            point.edge:SetShown(known)
+            point.bg:SetShown(known)
+        end
+    end
+end
+
 -- View -----------------------------------------------------------------------------------------------------------------------------
 
 local function hideOthers(view)
     local style = view.style
     local segments = style == "segments"
     view.bar:SetShown(segments)
+    view.full:SetShown(segments)
     view.over:SetShown(segments)
     view.edge:SetShown(segments)
     view.slot:SetShown(segments)
@@ -288,6 +441,7 @@ local function arrange(view)
     if style == "segments" then
         placeChannel(view)
         view.bar:SetMinMaxValues(0, view.count)
+        view.full:SetMinMaxValues(view.count - 1, view.count)
     end
     placeDividers(view)
     if style == "digit" then
@@ -295,15 +449,22 @@ local function arrange(view)
     elseif style ~= "segments" then
         placePoints(view)
     end
+    placeFlash(view)
 end
 
 local function paint(view)
     local style = view.style
     if style == "segments" then
         D.barColor(view.bar, view.r, view.g, view.b)
+        D.barColor(view.full, view.fr, view.fg, view.fb)
     elseif style == "digit" then
         if view.text then
-            view.text:SetTextColor(view.r, view.g, view.b)
+            local value = plainValue(view)
+            if value and value >= view.count then
+                view.text:SetTextColor(view.fr, view.fg, view.fb)
+            else
+                view.text:SetTextColor(view.r, view.g, view.b)
+            end
         end
     else
         for i = 1, min(view.count, #view.points) do
@@ -318,22 +479,37 @@ local function apply(view)
         value = 0
     end
     local style = view.style
+    local flash = view.pulse and view.flash
     if style == "segments" then
         view.bar:SetValue(value)
+        view.full:SetValue(value)
+        if flash and flash.bar then
+            flash.bar:SetValue(value)
+        end
     elseif style == "digit" then
         if view.text then
             view.text:SetFormattedText("%d", value)
+            paint(view)
         end
     else
         local gloss = style == "orbs"
         for i = 1, min(view.count, #view.points) do
             local point = view.points[i]
             point.bar:SetValue(value)
+            point.full:SetValue(value)
             if gloss then
                 point.gloss:SetValue(value)
             end
+            if flash and flash.points[i] then
+                flash.points[i]:SetValue(value)
+            end
         end
     end
+    local plain = plainValue(view)
+    if view.filledOnly then
+        fillOnly(view, plain)
+    end
+    runPulse(view, plain)
 end
 
 function View:Style(style, default)
@@ -364,4 +540,36 @@ end
 function View:Color(r, g, b)
     self.r, self.g, self.b = r, g, b
     paint(self)
+end
+
+function View:FullColor(r, g, b)
+    self.fr, self.fg, self.fb = r, g, b
+    paint(self)
+end
+
+local function rearrange(view)
+    if view.w > 0 then
+        arrange(view)
+        paint(view)
+        apply(view)
+    end
+end
+
+function View:Pulse(on)
+    on = on == true
+    if on ~= (self.pulse == true) then
+        self.pulse = on
+        rearrange(self)
+        if not on then
+            runPulse(self, 0)
+        end
+    end
+end
+
+function View:FilledOnly(on)
+    on = on == true
+    if on ~= (self.filledOnly == true) then
+        self.filledOnly = on
+        rearrange(self)
+    end
 end

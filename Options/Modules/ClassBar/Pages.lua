@@ -53,6 +53,8 @@ add(section("combo", {
         values = ns.ComboStyle.Values() },
     { type = "color", path = "modules.classbar.combo.colorFull", alpha = false,
         label = L("Farbe bei voller Leiste", "Colour when full") },
+    { type = "toggle", path = "modules.classbar.combo.pulseFull",
+        label = L("Bei vollen Punkten pulsieren", "Pulse at full points") },
 }))
 
 add(section("totems", {
