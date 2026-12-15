@@ -21,9 +21,9 @@ Schema.Add("actionbars", {
     { type = "toggle", path = "modules.actionbars.rangeTint",
         label = L("Außer Reichweite rot färben", "Tint out of range red") },
     { type = "toggle", path = "modules.actionbars.finisherGlow", hidden = function() return not AB.Ready.Applies() end,
-        label = L("Finisher bei vollen Punkten hervorheben", "Highlight finishers at full points"),
-        desc = L("Leuchtet nur im Kampf, beim Schurken auch Riposte nach einer Parade.",
-            "Glows only in combat, for rogues also Riposte after a parry.") },
+        label = L("Bereite Fähigkeiten hervorheben", "Highlight ready abilities"),
+        desc = L("Im Kampf leuchten Finisher bei vollen Punkten und Fähigkeiten wie Riposte, Rache oder Hinrichten, sobald sie möglich sind.",
+            "In combat, finishers glow at full points and abilities like Riposte, Revenge or Execute as soon as they are possible.") },
 })
 
 local function barControls(n)
