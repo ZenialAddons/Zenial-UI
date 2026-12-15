@@ -6,7 +6,7 @@ local GF = ns.GroupFrames
 local type, floor = type, math.floor
 local secret = C.secret
 
--- The leader tools: ready check, role poll, countdown and the raid and world markers as one bar (settings:
+-- The leader tools: ready check, role poll, countdown, the raid and world markers and the pings as one bar (settings:
 -- modules.groupframes.leadertools). It stands in for Blizzard's raid manager, which GroupFrames/Blizzard.lua silences.
 -- Nothing protected is called from addon code (ARCHITECTURE 3.2): the buttons carry secure attributes and the client runs
 -- them, also in combat. What the addon itself does is create and place the frames (out of combat) and dim buttons with
@@ -15,8 +15,12 @@ local secret = C.secret
 --                      (Blizzard_FrameXML/SecureTemplates.lua), and the slash commands call exactly the client functions
 --                      the raid manager calls.
 --   Roles              a plain button: InitiateRolePoll has no slash command, so the click calls it through C.guard
---   Markers            raidtarget and worldmarker actions of SECURE_ACTIONS (same file); the unit of a raid marker is
---                      "target" by default
+--   Target markers     macro `/tm !n` (the "!" leaves a marker that is already set) and `/tm 0`; the cross runs the
+--                      raidtarget action clear-all of SECURE_ACTIONS (same file)
+--   Ground markers     the worldmarker action of SECURE_ACTIONS; where the client has no ground markers
+--                      (IsRaidMarkerSystemEnabled) the row is dimmed and says so
+--   Pings              macro `/ping`, with the number of the kind (SlashCommandsOverrides.lua): on the target, without one
+--                      on the player. The cursor lies on the button, so a ping on the ground is not possible from here
 --   Marker toggle      SecureHandlerClickTemplate: its `_onclick` snippet shows or hides the marker frame through a frame
 --                      reference, which a protected frame may do in combat (Blizzard_RestrictedAddOnEnvironment)
 -- The bar shows only in a group through a state driver (the same conditionals as GF.Driver), which the client evaluates in
@@ -31,7 +35,7 @@ local DRIVER = "[@raid1,exists][@party1,exists][group] show; hide"
 local FAIL = "groupframes.leadertools."
 
 -- Root units: cell, gap, width of the label column, bar width and height (the top row alone is 24 high).
-local CELL, GAP, LABEL, W, H = 24, 2, 40, 272, 76
+local CELL, GAP, LABEL, W, H = 24, 2, 40, 272, 102
 local DIM = 0.4 -- alpha of what the player may not use
 
 local TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
@@ -41,6 +45,14 @@ local ORDER = { 8, 7, 6, 5, 4, 3, 2, 1 }
 -- World marker id of the raid target index 1 .. 8 (star .. skull): WORLD_RAID_MARKER_ORDER in
 -- Blizzard_CompactRaidFrameManager.lua.
 local WORLD = { 5, 6, 3, 2, 7, 1, 4, 8 }
+
+-- The pings in the order of their numbers in `/ping`: name of the global string, the fallback, the art of the ping wheel.
+local PINGS = {
+    { "PING_TYPE_ATTACK", L("Angriff", "Attack"), "Attack" },
+    { "PING_TYPE_WARNING", L("Warnung", "Warning"), "Warning" },
+    { "PING_TYPE_ON_MY_WAY", L("Unterwegs", "On My Way"), "OnMyWay" },
+    { "PING_TYPE_ASSIST", L("Unterstützung", "Assist"), "Assist" },
+}
 
 -- Restricted code (no `function`, no table constructor): shows or hides the marker frame. The click also works in combat
 -- because the marker frame is protected (SecureHandlerBaseTemplate) and reached through a frame reference.
@@ -57,6 +69,7 @@ local bar, markers, zone, toggle, ready, roles, countdown
 local failed = false
 local driven = false
 local texts, tints = {}, {} -- font strings and textures that follow the theme colour
+local rows = { target = {}, ground = {} } -- what is dimmed with the right to mark: the label and the buttons of a row
 
 local function settings()
     local m = GF.module
@@ -100,7 +113,22 @@ local function setDim(frame, allowed)
     end
 end
 
--- Alpha only: nothing protected, so this runs in combat too.
+local function setRowDim(row, allowed)
+    for i = 1, #row do
+        setDim(row[i], allowed)
+    end
+end
+
+-- Has the client ground markers at all? A missing or secret answer counts as yes.
+local function groundMarkers()
+    if type(IsRaidMarkerSystemEnabled) ~= "function" then
+        return true
+    end
+    local on = IsRaidMarkerSystemEnabled()
+    return secret(on) or on ~= false
+end
+
+-- Alpha only: nothing protected, so this runs in combat too. Everybody may ping.
 function LT.Refresh()
     if not bar then
         return
@@ -109,7 +137,8 @@ function LT.Refresh()
     setDim(ready, canLead)
     setDim(countdown, canLead)
     setDim(roles, canRoles)
-    setDim(markers, canMark)
+    setRowDim(rows.target, canMark)
+    setRowDim(rows.ground, canMark and groundMarkers())
 end
 
 -- Buttons ---------------------------------------------------------------------------------------------------------------------------
@@ -120,7 +149,8 @@ local function showTip(b)
     else
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
     end
-    GameTooltip:SetText(b.zuiTip, 1, 1, 1)
+    local tip = b.zuiTip
+    GameTooltip:SetText(type(tip) == "function" and tip() or tip, 1, 1, 1, 1, true)
     GameTooltip:Show()
 end
 
@@ -186,6 +216,12 @@ local function newIcon(parent, name, size)
     tex:SetSize(size, size)
     tints[#tints + 1] = tex
     return tex
+end
+
+-- One direction only, pinned with `useOnKeyDown`: the answer does not depend on the CVar then.
+local function secureDown(b)
+    b:RegisterForClicks("AnyDown")
+    b:SetAttribute("useOnKeyDown", true)
 end
 
 -- Both directions of the click: SecureActionButton_OnClick acts on the press when the CVar ActionButtonUseKeyDown is set and
@@ -256,20 +292,17 @@ end
 
 -- Marker rows -------------------------------------------------------------------------------------------------------------------------
 
--- kind "target": raidtarget actions on the target; kind "ground": worldmarker actions (the ground marker is placed with the
--- target circle). A left click sets, a right click removes; the last button of a row removes all.
+-- kind "target": the target; kind "ground": the ground marker is placed with the target circle. A left click sets, a right
+-- click removes; the last button of a row removes all.
 local function markerAttributes(b, kind, t)
     if kind == "target" then
-        b:SetAttribute("type1", "raidtarget")
-        b:SetAttribute("marker", t)
-        b:SetAttribute("action1", "set")
-        b:SetAttribute("type2", "raidtarget")
-        b:SetAttribute("action2", "clear")
+        b:SetAttribute("type", "macro")
+        b:SetAttribute("macrotext1", "/tm !" .. t)
+        b:SetAttribute("macrotext2", "/tm 0")
     else
-        b:SetAttribute("type1", "worldmarker")
+        b:SetAttribute("type", "worldmarker")
         b:SetAttribute("marker", WORLD[t])
         b:SetAttribute("action1", "set")
-        b:SetAttribute("type2", "worldmarker")
         b:SetAttribute("action2", "clear")
     end
 end
@@ -285,19 +318,26 @@ local function clearAttributes(b, kind)
     end
 end
 
-local function markerRow(kind, y, label, namePrefix, tip, clearTip)
+local function rowLabel(y, label)
     local fs = newText(markers, "body")
     fs:SetPoint("TOPLEFT", markers, "TOPLEFT", 0, -Pixel.round(y))
     fs:SetSize(LABEL - GAP, CELL)
     fs:SetJustifyH("LEFT")
     fs:SetJustifyV("MIDDLE")
     fs:SetText(label)
+    return fs
+end
+
+local function markerRow(kind, y, label, namePrefix, tip, clearTip)
+    local row = rows[kind]
+    row[1] = rowLabel(y, label)
     for i = 1, #ORDER do
         local t = ORDER[i]
         local b = newButton(markers, namePrefix .. t, "SecureActionButtonTemplate", tip)
         place(b, markers, LABEL + (i - 1) * (CELL + GAP), y, CELL, CELL)
         markerAttributes(b, kind, t)
-        secureClicks(b)
+        secureDown(b)
+        row[#row + 1] = b
         local icon = b.zuiOv:CreateTexture(nil, "OVERLAY")
         icon:SetPoint("TOPLEFT", b.zuiOv, "TOPLEFT", 3, -3)
         icon:SetPoint("BOTTOMRIGHT", b.zuiOv, "BOTTOMRIGHT", -3, 3)
@@ -307,30 +347,65 @@ local function markerRow(kind, y, label, namePrefix, tip, clearTip)
     local clear = newButton(markers, namePrefix .. "Clear", "SecureActionButtonTemplate", clearTip)
     place(clear, markers, LABEL + #ORDER * (CELL + GAP), y, CELL, CELL)
     clearAttributes(clear, kind)
-    secureClicks(clear)
+    secureDown(clear)
+    row[#row + 1] = clear
     local x = newIcon(clear.zuiOv, "close", 12)
     x:SetPoint("CENTER", clear.zuiOv, "CENTER", 0, 0)
     clear.zuiOv.icon = x
 end
 
--- The marker frame was opened or closed (by the toggle's snippet, also in combat, or by SetShown). The state is written
--- straight into the profile table: no event, no DB.Set, nothing protected. A bar that goes out of sight (the driver hides it
+-- The four pings; each button is as wide as two markers.
+local function pingRow(y)
+    rowLabel(y, L("Ping", "Ping"))
+    for i = 1, #PINGS do
+        local def = PINGS[i]
+        local name = _G[def[1]]
+        if type(name) ~= "string" or name == "" then
+            name = def[2]
+        end
+        local b = newButton(markers, "ZenialUILeaderToolsPing" .. i, "SecureActionButtonTemplate",
+            name .. "\n" .. L("Auf dein Ziel, ohne Ziel auf dich", "On your target, without one on you"))
+        place(b, markers, LABEL + (i - 1) * 2 * (CELL + GAP), y, 2 * CELL + GAP, CELL)
+        b:SetAttribute("type", "macro")
+        b:SetAttribute("macrotext", "/ping [@target,exists] " .. i .. "; [@player] " .. i)
+        secureDown(b)
+        local atlas = "Ping_Wheel_Icon_" .. def[3]
+        if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
+            local icon = b.zuiOv:CreateTexture(nil, "OVERLAY")
+            icon:SetAtlas(atlas)
+            icon:SetSize(CELL - 4, CELL - 4)
+            icon:SetPoint("CENTER", b.zuiOv, "CENTER", 0, 0)
+            b.zuiOv.icon = icon
+        else
+            local fs = newText(b.zuiOv, "body")
+            fs:SetPoint("LEFT", b.zuiOv, "LEFT", 2, 0)
+            fs:SetPoint("RIGHT", b.zuiOv, "RIGHT", -2, 0)
+            fs:SetWordWrap(false)
+            fs:SetText(name)
+            b.zuiOv.text = fs
+        end
+    end
+end
+
+-- The marker frame was opened or closed (by the toggle's snippet, also in combat, or by SetShown). The state is saved
+-- like a setting (nothing protected; LT.Setting ignores it). A bar that goes out of sight (the driver hides it
 -- when the player leaves the group, the layout hides its holder, the whole interface is hidden) hides this frame with it,
 -- and that must not count as closing it: only a change while the bar is visible is the player's.
+local function remember(open)
+    local cfg = settings()
+    if cfg and bar:IsVisible() and cfg.expanded ~= open then
+        ns.DB.Set("modules.groupframes.leadertools.expanded", open)
+    end
+end
+
 local function onMarkersShow()
     setArrow("up")
-    local cfg = settings()
-    if cfg and bar:IsVisible() then
-        cfg.expanded = true
-    end
+    remember(true)
 end
 
 local function onMarkersHide()
     setArrow("down")
-    local cfg = settings()
-    if cfg and bar:IsVisible() then
-        cfg.expanded = false
-    end
+    remember(false)
 end
 
 -- Creation ----------------------------------------------------------------------------------------------------------------------------
@@ -379,13 +454,20 @@ local function create()
     arrow:SetPoint("LEFT", toggle.zuiOv.text, "RIGHT", 3, 0)
 
     markers = CreateFrame("Frame", "ZenialUILeaderToolsMarkers", bar, "SecureHandlerBaseTemplate")
-    place(markers, bar, 0, CELL + GAP, W, 2 * CELL + GAP)
+    place(markers, bar, 0, CELL + GAP, W, 3 * CELL + 2 * GAP)
     markerRow("target", 0, L("Ziel", "Target"), "ZenialUILeaderToolsTarget",
-        L("Linksklick setzt, Rechtsklick entfernt", "Left click sets, right click removes"),
+        L("Markiert dein Ziel, Rechtsklick entfernt", "Marks your target, right click removes"),
         L("Alle Zielmarker entfernen", "Remove all target markers"))
     markerRow("ground", CELL + GAP, L("Boden", "Ground"), "ZenialUILeaderToolsGround",
-        L("Linksklick setzt, Rechtsklick entfernt", "Left click sets, right click removes"),
+        function()
+            if not groundMarkers() then
+                return L("Dieser Client hat keine Bodenmarker", "This client has no ground markers")
+            end
+            return L("Linksklick, dann auf den Boden klicken, Rechtsklick entfernt",
+                "Left click, then click the ground, right click removes")
+        end,
         L("Alle Bodenmarker entfernen", "Remove all world markers"))
+    pingRow(2 * (CELL + GAP))
 
     toggle:SetFrameRef("markers", markers)
     toggle:SetAttribute("_onclick", TOGGLE)

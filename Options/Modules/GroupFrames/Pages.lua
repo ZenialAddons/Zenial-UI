@@ -28,8 +28,8 @@ Schema.Add("groupframes", {
     { type = "header", label = L("Leiterwerkzeuge", "Leader tools") },
     { type = "toggle", path = ROOT .. "leadertools.enabled", protected = true, layoutItem = "leadertools",
         label = L("Leiterwerkzeuge anzeigen", "Show the leader tools"),
-        desc = L("Bereitschaftscheck, Rollenabfrage, Countdown und Marker als Leiste, sichtbar in Gruppe und Raid.",
-            "Ready check, role poll, countdown and markers as a bar, visible in a party and a raid.") },
+        desc = L("Bereitschaftscheck, Rollenabfrage, Countdown, Marker und Pings als Leiste, sichtbar in Gruppe und Raid.",
+            "Ready check, role poll, countdown, markers and pings as a bar, visible in a party and a raid.") },
     { type = "select", path = ROOT .. "leadertools.visibility",
         label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "mouseover" }) },
 })
