@@ -10,6 +10,7 @@ local KEY_PROTECTED = "zui_layout_protected"
 local KEY_SWITCH = "zui_layout_switch"
 
 local byId, list = {}, {}
+local retired = {} -- items taken out again; a frame cannot be freed, so its holder waits for the next time
 local applied = false -- true once the first apply ran; holders registered later are positioned at once
 local pendingProtected = false
 
@@ -67,6 +68,12 @@ function Layout.Register(id, spec)
     local item = byId[id]
     if item then
         configure(item, spec)
+    elseif retired[id] then
+        item = retired[id]
+        retired[id] = nil
+        configure(item, spec)
+        byId[id] = item
+        list[#list + 1] = item
     else
         item = { id = id }
         configure(item, spec)
@@ -83,6 +90,23 @@ function Layout.Register(id, spec)
         ns.Stack.Refresh()
     end
     return item.holder
+end
+
+-- Takes an item out of the registry (an element of another addon that went off). What the layouts store for it stays.
+function Layout.Unregister(id)
+    local item = byId[id]
+    if not item then
+        return
+    end
+    byId[id], retired[id] = nil, item
+    for i = #list, 1, -1 do
+        if list[i] == item then
+            table.remove(list, i)
+        end
+    end
+    item.pending = false
+    item.holder:Hide()
+    invalidate()
 end
 
 -- Registered items in registration order: { id, spec, holder, ... }. Read only.
@@ -175,6 +199,13 @@ end
 function Layout.IsHidden(id)
     local _, _, _, _, _, _, _, hidden = Layout.Get(id)
     return hidden == true
+end
+
+-- True when the active layout stores a place of its own for item `id`.
+function Layout.IsMoved(id)
+    local layout = activeLayout()
+    local o = layout and layout.items[id]
+    return o ~= nil and (o.point ~= nil or o.anchor ~= nil or o.x ~= nil or o.y ~= nil or type(o.follow) == "table")
 end
 
 -- Shows item `id` in the active layout: the stored effect of showing it in the editor. Layout.Set applies the item at once, a

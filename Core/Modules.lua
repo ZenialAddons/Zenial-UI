@@ -180,6 +180,9 @@ function Modules.EnableAll()
     if ns.Owns then
         ns.Owns.Changed()
     end
+    if ns.Elements then
+        ns.Elements.Sync()
+    end
 end
 
 local function disableInner(m)

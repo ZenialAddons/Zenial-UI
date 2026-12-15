@@ -30,6 +30,10 @@ function Panel.RegisterSettings(id, provider, page)
     providers[id] = { provider = provider, page = page }
 end
 
+if ns.Elements then
+    ns.Elements.BindPanel()
+end
+
 -- An entry for a number stored at a settings path; the module reacts to DB.Set like it does to the settings page.
 function Panel.PathEntry(key, label, path, lo, hi, step)
     return { key = key, label = label, kind = "number", min = lo, max = hi, step = step or 1,

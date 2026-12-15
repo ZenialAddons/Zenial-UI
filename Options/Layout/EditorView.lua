@@ -246,6 +246,10 @@ end
 -- scale, hidden). The geometry comes from the layout data, never from the holder.
 function View.Place(item, st)
     local o = overlays[item.id] or createOverlay(item)
+    local title = item.spec.title or item.id
+    if o.zuiTitle:GetText() ~= title then
+        o.zuiTitle:SetText(title) -- an element of another addon can get a new name
+    end
     local l, b, ew, eh, _, _, w, h = Geo.resolve(item, st, Geo.env())
     o:ClearAllPoints()
     o:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", l, b)
@@ -488,6 +492,11 @@ end
 -- smart column where the column puts it, so the tile covers the element and snapping uses its real place.
 local function refreshNow()
     local items = Layout.Items()
+    for id, o in pairs(overlays) do
+        if not Layout.Item(id) then
+            o:Hide()
+        end
+    end
     local dragged = Editor.IsDragged
     local env = Geo.env()
     for i = 1, #items do
