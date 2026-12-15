@@ -358,7 +358,7 @@ local function applyMode(card, large)
         card.close:SetPoint("TOPRIGHT", -3, -4)
         card.icon:SetPoint("TOPLEFT", 4, -3); card.icon:SetSize(20, 20)
         card.name:SetPoint("TOPLEFT", 28, -7); card.name:SetWidth(78)
-        -- One field: time left while open, the short status afterwards.
+        -- One field: time left while the roll runs, the short status afterwards.
         card.seconds:SetPoint("TOPLEFT", 108, -8); card.seconds:SetWidth(44); card.seconds:SetJustifyH("CENTER")
         -- The buttons end left of the X, so a card that moves up never puts a button under it.
         for index, button in ipairs(card.buttons) do
@@ -419,12 +419,14 @@ local function render(card, roll, large, now)
     local pending = roll.status == "PENDING"
     card.close:SetShown(not pending)
     local left = math.max(0, roll.endsAt - now)
-    card.seconds:SetText(pending and string.format("%d", math.ceil(left)) or "")
+    -- The own choice does not end the roll: the time runs on for the others until the result is there or the time is over.
+    local running = pending or (roll.status == "WAITING" and left > 0)
+    card.seconds:SetText(running and string.format("%d", math.ceil(left)) or "")
     if large then
         tint(card.seconds, "dim")
-        local fraction = (pending and roll.duration and roll.duration > 0) and math.min(1, left / roll.duration) or 0
+        local fraction = (running and roll.duration and roll.duration > 0) and math.min(1, left / roll.duration) or 0
         card.barFill:SetWidth(math.max(1, BAR_WIDTH * fraction))
-        card.barFill:SetShown(pending)
+        card.barFill:SetShown(running)
         local parts = {ownText(roll)}
         if roll.bop then parts[#parts + 1] = clientText("ITEM_BIND_ON_PICKUP", tr("Beim Aufheben gebunden", "Binds when picked up")) end
         tint(card.sub, "gold")
@@ -449,8 +451,8 @@ local function render(card, roll, large, now)
     card.status:SetText(large and text or "")
     tint(card.status, key)
     if not large then
-        card.seconds:SetText(pending and string.format("%d", math.ceil(left)) or short)
-        tint(card.seconds, pending and "dim" or key)
+        card.seconds:SetText(running and string.format("%d", math.ceil(left)) or short)
+        tint(card.seconds, running and "dim" or key)
     end
 
     local expanded = large and C.expanded[roll.rollID] == true
