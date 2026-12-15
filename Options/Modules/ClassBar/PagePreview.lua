@@ -80,6 +80,9 @@ function fill.totems(part, cfg, w, h)
         local slot = part.slots[i]
         if not slot then
             slot = { back = part.frame:CreateTexture(nil, "BACKGROUND"), icon = D.icon(part.frame, size) }
+            if slot.icon.cd.SetReverse then
+                slot.icon.cd:SetReverse(true)
+            end
             part.slots[i] = slot
         end
         local x = (i - 1) * (size + spacing)

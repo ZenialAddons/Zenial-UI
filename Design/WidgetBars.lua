@@ -519,14 +519,17 @@ local function setSize2(icon, value)
     restyleIcon(icon)
 end
 
+-- Artwork and frame lines sit on BACKGROUND: the swipe shares the level of the icon (the count stays above it) and the client
+-- only puts it reliably over that layer. On ARTWORK the two tie, and some icons hide their swipe. Blizzard's totem buttons
+-- (TotemFrame.xml) are built the same way.
 function D.icon(parent, size)
     local icon = CreateFrame("Frame", nil, parent)
     icon:SetSize(size, size)
-    icon.tex = icon:CreateTexture(nil, "ARTWORK")
+    icon.tex = icon:CreateTexture(nil, "BACKGROUND", nil, 3)
     icon.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     local lines = {}
     for _, name in ipairs({ "top", "bottom", "left", "right" }) do
-        lines[name] = icon:CreateTexture(nil, "BORDER")
+        lines[name] = icon:CreateTexture(nil, "BACKGROUND", nil, 1)
     end
     lines.top:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
     lines.top:SetPoint("TOPRIGHT", icon, "TOPRIGHT", 0, 0)

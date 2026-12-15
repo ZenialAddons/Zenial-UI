@@ -282,7 +282,8 @@ end
 local function ensureParts(d, parts)
     local btn = parts.btn
     if not parts.tex then
-        local tex = btn:CreateTexture(nil, "ARTWORK")
+        -- BACKGROUND like D.icon: cooldown and bar share the level of the button and must lie over the artwork
+        local tex = btn:CreateTexture(nil, "BACKGROUND", nil, 3)
         tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         parts.tex = tex
     end
@@ -315,11 +316,11 @@ local function ensureParts(d, parts)
     end
     for i = 1, #LINES do
         if not parts.lines[LINES[i]] then
-            parts.lines[LINES[i]] = btn:CreateTexture(nil, "BORDER")
+            parts.lines[LINES[i]] = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
         end
     end
     if not parts.ring then
-        local ring = btn:CreateTexture(nil, "BORDER", nil, 1)
+        local ring = btn:CreateTexture(nil, "BACKGROUND", nil, 2)
         ring:SetColorTexture(1, 1, 1, 1)
         parts.ring = ring
     end

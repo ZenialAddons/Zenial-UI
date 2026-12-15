@@ -334,7 +334,7 @@ function Auras.NewIcon(parent, size)
     end
     icon.bar = Auras.NewExpiryBar(icon)
     icon.bar:SetAllPoints(icon.tex)
-    local ring = icon:CreateTexture(nil, "BORDER", nil, 1)
+    local ring = icon:CreateTexture(nil, "BACKGROUND", nil, 2) -- between the lines and the artwork of D.icon
     ring:SetColorTexture(1, 1, 1, 1)
     ring:SetAlpha(0)
     icon.dispel = ring

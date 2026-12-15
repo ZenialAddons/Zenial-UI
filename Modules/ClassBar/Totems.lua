@@ -222,6 +222,10 @@ function comp.create(parent)
         slot.back = row:CreateTexture(nil, "BACKGROUND")
         slot.icon = D.icon(row, cfg.size)
         slot.icon:SetAlpha(0)
+        if slot.icon.cd.SetReverse then
+            -- like the buffs and Blizzard's totem buttons: the time that has passed is dark
+            slot.icon.cd:SetReverse(true)
+        end
         if ns.TotemRange then
             -- a child of the icon: it fades with it, so a slot without a totem shows no outline
             slot.mark = ns.TotemRange.NewMark(slot.icon, slot.index)
