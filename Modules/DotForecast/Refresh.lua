@@ -101,6 +101,22 @@ local function gcdEnd()
     end
 end
 
+-- The earliest moment a next cast can start: now, or the end of the own cast or channel, or of the global cooldown.
+local function freeAt(now)
+    local free = now
+    local cast, gcd = castEnd(), gcdEnd()
+    if cast and cast > free then
+        free = cast
+    end
+    if gcd and gcd > free then
+        free = gcd
+    end
+    return free
+end
+
+-- The same sum for other displays (Modules/DotBars): renewing pays off once FreeAt(now) >= expires - Window(spell).
+Refresh.FreeAt, Refresh.Window = freeAt, window
+
 local function wipe(t)
     for k in pairs(t) do
         t[k] = nil
@@ -136,14 +152,7 @@ function Refresh.Evaluate()
         local entry = Dots.For("target")
         if entry and entry.n > 0 then
             local now = GetTime()
-            local free = now
-            local cast, gcd = castEnd(), gcdEnd()
-            if cast and cast > free then
-                free = cast
-            end
-            if gcd and gcd > free then
-                free = gcd
-            end
+            local free = freeAt(now)
             for i = 1, entry.n do
                 local d = entry.dots[i]
                 local expires = number(d.expires)

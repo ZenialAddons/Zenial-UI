@@ -81,7 +81,13 @@ end
 -- Writes the full name of the unit into a font string. A secret part is never concatenated or measured: it goes to
 -- SetFormattedText, and SetText(name) is the fallback when that raises.
 function C.SetUnitName(fs, unit)
-    local name, surname = readName(unit)
+    C.SetNameParts(fs, readName(unit))
+end
+
+-- The two parts of a unit's name (either may be secret) for a display that writes them later, when the unit may have no token.
+C.NameParts = readName
+
+function C.SetNameParts(fs, name, surname)
     if not surnamePresent(surname) then
         setPlain(fs, name)
         return

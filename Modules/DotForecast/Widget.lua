@@ -47,6 +47,29 @@ local function schoolColor(mask)
     return nil
 end
 
+W.SchoolColor = schoolColor
+
+-- The kill mark: a clipping window and in it an invisible bar 200 times as wide. What hangs at the end of its fill lies in the
+-- window only when the bar is full (value = forecast, limit = health): the client compares the secret health, not Lua.
+function W.KillWindow(host, level)
+    local win = CreateFrame("Frame", nil, host)
+    win:SetClipsChildren(true)
+    win:SetFrameLevel(level)
+    win:Hide()
+    local kbar = CreateFrame("StatusBar", nil, win)
+    kbar:SetStatusBarTexture(FLAT)
+    kbar:SetStatusBarColor(0, 0, 0, 0)
+    kbar:SetMinMaxValues(0, 1)
+    kbar:SetValue(0)
+    kbar:SetPoint("RIGHT", win, "RIGHT", 0, 0)
+    return win, kbar
+end
+
+function W.SizeKillWindow(win, kbar, width, height)
+    win:SetSize(width, height)
+    kbar:SetSize(200 * width, height)
+end
+
 -- Callbacks of the consumers --------------------------------------------------------------------------------------------
 
 local listeners = {}
@@ -121,8 +144,7 @@ local function applyStyle(w)
     local pad = floor(s / 4)
     local size = s + 2 * pad
     local win, kbar = w.window, w.kbar
-    win:SetSize(size, size)
-    kbar:SetSize(200 * size, size)
+    W.SizeKillWindow(win, kbar, size, size)
     w.glow:SetSize(size, size)
     w.glow:SetShown(w.glowOn)
     w.skull:SetSize(s, s)
@@ -173,18 +195,8 @@ local function create(host, bar, opts)
         w.seg[i] = newSegment(clip, bar, level, i)
     end
 
-    local win = CreateFrame("Frame", nil, host)
-    win:SetClipsChildren(true)
-    win:SetFrameLevel(iconLevel)
-    win:Hide()
-    w.window = win
-    local kbar = CreateFrame("StatusBar", nil, win)
-    kbar:SetStatusBarTexture(FLAT)
-    kbar:SetStatusBarColor(0, 0, 0, 0)
-    kbar:SetMinMaxValues(0, 1)
-    kbar:SetValue(0)
-    kbar:SetPoint("RIGHT", win, "RIGHT", 0, 0)
-    w.kbar = kbar
+    local win, kbar = W.KillWindow(host, iconLevel)
+    w.window, w.kbar = win, kbar
     local fill = kbar:GetStatusBarTexture()
     local glow = win:CreateTexture(nil, "BACKGROUND")
     glow:SetTexture(D.tex.Glow)

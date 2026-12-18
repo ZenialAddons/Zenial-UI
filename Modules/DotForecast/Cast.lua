@@ -208,6 +208,7 @@ local function onSent(targetName, castGUID, spellID)
     slot.plate = not guid and resolve and resolve(unit) or false
     slot.cp = info.finisher and comboPoints(unit) or 0
     slot.isPlayer = plain(UnitIsPlayer(unit)) == true
+    slot.name, slot.surname = C.NameParts(unit) -- may be secret: only stored and handed to a font string
     slot.time = GetTime()
     if not guid and (unit == "target" or unit == "focus" or slot.plate) then
         setPending(slot, true)

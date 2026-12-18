@@ -26,7 +26,7 @@ local BINDABLE = { target = true, focus = true }
 local byGuid, byToken = {}, {}
 local list, nList = {}, 0
 local entryPool, dotPool = {}, {}
-local lastNow = 0
+local lastNow, lastSeq = 0, 0
 local factor = 0.9
 local notify
 local channelEntry, channelDot
@@ -87,6 +87,11 @@ function Tracker.Count()
     return nList
 end
 
+-- The running entries and their number, in no fixed order (entry.seq is the order in which they were made). Read only.
+function Tracker.Entries()
+    return list, nList
+end
+
 function Tracker.SetNotify(fn)
     notify = fn
 end
@@ -106,6 +111,9 @@ local function acquireEntry()
     for i = 1, 4 do
         e.parts[i], e.schools[i] = 0, 0
     end
+    e.name, e.surname = nil, nil
+    lastSeq = lastSeq + 1
+    e.seq = lastSeq
     e.ver = e.ver + 1
     nList = nList + 1
     list[nList] = e
@@ -325,6 +333,7 @@ local function entryFor(slot)
     end
     e = acquireEntry()
     e.isPlayer = slot.isPlayer
+    e.name, e.surname = slot.name, slot.surname
     if slot.guid then
         e.guid = slot.guid
         byGuid[slot.guid] = e
@@ -554,6 +563,9 @@ local function observed(e)
     end
     return nil
 end
+
+-- A unit token through which the enemy of an entry can be read right now, or nil.
+Tracker.Token = observed
 
 -- Called by the module ticker. Returns whether a forecast changed and whether entries remain.
 function Tracker.Pass(now)

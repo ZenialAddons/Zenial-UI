@@ -4,7 +4,7 @@
 ## Notes: Settings window, setup wizard and layout editor of ZENIAL UI
 ## Notes-deDE: Einstellungsfenster, Einrichtungsassistent und Layout-Editor von ZENIAL UI
 ## Author: ZENIAL
-## Version: 2.3.3-alpha.3
+## Version: 2.3.3-alpha.4
 ## Dependencies: ZenialUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\ZenialUI_Options\Media\Icon.tga
@@ -80,6 +80,7 @@ Modules\Cooldowns\Editor.lua
 Modules\ProcFx\Page.lua
 Modules\ProcFx\PagePreview.lua
 Modules\DotForecast\Pages.lua
+Modules\DotBars\Pages.lua
 Modules\Chat\Pages.lua
 Modules\Skins\Pages.lua
 Modules\DamageText\Pages.lua
