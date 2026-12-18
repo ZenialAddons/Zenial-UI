@@ -128,6 +128,10 @@ local function realDeps()
         local LC = ns.ProcFx.LogColors
         return LC ~= nil and LC.Active() == true and LC.Ready() == true
     end
+    function deps.recordDiag(kind, record)
+        local Diag = ns.ProcFx.Cards.Diag
+        if Diag then Diag.Record(kind, record) end
+    end
     function deps.keepLines(on)
         local LC = ns.ProcFx.LogColors
         if LC and LC.KeepLines then LC.KeepLines(on) end
@@ -172,6 +176,7 @@ function Ev.New(deps, Detect)
         if owner then owner(proc) end
     end
     det:SetOnProc(finish)
+    det:SetOnDiag(function(kind, record) if deps.recordDiag then deps.recordDiag(kind, record) end end)
 
     local function plainNumber(v)
         v = plain(v)

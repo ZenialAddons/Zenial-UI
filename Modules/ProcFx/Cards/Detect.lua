@@ -91,6 +91,7 @@ local function init(s)
     s.unkeyed = {}
     s.targetRevision = 0
     s.lines = {}
+    s.lineSeq = 0         -- log order of the own lines (frames hold several lines at one time stamp)
     s.casts = {}          -- times of own cast starts/successes (spell source)
     s.channel = false
     s.swingAny = nil      -- last own swing of any hand {at, targetRef, revision}
@@ -104,7 +105,8 @@ end
 
 -- config = {extra=bool, cooldown=bool, spell=bool}; missing keys mean off.
 function D.New(config)
-    local s = setmetatable({ nextID = 0, wantLines = false, onProc = nil }, Meta)
+    local s = setmetatable({ nextID = 0, wantLines = false, onProc = nil, onDiag = nil,
+        diag = { cards = {}, rejects = {} } }, Meta)
     s.config = { extra = false, cooldown = false, spell = false }
     init(s)
     if config then s:SetConfig(config) end
@@ -134,6 +136,26 @@ function M:SetLines(enabled)
         self.lines, self.castMark, self.lastSwing, self.spellCands, self.white = {}, nil, nil, {}, nil
     end
 end
+
+-- Diagnostics: the last DIAG_MAX weapon/totem cards and the last DIAG_MAX rejected cooldown events, numbers and short
+-- notes only. They survive Reset; the glue copies each record to the saved variables (SetOnDiag).
+D.DIAG_MAX = 20
+local DIAG_MAX = D.DIAG_MAX
+
+function D.RingPush(list, record, max)
+    list[#list + 1] = record
+    while #list > (max or DIAG_MAX) do table.remove(list, 1) end
+end
+
+local function diag(s, kind, record)
+    D.RingPush(s.diag[kind], record, DIAG_MAX)
+    if s.onDiag then s.onDiag(kind, record) end
+end
+
+function M:SetOnDiag(fn) self.onDiag = fn end
+
+-- The rings {cards = {...}, rejects = {...}} (the live tables).
+function M:Diagnostics() return self.diag end
 
 local function stat(s, reason)
     if reason then s.stats[reason] = (s.stats[reason] or 0) + 1 end
@@ -186,7 +208,8 @@ local function addCandidate(s, fam, cooldown)
     local due
     -- With amounts the card waits until the strike lines (or a late extra swing) can be there.
     if s.wantLines then
-        due = math.max(deadline, anchor.at + LINE_TAIL, fam == "totem" and anchor.at + EXTRA_GAP or 0)
+        due = math.max(deadline, anchor.at + LINE_TAIL, fam == "totem" and anchor.at + EXTRA_GAP or 0,
+            fam == "weapon" and anchor.at + TOTEM_LAG + EPSILON or 0)
     end
     s.candidates[#s.candidates + 1] = {
         family = fam, at = cooldown.at, deadline = deadline, due = due,
@@ -248,20 +271,109 @@ local function strikeLines(s, at, to)
     return list
 end
 
+-- The white line of a melee swing: the own SWING line that came with its event (it may come SWING_LEAD before it).
+local function whiteLine(s, root)
+    local best
+    for _, entry in ipairs(s.lines) do
+        if not entry.used and (entry.kind == "SWING_DAMAGE" or entry.kind == "SWING_MISSED")
+            and entry.at >= root.at - SWING_LEAD - EPSILON and entry.at <= root.at + SWING_LEAD + EPSILON then
+            if entry.after == root then return entry end
+            best = best or entry
+        end
+    end
+    return best
+end
+
+-- The latest Stormstrike anchor of the own casts after a swing (not a swing itself).
+local function laterStormstrike(s, root)
+    local found
+    for _, anchor in ipairs(s.anchors) do
+        if not anchor.swing and anchor.at >= root.at - EPSILON then found = anchor end
+    end
+    return found
+end
+
+-- The spell lines that follow a swing, in log order: after its white line (a line before it is another hit's), up to
+-- SWING_LEAD before the swing event. Lines of a Stormstrike cast after the swing are that cast's: of its frame's lines
+-- one beside its own is read as the swing's (the swing's proc line comes first); a line unmarked at or after that
+-- cast leaves the card ambiguous.
+local function swingWindowLines(s, root, late)
+    local at = root.at
+    local to = at + (late and LINE_MISS_TAIL or LINE_TAIL)
+    local white = whiteLine(s, root)
+    local from = white and at - SWING_LEAD or at
+    local strike = laterStormstrike(s, root)
+    local marked, ambiguous = {}, false
+    for _, entry in ipairs(s.lines) do
+        if not entry.used and (not white or entry.seq > white.seq) and entry.at >= from - EPSILON
+            and ((entry.kind == "SPELL_DAMAGE" and entry.at <= to + EPSILON)
+                or (entry.kind == "SPELL_MISSED" and entry.at <= at + LINE_MISS_TAIL + EPSILON)) then
+            if entry.cast then
+                if strike and entry.castAt == strike.at then marked[#marked + 1] = entry end
+            elseif strike and entry.at >= strike.at - EPSILON then
+                ambiguous = true
+            end
+        end
+    end
+    local keep = #marked == 2 and marked[1] or nil
+    local list = {}
+    for _, entry in ipairs(s.lines) do
+        if not entry.used and (not white or entry.seq > white.seq) and entry.at >= from - EPSILON
+            and ((entry.kind == "SPELL_DAMAGE" and entry.at <= to + EPSILON)
+                or (entry.kind == "SPELL_MISSED" and entry.at <= at + LINE_MISS_TAIL + EPSILON)) then
+            if (not entry.cast) or entry == keep then list[#list + 1] = entry end
+        end
+    end
+    return list, ambiguous
+end
+
+-- The lines of a weapon card from one root, and whether foreign lines make them ambiguous.
+local function weaponLines(s, root, late)
+    if not root.swing then return strikeLines(s, root.at, root.at + (late and LINE_MISS_TAIL or LINE_TAIL)), false end
+    return swingWindowLines(s, root, late)
+end
+
+-- Weapon card: a swing and a Stormstrike close together both fit the event. The root that has lines wins; a swing with
+-- its own lines before Stormstrike's wins over a Stormstrike with one strike or none. Returns root, lines, ambiguous.
+local function chooseWeaponRoot(s, root, cdAt, late)
+    local list, ambiguous = weaponLines(s, root, late)
+    local alt
+    if #list > 0 or ambiguous then
+        if root.swing or #list > 1 then return root, list, ambiguous end
+        for _, anchor in ipairs(s.anchors) do
+            if anchor.swing and anchor.targetRef and anchor.at <= root.at + EPSILON and whiteLine(s, anchor)
+                and (not cdAt or anchorFits(anchor.at, cdAt, SWING_LAG)) then
+                alt = anchor
+            end
+        end
+    else
+        for _, anchor in ipairs(s.anchors) do
+            if anchor ~= root and anchor.targetRef and (anchor.swing and true or false) ~= (root.swing and true or false)
+                and (not cdAt or anchorFits(anchor.at, cdAt, SWING_LAG)) and anchor.at <= (cdAt or root.at) + SWING_LEAD + EPSILON then
+                alt = anchor
+            end
+        end
+    end
+    if alt then
+        local other, mixed = weaponLines(s, alt, late)
+        if #other > 0 and not mixed then return alt, other, false end
+    end
+    return root, list, ambiguous
+end
+
 -- The lines a card of this family would choose from. A re-armed (late) card accepts lines up to the miss tail.
 local function selectLines(s, fam, root, extra, late)
     local at = root.at
     local to = at + (late and LINE_MISS_TAIL or LINE_TAIL)
     if fam == "weapon" then
-        if not root.swing then return strikeLines(s, at, to) end
-        return freeLines(s, at, to, "SPELL_DAMAGE", "SPELL_MISSED", at + LINE_MISS_TAIL)
+        return weaponLines(s, root, late)
     end
     -- A shaman's own totem from Stormstrike: its extra attack is the first spell line after Stormstrike's own.
     if fam == "totem" and not root.swing then return strikeLines(s, at, to) end
     extra = extra or extraSwing(s, root)
     if extra then return swingLines(s, extra) end
     -- A shaman's own totem: its extra attack is a spell line; the weapon took the strikes after it.
-    if fam == "totem" then return freeLines(s, at, to, "SPELL_DAMAGE", "SPELL_MISSED", at + LINE_MISS_TAIL) end
+    if fam == "totem" then return swingWindowLines(s, root, late) end
     return {}
 end
 
@@ -280,15 +392,23 @@ local function attachLines(s, result, root, extra, late)
         return
     end
     local fam, picked = result.family, nil
-    local list = selectLines(s, fam, root, extra, late)
+    local origin = root
+    local list, ambiguous
+    if fam == "weapon" then
+        root, list, ambiguous = chooseWeaponRoot(s, root, result.triggerAt, late)
+    else
+        list, ambiguous = selectLines(s, fam, root, extra, late)
+    end
     result.lineCount = #list
+    result.anchorKind = root.swing and "swing" or "strike"
+    result.ambiguous = ambiguous or nil
     if fam == "weapon" then
         -- A totem proc on the same swing writes one more spell line (a shaman's own totem), before or after the strikes
         -- (both orders seen, 2026-11-29 and 2026-12-11) and as unreadable as they are. Weapon and totem become one card
         -- with all three lines in log order (owner's choice 2026-12-11); the totem's own card is dropped.
         local want = STRIKES_MAX
         for _, candidate in ipairs(s.candidates) do
-            if candidate.family == "totem" and candidate.anchor == root and not candidate.merged then
+            if candidate.family == "totem" and (candidate.anchor == root or candidate.anchor == origin) and not candidate.merged then
                 candidate.merged = true
                 result.alsoSpellID = candidate.spellID
                 want = STRIKES_MAX + 1
@@ -297,16 +417,28 @@ local function attachLines(s, result, root, extra, late)
         -- An innate on-hit effect (a Flametongue totem) writes one more line per landed hit, after the strikes: while
         -- one is known (the run that also keeps the spell cards away), more lines are no ambiguity and the strikes are
         -- the first ones. Any other line more leaves the card without figures (never a foreign figure).
-        if #list >= 1 and (#list <= want or s.candRun >= INNATE_RUN) then
+        if #list >= 1 and not ambiguous and (#list <= want or s.candRun >= INNATE_RUN) then
             picked = {}
             for index = 1, math.min(#list, want) do picked[#picked + 1] = list[index] end
         end
         result.want = want
-    elseif #list == 1 then
+    elseif #list == 1 and not ambiguous then
         picked = list
     end
-    if not picked then result.note = #list == 0 and "none" or "many"; result.want = nil; return end
+    local function record()
+        if fam ~= "weapon" and fam ~= "totem" then return end
+        diag(s, "cards", { t = result.triggerAt, family = fam, note = result.note, lines = #list,
+            want = result.want, anchor = result.anchorKind, late = result.late == true, merged = result.alsoSpellID ~= nil,
+            ambiguous = ambiguous == true })
+    end
+    if not picked then
+        result.note = (#list == 0 and not ambiguous) and "none" or "many"
+        record()
+        result.want = nil
+        return
+    end
     result.note = "ok"
+    record()
     local hits = {}
     for _, entry in ipairs(picked) do hits[#hits + 1] = lineHit(entry) end
     result.hits = hits
@@ -385,13 +517,24 @@ local function settleExtra(s, now)
     end
 end
 
+local function rearmHasLines(s, candidate, anchor)
+    local list, ambiguous
+    if candidate.family == "weapon" then
+        local _
+        _, list, ambiguous = chooseWeaponRoot(s, anchor, candidate.at, false)
+    else
+        list, ambiguous = selectLines(s, candidate.family, anchor, nil, false)
+    end
+    return #list > 0 or ambiguous == true
+end
+
 -- A due card with no line yet waits once more, up to the miss tail.
 local function rearm(s, candidate)
     local anchor = candidate.anchor
     if not s.wantLines or candidate.due == nil or candidate.late or type(anchor) ~= "table"
         or (not anchor.swing and candidate.family ~= "weapon" and candidate.family ~= "totem")
         or anchor.at + LINE_MISS_TAIL <= candidate.due
-        or #selectLines(s, candidate.family, anchor, nil, false) > 0 then return false end
+        or rearmHasLines(s, candidate, anchor) then return false end
     candidate.late, candidate.due = true, anchor.at + LINE_MISS_TAIL
     return true
 end
@@ -684,7 +827,8 @@ function M:OnLogLine(now, kind, line, reason)
             self.castMark = nil
         end
     end
-    local entry = { at = now, kind = kind, line = line, reason = reason, cast = cast, castAt = cast and now or nil,
+    self.lineSeq = self.lineSeq + 1
+    local entry = { at = now, seq = self.lineSeq, kind = kind, line = line, reason = reason, cast = cast, castAt = cast and now or nil,
         after = swing and swing.at == now and swing or nil }
     lines[#lines + 1] = entry
     if kind == "SWING_MISSED" or kind == "SWING_DAMAGE" then
@@ -804,6 +948,7 @@ end
 -- Records that settle inside the call (expireRecords) are handed out on every path.
 function M:OnCooldown(now, spellID, active, onGCD, targetRef)
     local fam, result, reason, lag = cooldownEvent(self, now, spellID, active, onGCD, targetRef)
+    if result == "rejected" and reason ~= "off" then diag(self, "rejects", { t = now, family = fam, reason = reason }) end
     flush(self)
     return fam, result, reason, lag
 end

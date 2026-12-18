@@ -223,6 +223,6 @@ ns.Slash.Register("procfx", function(rest)
     if fn then
         fn(string.lower(arg or ""))
     else
-        ns.Print(L("Proc-Effekte: /zui procfx probe (off)", "Proc effects: /zui procfx probe (off)"))
+        ns.Print(L("Proc-Effekte: /zui procfx probe (off), cards (clear), wproc (on/off/clear)", "Proc effects: /zui procfx probe (off), cards (clear), wproc (on/off/clear)"))
     end
-end, "Proc-Effekte: probe", "Proc effects: probe")
+end, "Proc-Effekte: probe, cards, wproc", "Proc effects: probe, cards, wproc")

@@ -70,7 +70,7 @@ local function store()
     end
     if p.v ~= VERSION or type(p.contexts) ~= "table" then
         for key in pairs(p) do
-            if key ~= "ui" and key ~= "failures" and key ~= "broken" and key ~= "dotTexts" and key ~= "frames" then
+            if key ~= "ui" and key ~= "failures" and key ~= "broken" and key ~= "dotTexts" and key ~= "frames" and key ~= "weaponProc" then
                 -- kept: the window dump (ProbeFrames.lua), measurements of the settings window (Config/WindowScroll.lua) and the saved failure log
                 p[key] = nil
             end
