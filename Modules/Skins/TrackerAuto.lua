@@ -223,6 +223,8 @@ local function release(QL, data, area, ids)
         elseif not area[id] then
             if id == super then
                 data.auto[id] = nil -- the player picked it
+            elseif SK.WatchCombat() then
+                return edits -- combat: the pass asks again after it
             elseif not SK.WatchRoom(1) then
                 short = true
                 return edits
@@ -259,6 +261,9 @@ local function track(QL, c, data, area, kept)
         end
         local info = C.call(QL.GetInfo, entry.index)
         if not skipped(QL, c, entry.id, info) then
+            if SK.WatchCombat() then
+                break -- combat: the pass asks again after it
+            end
             if not SK.WatchRoom(1) then
                 short = true
                 break
@@ -342,6 +347,7 @@ local function pass()
     owed, short = false, false
     local untrack = leaving
     leaving = false
+    local editsBefore = SK.WatchEdits()
     SK.BeginOwnEdit()
     local ok, edits = pcall(function()
         local n = untrack and release(QL, data, area, ids) or 0
@@ -349,6 +355,14 @@ local function pass()
         return n + track(QL, c, data, area, kept)
     end)
     SK.EndOwnEdit()
+    if SK.WatchEdits() ~= editsBefore then
+        SK.RedrawTracker() -- the tracker is laid out once now, not by the next (tainted) pass of its own
+    end
+    if SK.TakeCombatCut() then
+        -- combat began: the same pass runs after it
+        owed, leaving = true, untrack
+        E.AfterCombat(KEY, request)
+    end
     if short then
         -- out of watch budget: the same pass again when the window is over
         owed, leaving = true, untrack

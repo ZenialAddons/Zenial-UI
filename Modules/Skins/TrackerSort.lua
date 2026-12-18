@@ -30,7 +30,7 @@ local type, ipairs, tostring = type, ipairs, tostring
 -- never makes the tracker flicker while walking. Without the distance API the parts keep the order they had.
 local AREA = "tracker"
 local NEAR = 50
-local LOOK = 5
+local LOOK = 15
 local CVAR = "trackQuestSorting"
 local KEY = "zui_skins_tracker_sort"
 local LOOK_KEY = "zui_skins_tracker_sort_look"
@@ -76,9 +76,51 @@ function SK.WatchRoom(n)
 end
 
 -- Counts `n` watch calls made.
+local watchEdits = 0
 function SK.WatchSpend(n)
     watchClock()
     watchSpent = watchSpent + n
+    watchEdits = watchEdits + n
+end
+
+-- How many watch calls were made in all (a pass compares it before and after to know whether it edited the list).
+function SK.WatchEdits()
+    return watchEdits
+end
+
+-- The module edits the watch list only out of combat: the edit fires QUEST_WATCH_LIST_CHANGED at once, which marks the quest
+-- tracker dirty from addon code, and its next layout pass then runs tainted and can break off in combat (protected quest item
+-- buttons), leaving blocks at old anchors. True (and the wish is kept for the end of combat) while the player is in combat.
+local combatCut = false
+function SK.WatchCombat()
+    if C.inCombat() then
+        combatCut = true
+        return true
+    end
+    return false
+end
+
+-- Whether a watch edit was refused for combat since the last call (the pass then asks again after the combat).
+function SK.TakeCombatCut()
+    local was = combatCut
+    combatCut = false
+    return was
+end
+
+-- Lays the whole quest tracker out once, right after the module's edits of the watch list and still out of combat, so that it is
+-- finished before a fight starts. ObjectiveTrackerManager:UpdateAll() calls Update() of every tracker container, which updates all
+-- modules and clears their dirty marks (Blizzard_ObjectiveTrackerManager.lua UpdateAll, Blizzard_ObjectiveTrackerContainer.lua
+-- Update, Blizzard_ObjectiveTrackerModule.lua Update; the Forever client has the same tracker modules as global frames). Without
+-- the function nothing happens.
+function SK.RedrawTracker()
+    if C.inCombat() then
+        return false
+    end
+    local manager = _G.ObjectiveTrackerManager
+    if type(manager) ~= "table" or type(manager.UpdateAll) ~= "function" then
+        return false
+    end
+    return (pcall(manager.UpdateAll, manager))
 end
 
 -- Calls `fn` once when the current window is over (one timer per key).
@@ -172,6 +214,9 @@ end
 
 -- The live AddQuestWatch takes only the quest id; the client decides the watch type itself.
 local function add(QL, id)
+    if SK.WatchCombat() then
+        return
+    end
     SK.WatchSpend(1)
     return C.call(QL.AddQuestWatch, id)
 end
@@ -184,6 +229,9 @@ local goal = nil -- { map = map id, want = quest ids in order }
 -- Removes and adds one quest with the watch type it had. False (and the pass stops, no further pass this session) when the quest
 -- is not tracked afterwards; it is then added once more, without a watch type.
 local function move(QL, id)
+    if SK.WatchCombat() then
+        return false -- nothing was edited: the pass stops and asks again after the combat
+    end
     SK.WatchSpend(1)
     C.call(QL.RemoveQuestWatch, id)
     add(QL, id)
@@ -522,12 +570,21 @@ local function pass()
     end
     local super = superTracked()
     busy, short = true, false
+    local editsBefore = SK.WatchEdits()
     SK.BeginOwnEdit()
     local ok, err = pcall(reorder, QL, ids, want)
     local kept, keptErr = pcall(keepSet, QL, ids)
     local tracked, trackErr = pcall(keepSuperTrack, QL, super)
     SK.EndOwnEdit()
     busy = false
+    if SK.WatchEdits() ~= editsBefore then
+        SK.RedrawTracker() -- the tracker is laid out once now, not by the next (tainted) pass of its own
+    end
+    if SK.TakeCombatCut() then
+        -- combat began: the order is owed and runs after it (an own edit raises no event that asks again)
+        owed, force, lastMap = true, true, nil
+        E.AfterCombat(KEY, requestAgain)
+    end
     if short then
         -- out of watch budget: the rest of the order when the window is over
         goal = { map = mapID, want = want }
