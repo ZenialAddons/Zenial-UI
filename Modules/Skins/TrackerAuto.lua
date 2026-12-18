@@ -347,7 +347,6 @@ local function pass()
     owed, short = false, false
     local untrack = leaving
     leaving = false
-    local editsBefore = SK.WatchEdits()
     SK.BeginOwnEdit()
     local ok, edits = pcall(function()
         local n = untrack and release(QL, data, area, ids) or 0
@@ -355,9 +354,6 @@ local function pass()
         return n + track(QL, c, data, area, kept)
     end)
     SK.EndOwnEdit()
-    if SK.WatchEdits() ~= editsBefore then
-        SK.RedrawTracker() -- the tracker is laid out once now, not by the next (tainted) pass of its own
-    end
     if SK.TakeCombatCut() then
         -- combat began: the same pass runs after it
         owed, leaving = true, untrack

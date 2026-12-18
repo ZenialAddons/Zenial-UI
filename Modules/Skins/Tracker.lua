@@ -947,6 +947,36 @@ local function install()
     end
 end
 
+-- Recovery of a stopped tracker ---------------------------------------------------------------------------------------------
+
+-- The client marks the tracker dirty and lays it out in the next frame; only the end of that pass clears the mark
+-- (DirtiableMixin, Blizzard_SharedXML/MixinUtil.lua). A pass that breaks off (in combat, once addon values are involved:
+-- ShouldShowMawBuffs reads the player's auras) leaves the mark set, and the tracker then never draws again until a reload. A mark
+-- that is still set a look later is such a stop: out of combat the client's own pass runs once more, which also clears the mark.
+local HEAL_KEY, HEAL_LOOK, HEAL_PAUSE = "zui_skins_tracker_heal", 1, 10
+local suspect, healPause = false, 0
+
+local function heal()
+    local container = _G.ObjectiveTrackerFrame
+    if healPause > 0 then
+        healPause = healPause - 1
+        return
+    end
+    if C.inCombat() or type(container) ~= "table" or C.secret(container.dirty) or container.dirty ~= true
+        or type(container.dirtyCallback) ~= "function" then
+        suspect = false
+        return
+    end
+    if not suspect then
+        suspect = true
+        return
+    end
+    suspect = false
+    if not pcall(container.dirtyCallback) then
+        healPause = HEAL_PAUSE -- still refused: not every second again
+    end
+end
+
 -- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
 function apply()
     local container = _G.ObjectiveTrackerFrame
@@ -971,9 +1001,12 @@ function apply()
     if SK.Auto then
         SK.Auto.Sync()
     end
+    E.Every(HEAL_KEY, HEAL_LOOK, heal)
 end
 
 local function restore()
+    E.Cancel(HEAL_KEY)
+    suspect, healPause = false, 0
     local container = _G.ObjectiveTrackerFrame
     if type(container) == "table" then
         applyHeader(container)
