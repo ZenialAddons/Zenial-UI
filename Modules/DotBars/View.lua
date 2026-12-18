@@ -121,13 +121,9 @@ local function newHead(view)
     local win, kbar = Dots.Widget.KillWindow(f, f:GetFrameLevel() + 2)
     win:SetPoint("RIGHT", f, "RIGHT", 0, 0)
     head.window, head.kbar = win, kbar
-    head.enough = D.text(win, "body", "small", "theme")
-    head.enough:SetWordWrap(false)
-    head.enough:SetText(L("reicht", "enough"))
-    head.enough:SetPoint("RIGHT", kbar:GetStatusBarTexture(), "RIGHT", -2, 0)
     head.skull = win:CreateTexture(nil, "ARTWORK")
     D.setIcon(head.skull, "dead")
-    head.skull:SetPoint("RIGHT", head.enough, "LEFT", -3, 0)
+    head.skull:SetPoint("RIGHT", kbar:GetStatusBarTexture(), "RIGHT", -2, 0)
     return head
 end
 
@@ -185,9 +181,7 @@ local function styleHead(view, head)
     if cfg.skull == true then
         local size = max(10, min(cfg.height, 20))
         head.skull:SetSize(size, size)
-        head.enough:SetTextColor(D.color("success"))
-        local text = C.plain(head.enough:GetStringWidth())
-        local width = size + 7 + ceil(type(text) == "number" and text > 0 and text or 40)
+        local width = size + 4
         Dots.Widget.SizeKillWindow(head.window, head.kbar, width, cfg.height)
         head.name:SetPoint("RIGHT", head.frame, "RIGHT", -(width + 4), 0)
     else
