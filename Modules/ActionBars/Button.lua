@@ -167,7 +167,10 @@ local function onLeave(self)
 end
 
 local function onDown(self)
-    self.zuiOv.press:Show()
+    -- only a real mouse press shows the press layer; key bindings may never deliver the matching release
+    if self:IsMouseOver() then
+        self.zuiOv.press:Show()
+    end
 end
 
 local function onUp(self)

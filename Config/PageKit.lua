@@ -261,6 +261,49 @@ E.On("ZUI_EDITOR", function(_, open)
     end
 end, "config.editorReturn")
 
+-- Key binding mode of the action bars (Modules/ActionBars/Keybind.lua): the same way as the editor. The settings close, the
+-- mode runs, and leaving it returns to the page that was open.
+
+function Kit.KeybindState()
+    local mode = ns.AB and ns.AB.Keybind
+    if not (mode and type(mode.Start) == "function") then
+        return false, L("Die Tastenbelegung ist nicht verfügbar.", "Key binding mode is not available.")
+    end
+    return mode.State()
+end
+
+local keybindReturn
+
+function Kit.OpenKeybindMode()
+    if not Kit.KeybindState() then
+        return false
+    end
+    local back
+    if Config.IsOpen() then
+        back = { page = Config.GetPage(), scroll = Config.GetScroll() }
+    end
+    Config.Close()
+    if ns.AB.Keybind.Start() then
+        keybindReturn = back
+    elseif back then
+        Config.Open(back.page, true)
+    end
+    return true
+end
+
+E.On("ZUI_KEYBIND_MODE", function(_, open)
+    local back = keybindReturn
+    keybindReturn = nil
+    if open or not back or C.inCombat() then
+        return
+    end
+    if Config.Open(back.page, true) and back.scroll and back.scroll > 0 then
+        E.NextFrame("config.keybindReturn", function()
+            Config.SetScroll(back.scroll)
+        end)
+    end
+end, "config.keybindReturn")
+
 -- Page ---------------------------------------------------------------------------------------------------------------------------
 
 local Page = {}

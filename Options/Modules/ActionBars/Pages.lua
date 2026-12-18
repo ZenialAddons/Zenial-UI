@@ -14,6 +14,37 @@ Schema.Page({ id = "actionbars", order = 130, icon = "actionbars", module = "act
     desc = L("Bis zu acht eigene Aktionsleisten mit Seitenwechsel und Abklingzeiten.",
         "Up to eight own action bars with paging and cooldowns.") })
 
+local function kit()
+    return ns.Config and ns.Config.Kit
+end
+
+Schema.Add("actionbars", {
+    { type = "action", button = L("Tastenbelegung ändern", "Change key bindings"),
+        label = L("Tastenbelegung ändern", "Change key bindings"),
+        desc = L("Schließt die Einstellungen und startet den Belegungsmodus.",
+            "Closes the settings and starts the binding mode."),
+        disabled = function()
+            local k = kit()
+            return not (k and k.KeybindState() == true)
+        end,
+        badge = function()
+            local k = kit()
+            if not k then
+                return nil
+            end
+            local ok, why = k.KeybindState()
+            if not ok then
+                return why, "warning"
+            end
+        end,
+        run = function()
+            local k = kit()
+            if k then
+                k.OpenKeybindMode()
+            end
+        end },
+})
+
 Schema.Add("actionbars", {
     { type = "header", label = L("Anzeige", "Display") },
     { type = "toggle", path = "modules.actionbars.showGcd",
