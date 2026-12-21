@@ -302,8 +302,9 @@ end
 -- Rank families (UI-I-03, UI-I-05) ----------------------------------------------------------------------------------------------
 -- The ranks of a spell come from the shared buff data (ns.BuffData, `ranks`: chains of spell ids in learning order; every chain
 -- is one family). An id the data does not know is no member of a family: it stands for itself (and, for the display and the
--- check of buffs only, for the spells of its own name, as before).
-local familyIndex = {} -- class -> { [spellID] = { fam = "key:chain", rank = position in the chain } }
+-- check of buffs only, for the spells of its own name, as before). An entry with several chains means "any one of these"
+-- (Lightning or Water Shield, the armors, aspects, blessings): its chains share one `alt` key, a rank of any of them covers all.
+local familyIndex = {} -- class -> { [spellID] = { fam = "key:chain", rank = position in the chain, alt = "key" or nil } }
 
 local function indexOf(class)
     local index = familyIndex[class]
@@ -318,10 +319,11 @@ local function indexOf(class)
         if type(entries) == "table" then
             for _, entry in ipairs(entries) do
                 if type(entry) == "table" and type(entry.ranks) == "table" then
+                    local alt = #entry.ranks > 1 and ("a:" .. tostring(entry.key)) or nil
                     for c, chain in ipairs(entry.ranks) do
                         for position, id in ipairs(chain) do
                             if index[id] == nil then
-                                index[id] = { fam = tostring(entry.key) .. ":" .. c, rank = position }
+                                index[id] = { fam = tostring(entry.key) .. ":" .. c, rank = position, alt = alt }
                             end
                         end
                     end
@@ -341,6 +343,13 @@ local function familyOf(class, id)
     end
 end
 Warn.FamilyOf = familyOf
+
+-- The key of the "any one of these" entry a spell id belongs to; nil for a spell without alternatives.
+local function altOf(class, id)
+    local rec = class and indexOf(class)[id]
+    return rec and rec.alt or nil
+end
+Warn.AltOf = altOf
 
 -- The next number of the learning order of a list ({ [id] = number }; an old `true` counts as 0, the oldest).
 local function nextStamp(list)
@@ -940,6 +949,8 @@ end
 
 local present = {}
 local presentFam = {} -- family key -> true: a rank of the family is up in this check (reused)
+local presentAlt = {} -- alternative key -> true: a rank of any chain of the entry is up in this check (reused)
+local wantedStamp = {} -- reminder key -> learning stamp of the buff it reminds of (reused)
 
 local function sayMissing(id)
     if held[id] then
@@ -981,6 +992,12 @@ local function checkBuffs(list, Notify)
     for fam in pairs(presentFam) do
         presentFam[fam] = nil
     end
+    for key in pairs(presentAlt) do
+        presentAlt[key] = nil
+    end
+    for key in pairs(wantedStamp) do
+        wantedStamp[key] = nil
+    end
     for i = 1, #auras do
         local record = auras[i]
         local id = numberField(record, "spellId")
@@ -989,6 +1006,10 @@ local function checkBuffs(list, Notify)
             local fam = familyOf(class, id)
             if fam then
                 presentFam[fam] = true
+            end
+            local alt = altOf(class, id)
+            if alt then
+                presentAlt[alt] = true
             end
             local name = stringField(record, "name")
             if name then
@@ -1010,25 +1031,35 @@ local function checkBuffs(list, Notify)
             E.Fire("ZUI_WARN_BUFFS_CHANGED")
         else
             local fam, rank = familyOf(class, id)
-            if present[id] or (fam and presentFam[fam]) or (not fam and names[spellName(id)]) then
-                -- another rank of the same spell is up (the family of the buff data; an id without family: the same name)
+            local alt = altOf(class, id)
+            if present[id] or (fam and presentFam[fam]) or (alt and presentAlt[alt]) or (not fam and names[spellName(id)]) then
+                -- another rank of the same spell is up (the family of the buff data; an id without family: the same name), or
+                -- one of its alternatives (only one of them can be up)
                 fired[id] = nil
                 local mine = knownRankOf(class, id)
                 if mine then
                     fired[mine] = nil
                 end
             elseif knownRankOf(class, id) and Notify.On(KIND, id) then
-                -- one reminder per spell: of several learned ranks the highest; for the highest known rank of the chain
+                -- one reminder per spell: of several learned ranks the highest; for the highest known rank of the chain.
+                -- Of several alternatives (Lightning or Water Shield) one reminder too: the one cast last.
                 local mine = knownRankOf(class, id)
-                local key = fam or ("n:" .. spellName(id))
+                local key = alt or fam or ("n:" .. spellName(id))
                 local other = wantedName[key]
-                local myRank = select(2, familyOf(class, mine)) or mine
-                local otherRank = other and (select(2, familyOf(class, other)) or other)
-                if not other or myRank > otherRank then
+                local stamp = stampOf(list[id])
+                local better = not other
+                if other and familyOf(class, other) == familyOf(class, mine) then
+                    local myRank = select(2, familyOf(class, mine)) or mine
+                    local otherRank = select(2, familyOf(class, other)) or other
+                    better = myRank > otherRank
+                elseif other then
+                    better = stamp > wantedStamp[key] or (stamp == wantedStamp[key] and mine > other)
+                end
+                if better then
                     if other then
                         wanted[other] = nil
                     end
-                    wanted[mine], wantedName[key] = true, mine
+                    wanted[mine], wantedName[key], wantedStamp[key] = true, mine, stamp
                 end
             end
         end
