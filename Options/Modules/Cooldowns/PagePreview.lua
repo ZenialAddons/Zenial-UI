@@ -119,3 +119,60 @@ for n = 1, CD.GROUPS do
         Schema.Preview("cooldowns.group" .. n, spec(n))
     end
 end
+
+-- The strip of the tracked elements: the effects of the element (its list, else neutral squares) as samples, in the
+-- arrangement the element has (size or width and height, spacing, icons per row, growth direction). An element that is
+-- switched off is dimmed.
+local function trackedSpec(kind)
+    local icons = kind == "buffs"
+    return {
+        height = icons and 96 or 120,
+        build = function(stage)
+            stage.items = {}
+        end,
+        update = function(stage)
+            local cfg = CD.TrackedCfg(kind)
+            local TE = CD.TrackedEl
+            for i = 1, #stage.items do
+                stage.items[i]:Hide()
+            end
+            if not cfg or not TE then
+                stage.canvas:Hide()
+                return
+            end
+            stage.canvas:Show()
+            local entries = TE.Resolve(kind)
+            local total = math.max(#entries, PLACEHOLDERS)
+            local room, roomH = stage.width - 2 * MARGIN, stage.height - 2 * MARGIN
+            while total > 1 do
+                local w, h = TE.Dims(cfg, icons, total)
+                if math.min(room / w, roomH / h) >= MIN_SCALE then
+                    break
+                end
+                total = total - 1
+            end
+            local w, h = TE.Dims(cfg, icons, total)
+            local canvas = stage:Fit(w + 2 * MARGIN, h + 2 * MARGIN)
+            for i = 1, total do
+                local item = stage.items[i]
+                if not item then
+                    item = TE.NewSymbol(canvas, icons, cfg)
+                    stage.items[i] = item
+                end
+                local point, x, y = TE.Cell(cfg, icons, i - 1)
+                item:ClearAllPoints()
+                item:SetPoint(point, canvas, point, (point:find("RIGHT") and -MARGIN or MARGIN) + x,
+                    (point:find("BOTTOM") and MARGIN or -MARGIN) + y)
+                TE.StyleSymbol(item, icons, cfg, entries[i], true)
+            end
+            canvas:SetAlpha(cfg.enabled == true and 1 or DIM_OFF)
+        end,
+    }
+end
+
+for _, kind in ipairs(CD.TRACKED) do
+    local pageId = kind == "buffs" and "cooldowns.trackedbuffs" or "cooldowns.trackedbars"
+    if Schema.GetPage(pageId) then
+        Schema.Preview(pageId, trackedSpec(kind))
+    end
+end

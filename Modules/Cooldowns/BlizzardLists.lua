@@ -22,12 +22,19 @@ local type, ipairs, pairs, tonumber = type, ipairs, pairs, tonumber
 
 local KEY_PROVIDER, KEY_BASE = "cooldowns.blizzlist.provider", "cooldowns.blizzlist.base"
 local KEY_LAYOUT = "cooldowns.blizzlist.layout"
+local KEY_TRACKED_BASE = "cooldowns.blizzlist.trackedbase"
 
 local CATEGORY = { essential = "Essential", utility = "Utility" }
-local FALLBACK_VALUE = { Essential = 0, Utility = 1 }
+local FALLBACK_VALUE = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3 }
+-- The tracked categories (elements "Verfolgte Stärkungseffekte" and "Verfolgte Leisten"): their lists hold entries with
+-- every spell id, not one spell.
+local TRACKED_CATEGORY = { buffs = "TrackedBuff", bars = "TrackedBar" }
 
 -- cache[source] = { ids }, how[source] = "player" | "base", sig = the ids of both lists as one string
 local cache, how, sig = {}, {}, ""
+-- the tracked lists: tcache[kind] = { { spellID, ids }, ... }, thow[kind] like how, tchoices[kind] = the base set (what
+-- the class can track), tsig = their signature
+local tcache, thow, tchoices, tsig = {}, {}, {}, ""
 local read = false
 
 local function categoryValue(name)
@@ -69,8 +76,48 @@ local function add(out, seen, info)
     end
 end
 
+-- A tracked entry: the spell it shows (the base spell, else the override) and every spell id it answers to (its own, the
+-- override and the linked ones), so a filter by spell id catches the aura whichever id the client reports. Only known,
+-- visible entries; nil otherwise.
+local function entryOf(info)
+    if type(info) ~= "table" or info.isInvisible == true or info.isKnown ~= true then
+        return nil
+    end
+    local base, override = info.spellID, info.overrideSpellID
+    local shown = plainId(base) and base or (plainId(override) and override or nil)
+    if not shown then
+        return nil
+    end
+    local ids, have = {}, {}
+    local function take(id)
+        if plainId(id) and not have[id] then
+            have[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    take(base)
+    take(override)
+    local linked = info.linkedSpellIDs
+    if type(linked) == "table" and not C.secret(linked) then
+        for j = 1, #linked do
+            take(linked[j])
+        end
+    end
+    table.sort(ids)
+    return { spellID = shown, ids = ids }
+end
+
+local function addEntry(out, seen, info)
+    local entry = entryOf(info)
+    if entry and not seen[entry.spellID] and #out < CD.MAX_SPELLS then
+        seen[entry.spellID] = true
+        out[#out + 1] = entry
+    end
+end
+
 -- The player's arrangement of one category; nil when the provider is missing, dirty or incomplete.
-local function fromProvider(category)
+local function fromProvider(category, adder)
+    adder = adder or add
     local settings = _G.CooldownViewerSettings
     if type(settings) ~= "table" or type(settings.GetDataProvider) ~= "function" then
         return nil
@@ -92,7 +139,7 @@ local function fromProvider(category)
     for i = 1, #ordered do
         local info = infos[ordered[i]]
         if type(info) == "table" and info.category == category then
-            add(out, seen, info)
+            adder(out, seen, info)
         end
     end
     return out
@@ -195,19 +242,21 @@ local function readLayout()
     return out
 end
 
-local function fromLayout(data, category)
+local function fromLayout(data, category, adder)
+    adder = adder or add
     local out, seen = {}, {}
     for i = 1, #data.ordered do
         local id = data.ordered[i]
         if data.category[id] == category then
-            add(out, seen, data.infos[id])
+            adder(out, seen, data.infos[id])
         end
     end
     return out
 end
 
 -- The base set of the client for one category; nil when the client has no manager.
-local function fromBase(category)
+local function fromBase(category, adder)
+    adder = adder or add
     local viewer = C_CooldownViewer
     if type(viewer) ~= "table" or type(viewer.GetCooldownViewerCategorySet) ~= "function"
         or type(viewer.GetCooldownViewerCooldownInfo) ~= "function" then
@@ -222,7 +271,7 @@ local function fromBase(category)
     end
     local out, seen = {}, {}
     for i = 1, #ids do
-        add(out, seen, viewer.GetCooldownViewerCooldownInfo(ids[i]))
+        adder(out, seen, viewer.GetCooldownViewerCooldownInfo(ids[i]))
     end
     return out
 end
@@ -235,6 +284,21 @@ local function signature()
         end
     end
     return table.concat(parts, ";")
+end
+
+local function trackedSignature()
+    local parts = {}
+    for _, kind in ipairs(CD.TRACKED) do
+        local list = tcache[kind]
+        if list then
+            local items = {}
+            for i = 1, #list do
+                items[i] = list[i].spellID .. ":" .. table.concat(list[i].ids, ",")
+            end
+            parts[#parts + 1] = kind .. "=" .. table.concat(items, ";")
+        end
+    end
+    return table.concat(parts, "|")
 end
 
 -- Reads both lists again. Out of combat only (returns false in combat). Returns true when a list changed.
@@ -266,7 +330,32 @@ function CD.BlizzardRead()
     local now = signature()
     local changed = now ~= sig
     sig = now
-    return changed
+    -- the tracked lists: the same three steps (the player's arrangement, the loaded layout, the base set)
+    for _, kind in ipairs(CD.TRACKED) do
+        local category = categoryValue(TRACKED_CATEGORY[kind])
+        local list = category ~= nil and C.guard(KEY_PROVIDER, fromProvider, category, addEntry) or nil
+        local origin = "player"
+        if not list and category ~= nil then
+            if layout == nil then
+                layout = C.guard(KEY_LAYOUT, readLayout) or false
+            end
+            list = layout and C.guard(KEY_LAYOUT, fromLayout, layout, category, addEntry) or nil
+        end
+        local base = category ~= nil and C.guard(KEY_TRACKED_BASE, fromBase, category, addEntry) or nil
+        if not list and tcache[kind] == nil then
+            list, origin = base, "base"
+        end
+        if list then
+            tcache[kind], thow[kind] = list, origin
+        end
+        if base then
+            tchoices[kind] = base
+        end
+    end
+    local tnow = trackedSignature()
+    local trackedChanged = tnow ~= tsig
+    tsig = tnow
+    return changed, trackedChanged
 end
 
 -- The cached list for "essential" or "utility" (never to be changed); nil while nothing was read. The first call reads
@@ -276,6 +365,23 @@ function CD.BlizzardList(source)
         CD.BlizzardRead()
     end
     return cache[source]
+end
+
+-- The cached tracked entries of an element ("buffs" or "bars") in the player's order, hidden ones left out: { { spellID =,
+-- ids = { ... } }, ... } (never to be changed); nil while nothing was read. The first call reads once when it is not combat.
+function CD.BlizzardEntries(kind)
+    if not read and not C.inCombat() then
+        CD.BlizzardRead()
+    end
+    return tcache[kind]
+end
+
+-- Everything the class can track in the category (the client's base set, known entries), for the own list's add list.
+function CD.TrackedChoices(kind)
+    if not read and not C.inCombat() then
+        CD.BlizzardRead()
+    end
+    return tchoices[kind] or {}
 end
 
 -- Where the cached list came from: "player" (the player's arrangement), "base" (the client's base set) or nil.
@@ -294,4 +400,5 @@ end
 -- Forgets everything that was read (profile reset in tests, module disable).
 function CD.BlizzardForget()
     cache, how, sig, read = {}, {}, "", false
+    tcache, thow, tchoices, tsig = {}, {}, {}, ""
 end

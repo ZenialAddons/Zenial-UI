@@ -333,8 +333,196 @@ local function build(n, content)
     return page
 end
 
+-- The list page of a tracked element (Verfolgte Stärkungseffekte, Verfolgte Leisten): with the source "own" the stored list of
+-- the class (move up, move down, remove) and, below it, the effects the class can track (add). With Blizzard's arrangement the
+-- list is shown, not edited, and can become the player's own. No spell id is ever typed.
+local function buildTracked(kind, pageId, content)
+    local S = {}
+    local page = Kit.Page(pageId, content)
+    local child = page.scroll.child
+    local headers = Kit.Pool(function() return Kit.Header(child) end)
+    local notes = Kit.Pool(function() return Kit.Note(child) end)
+    local listRows = Kit.Pool(function() return newRow(child) end)
+    local addRows = Kit.Pool(function() return newRow(child) end)
+    local bar = Kit.Bar(child)
+
+    local function refresh()
+        page:Refresh()
+    end
+
+    local function header(text)
+        local h = headers:Next()
+        h:Set(text)
+        page.flow:Row(h.frame, 38)
+    end
+
+    local function note(text, key)
+        local item = notes:Next()
+        local height = item:Set(text, key, page.flow.inner)
+        page.flow:Row(item.frame, height + 4)
+    end
+
+    local function store(list, class, message)
+        local ok = CD.SetTrackedList(kind, list, class)
+        S.message = ok and message or { L("Die Liste konnte nicht gespeichert werden.", "The list could not be saved."),
+            "danger" }
+        refresh()
+    end
+
+    -- the choice that answers to a spell id (its own, an override or a linked one)
+    local function choiceOf(choices, id)
+        for i = 1, #choices do
+            if choices[i].spellID == id then
+                return choices[i]
+            end
+            for j = 1, #choices[i].ids do
+                if choices[i].ids[j] == id then
+                    return choices[i]
+                end
+            end
+        end
+    end
+
+    page.build = function(p)
+        local flow = p.flow
+        headers:Reset()
+        notes:Reset()
+        listRows:Reset()
+        addRows:Reset()
+        local class = CD.Class()
+        if not class then
+            header(L("Liste", "List"))
+            note(L("Die Klasse deines Charakters ist noch nicht bekannt.", "Your character's class is not known yet."),
+                "muted")
+            bar.frame:Hide()
+            return
+        end
+        bar.frame:Show()
+        local choices = CD.TrackedChoices(kind)
+        header(string.format(L("Liste für %s", "List for %s"), className(class)))
+        if CD.TrackedSource(kind) ~= "own" then
+            local shown = CD.TrackedEl.Resolve(kind)
+            local ids = {}
+            for i = 1, #shown do
+                ids[i] = shown[i].spellID
+            end
+            note(L("Das Element zeigt Blizzards Anordnung.", "The element shows Blizzard's arrangement."), "muted")
+            bar:Set({
+                { label = L("Als eigene Liste übernehmen", "Copy as own list"), enabled = true, run = function()
+                    if CD.SetTrackedList(kind, ids, class) == true
+                        and DB.Set("modules.cooldowns." .. CD.TRACKED_KEY[kind] .. ".source", "own") then
+                        S.message = { L("Die Liste ist jetzt deine eigene.", "The list is now your own."), "success" }
+                    else
+                        S.message = { L("Die Liste konnte nicht gespeichert werden.", "The list could not be saved."),
+                            "danger" }
+                    end
+                    refresh()
+                end },
+            })
+            flow:Row(bar.frame, Kit.BUTTON_H)
+            flow:Gap(8)
+            if S.message then
+                note(S.message[1], S.message[2])
+            end
+            for i = 1, #ids do
+                local row = listRows:Next()
+                row:Set({ texture = CD.Texture(ids[i]), title = CD.Name(ids[i]), status = "", buttons = {} })
+                flow:Row(row.frame, ROW_H)
+                flow:Gap(4)
+            end
+            return
+        end
+        local list = copy(CD.TrackedList(kind, class))
+        bar:Set({
+            { label = L("Liste leeren", "Clear list"), confirm = L("Liste leeren?", "Clear the list?"),
+                enabled = #list > 0, run = function()
+                    store({}, class, { L("Die Liste wurde geleert.", "The list was cleared."), "success" })
+                end },
+        })
+        flow:Row(bar.frame, Kit.BUTTON_H)
+        flow:Gap(8)
+        if S.message then
+            note(S.message[1], S.message[2])
+        end
+        header(string.format(L("Aktuelle Effekte (%d von %d)", "Current effects (%d of %d)"), #list, CD.MAX_SPELLS))
+        if #list == 0 then
+            note(L("Die Liste ist leer. Füge unten Effekte hinzu.", "The list is empty. Add effects below."), "muted")
+        end
+        for i = 1, #list do
+            local id = list[i]
+            local known = choiceOf(choices, id) ~= nil or CD.Known(id)
+            local row = listRows:Next()
+            row:Set({ texture = CD.Texture(id), title = CD.Name(id),
+                status = known and L("bekannt", "known") or L("nicht bekannt", "not known"),
+                statusColor = known and "success" or "muted",
+                buttons = {
+                    { label = L("Hoch", "Up"), enabled = i > 1, run = function()
+                        local out = copy(list)
+                        out[i - 1], out[i] = out[i], out[i - 1]
+                        store(out, class, nil)
+                    end },
+                    { label = L("Runter", "Down"), enabled = i < #list, run = function()
+                        local out = copy(list)
+                        out[i + 1], out[i] = out[i], out[i + 1]
+                        store(out, class, nil)
+                    end },
+                    { label = L("Entfernen", "Remove"), danger = true, run = function()
+                        local out = copy(list)
+                        table.remove(out, i)
+                        store(out, class, nil)
+                    end },
+                } })
+            flow:Row(row.frame, ROW_H)
+            flow:Gap(4)
+        end
+        flow:Gap(8)
+        header(L("Effekte hinzufügen", "Add effects"))
+        if #choices == 0 then
+            note(L("Dein Charakter hat keine verfolgbaren Effekte.", "Your character has no effects to track."), "muted")
+        end
+        local full = #list >= CD.MAX_SPELLS
+        for i = 1, #choices do
+            local entry = choices[i]
+            local inList = false
+            for j = 1, #list do
+                if choiceOf({ entry }, list[j]) then
+                    inList = true
+                end
+            end
+            local row = addRows:Next()
+            row:Set({ texture = CD.Texture(entry.spellID), title = CD.Name(entry.spellID),
+                status = inList and L("bereits in der Liste", "already in the list") or "", statusColor = "accent",
+                buttons = { { label = inList and L("Enthalten", "Included") or L("Hinzufügen", "Add"),
+                    enabled = not inList and not full, run = function()
+                        local out = copy(list)
+                        out[#out + 1] = entry.spellID
+                        store(out, class, { string.format(L("„%s“ wurde zur Liste hinzugefügt.",
+                            "\"%s\" was added to the list."), CD.Name(entry.spellID)), "success" })
+                    end } } })
+            flow:Row(row.frame, ROW_H)
+            flow:Gap(4)
+        end
+    end
+
+    page.onShow = function(p)
+        p:Listen({ "SPELLS_CHANGED", "ZUI_PROFILE_CHANGED" }, refresh)
+    end
+    page.onHide = function()
+        S.message = nil
+    end
+    page.ui = { listRows = listRows, addRows = addRows, notes = notes, bar = bar, state = S }
+    return page
+end
+
 for n = 1, CD.GROUPS do
     Config.RegisterCustomPage("cooldowns.list" .. n, function(content)
         return build(n, content)
+    end)
+end
+
+for _, kind in ipairs(CD.TRACKED) do
+    local pageId = kind == "buffs" and "cooldowns.trackedbuffslist" or "cooldowns.trackedbarslist"
+    Config.RegisterCustomPage(pageId, function(content)
+        return buildTracked(kind, pageId, content)
     end)
 end

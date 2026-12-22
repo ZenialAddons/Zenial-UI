@@ -67,7 +67,7 @@ local function followsBlizzard()
             return true
         end
     end
-    return false
+    return CD.TrackedEl.FollowsBlizzard()
 end
 
 -- The spell book or the talents changed: templates may apply now, the known spells are asked again.
@@ -85,6 +85,7 @@ refreshSpells = function()
     else
         CD.BlizzardRead()
     end
+    CD.TrackedEl.Sync()
     local changed = false
     for n = 1, CD.GROUPS do
         local g = CD.groups[n]
@@ -222,6 +223,7 @@ local function syncPreview()
         state.previewing = want
         CD.SetGroupPreview(want)
         CD.SetProcPreview(want)
+        CD.TrackedEl.SetPreview(want)
     end
 end
 
@@ -238,6 +240,7 @@ local function alphaAll()
         end
     end
     CD.ProcsAlpha()
+    CD.TrackedEl.Alpha()
 end
 
 -- Combat starts: the samples go away at once, in the handler itself.
@@ -249,6 +252,7 @@ end
 local function onCombatEnd()
     syncPreview()
     alphaAll()
+    CD.TrackedEl.Complete()
 end
 
 -- Enable and disable ----------------------------------------------------------------------------------------------------------
@@ -275,6 +279,7 @@ function M:OnEnable()
     CD.AlertsStart()
     CD.StatesStart()
     CD.Watch.Refresh()
+    CD.TrackedEl.Sync()
     for _, event in ipairs(COOLDOWN_EVENTS) do
         self:On(event, onCooldown)
     end
@@ -285,6 +290,7 @@ function M:OnEnable()
     self:On("COOLDOWN_VIEWER_DATA_LOADED", onViewer)
     self:On("COOLDOWN_VIEWER_TABLE_HOTFIXED", onBlizzLists)
     self:On("ADDON_LOADED", onAddonLoaded)
+    self:On("ADDON_RESTRICTION_STATE_CHANGED", CD.TrackedEl.Complete)
     hookSettingsWindow()
     self:On("ZUI_WATCH_CHANGED", CD.AlertsDirty)
     self:On("ZUI_SETTING_CHANGED", onSettingChanged)
@@ -317,6 +323,7 @@ function M:OnDisable()
     CD.HintsClear()
     CD.AlertsStop()
     CD.Watch.Clear()
+    CD.TrackedEl.Stop()
     -- Blizzard's bars come back (after combat when it is combat now)
     CD.BlizzBars.Sync()
 end
@@ -328,6 +335,7 @@ local function fullRefresh()
     CD.StartGroups()
     CD.StatesSync()
     CD.Watch.Refresh()
+    CD.TrackedEl.Sync()
     syncProcs()
     if CD.ProcState.on then
         CD.ProcsStyle()
@@ -357,6 +365,10 @@ function M:OnSettings(path)
     end
     if path == "modules.cooldowns.hideBlizzard" then
         CD.BlizzBars.Sync()
+        return
+    end
+    if string.find(path, "^modules%.cooldowns%.tracked%u%a*%.") then
+        CD.TrackedEl.Sync()
         return
     end
     key = string.match(path, "^modules%.cooldowns%.procs%.(.+)$")

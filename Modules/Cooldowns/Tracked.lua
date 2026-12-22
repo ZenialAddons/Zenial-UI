@@ -11,7 +11,8 @@ local type, pairs, pcall = type, pairs, pcall
 -- remaining time, and shows and hides them itself, in combat too. Addon code never reads an aura in combat.
 --
 --   Candidates   every id of the entries that are not known to be lasting (Watch.TrackedKind ~= "long") and that the
---                player did not switch off on the "Procs" page.
+--                player did not switch off on the "Procs" page, less what an enabled element of its own shows
+--                (CD.TrackedEl: "Verfolgte Stärkungseffekte", "Verfolgte Leisten").
 --   Lifecycle    created, re-filtered and resized out of combat only (E.AfterCombat), one frame later than the request,
 --                never from inside the row's own reconcile.
 --   Placement    the container starts half an icon left of the row's centre and grows to the right; while it holds
@@ -119,7 +120,8 @@ local function candidates()
     local stacking, unknown = stacksWanted(), false
     for i = 1, #list do
         local entry = list[i]
-        if W.TrackedKind(entry.spellID) ~= "long" and not CD.NotifyDenies("proc", entry.spellID) then
+        if W.TrackedKind(entry.spellID) ~= "long" and not CD.NotifyDenies("proc", entry.spellID)
+            and not (CD.TrackedEl and CD.TrackedEl.Shown(entry.spellID)) then
             local counted = {}
             for j = 1, #entry.ids do
                 local id = entry.ids[j]

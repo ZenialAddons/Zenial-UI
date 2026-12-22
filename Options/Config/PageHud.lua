@@ -43,6 +43,12 @@ local function rowSpecs()
     end
     out[#out + 1] = { id = "procs", module = "cooldowns", on = "modules.cooldowns.procs.enabled", layoutItem = "procs",
         visibility = "modules.cooldowns.procs.visibility", title = function() return L("Hinweisreihe", "Alert row") end }
+    out[#out + 1] = { id = "trackedbuffs", module = "cooldowns", on = "modules.cooldowns.trackedBuffs.enabled",
+        layoutItem = "trackedbuffs", visibility = "modules.cooldowns.trackedBuffs.visibility",
+        title = function() return L("Verfolgte Stärkungseffekte", "Tracked buffs") end }
+    out[#out + 1] = { id = "trackedbars", module = "cooldowns", on = "modules.cooldowns.trackedBars.enabled",
+        layoutItem = "trackedbars", visibility = "modules.cooldowns.trackedBars.visibility",
+        title = function() return L("Verfolgte Leisten", "Tracked bars") end }
     -- the page of the forecast is a page of its own, the schema does not list its settings
     out[#out + 1] = { id = "dots", module = "dots", page = "dots", on = "modules.dots.target",
         title = function() return L("DoT-Prognose", "DoT forecast") end,

@@ -30,6 +30,14 @@ CD.GROWTH = { "RIGHT", "LEFT", "DOWN", "UP" }
 CD.SOURCES = { "essential", "utility", "own" }
 CD.SOURCE_DEFAULT = { "essential", "utility", "own", "own" }
 
+-- The two elements of the client's tracked effects (Verfolgte Stärkungseffekte: a row of icons, Verfolgte Leisten: bars).
+-- Settings live in modules.cooldowns.trackedBuffs and .trackedBars; kind is "buffs" or "bars".
+CD.TRACKED = { "buffs", "bars" }
+CD.TRACKED_KEY = { buffs = "trackedBuffs", bars = "trackedBars" }
+CD.TRACKED_SOURCES = { "blizzard", "own" }
+CD.TRACKED_DISPLAY = { "active", "all" }
+CD.TRACKED_CONTENT = { "both", "icon", "name" }
+
 local function group(enabled, source)
     return {
         enabled = enabled, source = source, title = "", mode = "all", size = 36, spacing = 4, perRow = 8, growth = "RIGHT",
@@ -37,10 +45,23 @@ local function group(enabled, source)
     }
 end
 
+-- A tracked element is off by default: an update puts nothing on the screen unasked.
+local function tracked(icons)
+    local t = { enabled = false, source = "blizzard", display = "active", visibility = "always", showCountdown = true,
+        spacing = icons and 4 or 3, growth = icons and "RIGHT" or "DOWN" }
+    if icons then
+        t.size, t.perRow, t.showSwipe = 36, 8, true
+    else
+        t.width, t.height, t.content = 180, 22, "both"
+    end
+    return t
+end
+
 CD.defaults = {
     groups = { ["1"] = group(true, "essential"), ["2"] = group(true, "utility"), ["3"] = group(false, "own"),
         ["4"] = group(false, "own") },
     procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always", maxStackGlow = false },
+    trackedBuffs = tracked(true), trackedBars = tracked(false),
     hideBlizzard = false,
 }
 
@@ -101,6 +122,9 @@ for n = 1, CD.GROUPS do
     DB.RegisterOpen("modules.cooldowns.groups." .. CD.KEY[n] .. ".spells", validateSpells)
 end
 DB.RegisterOpen("modules.cooldowns.init", validateInit)
+for _, kind in ipairs(CD.TRACKED) do
+    DB.RegisterOpen("modules.cooldowns." .. CD.TRACKED_KEY[kind] .. ".spells", validateSpells)
+end
 
 -- Accessors -----------------------------------------------------------------------------------------------------------
 
@@ -119,6 +143,53 @@ end
 function CD.Procs()
     local root = CD.Root()
     return root and root.procs
+end
+
+-- The settings table of a tracked element (always the current profile's table).
+function CD.TrackedCfg(kind)
+    local root = CD.Root()
+    return root and root[CD.TRACKED_KEY[kind]]
+end
+
+local function oneOf(list, value, fallback)
+    for _, v in ipairs(list) do
+        if v == value then
+            return v
+        end
+    end
+    return fallback
+end
+
+-- The source of a tracked element: "blizzard" (the player's arrangement of the client's manager) or "own".
+function CD.TrackedSource(kind)
+    local cfg = CD.TrackedCfg(kind)
+    return oneOf(CD.TRACKED_SOURCES, cfg and cfg.source, "blizzard")
+end
+
+-- "active" (only the effects that are up, closing ranks) or "all" (a fixed place for every effect).
+function CD.TrackedDisplay(kind)
+    local cfg = CD.TrackedCfg(kind)
+    return oneOf(CD.TRACKED_DISPLAY, cfg and cfg.display, "active")
+end
+
+function CD.TrackedListPath(kind, class)
+    return "modules.cooldowns." .. CD.TRACKED_KEY[kind] .. ".spells." .. class
+end
+
+-- The own list of a tracked element for the class; nil when none was stored yet.
+function CD.TrackedList(kind, class)
+    class = class or CD.Class()
+    local cfg = CD.TrackedCfg(kind)
+    local spells = cfg and cfg.spells
+    return class and spells and spells[class] or nil
+end
+
+function CD.SetTrackedList(kind, list, class)
+    class = class or CD.Class()
+    if not class then
+        return false
+    end
+    return DB.Set(CD.TrackedListPath(kind, class), cleanList(list))
 end
 
 -- The class file name of the player; nil while it is unknown.

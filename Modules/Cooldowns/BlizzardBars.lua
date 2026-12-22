@@ -4,13 +4,17 @@ local C, E, CD = ns.C, ns.E, ns.CD
 
 local ipairs, type = ipairs, type
 
--- Hides Blizzard's own cooldown bars (the viewers Essential and Utility; not the buff viewers, not the CVar) while the
--- setting modules.cooldowns.hideBlizzard is on and the module runs. The veil (ns.Blizz.Veil) leaves the frames running, so
+-- Hides Blizzard's own cooldown bars (the viewers Essential and Utility; not the CVar) while the
+-- setting modules.cooldowns.hideBlizzard is on and the module runs. The buff viewers (BuffIconCooldownViewer,
+-- BuffBarCooldownViewer) go with it only while the matching element of ours (CD.TrackedEl) is on; they are not part of
+-- State and Pending, which answer for Essential and Utility alone. The veil (ns.Blizz.Veil) leaves the frames running, so
 -- they keep their data; only alpha and mouse change. Applied out of combat only; the module's OnDisable gives the bars back.
 local BB = {}
 CD.BlizzBars = BB
 
 local FRAMES = { "EssentialCooldownViewer", "UtilityCooldownViewer" }
+local EXTRA = { { "BuffIconCooldownViewer", "buffs" }, { "BuffBarCooldownViewer", "bars" } }
+local veiled = {}    -- the buff viewers this file veiled (only these are given back)
 local KEY_APPLY, KEY_GUARD = "zui_cooldowns_blizzbars", "cooldowns.blizzbars"
 
 local function frames()
@@ -72,6 +76,21 @@ local function apply()
             ns.Blizz.Veil(frame, KEY_GUARD)
         elseif ns.Blizz.IsVeiled(frame) then
             ns.Blizz.Unveil(frame)
+        end
+    end
+    local elements = CD.TrackedEl
+    for _, extra in ipairs(EXTRA) do
+        local frame = _G[extra[1]]
+        if type(frame) == "table" then
+            if want and elements and elements.On(extra[2]) then
+                ns.Blizz.Veil(frame, KEY_GUARD)
+                veiled[frame] = true
+            elseif veiled[frame] then
+                veiled[frame] = nil
+                if ns.Blizz.IsVeiled(frame) then
+                    ns.Blizz.Unveil(frame)
+                end
+            end
         end
     end
 end

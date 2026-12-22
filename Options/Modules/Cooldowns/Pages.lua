@@ -9,6 +9,7 @@ local L, Schema, CD = ns.L, ns.Schema, ns.CD
 Schema.Page({ id = "cooldowns", order = 160, icon = "cooldowns", module = "cooldowns",
     title = L("Cooldowns und Procs", "Cooldowns and procs"),
     tabs = { { "cooldowns.procs", L("Hinweisreihe", "Alert row") },
+        { "cooldowns.trackedbuffs", L("Stärkungen", "Buffs") }, { "cooldowns.trackedbars", L("Leisten", "Bars") },
         { "groups", L("Gruppen", "Groups") }, { "lists", L("Zauberlisten", "Spell lists") } },
     desc = L("Bis zu vier Cooldown-Gruppen mit Zauber-Symbolen, Klassenvorlagen und eine Hinweisreihe.",
         "Up to four cooldown groups with spell icons, class templates and an alert row.") })
@@ -167,6 +168,104 @@ for n = 1, CD.GROUPS do
         module = "cooldowns", title = string.format(L("Zauberliste %d", "Spell list %d"), n), tab = "lists", pill = tostring(n) })
 end
 
+-- The two elements of the client's tracked effects: a row of icons and bars (Modules/Cooldowns/TrackedElements.lua).
+local function trackedControls(kind)
+    local icons = kind == "buffs"
+    local base = "modules.cooldowns." .. CD.TRACKED_KEY[kind] .. "."
+    local out = {
+        { type = "header", label = L("Anzeige", "Display") },
+        { type = "toggle", path = base .. "enabled", layoutItem = icons and "trackedbuffs" or "trackedbars",
+            label = L("Anzeigen", "Show") },
+        { type = "select", path = base .. "visibility",
+            label = ns.Visibility.Label(), values = ns.Visibility.Values({ "always", "combat", "nocombat" }) },
+        { type = "select", path = base .. "source",
+            label = L("Effekte", "Effects"),
+            desc = L("Die Anordnung änderst du in Blizzards Abklingzeiten-Einstellungen.",
+                "Change the arrangement in Blizzard's cooldown settings."),
+            values = {
+                { "blizzard", L("Blizzards Anordnung", "Blizzard's arrangement") },
+                { "own", L("Eigene Liste", "Own list") },
+            } },
+        { type = "action", label = L("Liste bearbeiten", "Edit list"),
+            desc = L("Die Liste gilt für die Klasse deines Charakters.",
+                "The list applies to your character's class."),
+            run = function()
+                ns.Config.Open(icons and "cooldowns.trackedbuffslist" or "cooldowns.trackedbarslist")
+            end },
+        { type = "select", path = base .. "display",
+            label = L("Anzeigemodus", "Display mode"),
+            desc = L("Bei „Alle“ bleibt jeder Effekt abgedunkelt stehen, solange er nicht aktiv ist.",
+                "With \"All\", every effect stays dimmed in its place while it is not active."),
+            values = {
+                { "active", L("Nur aktive", "Only active") },
+                { "all", L("Alle mit festem Platz", "All, fixed places") },
+            } },
+
+        { type = "header", label = L("Größe und Anordnung", "Size and arrangement") },
+    }
+    local function add(control)
+        out[#out + 1] = control
+    end
+    if icons then
+        add({ type = "slider", path = base .. "size", min = 24, max = 64, step = 1, unit = "px",
+            label = L("Symbolgröße", "Icon size") })
+    else
+        add({ type = "slider", path = base .. "width", min = 80, max = 400, step = 1, unit = "px",
+            label = L("Breite", "Width") })
+        add({ type = "slider", path = base .. "height", min = 12, max = 48, step = 1, unit = "px",
+            label = L("Höhe", "Height") })
+    end
+    add({ type = "slider", path = base .. "spacing", min = 0, max = 20, step = 1, unit = "px",
+        label = L("Abstand", "Spacing") })
+    if icons then
+        add({ type = "slider", path = base .. "perRow", min = 1, max = CD.MAX_SPELLS, step = 1,
+            label = L("Symbole pro Zeile", "Icons per row"),
+            desc = L("Bei senkrechtem Wachstum beginnt eine neue Spalte.",
+                "When the row grows vertically, a new column starts.") })
+    end
+    add({ type = "select", path = base .. "growth",
+        label = L("Wachstumsrichtung", "Growth direction"),
+        values = {
+            { "RIGHT", L("Nach rechts", "To the right") },
+            { "LEFT", L("Nach links", "To the left") },
+            { "DOWN", L("Nach unten", "Downwards") },
+            { "UP", L("Nach oben", "Upwards") },
+        } })
+    add({ type = "header", label = L("Inhalt und Text", "Content and text") })
+    if icons then
+        add({ type = "toggle", path = base .. "showSwipe", label = L("Restzeit-Kreis", "Time swipe") })
+    else
+        add({ type = "select", path = base .. "content", label = L("Inhalt", "Content"),
+            values = {
+                { "both", L("Symbol und Name", "Icon and name") },
+                { "icon", L("Nur Symbol", "Icon only") },
+                { "name", L("Nur Name", "Name only") },
+            } })
+    end
+    add({ type = "toggle", path = base .. "showCountdown", label = L("Restzeit-Zahl", "Time number") })
+    return out
+end
+
+Schema.Page({ id = "cooldowns.trackedbuffs", parent = "cooldowns", order = 12, icon = "cooldowns", module = "cooldowns",
+    title = L("Verfolgte Stärkungseffekte", "Tracked buffs"),
+    desc = L("Zeigt Stärkungseffekte deines Charakters mit Stapeln und Restzeit als Symbolreihe, auch im Kampf.",
+        "Shows your character's buffs with stacks and remaining time as a row of icons, in combat too.") })
+Schema.Add("cooldowns.trackedbuffs", trackedControls("buffs"))
+
+Schema.Page({ id = "cooldowns.trackedbars", parent = "cooldowns", order = 14, icon = "cooldowns", module = "cooldowns",
+    title = L("Verfolgte Leisten", "Tracked bars"),
+    desc = L("Zeigt Stärkungseffekte deines Charakters mit Stapeln und Restzeit als Leisten, auch im Kampf.",
+        "Shows your character's buffs with stacks and remaining time as bars, in combat too.") })
+Schema.Add("cooldowns.trackedbars", trackedControls("bars"))
+
+-- the lists of the two elements (custom pages in Editor.lua)
+Schema.Page({ id = "cooldowns.trackedbuffslist", parent = "cooldowns", order = 60, icon = "cooldowns",
+    module = "cooldowns", title = L("Liste Stärkungseffekte", "Buff list"), tab = "lists",
+    pill = L("Stärkungen", "Buffs") })
+Schema.Page({ id = "cooldowns.trackedbarslist", parent = "cooldowns", order = 61, icon = "cooldowns",
+    module = "cooldowns", title = L("Liste Leisten", "Bar list"), tab = "lists",
+    pill = L("Leisten", "Bars") })
+
 -- The quick settings of the layout editor's properties panel (Layout/EditorPanelSettings.lua).
 do
     local Panel = ns.Editor and ns.Editor.Panel
@@ -183,4 +282,19 @@ do
             }
         end, "cooldowns.group" .. n)
     end
+    local buffs, bars = "modules.cooldowns.trackedBuffs.", "modules.cooldowns.trackedBars."
+    Panel.RegisterSettings("trackedbuffs", function()
+        return {
+            Panel.PathEntry("size", L("Symbolgröße", "Icon size"), buffs .. "size", 24, 64),
+            Panel.PathEntry("perRow", L("Symbole pro Zeile", "Icons per row"), buffs .. "perRow", 1, CD.MAX_SPELLS),
+            ns.Visibility.PanelEntry(buffs .. "visibility", { "always", "combat", "nocombat" }),
+        }
+    end, "cooldowns.trackedbuffs")
+    Panel.RegisterSettings("trackedbars", function()
+        return {
+            Panel.PathEntry("width", L("Breite", "Width"), bars .. "width", 80, 400),
+            Panel.PathEntry("height", L("Höhe", "Height"), bars .. "height", 12, 48),
+            ns.Visibility.PanelEntry(bars .. "visibility", { "always", "combat", "nocombat" }),
+        }
+    end, "cooldowns.trackedbars")
 end
