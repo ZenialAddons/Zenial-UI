@@ -217,10 +217,11 @@ function M:OnEnable()
     end
 end
 
+-- A full re-read (profile change): the sizes are not pushed into the layout. The layout holds them and gives them to the
+-- settings (onHolderSize); only a change of the size setting itself writes into the layout.
 local function all()
     for _, key in ipairs(DBars.KEYS) do
         applyEnabled(key)
-        applySize(key)
     end
 end
 

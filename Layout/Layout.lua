@@ -748,10 +748,16 @@ end
 
 -- Editing the active layout ------------------------------------------------------------------------------------------
 
+-- The layout that editing writes into, or nil and the reason. Layout.owner is the profile (the DB.profile table) the
+-- active name was settled for: between a profile change and the activation of its layout (also while that activation
+-- waits for the end of combat) nothing is written, neither under the name of the old profile nor into "Default".
 local function activeName()
     local layouts = DB.profile and DB.profile.layouts
     if not layouts then
-        return nil
+        return nil, L("Die Layouts sind noch nicht geladen.", "The layouts are not loaded yet.")
+    end
+    if Layout.owner ~= DB.profile then
+        return nil, L("Das Layout wird gerade gewechselt.", "The layout is being switched.")
     end
     return layouts[Layout.active] and Layout.active or DEFAULT
 end
@@ -765,9 +771,9 @@ end
 
 -- Stores the new override (nil removes it) of one item in the active layout, then applies and announces it.
 local function storeItem(item, new)
-    local name = activeName()
+    local name, why = activeName()
     if not name then
-        return false, L("Die Layouts sind noch nicht geladen.", "The layouts are not loaded yet.")
+        return false, why
     end
     local layout = DB.profile.layouts[name]
     local old = layout.items[item.id]
@@ -812,9 +818,9 @@ function Layout.Set(id, fields)
             return false, err
         end
     end
-    local name = activeName()
+    local name, why = activeName()
     if not name then
-        return false, L("Die Layouts sind noch nicht geladen.", "The layouts are not loaded yet.")
+        return false, why
     end
     local layout = DB.profile.layouts[name]
     local new = {}
@@ -848,9 +854,9 @@ end
 
 -- Active layout back to its base.
 function Layout.ResetAll()
-    local name = activeName()
+    local name, why = activeName()
     if not name then
-        return false, L("Die Layouts sind noch nicht geladen.", "The layouts are not loaded yet.")
+        return false, why
     end
     local layout = DB.profile.layouts[name]
     if next(layout.items) == nil then
@@ -872,61 +878,336 @@ end
 
 -- Activation -------------------------------------------------------------------------------------------------------------
 
--- Manual choice unless the situation mapping names an existing layout. The second value is true when the name comes
--- from the mapping (per role or per situation).
--- The layout the mapping names for a situation and a role (the current ones by default): the mapping of the role, then
--- the one of the situation. A dungeon asks for its own entries first and then for those of the party. nil when the
--- mapping names no existing layout. Does not look at "auto.enabled".
-function Layout.Mapped(situation, role)
-    local profile = DB.profile
-    local auto = profile and profile.auto
-    if type(auto) ~= "table" then
+-- A profile has one default layout (profile.activeLayout). Every situation (solo, party, dungeon, raid, pvp) and every role
+-- uses it as long as the mapping in `auto` names no exception; an empty entry ("") means "use the default". Exceptions:
+--   auto.roles[role][situation]  one role in one situation        auto.roles[role].all  one role in every situation
+--   auto[situation]              one situation for every role
+-- "auto.enabled" switches the evaluation of the exceptions on and off. Layout.Effective is the only place that decides which
+-- layout a situation and a role get; the switching below, the settings pages, the editor and the wizard all ask it.
+
+local SITUATION_KEYS = { solo = true, party = true, dungeon = true, raid = true, pvp = true }
+local ROLE_KEYS = { TANK = true, HEALER = true, DAMAGER = true }
+local SITUATION_ORDER = { "solo", "party", "dungeon", "raid", "pvp" }
+local ROLE_ORDER = { "TANK", "HEALER", "DAMAGER" }
+local ROLE_SLOTS = { "all", "solo", "party", "dungeon", "raid", "pvp" }
+local MAPPING = { mapping = true }
+
+local function notFound()
+    return L("Layout nicht gefunden.", "Layout not found.")
+end
+
+-- One entry of the mapping: its name when it names an existing layout. An entry that names a missing layout is noted in
+-- `skipped` ({ path, name }) and passed over; an empty or invalid entry is no entry.
+local function entry(value, path, layouts, skipped)
+    if type(value) ~= "string" or value == "" then
         return nil
     end
-    local layouts = profile.layouts
-    situation = situation or ns.Situation.current
-    local byRole = type(auto.roles) == "table" and auto.roles[role or ns.Situation.role]
-    local steps = situation == "dungeon" and { "dungeon", ns.Situation.Base(situation) } or { situation }
-    for i = 1, #steps do
-        local name = type(byRole) == "table" and byRole[steps[i]]
-        if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
+    if layouts[value] then
+        return value
+    end
+    skipped[#skipped + 1] = { path = path, name = value }
+    return nil
+end
+
+-- The exception for a situation and a role. The first entry that names an existing layout wins:
+--   1. auto.roles[role][situation]  the combination
+--   2. auto.roles[role].all         the whole role
+--   3. auto[situation]              the situation for every role
+--   4. a dungeon only (it builds on the party, as before): auto.roles[role].party, then auto.party
+-- Returns name, kind, the key the entry stands under, the role (nil for every role), inherited, path; nil without one.
+local function exception(auto, layouts, situation, role, skipped)
+    if not SITUATION_KEYS[situation] then
+        return nil
+    end
+    local roles = type(auto.roles) == "table" and auto.roles
+    local byRole = ROLE_KEYS[role] and roles and type(roles[role]) == "table" and roles[role] or nil
+    local prefix = byRole and ("auto.roles." .. role .. ".")
+    local name
+    if byRole then
+        name = entry(byRole[situation], prefix .. situation, layouts, skipped)
+        if name then
+            return name, "combo", situation, role, false, prefix .. situation
         end
-        name = auto[steps[i]]
-        if type(name) == "string" and name ~= "" and layouts[name] then
-            return name
+        name = entry(byRole.all, prefix .. "all", layouts, skipped)
+        if name then
+            return name, "role", "all", role, false, prefix .. "all"
+        end
+    end
+    name = entry(auto[situation], "auto." .. situation, layouts, skipped)
+    if name then
+        return name, "situation", situation, nil, false, "auto." .. situation
+    end
+    local base = situation == "dungeon" and ns.Situation.Base(situation)
+    if base and base ~= situation and SITUATION_KEYS[base] then
+        if byRole then
+            name = entry(byRole[base], prefix .. base, layouts, skipped)
+            if name then
+                return name, "combo", base, role, true, prefix .. base
+            end
+        end
+        name = entry(auto[base], "auto." .. base, layouts, skipped)
+        if name then
+            return name, "situation", base, nil, true, "auto." .. base
         end
     end
     return nil
 end
 
-local function desired()
+-- The layout a situation and a role get (the current ones by default) and why: name, reason.
+-- reason = { kind = "combo" | "role" | "situation" | "default" | "fallback", situation = the key the entry stands under
+-- ("party" for a dungeon that inherits the party, "all" for the whole role, nil for the default), role (nil for every role
+-- and for the default), inherited (a dungeon takes the entry of the party), path ("auto.roles.HEALER.party", "activeLayout"
+-- for the default, nil for the fallback), skipped (list of { path, name }: entries naming a missing layout, passed over),
+-- autoOff (an exception exists, but "auto.enabled" is off, so the default applies), askedSituation, askedRole }.
+-- After the exceptions comes the default (profile.activeLayout) and, when that layout is missing, "Default".
+-- `opts.mapping` evaluates the exceptions also while "auto.enabled" is off ("what would apply").
+function Layout.Effective(situation, role, opts)
+    local S = ns.Situation
+    situation = situation or (S and S.current)
+    role = role or (S and S.role)
+    local reason = { kind = "default", askedSituation = situation, askedRole = role, inherited = false, skipped = {},
+        autoOff = false }
     local profile = DB.profile
-    local layouts = profile.layouts
+    local layouts = profile and profile.layouts
+    if type(layouts) ~= "table" then
+        reason.kind = "fallback"
+        return DEFAULT, reason
+    end
     local auto = profile.auto
-    if auto and auto.enabled == true then
-        local name = Layout.Mapped()
+    if type(auto) == "table" then
+        local name, kind, key, byRole, inherited, path = exception(auto, layouts, situation, role, reason.skipped)
         if name then
-            return name, true
+            if auto.enabled == true or (opts and opts.mapping) then
+                reason.kind, reason.situation, reason.role, reason.inherited, reason.path = kind, key, byRole, inherited, path
+                return name, reason
+            end
+            reason.autoOff = true
         end
     end
     local manual = profile.activeLayout
-    if layouts[manual] then
-        return manual
+    if type(manual) == "string" and layouts[manual] then
+        reason.path = "activeLayout"
+        return manual, reason
     end
-    return DEFAULT
+    if type(manual) == "string" and manual ~= "" then
+        reason.skipped[#reason.skipped + 1] = { path = "activeLayout", name = manual }
+    end
+    reason.kind = "fallback"
+    return DEFAULT, reason
 end
 
-local explicit, forced -- the latest pending request: a layout name or nil (= evaluate), and whether to force
+-- The exception the mapping names for a situation and a role (the current ones by default), whatever "auto.enabled" says;
+-- nil when only the default applies. A thin cover of Layout.Effective, same order.
+function Layout.Mapped(situation, role)
+    local name, reason = Layout.Effective(situation, role, MAPPING)
+    if reason.kind == "default" or reason.kind == "fallback" then
+        return nil
+    end
+    return name
+end
+
+-- A short line with the layout in effect and where it comes from, in the words of the player:
+-- "Dungeon · alle Rollen", "PartyHeal · Gruppe als Heiler", "Mein Layout · Standard", "Heiler · Heiler, alle Situationen".
+function Layout.Describe(name, reason)
+    local Names = ns.Names
+    local kind = type(reason) == "table" and reason.kind or "default"
+    local origin
+    if kind == "combo" then
+        origin = string.format(L("%s als %s", "%s as %s"), Names.Situation(reason.situation), Names.Role(reason.role))
+    elseif kind == "role" then
+        origin = string.format(L("%s, alle Situationen", "%s, all situations"), Names.Role(reason.role))
+    elseif kind == "situation" then
+        if reason.inherited then
+            origin = string.format(L("%s, alle Rollen", "%s, all roles"), Names.Situation(reason.situation))
+        else
+            origin = L("alle Rollen", "all roles")
+        end
+    elseif kind == "held" then
+        origin = L("vorübergehend gewählt", "chosen for now")
+    elseif kind == "fallback" then
+        origin = L("Ersatz, Standard fehlt", "fallback, default missing")
+    elseif type(reason) == "table" and reason.autoOff then
+        origin = L("Standard, Umstellen aus", "default, switching off")
+    else
+        origin = L("Standard", "default")
+    end
+    return tostring(name) .. " · " .. origin
+end
+
+-- Where layout `name` is used: { default = true when it is the default, entries = list of { role (nil for every role),
+-- situation ("all" for the whole role, else the situation), path } } in a fixed order (every role first, then per role).
+function Layout.Users(name)
+    local out = { default = false, entries = {} }
+    local profile = DB.profile
+    if type(name) ~= "string" or name == "" or not profile then
+        return out
+    end
+    out.default = profile.activeLayout == name
+    local auto = profile.auto
+    if type(auto) ~= "table" then
+        return out
+    end
+    local entries = out.entries
+    for i = 1, #SITUATION_ORDER do
+        local key = SITUATION_ORDER[i]
+        if auto[key] == name then
+            entries[#entries + 1] = { situation = key, path = "auto." .. key }
+        end
+    end
+    local roles = type(auto.roles) == "table" and auto.roles or {}
+    for i = 1, #ROLE_ORDER do
+        local role = ROLE_ORDER[i]
+        local map = type(roles[role]) == "table" and roles[role]
+        for k = 1, map and #ROLE_SLOTS or 0 do
+            local key = ROLE_SLOTS[k]
+            if map[key] == name then
+                entries[#entries + 1] = { role = role, situation = key, path = "auto.roles." .. role .. "." .. key }
+            end
+        end
+    end
+    return out
+end
+
+-- The path of an exception; nil and a reason for an unknown role or situation ("all" only with a role).
+local function exceptionPath(role, situation)
+    if role ~= nil and not ROLE_KEYS[role] then
+        return nil, L("Unbekannte Rolle.", "Unknown role.")
+    end
+    if situation == "all" then
+        if role == nil then
+            return nil, L("Unbekannte Situation.", "Unknown situation.")
+        end
+    elseif not SITUATION_KEYS[situation] then
+        return nil, L("Unbekannte Situation.", "Unknown situation.")
+    end
+    if role then
+        return "auto.roles." .. role .. "." .. situation
+    end
+    return "auto." .. situation
+end
+
+-- Writes an exception: `role` nil = every role, `situation` "all" = every situation of the role (only with a role),
+-- `name` "" = "use the default". The layout must exist. Returns true, or false and a reason. Re-evaluates (as every change
+-- of auto.* does).
+function Layout.SetException(role, situation, name)
+    local path, why = exceptionPath(role, situation)
+    if not path then
+        return false, why
+    end
+    if type(name) ~= "string" or (name ~= "" and not Layout.Exists(name)) then
+        return false, notFound()
+    end
+    if not DB.profile or not DB.Set(path, name) then
+        return false, L("Die Zuordnung konnte nicht gespeichert werden.", "The mapping could not be saved.")
+    end
+    return true
+end
+
+local endHold
+
+-- Empties every exception (the voluntary change to one shared layout) and returns what it removed: a list of { path,
+-- role, situation, name } for Layout.RestoreExceptions. Layouts are never deleted. Re-evaluates once.
+function Layout.ClearExceptions()
+    local removed = {}
+    local auto = DB.profile and DB.profile.auto
+    if type(auto) ~= "table" then
+        return removed
+    end
+    for i = 1, #SITUATION_ORDER do
+        local key = SITUATION_ORDER[i]
+        if type(auto[key]) == "string" and auto[key] ~= "" then
+            removed[#removed + 1] = { path = "auto." .. key, situation = key, name = auto[key] }
+        end
+    end
+    local roles = type(auto.roles) == "table" and auto.roles or {}
+    for i = 1, #ROLE_ORDER do
+        local role = ROLE_ORDER[i]
+        local map = type(roles[role]) == "table" and roles[role]
+        for k = 1, map and #ROLE_SLOTS or 0 do
+            local key = ROLE_SLOTS[k]
+            if type(map[key]) == "string" and map[key] ~= "" then
+                removed[#removed + 1] = { path = "auto.roles." .. role .. "." .. key, role = role, situation = key,
+                    name = map[key] }
+            end
+        end
+    end
+    if #removed == 0 then
+        return removed
+    end
+    Layout.suspended = Layout.suspended + 1
+    local ok, err = pcall(function()
+        for i = 1, #removed do
+            DB.Set(removed[i].path, "")
+        end
+    end)
+    Layout.suspended = Layout.suspended - 1
+    endHold()
+    Layout.Reevaluate()
+    if not ok then
+        error(err, 0)
+    end
+    return removed
+end
+
+-- Writes back what Layout.ClearExceptions returned (entries with an unknown role or situation are left out). Re-evaluates once.
+function Layout.RestoreExceptions(list)
+    if type(list) ~= "table" or not DB.profile then
+        return false
+    end
+    Layout.suspended = Layout.suspended + 1
+    local ok, err = pcall(function()
+        for i = 1, #list do
+            local e = list[i]
+            local path = type(e) == "table" and type(e.name) == "string" and exceptionPath(e.role, e.situation)
+            if path then
+                DB.Set(path, e.name)
+            end
+        end
+    end)
+    Layout.suspended = Layout.suspended - 1
+    endHold()
+    Layout.Reevaluate()
+    if not ok then
+        error(err, 0)
+    end
+    return true
+end
+
+-- Holding: a layout used for now (to look at it or to edit it) without becoming the default. Layout.held, only for this
+-- session (not saved). Precedence:
+--   * In combat a switch waits for the end of combat (E.AfterCombat); the hold stays meanwhile.
+--   * Keeping the data in order does not end it: rename, delete, copy, paused(...) and changes of `layouts`. When its layout
+--     is renamed, the hold follows to the new name (LayoutData.lua); when it is deleted, the hold ends and the normal
+--     resolution applies.
+--   * A real change of the situation ends it: the situation wins over the manual choice.
+--   * A role change ends it only while a role has an exception of its own (hasRoleMapping, the whole role included); a
+--     hold that still waits for the end of combat is not replaced by the evaluation of the role.
+--   * A change of auto.* (outside of data upkeep) re-evaluates and ends it.
+--   * A profile change ends it (renaming the profile does not).
+Layout.held = nil
+local queued, forced, holdQueued = false, false, false -- a switch waits; forced; the waiting switch carries a hold
+
+function endHold()
+    Layout.held = nil
+    holdQueued = false
+end
+
+-- The layout to use: the held one while it exists, else Layout.Effective. The second value is the reason (nil when held).
+local function desired()
+    local held = Layout.held
+    if held and DB.profile.layouts[held] then
+        return held, nil
+    end
+    return Layout.Effective()
+end
 
 local function commit()
-    local name = explicit
-    local force = forced
-    explicit, forced = nil, false
-    local fromMapping = false
-    if not name or not DB.profile.layouts[name] then
-        name, fromMapping = desired()
-    end
+    -- a layout settled for another profile is applied anew even when the name stays (a profile changed while paused)
+    local force = forced or Layout.owner ~= DB.profile
+    queued, forced, holdQueued = false, false, false
+    local name, reason = desired()
+    local fromMapping = reason ~= nil and reason.kind ~= "default" and reason.kind ~= "fallback"
+    Layout.owner = DB.profile -- from here on the layout of this profile may be written (Layout.Set)
     if name ~= Layout.active then
         local first = Layout.active == nil
         Layout.active = name
@@ -940,35 +1221,95 @@ local function commit()
     end
 end
 
--- Several requests collapse into the latest one; in combat the whole switch waits until combat ends.
-local function request(name, force)
-    explicit = name
+-- Several requests collapse into one; in combat the whole switch waits until combat ends.
+local function request(force, hold)
     forced = forced or force == true
+    holdQueued = holdQueued or hold == true
+    queued = true
     E.AfterCombat(KEY_SWITCH, commit)
 end
 
 function Layout.Reevaluate()
     if Layout.suspended == 0 and DB.profile then
-        request(nil, false)
+        request(false, false)
     end
 end
 
--- The player's manual choice; it wins over the situation mapping until the next re-evaluation.
-function Layout.Activate(name)
+-- Makes `name` the default of the profile; holds nothing and re-evaluates.
+function Layout.SetDefault(name)
     if not Layout.Exists(name) then
-        return false, L("Layout nicht gefunden.", "Layout not found.")
+        return false, notFound()
     end
     DB.Set("activeLayout", name)
-    request(name, false)
+    Layout.Reevaluate()
     return true
 end
 
+-- Uses `name` for now without changing the default (see the precedence above).
+function Layout.Hold(name)
+    if not Layout.Exists(name) then
+        return false, notFound()
+    end
+    Layout.held = name
+    request(false, true)
+    return true
+end
+
+-- Ends a hold; the normal resolution applies again.
+function Layout.Release()
+    if Layout.held == nil then
+        return true
+    end
+    endHold()
+    Layout.Reevaluate()
+    return true
+end
+
+-- The player's manual choice: the default of the profile and used at once (SetDefault and Hold in one switch).
+function Layout.Activate(name)
+    if not Layout.Exists(name) then
+        return false, notFound()
+    end
+    DB.Set("activeLayout", name)
+    Layout.held = name
+    request(false, true)
+    return true
+end
+
+-- For the settings: { active = the layout applied now, pending = the layout waiting for the end of combat (nil when none),
+-- held, default = profile.activeLayout, name = what the resolution gives, reason = its reason (kind "held" for a hold) }.
+-- "In use" is `active`: it changes only once the switch happened.
+function Layout.Status()
+    local profile = DB.profile
+    local layouts = profile and profile.layouts
+    local held = Layout.held
+    if held and not (layouts and layouts[held]) then
+        held = nil
+    end
+    local name, reason
+    if held then
+        name = held
+        reason = { kind = "held", inherited = false, skipped = {}, autoOff = false,
+            askedSituation = ns.Situation and ns.Situation.current, askedRole = ns.Situation and ns.Situation.role }
+    else
+        name, reason = Layout.Effective()
+    end
+    local pending
+    if queued and (name ~= Layout.active or Layout.owner ~= profile) then
+        pending = name
+    end
+    return { active = Layout.active, pending = pending, held = held, default = profile and profile.activeLayout,
+        name = name, reason = reason }
+end
+
 E.On("ZUI_SITUATION_CHANGED", function()
+    endHold() -- the situation wins over the manual choice
     Layout.Reevaluate()
 end, "layout")
 
--- A role change can only change the layout when a role has a mapping of its own. Without one it is ignored, so it
--- does not undo a manual choice (the wizard sets the role and activates a layout in the same step).
+-- A role change can only change the layout when a role has an exception of its own (any key of auto.roles, the whole role
+-- `all` included). Without one it is ignored, so it does not undo a manual choice (the wizard sets the role and activates
+-- a layout in the same step).
 local function hasRoleMapping()
     local auto = DB.profile and DB.profile.auto
     local roles = auto and auto.enabled == true and type(auto.roles) == "table" and auto.roles
@@ -989,20 +1330,31 @@ end
 
 E.On("ZUI_ROLE_CHANGED", function()
     -- a chosen layout that still waits for the end of combat is not replaced by the evaluation of the role
-    if explicit == nil and hasRoleMapping() then
+    if holdQueued and Layout.held then
+        return
+    end
+    if hasRoleMapping() then
+        endHold()
         Layout.Reevaluate()
     end
 end, "layout")
 
 E.On("ZUI_SETTING_CHANGED", function(_, path)
     if path == "auto" or string.sub(path or "", 1, 5) == "auto." then
+        -- data upkeep (rename, delete) rewrites entries while paused: that keeps a hold
+        if Layout.suspended == 0 then
+            endHold()
+        end
         Layout.Reevaluate()
     end
 end, "layout")
 
 E.On("ZUI_PROFILE_CHANGED", function()
+    if Layout.owner ~= DB.profile then
+        endHold() -- another profile (a renamed profile keeps its table and the hold)
+    end
     if Layout.suspended == 0 then
-        request(nil, true)
+        request(true, false)
     end
 end, "layout")
 

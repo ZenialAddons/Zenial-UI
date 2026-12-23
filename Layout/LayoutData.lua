@@ -406,7 +406,8 @@ function Layout.CopyFrom(profile, name)
     return true, new
 end
 
--- Runs fn with the activation logic paused, then re-evaluates once.
+-- Runs fn with the activation logic paused, then re-evaluates once. Data upkeep keeps a held layout (Layout.held, see
+-- Layout.lua): the re-evaluation does not end it.
 local function paused(fn)
     Layout.suspended = Layout.suspended + 1
     local ok, err = pcall(fn)
@@ -417,8 +418,10 @@ local function paused(fn)
     end
 end
 
--- Points every automatic-switching entry (per situation and per role) that names `old` to `new`.
+-- Points every automatic-switching entry (per situation, per role and situation, and for a whole role) that names `old`
+-- to `new`.
 local AUTO_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
+local AUTO_ROLE_KEYS = { "all", "solo", "party", "dungeon", "raid", "pvp" }
 local AUTO_ROLES = { "TANK", "HEALER", "DAMAGER" }
 local function remapAuto(old, new)
     local auto = DB.profile.auto
@@ -430,7 +433,7 @@ local function remapAuto(old, new)
     for _, role in ipairs(AUTO_ROLES) do
         local map = type(auto.roles) == "table" and auto.roles[role]
         if type(map) == "table" then
-            for _, key in ipairs(AUTO_SITUATIONS) do
+            for _, key in ipairs(AUTO_ROLE_KEYS) do
                 if map[key] == old then
                     DB.Set("auto.roles." .. role .. "." .. key, new)
                 end
@@ -469,6 +472,9 @@ function Layout.Rename(old, new)
         if Layout.active == old then
             Layout.active = clean -- same content under a new name: nothing to apply
         end
+        if Layout.held == old then
+            Layout.held = clean -- a held (or still waiting) choice follows its layout
+        end
         if DB.profile.activeLayout == old then
             DB.Set("activeLayout", clean)
         end
@@ -492,6 +498,9 @@ function Layout.Delete(name)
         end
         if DB.profile.activeLayout == name then
             DB.Set("activeLayout", DEFAULT)
+        end
+        if Layout.held == name then
+            Layout.held = nil -- the hold ends with its layout: the normal resolution applies
         end
         remapAuto(name, "")
     end)
