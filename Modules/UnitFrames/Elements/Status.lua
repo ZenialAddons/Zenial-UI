@@ -27,6 +27,28 @@ local PVP_ATLAS = { Horde = "UI-HUD-UnitFrame-SmallCircle-Horde", Alliance = "UI
 local PVP_SIZE = 18
 local atlasKnown = {}
 
+-- One line (no head row, no second text line, no boxes of an identity): name, level and health value share the only text
+-- row of the health bar, so the icons do not stand in the bar. They sit as a row on the top edge of the frame at its start
+-- (mirrored: at its end), a little over the edge and the rest above the text row; the text keeps all its room. Over the
+-- edge they reach EDGE_OUT at most: what the layouts put above a unit frame keeps 4 clear (the aura rows of target and
+-- focus, the next place of a template); a boss frame keeps one less than the gap of its stack. Where the text row starts
+-- closer to the edge the icons get smaller (not below LINE_MIN). One icon per group keeps the row short, the first readable
+-- one wins: the state of the unit (offline, dead, in combat, resting), the leader or the assistant, the PvP flag (the badge
+-- in the size of the row).
+local EDGE_OUT, LINE_MIN = 3, 8
+local SLOTS = { { "offline", "dead", "combat", "resting" }, { "leader", "assist" }, { "pvp" } }
+
+-- The size of an icon in the current arrangement.
+local function iconSize(frame, key)
+    if frame.zuiStatusLine then
+        return frame.zuiStatusSize
+    end
+    if key == "pvp" and frame.zuiPvpAtlas then
+        return PVP_SIZE
+    end
+    return SIZE
+end
+
 local function hasAtlas(atlas)
     local known = atlasKnown[atlas]
     if known == nil then
@@ -70,11 +92,11 @@ local function paintPvp(frame, unit)
     if atlas then
         tex:SetTexCoord(0, 1, 0, 1)
         tex:SetAtlas(atlas)
-        tex:SetSize(PVP_SIZE, PVP_SIZE)
     else
         D.setIcon(tex, ICON.pvp)
-        tex:SetSize(SIZE, SIZE)
     end
+    local size = iconSize(frame, "pvp")
+    tex:SetSize(size, size)
 end
 
 -- A boolean that may be a secret: only a readable true counts.
@@ -194,12 +216,37 @@ local function place(frame, wanted)
         return
     end
     frame.zuiStatusMask = mask
-    local hb, mirror = frame.zuiHealth, frame.zuiGeo.mirror
+    local hb, geo = frame.zuiHealth, frame.zuiGeo
+    local mirror = geo.mirror
+    if frame.zuiStatusLine then
+        -- one line: the first icon of each group, in a row on the top edge (the bar's top is geo.top below it)
+        local icons, point, size = frame.zuiStatus, mirror and "TOPRIGHT" or "TOPLEFT", frame.zuiStatusSize
+        local x, y = frame.zuiStatusLead, (geo.top or 0) + frame.zuiStatusOut
+        for i = 1, #SLOTS do
+            local slot, taken = SLOTS[i], false
+            for j = 1, #slot do
+                local tex = icons[slot[j]]
+                if not taken and wanted[slot[j]] then
+                    taken = true
+                    tex:ClearAllPoints()
+                    tex:SetSize(size, size)
+                    tex:SetPoint(point, hb, point, mirror and -x or x, y)
+                    tex:Show()
+                    x = x + size + GAP
+                else
+                    tex:Hide()
+                end
+            end
+        end
+        return
+    end
     local x = 3
     for i = 1, #ORDER do
         local tex = frame.zuiStatus[ORDER[i]]
         if wanted[ORDER[i]] then
             tex:ClearAllPoints()
+            local size = iconSize(frame, ORDER[i])
+            tex:SetSize(size, size)
             local point = mirror and "BOTTOMRIGHT" or "BOTTOMLEFT"
             tex:SetPoint(point, hb, point, mirror and -x or x, 3)
             tex:Show()
@@ -208,6 +255,36 @@ local function place(frame, wanted)
             tex:Hide()
         end
     end
+end
+
+-- The arrangement of a layout (never on a state change, nothing is measured): one line or not, and on one line how far the
+-- row reaches over the edge and how large its icons are, so that they end where the text row begins (the middle of the
+-- health bar less half the font of name and level).
+local function arrange(frame)
+    local geo = frame.zuiGeo
+    local line = not geo.identity and not geo.twoLine and not (geo.header and geo.header > 0)
+    frame.zuiStatusLine = line or nil
+    if not line then
+        return
+    end
+    local out = EDGE_OUT
+    if frame.zuiBoss then
+        local gap = ns.Theme and ns.Theme.gap
+        out = math.max(0, math.min(out, (type(gap) == "number" and gap or 4) - 1))
+    end
+    local top, ph = geo.top or 0, geo.powerH or 0
+    local barH = frame.zuiH - top - (geo.bottom or 0) - (ph > 0 and ph + ns.Pixel.px(1) or 0)
+    local font = D.type.body or 12
+    for i = 1, 2 do
+        local fs = i == 1 and frame.zuiName or frame.zuiLevel
+        local size = fs and select(2, fs:GetFont())
+        if type(size) == "number" and size > font then
+            font = size
+        end
+    end
+    frame.zuiStatusOut = out
+    frame.zuiStatusSize = math.max(LINE_MIN, math.min(SIZE, floor(top + (barH - font) / 2 + out)))
+    frame.zuiStatusLead = geo.pad or 4
 end
 
 local function update(frame)
@@ -260,10 +337,19 @@ UF.Element("status", {
         frame.zuiStatusMask = nil
         frame.zuiPvpAtlas = nil
         frame.zuiPvpTimeMirror = nil
+        local wanted = frame.zuiStatusWanted
         for i = 1, #ORDER do
+            wanted[ORDER[i]] = false -- the layout places nothing until the next update says what shows
             frame.zuiStatus[ORDER[i]]:Hide()
         end
         stopTimer(frame)
+    end,
+
+    -- A new layout may turn a frame into one line or back (height, power bar, design): the icons follow it.
+    Layout = function(frame)
+        arrange(frame)
+        frame.zuiStatusMask = nil
+        place(frame, frame.zuiStatusWanted)
     end,
 
     Preview = function(frame, fake)
