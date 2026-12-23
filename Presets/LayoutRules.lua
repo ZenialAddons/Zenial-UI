@@ -29,6 +29,32 @@ Presets.CORE_DROP = 160
 -- step 4 the target's rows below and the healer's party row leave no further unit. Presets.Check counts it (under:<item>/<frame>).
 Presets.UNDER_GAP = 4
 
+-- The cast bar of a hostile target or focus grows upwards out of its rectangle by a quarter of its height, 2 to 6 (enemy casts,
+-- Modules/Castbars/Cast.lua growOf). Under the frame the bar keeps that growth plus what the frame draws below its edge (R4):
+-- the outer edge of the frame art (Presets.UNDER_GAP) and, on the target frame of a tank, the aggro-loss contour, 3 units
+-- outside the frame and 3 pixels thick with its backing (Modules/UnitFrames/Elements/Threat.lua; only a tank sees it, the focus
+-- frame has no threat display by default), the pixels at the coarsest pixel of the supported screens (1366 x 768 at size step
+-- 1: 3 px are 5 units). A template without a role serves the tank as well. In the templates of version 2 and the shared one
+-- (version 1 keeps its places, like #60); Presets.Check counts it (cast:<bar>/<frame>). The same for every design.
+Presets.LOSS_DEPTH = 3 + 5
+
+function Presets.CastGrow(h)
+    return math.min(6, math.max(2, math.floor(h / 4)))
+end
+
+-- `unit` "target" | "focus", `role` the role of the template (nil: every role).
+function Presets.CastGap(h, unit, role)
+    local below = Presets.UNDER_GAP
+    if unit == "target" and (role == nil or role == "TANK") then
+        below = math.max(below, Presets.LOSS_DEPTH)
+    end
+    return Presets.CastGrow(h) + below
+end
+
+-- The focus stands the same in every situation: it keeps the room of the highest focus cast bar of all templates (tactical in
+-- PvP, 28) and its gap.
+Presets.FOCUS_CAST_MAX = 28
+
 -- Options of the neutral arrangement (ZENIAL Modern, damage dealer, solo).
 local BASE = {
     bars = 3,            -- stacked action bars at the bottom centre (the rest is hidden)

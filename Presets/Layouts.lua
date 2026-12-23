@@ -342,14 +342,20 @@ local function place(o)
     -- the raid frames of the healer centred above the bars: the raid template of the healer and the healer variant of the
     -- shared template (there the party row stands in the same place)
     local healerRaid = o.raidMode == "centre"
-    -- what hangs under the player and the target frame (class bar, target cast bar) keeps the room of the outer edge of every
-    -- family's frame art (Presets.UNDER_GAP, #60); the templates of version 1 keep their places (2 to the target cast bar, 4
-    -- to the class bar, the classic target cast bar 4). The player cast bar of the raid healer stays 2 under the frame: the
-    -- frames would have to rise, and at size step 4 the target's aura rows would then reach the quest tracker.
+    -- what hangs under the player frame (class bar, the player cast bar of the raid healer) keeps the room of the outer edge of
+    -- every family's frame art (Presets.UNDER_GAP, #60, R4); the templates of version 1 keep their places (4 to the class bar, 2
+    -- to the cast bar).
     local newer = o.v2 or o.shared
-    local castGap = newer and Presets.UNDER_GAP or 2
-    local classicCastGap = newer and Presets.UNDER_GAP or 4
     local classGap = newer and Presets.UNDER_GAP or 4
+    local playerCastGap = newer and Presets.UNDER_GAP or 2
+    -- R4: a hostile target's or focus's cast bar grows upwards out of its rectangle: in the newer templates the bars of target
+    -- and focus keep Presets.CastGap to their frames; version 1 keeps its places (2 under the frames, the classic target 4)
+    local tch = o.tch -- the height of the target cast bar (lower only where the room runs out, R4)
+    local function castGap(h, unit)
+        return newer and Presets.CastGap(h, unit, o.role) or 2
+    end
+    local targetGap, focusGap = castGap(tch, "target"), castGap(o.fch, "focus")
+    local classicGap = newer and Presets.CastGap(16, "target", o.role) or 4 -- (the classic target cast bar is 16 high)
     local low = o.noMiddle -- minimal: frames stand on the bottom rows (the middle third stays free)
     local noPet = flag(not o.petShow)
 
@@ -414,24 +420,42 @@ local function place(o)
     if low then
         fb = castY + castH + 2
         if healerRaid then
-            fb = 70 + 22 + 2
+            fb = 70 + 22 + playerCastGap
             half = raidHalf + 8 -- beside the raid frames
         end
     elseif healerRaid then
-        fb = max(fb, raidTop + 4 + castH + 2 - HALF_MIN) -- room for the cast bar under the frames: they move up
+        -- room for the cast bars under the frames (the player's 22 with its gap, R4): they move up
+        fb = max(fb, raidTop + 4 + max(castH + 2, 22 + playerCastGap) - HALF_MIN)
     end
     -- rows of the target below its cast bar (a setting; 0 at the defaults): the target frame, its bar and the target of the
     -- target stand that much higher, so the rows fit in the space under the frames that the layout keeps free
-    local lift = (not o.classic and Presets.TargetBelow and Presets.TargetBelow()) or 0
-    if low and not healerRaid and lift > 0 then
+    local below = (not o.classic and Presets.TargetBelow and Presets.TargetBelow()) or 0
+    local lift = below
+    if newer and low and not healerRaid then
+        -- R4: the target cast bar keeps its gap to the frame and stands no lower than the player cast bar: the target side
+        -- rises by what the gap takes beyond the row of the player cast bar (the player and the pet stay)
+        lift = lift + max(0, tch + targetGap - castH - 2)
+    end
+    if newer and row and not o.partyHide and not healerRaid and not low and not o.classic then
+        -- R4: the party row of the healer lies under the target cast bar (and the rows below it): where its gap would put it
+        -- on the row, the target side rises instead (on the smallest root, whose middle lies lowest)
+        lift = lift + max(0, ceil(rowY + partyH + 0.5 - HALF_MIN - (fb - targetGap - tch))) -- (0.5: the places are rounded)
+    end
+    if low and not healerRaid and below > 0 then
         -- #63: in the low mode the middle third stays free; where the higher target reaches into it on this screen, it
         -- rises only so far that its top stays below the third and the rows below still clear what stands under them
         -- (the bars, the party row: their top is castY - 4; the rows may touch it), else everything stays as it was
         local _, rootH = Presets.Space(o.screen[1], o.screen[2], o.screen[4], o.screen[3])
         local most = floor(rootH / 3 - fb - o.th - 0.01)
         if lift > most then
-            lift = max(most, o.tch - castH + lift - 4)
-            castGap = 2 -- #60: here the rows below take every unit: the cast bar keeps its old 2 under the frame
+            lift = max(most, tch - castH + below - 6 + targetGap)
+            -- R4: where the gap of the cast bar takes the last units, the bar is lower (down to the standard 16): its gap
+            -- shrinks with it
+            while newer and lift > most and tch > 16 do
+                tch = tch - 2 -- (even: the centred bar stays on whole units)
+                targetGap = castGap(tch, "target")
+                lift = max(most, tch - castH + below - 6 + targetGap)
+            end
         end
     end
     local px, tx = -(half + o.pw / 2), half + o.tw / 2
@@ -442,6 +466,41 @@ local function place(o)
         half = o.cx - o.pw / 2
         fhalf = min(half, Presets.CORE_HALF)
     end
+    if newer and healerRaid and not low then
+        -- R4: where the raid frames of the healer reach under the target cast bar (and the rows below it) and its gap would put
+        -- it on them, the target side rises instead; the bar may stand on the top edge of the highest bracket that reaches under
+        -- it (on the smallest root), as the rows below the target may touch the bars, so it rises no more than it must (at 16:10
+        -- its aura rows reach the quest tracker otherwise)
+        local under = nil
+        for bracket = 2, Presets.BRACKETS do
+            local w, h = Presets.Size("raid", o.sizeRole, bracket)
+            if w * o.raidScale / 2 > tx - o.tw / 2 then
+                under = max(under or 0, 70 + h * o.raidScale)
+            end
+        end
+        if under then
+            local base = lift
+            local function need()
+                return max(0, ceil(under + 0.5 - HALF_MIN - (fb - targetGap - tch))) -- (0.5: the places are rounded)
+            end
+            lift = base + need()
+            -- where the target with its rows above then reaches the quest tracker under the minimap on this screen (16:10 at
+            -- size step 4), its cast bar is lower (down to the standard 16): the bar and its gap take less room
+            local W, H, CW = Presets.Space(o.screen[1], o.screen[2], o.screen[4], o.screen[3])
+            local trW, trH = Presets.Size("tracker")
+            local trL = W - (o.sideBars and 81 + 8 or 0) - trW -- (the tracker column: sideW below)
+            local trB = H - Presets.MINIMAP_H - 4 - trH
+            local function reaches()
+                return (W - CW) / 2 + CW / 2 + tx + o.tw / 2 > trL
+                    and H / 2 + floor(fb + lift + o.th / 2 + 0.5) + o.th / 2 + Presets.AuraRooms("target") > trB + 0.01
+            end
+            while reaches() and tch > 16 do
+                tch = tch - 2 -- (even: the centred bar stays on whole units)
+                targetGap = castGap(tch, "target")
+                lift = base + need()
+            end
+        end
+    end
     local fl = px - o.pw / 2 -- left edge of the player frame
     local topY, raidY = 0, 0
 
@@ -451,7 +510,7 @@ local function place(o)
         put("target", "TOPLEFT", "hud", 16 + o.pw + 8, -16, { w = o.tw, h = o.th })
         put("targettarget", "TOPLEFT", "hud", 16 + o.pw + o.tw + 16, -16, { w = o.totW, h = o.totH,
             hidden = flag(not o.totShow) })
-        put("castbar_target", "TOPLEFT", "hud", 16 + o.pw + 8, -(16 + o.th + classicCastGap), { w = o.tw, h = 16 })
+        put("castbar_target", "TOPLEFT", "hud", 16 + o.pw + 8, -(16 + o.th + classicGap), { w = o.tw, h = 16 })
         put("pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4), { hidden = noPet })
         put("castbar_pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4 + 30), { hidden = noPet })
         topY = 16 + o.ph + 4 + 28 + 14
@@ -459,16 +518,16 @@ local function place(o)
         if o.raidMode == "classic" then
             -- the raid frames of the shared classic template reach under the target: they start below its cast bar and the
             -- room of both aura rows (the classic target does not rise for rows below)
-            raidY = max(topY, 16 + o.th + classicCastGap + 16 + Presets.AuraReserve("target") + GAP)
+            raidY = max(topY, 16 + o.th + classicGap + 16 + Presets.AuraReserve("target") + GAP)
         end
         bottom("castbar_player", 0, castY, { w = 260 })
     else
         at("player", px, fb, { w = o.pw, h = o.ph })
         at("target", tx, fb + lift, { w = o.tw, h = o.th })
         at("targettarget", tx + o.tw / 2 + 8 + o.totW / 2, fb + lift, { w = o.totW, h = o.totH, hidden = flag(not o.totShow) })
-        at("castbar_target", tx, fb + lift - castGap - o.tch, { w = o.tw, h = o.tch })
+        at("castbar_target", tx, fb + lift - targetGap - tch, { w = o.tw, h = tch })
         if healerRaid then
-            at("castbar_player", px, fb - 2 - 22, { w = o.pw })
+            at("castbar_player", px, fb - playerCastGap - 22, { w = o.pw })
         elseif not (o.castFixed or o.column) then
             bottom("castbar_player", 0, castY, { w = o.castW })
         end -- (version 2 modern and tactical: the cast bar is placed with the column below)
@@ -568,7 +627,7 @@ local function place(o)
             raidY - topY + select(2, Presets.Size("raid", o.sizeRole, 1)) * o.raidScale)
         local y = topY + reserve + 12 + Presets.AuraReserve("focus") -- the aura rows of the focus take the room above
         put("focus", "TOPLEFT", "hud", 16, -y, { w = o.focusW, h = o.focusH })
-        put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + 2), { w = o.focusW, h = o.fch })
+        put("castbar_focus", "TOPLEFT", "hud", 16, -(y + o.focusH + focusGap), { w = o.focusW, h = o.fch })
         put("focustarget", "TOPLEFT", "hud", 16 + o.focusW + 8, -y, { w = ftW, hidden = flag(not o.focusTargetShow) })
     else
         -- the healer variant of the shared template keeps the pet (the raid template hides it): the raid frames take the
@@ -597,14 +656,14 @@ local function place(o)
                 fxTop = max(fxTop, 16 + Presets.Size("raid", o.sizeRole, 3) * o.raidScale + 8)
             end
             put("focus", "TOPLEFT", "hud", fxTop, -fyTop, { w = o.focusW, h = o.focusH })
-            put("castbar_focus", "TOPLEFT", "hud", fxTop, -(fyTop + o.focusH + 2), { w = o.focusW, h = o.fch })
+            put("castbar_focus", "TOPLEFT", "hud", fxTop, -(fyTop + o.focusH + focusGap), { w = o.focusW, h = o.fch })
             put("focustarget", "TOPLEFT", "hud", fxTop + o.focusW + 8, -fyTop, { w = ftW,
                 hidden = flag(not o.focusTargetShow) })
         else
             local fx = -(fhalf + o.focusW / 2) -- right edge on the inner edge of the player frame
             -- the focus stands the same in every situation: the room of the highest cast bar (pvp) is always kept
-            ly = ly + 28 + 2
-            at("castbar_focus", fx, ly - 2 - o.fch, { w = o.focusW, h = o.fch })
+            ly = ly + Presets.FOCUS_CAST_MAX + castGap(Presets.FOCUS_CAST_MAX, "focus")
+            at("castbar_focus", fx, ly - focusGap - o.fch, { w = o.focusW, h = o.fch })
             at("focus", fx, ly, { w = o.focusW, h = o.focusH })
             at("focustarget", -(fhalf + o.focusW + 8 + ftW / 2), ly, { w = ftW, hidden = flag(not o.focusTargetShow) })
         end
@@ -681,7 +740,7 @@ local function place(o)
         local worst = Presets.AuraReserve("target")
         local boss = bossOn(worst)
         local above = Presets.AuraRooms("target")
-        if above < worst and lift > 0 and onTop(boss, "boss", { "minimap", "buffs", "debuffs" }, L, o) then
+        if above < worst and below > 0 and onTop(boss, "boss", { "minimap", "buffs", "debuffs" }, L, o) then
             bossOn(above)
         end
     end

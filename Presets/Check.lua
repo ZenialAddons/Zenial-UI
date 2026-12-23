@@ -50,8 +50,54 @@ local ADDON, ns = ...
 local Presets = ns.Presets
 
 local EPS = 0.01
--- group and boss frames and Blizzard's own systems may use the middle (minimal)
-local EXEMPT_MIDDLE = { party = true, raid = true, boss = true, minimap = true, tracker = true, damagemeter = true, tooltip = true }
+-- group and boss frames and Blizzard's own systems may use the middle (minimal); so may the chat window (Blizzard's place)
+-- and the loot rolls (the module's place, only while something is rolled for)
+local EXEMPT_MIDDLE = { party = true, raid = true, boss = true, minimap = true, tracker = true, damagemeter = true, tooltip = true,
+    chat = true, lootroll = true }
+
+-- R4: two places the templates do not set but have to keep clear of.
+-- The chat: ZenialUI never moves a chat window (Modules/Chat), so it stands where Blizzard's Edit Mode puts it. The default of
+-- the Forever client (Blizzard_EditMode, preset "Modern", game type camelot: CHAT_FRAME_ANCHOR_OFFSET_Y = 145) is the window
+-- 430 x 170 at BOTTOMLEFT 35, 145 of UIParent; around it the background (2 to the sides, 3 above, 6 below), the button column
+-- (29 wide, 3 left of the background), the tab row (the dock, 26 high on the background), the edit box (32 high, 2 below,
+-- from 5 left of the window to 8 past the scroll bar right of it) and the scroll bar. In UIParent units at the default UI
+-- scale (768 high): left, bottom, right, top. A chat the player moved is never touched; the templates keep this place free.
+Presets.CHAT = { 1, 111, 481, 344 }
+Presets.CHAT_HEIGHT = 768 -- UIParent height of the default UI scale
+-- The loot rolls (Modules/LootRoll/Cards.lua, the layout item "lootroll"): the place the module gives the window and its
+-- stack for this many rolls at once (three large cards, then the short form), at the default scale, growing down.
+Presets.LOOT_ROLLS = 4
+
+-- Blizzard's chat place in root units on a screen (the root covers the whole screen like UIParent): left, bottom, right, top.
+function Presets.ChatPlace(sizeStep)
+    local k = 1080 / Presets.CHAT_HEIGHT / (Presets.SIZE_FACTOR[sizeStep or 2] or 1)
+    local c = Presets.CHAT
+    return c[1] * k, c[2] * k, c[3] * k, c[4] * k
+end
+
+-- The place of the loot rolls with Presets.LOOT_ROLLS rolls at once in root units (left, bottom, right, top), nil without the
+-- module. The module gives its default place and the stack size (Cards.lua); the fallback is the same numbers.
+function Presets.LootPlace(W, H)
+    if not Presets.HasModule("lootroll") then
+        return nil
+    end
+    local cards = ns.LootRollCards
+    local spec, w, h
+    if cards and cards.DEFAULT and cards.StackSize then
+        spec = cards.DEFAULT
+        w, h = cards.StackSize(Presets.LOOT_ROLLS)
+    else
+        spec = { point = "CENTER", anchor = "screen", x = 350, y = 200 }
+        w, h = 340, 22 + 3 * (4 + 112) + (4 + 26)
+    end
+    -- the default point names the header (22 high); the cards hang below it
+    local FX, FY = ns.Layout.FX, ns.Layout.FY
+    local head = cards and cards.HEADER_H or 22
+    local x0, y0 = FX[spec.point] * W + spec.x, FY[spec.point] * H + spec.y
+    local l = x0 - FX[spec.point] * w
+    local top = y0 + (1 - FY[spec.point]) * head
+    return l, top - h, l + w, top
+end
 
 -- A shaman has no stance bar and no other class has a totem bar: the two share one place (Layouts.lua).
 local SHARED = { stancebar = "totembar", totembar = "stancebar" }
@@ -172,21 +218,20 @@ end
 -- The party place and the raid place of the shared template never show together.
 local EXCLUSIVE = { party = "raid", raid = "party" }
 
--- #60: the class bar and the target cast bar that hang under the player or the target frame keep Presets.UNDER_GAP to it (room
--- for the outer edge of the frame art of every family); only in the templates of version 2 and the shared one (`under`). (The
--- player cast bar of the raid healer under the player frame keeps its 2, the target cast bar of the low mode with rows below
--- the target too: Layouts.lua.)
+-- #60: the class bar, the target cast bar and (R4) the player cast bar of the raid healer that hang under the player or the
+-- target frame keep Presets.UNDER_GAP to it (room for the outer edge of the frame art of every family); only in the templates of
+-- version 2 and the shared one (`under`). There the target cast bar keeps the larger Presets.CastGap (checkCast).
 local UNDER_FRAMES = { player = true, target = true }
-local UNDER_ITEMS = { classbar = true, castbar_target = true }
+local UNDER_ITEMS = { classbar = true, castbar_target = true, castbar_player = true }
 
-local function checkUnder(list, under, problems, tag, castFree)
+local function checkUnder(list, under, problems, tag)
     for i = 1, #list do
         local f = list[i]
         if UNDER_FRAMES[f.id] then
             for j = 1, #list do
                 local a = list[j]
                 local gap = f[2] - a[4]
-                if UNDER_ITEMS[a.id] and (castFree or a.id ~= "castbar_target") and a[1] < f[3] - EPS and f[1] < a[3] - EPS and gap >= -EPS and gap < under - EPS then
+                if UNDER_ITEMS[a.id] and a[1] < f[3] - EPS and f[1] < a[3] - EPS and gap >= -EPS and gap < under - EPS then
                     problems[#problems + 1] = "under:" .. a.id .. "/" .. f.id .. tag
                 end
             end
@@ -194,7 +239,29 @@ local function checkUnder(list, under, problems, tag, castFree)
     end
 end
 
-local function checkOne(style, list, W, H, CW, problems, tag, exclusive, under, castFree)
+-- R4: the cast bar of a hostile target or focus grows upwards out of its rectangle, and the frame above it draws below its edge
+-- (its art, a tank's aggro-loss contour on the target): the bar that hangs under its frame keeps Presets.CastGap to it, for the
+-- role checked; only in the templates of version 2 and the shared one (`newer`; version 1 keeps its places, like #60).
+local CAST_UNDER = { castbar_target = "target", castbar_focus = "focus" }
+
+local function checkCast(list, problems, tag, role, newer)
+    for i = 1, #list do
+        local a = list[i]
+        local frameId = CAST_UNDER[a.id]
+        if frameId and newer then
+            for j = 1, #list do
+                local f = list[j]
+                local gap = f[2] - a[4]
+                if f.id == frameId and a[1] < f[3] - EPS and f[1] < a[3] - EPS and gap >= -EPS
+                    and gap < Presets.CastGap(a[4] - a[2], frameId, role) - EPS then
+                    problems[#problems + 1] = "cast:" .. a.id .. "/" .. f.id .. tag
+                end
+            end
+        end
+    end
+end
+
+local function checkOne(style, list, W, H, CW, problems, tag, exclusive, under, role, newer)
     local hudL, hudR = (W - CW) / 2, (W + CW) / 2
     local rl, rr = W / 2 - Presets.RESERVE.w / 2, W / 2 + Presets.RESERVE.w / 2
     local rb = H / 2 + Presets.RESERVE.lift - Presets.RESERVE.h / 2
@@ -233,7 +300,9 @@ local function checkOne(style, list, W, H, CW, problems, tag, exclusive, under, 
         if a.entry.anchor ~= "screen" and not inside(a[1], a[2], a[3], a[4], W, H, hudL, hudR) then
             problems[#problems + 1] = "hud:" .. a.id .. tag
         end
-        if overlap(a, reserve) then
+        -- (Blizzard's chat place is not the templates' to keep out of the area around the character: at size step 4 on 16:10 it
+        -- reaches into it)
+        if a.id ~= "chat" and overlap(a, reserve) then
             problems[#problems + 1] = "reserve:" .. a.id .. tag
         end
         if a.id ~= "minimap" and overlap(a, minimap) then
@@ -249,8 +318,9 @@ local function checkOne(style, list, W, H, CW, problems, tag, exclusive, under, 
         end
     end
     if under then
-        checkUnder(list, under, problems, tag, castFree)
+        checkUnder(list, under, problems, tag)
     end
+    checkCast(list, problems, tag, role, newer)
 end
 
 -- The options of a key (LayoutRules.lua), kept: they depend on the key only.
@@ -435,7 +505,9 @@ local function templateOf(key, width, height, hudAspect, sizeStep)
     return Presets.Get(key, width, height, hudAspect, sizeStep)
 end
 
-local function checkWith(key, style, situation, role, o, width, height, hudAspect, sizeStep, preset, opts)
+local SCREEN_ENTRY = { anchor = "screen" }
+
+local function checkWith(key, style, situation, role, o, width, height, hudAspect, sizeStep, preset, opts, surfaces)
     preset = preset or templateOf(key, width, height, hudAspect, sizeStep)
     local problems = {}
     if not preset then
@@ -446,8 +518,6 @@ local function checkWith(key, style, situation, role, o, width, height, hudAspec
     local hasRaid = preset.raid ~= nil and not preset.raid.hidden and not preset.raid.standby
     local size = sizeFunction(o, opts, false)
     local under = (o.v2 or o.shared) and Presets.UNDER_GAP or nil
-    -- the low mode (minimal) with rows of the target below: there the rows take the room, the target cast bar keeps its 2
-    local castFree = not (o.noMiddle and Presets.TargetBelow and Presets.TargetBelow() > 0)
     local roles = role and { role } or Presets.ROLES
     for _, r in ipairs(roles) do
         for bracket = 1, hasRaid and Presets.BRACKETS or 1 do
@@ -455,8 +525,30 @@ local function checkWith(key, style, situation, role, o, width, height, hudAspec
             if not role then
                 tag = tag .. "/" .. r
             end
-            checkOne(style, rects(preset, r, bracket, W, H, CW, o.partyMode, size), W, H, CW, problems, tag, shared, under, castFree)
+            local list = rects(preset, r, bracket, W, H, CW, o.partyMode, size)
+            if surfaces then
+                -- R4: Blizzard's chat place and the loot rolls with their full stack (Presets.CheckSurfaces)
+                if surfaces.chat ~= false then
+                    local cl, cb, cr, ct = Presets.ChatPlace(sizeStep)
+                    list[#list + 1] = { cl, cb, cr, ct, id = "chat", entry = SCREEN_ENTRY }
+                end
+                local ll, lb, lr, lt = Presets.LootPlace(W, H)
+                if ll and surfaces.loot ~= false then
+                    list[#list + 1] = { ll, lb, lr, lt, id = "lootroll", entry = SCREEN_ENTRY }
+                end
+            end
+            checkOne(style, list, W, H, CW, problems, tag, shared, under, r, o.v2 or o.shared)
         end
+    end
+    if surfaces then
+        -- only what concerns the two places
+        local own = {}
+        for _, p in ipairs(problems) do
+            if string.find(p, "chat", 1, true) or string.find(p, "lootroll", 1, true) then
+                own[#own + 1] = p
+            end
+        end
+        problems = own
     end
     return #problems == 0, problems
 end
@@ -472,6 +564,21 @@ function Presets.Check(key, width, height, hudAspect, sizeStep, preset, opts)
     return withPlanned(o, opts, function()
         return checkWith(key, style, situation, role, o, width, height, hudAspect, sizeStep, preset, opts)
     end)
+end
+
+-- R4: the places the templates do not set, checked against a template: Blizzard's chat place (Presets.ChatPlace) and the loot
+-- rolls with Presets.LOOT_ROLLS rolls at once (Presets.LootPlace), as items of the check (no overlap with any item or aura row,
+-- inside the screen; the minimal style's middle third and, for the chat, the area around the character do not apply). Returns
+-- ok and only the problems that name "chat" or "lootroll". `which` = { chat = false } or { loot = false } leaves one out.
+-- Not part of Presets.Check: the templates do not keep these places free on every screen yet (at 16:9 the frames of the
+-- core reach into the chat place, no place on the screen holds four rolls beside every template).
+function Presets.CheckSurfaces(key, width, height, hudAspect, sizeStep, preset, which)
+    local style, situation, role = Presets.Parse(key)
+    if not style then
+        return false, { "key:" .. tostring(key) }
+    end
+    local o = optionsOf(key)
+    return checkWith(key, style, situation, role, o, width, height, hudAspect, sizeStep, preset, nil, which or {})
 end
 
 -- Geometry (#34) ------------------------------------------------------------------------------------------------------

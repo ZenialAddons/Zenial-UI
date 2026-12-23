@@ -123,12 +123,27 @@ end
 ----------------------------------------------------------------------
 -- Anchor
 ----------------------------------------------------------------------
--- The place is a layout item (/zui edit); the header is its handle outside the editor as well.
+-- The place is a layout item (/zui edit); the header is its handle outside the editor as well. C.DEFAULT is the place of the
+-- header until the player moves it; the layout templates keep the room of the stack below it free (Presets.LootPlace with
+-- C.StackSize).
+C.DEFAULT = {point = "CENTER", anchor = "screen", x = 350, y = 200}
+C.HEADER_H = HEADER_H
+
+-- Width and height of the window with `n` rolls at once (header and cards, scale 1, no list open).
+function C.StackSize(n)
+    local h = HEADER_H
+    for slot = 1, n or 0 do
+        h = h + GAP + (slot <= LARGE_SLOTS and LARGE_H or COMPACT_H)
+    end
+    return WIDTH, h
+end
+
 local function holderSpec()
     local scale = settings().scale
+    local d = C.DEFAULT
     return {title = tr("Loot-Würfe", "Loot rolls"), group = "interface", size = {WIDTH * scale, HEADER_H * scale},
         resizable = false, scalable = false, protected = false,
-        default = {point = "CENTER", anchor = "screen", x = 350, y = 200}}
+        default = {point = d.point, anchor = d.anchor, x = d.x, y = d.y}}
 end
 
 function C.Holder()
