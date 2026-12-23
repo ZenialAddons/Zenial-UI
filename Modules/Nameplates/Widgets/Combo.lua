@@ -314,37 +314,94 @@ local function fitMax(el, inst)
     end
 end
 
--- The plate of an enemy that is not the target: the points it still holds, without empty places and without energy.
-local function updateOther(P, el, inst)
+local TARGET, OTHER = "target", "other"
+
+-- What the part shows on this plate now, the one decision of `update` and of the room it takes: TARGET (the points of the target,
+-- empty places included), OTHER (with the option `others`: the points an enemy that is not the target still holds, at least one) or
+-- nil (nothing). The flag of the target, the class and the count it was decided from come along. A secret flag is never branched on:
+-- the plate may be the target, so it counts as one (only the boolean-driven alpha of `show` sees the flag); whether the class shows
+-- points at all (the druid out of cat form without readable points) does not depend on the flag.
+local function decide(P, inst)
+    local flag = NP.IsTargetQuiet(P)
+    local class = ns.CBar and ns.CBar.Class()
+    if secret(flag) or flag == true then
+        local count = readCount("target")
+        if not wantsPoints(class, count) then
+            return nil, flag, class, count
+        end
+        return TARGET, flag, class, count
+    end
+    -- the plate of an enemy that is not the target
     if not (inst.options.others and P.unit and type(GetComboPoints) == "function") then
-        off(el)
-        return
+        return nil, flag, class, nil
     end
     local count = readCount(P.unit)
-    if (number(count) and count < 1) or not wantsPoints(ns.CBar and ns.CBar.Class(), count) then
-        off(el)
-        return
+    if (number(count) and count < 1) or not wantsPoints(class, count) then
+        return nil, flag, class, count
     end
-    fitMax(el, inst)
-    el.view:FilledOnly(true)
-    el.view:Value(count)
-    el.energy:Hide()
-    el:SetAlpha(OTHER_ALPHA)
+    return OTHER, flag, class, count
+end
+
+-- Whether the part takes room on this plate now: what `decide` says, the example plates (P.preview) always. Room (below) stores the
+-- answer of the last arrangement on the element (zRoom), so `update` knows when the plate has to be arranged anew.
+local function room(P, inst)
+    if P.preview then
+        return true
+    end
+    return decide(P, inst) ~= nil
+end
+
+-- The new arrangements: the plates whose answer changed, once on the next frame for all of them (P -> the binding it was asked for).
+local ROOM_KEY = "zui_plates_combo_room"
+local roomWait, roomList = {}, {}
+
+local function runRoom()
+    local n = 0
+    for P, gen in pairs(roomWait) do
+        roomWait[P] = nil -- (clearing the current field is allowed while traversing)
+        if P.bound and P.gen == gen then
+            n = n + 1
+            roomList[n] = P
+        end
+    end
+    for i = 1, n do
+        local P = roomList[i]
+        roomList[i] = nil
+        local el = P.comboEl
+        local inst = el and el.zInst
+        if inst and el.zRoom ~= nil and P.handles and P.handles[inst.id] == el then
+            local want = room(P, inst)
+            if want ~= el.zRoom then
+                NP.RestylePlate(P) -- (the style asks Room again, which stores the new answer)
+                el.zRoom = want    -- (a style that could not arrange the plate must not ask again on every event)
+            end
+        end
+    end
+end
+
+local function askRoom(P)
+    roomWait[P] = P.gen
+    E.NextFrame(ROOM_KEY, runRoom)
 end
 
 local function update(P, el, inst)
-    local flag = NP.IsTargetQuiet(P)
-    if not secret(flag) and flag ~= true then
-        updateOther(P, el, inst)
-        return
+    local shows, flag, class, count = decide(P, inst)
+    if not P.preview and el.zRoom ~= nil and (shows ~= nil) ~= el.zRoom then
+        askRoom(P)
     end
-    local class = ns.CBar and ns.CBar.Class()
-    local count = readCount("target")
-    if not wantsPoints(class, count) then
-        off(el)
+    if shows == nil then
+        off(el) -- (also a parked element: nothing shows and no pulse runs on)
         return
     end
     fitMax(el, inst)
+    if shows == OTHER then
+        -- without empty places and without energy, paler
+        el.view:FilledOnly(true)
+        el.view:Value(count)
+        el.energy:Hide()
+        el:SetAlpha(OTHER_ALPHA)
+        return
+    end
     el.view:FilledOnly(false)
     el.view:Value(count)
     drawEnergy(el, inst.options, class)
@@ -402,6 +459,13 @@ Widgets.Register("comboPoints", {
         el.zMax = P.preview and DEFAULT_MAX or readMax(el.zMax)
         return el
     end,
+    -- the room in its zone only while the points are to be seen here (the target, or `others` with points): otherwise the next
+    -- parts move up; the answer is the arrangement `update` compares with
+    Room = function(P, el, inst)
+        local want = room(P, inst)
+        el.zRoom = want
+        return want
+    end,
     Apply = function(P, el, inst, rect, env)
         if el then
             place(P, el, inst, rect, env)
@@ -432,6 +496,7 @@ Widgets.Register("comboPoints", {
             feedOff(el)
             clear(el)
             el:Hide()
+            el.zRoom = nil -- (not acquired: no arrangement to keep up to date)
         end
     end,
     -- the designer: three of five points, the energy bar at a part

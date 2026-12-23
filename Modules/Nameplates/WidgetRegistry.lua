@@ -19,6 +19,9 @@ local sort = table.sort
 -- the plate got its unit, Unbind(P, handle, inst) when it lets go of it, Update(P, handle, inst, event) for the events the kind
 -- lists (`events`: unit events, `globalEvents`: client events without a unit, `messages`: ZUI_ messages; event == nil is a full
 -- update). The runtime (Update.lua) calls them through the guard `spec.guardKey`, so a failing kind only switches itself off.
+-- `spec.Room(P, handle, inst)` (optional): asked right after Acquire gave a handle; a plain false means nothing of the part is to be
+-- seen on this plate now, so it keeps its handle but takes no room and no gap in its zone (Frame.lua acquire). A kind that answers it
+-- asks for a new arrangement of the plate itself when its answer changes.
 local Widgets = {}
 NP.Widgets = Widgets
 
@@ -155,7 +158,7 @@ function Widgets.Register(kind, spec)
             end
         end
     end
-    for _, field in ipairs({ "Bind", "Unbind", "Update", "EventsOf" }) do
+    for _, field in ipairs({ "Bind", "Unbind", "Update", "EventsOf", "Room" }) do
         if spec[field] ~= nil and type(spec[field]) ~= "function" then
             error("widget " .. kind .. ": " .. field .. " must be a function", 2)
         end

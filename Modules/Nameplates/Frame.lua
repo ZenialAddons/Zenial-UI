@@ -499,6 +499,10 @@ local function acquire(P, plan, metrics)
             if not handle then
                 cast = cast or inst.kind == "castbar"
                 auras = auras or inst.kind == "auras"
+            elseif spec.Room and spec.Room(P, handle, inst) == false then
+                -- acquired, but nothing of it is to be seen on this plate now: it keeps its handle (it still listens and
+                -- asks for a new arrangement when that changes) and takes no room and no gap, the next parts move up
+                off[inst.id] = true
             end
         end
         handles[inst.id] = handle
