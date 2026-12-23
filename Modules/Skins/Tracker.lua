@@ -594,7 +594,123 @@ local function hideBarBackground(bar)
     end
 end
 
--- Compact plate on the bar's panel (the accent of the bar stays), scale marks at 25/50/75 % (tactical): positions from the width only.
+-- The quiet form of the progress (always, no change by combat): the full accent bar of the client was the brightest spot of the HUD.
+-- The client's fill keeps its value and size but gives up its colour (alpha 0); a line of BAR_LINE px in a softened accent at the
+-- bottom of the bar follows it (anchored to the fill, so the value of the client moves it), over a hairline of the whole width; the
+-- percentage of the client stays in the middle, on the quiet ground. Only own textures on the own host and the colour of the fill
+-- (as before): nothing of the client is moved or resized. The colour the client gave the fill comes back on Restore.
+-- Line and hairline lie inside the rim of the compact plate of the family, never on it: BAR_RIM is the depth of that rim in px from
+-- the outer edge of the host (read from Media/Families/Plate<Family>Compact.tga; the plain outline without a plate is 1 px, the
+-- minimal plate draws no rim), BAR_RIM_SIDE the depth at the ends where the corner of the plate bends further in (the round corners
+-- of classic and sweet, the cut corner of tactical). The host lies BAR_PAD px round the bar (Kit.Host, pad), so the line sits
+-- rim - pad px above the bottom of the bar and side - pad px in from its ends (the end of the line keeps that distance from the end
+-- of the fill, so at 100 % it meets the end of the hairline; below a few px of fill the line has no length). The line reads on the
+-- ground of the plate (its body, else the surface of the panel) at BAR_CONTRAST (WCAG) or more: the softened accent, else that colour
+-- stepped away from the ground (lighter on a dark plate, darker on a light one). The hairline keeps the line colour of the theme
+-- while that stands off the ground; on a plate it melts into, it takes the line colour sunk toward the ground (quiet, but there).
+local BAR_LINE, BAR_TRACK, BAR_SOFT, BAR_PAD = 3, 1, 0.4, 1
+local BAR_CONTRAST, BAR_TRACK_MIN, BAR_TRACK_SINK = 3, 1.25, 0.6
+local BAR_RIM = { classic = 3, suess = 3, comic = 3, signature = 2, tactical = 2, alliance = 2, horde = 2, minimal = 1 }
+local BAR_RIM_SIDE = { classic = 4, suess = 7, tactical = 5 }
+local BAR_RIM_PLATE, BAR_RIM_PLAIN = 2, 1 -- a family not in the table / no plate
+local barColors = setmetatable({}, { __mode = "k" }) -- the client's bar -> its colour before the first restyle
+
+local function barLines(host, bar)
+    local fill = type(bar.GetStatusBarTexture) == "function" and bar:GetStatusBarTexture() or nil
+    if type(fill) ~= "table" then
+        return
+    end
+    -- above the plate of the family (BORDER) and its body (BACKGROUND), below the percentage (on the client's bar); placed by
+    -- placeLines
+    local track = host:CreateTexture(nil, "OVERLAY", nil, 6)
+    track:SetHeight(Kit.Px(host, BAR_TRACK))
+    local line = host:CreateTexture(nil, "OVERLAY", nil, 7)
+    line:SetHeight(Kit.Px(host, BAR_LINE))
+    host.zuiTrack, host.zuiLine, host.zuiFill = track, line, fill
+end
+
+-- Places line and hairline inside the rim (rim / side: depth in px from the outer edge of the host). Anchors of own textures only,
+-- and only when the rim changed (a design change); in combat that waits for the pass after it.
+local function placeLines(host, bar, rim, side)
+    local line, track, fill = host.zuiLine, host.zuiTrack, host.zuiFill
+    if not line then
+        return
+    end
+    local up, inset = rim - BAR_PAD, side - BAR_PAD
+    up, inset = up > 0 and up or 0, inset > 0 and inset or 0
+    if host.zuiLineUp == up and host.zuiLineIn == inset then
+        return
+    end
+    if C.inCombat() then
+        return defer()
+    end
+    host.zuiLineUp, host.zuiLineIn = up, inset
+    local y, x = Kit.Px(host, up), Kit.Px(host, inset)
+    track:ClearAllPoints()
+    track:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", x, y)
+    track:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -x, y)
+    line:ClearAllPoints()
+    line:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", x, y)
+    line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", -x, y)
+end
+
+-- WCAG relative luminance and contrast
+local function linear(v)
+    return v <= 0.03928 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4
+end
+
+local function relLum(r, g, b)
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+end
+
+local function ratio(x, y)
+    if x < y then
+        x, y = y, x
+    end
+    return (x + 0.05) / (y + 0.05)
+end
+
+-- The colour of the line on the ground (gr, gg, gb); no allocation (it runs on every layout).
+local function lineTint(gr, gg, gb)
+    local ground = relLum(gr, gg, gb)
+    local r, g, b = mix("accent", "bg", BAR_SOFT)
+    if ratio(relLum(r, g, b), ground) >= BAR_CONTRAST then
+        return r, g, b
+    end
+    local to = ground < relLum(r, g, b) and 1 or 0
+    local cr, cg, cb = r, g, b
+    for step = 1, 10 do
+        local t = step / 10
+        cr, cg, cb = r + (to - r) * t, g + (to - g) * t, b + (to - b) * t
+        if ratio(relLum(cr, cg, cb), ground) >= BAR_CONTRAST then
+            break
+        end
+    end
+    return cr, cg, cb
+end
+
+-- ground: the colour of the body of the plate, nil for the surface of the panel.
+local function paintLines(host, ground)
+    local line, track = host.zuiLine, host.zuiTrack
+    if line then
+        local gr, gg, gb
+        if ground then
+            gr, gg, gb = ground[1], ground[2], ground[3]
+        else
+            gr, gg, gb = D.color("bg")
+        end
+        local r, g, b = lineTint(gr, gg, gb)
+        line:SetColorTexture(r, g, b, 1)
+        local tr, tg, tb = D.color("line")
+        if ratio(relLum(tr, tg, tb), relLum(gr, gg, gb)) < BAR_TRACK_MIN then
+            tr, tg, tb = r + (gr - r) * BAR_TRACK_SINK, g + (gg - g) * BAR_TRACK_SINK, b + (gb - b) * BAR_TRACK_SINK
+        end
+        track:SetColorTexture(tr, tg, tb, 1)
+    end
+end
+
+-- Compact plate on the bar's panel (the accent of the bar stays), scale marks at 25/50/75 % (tactical): positions from the width
+-- only; line and hairline inside its rim, in colours that read on its body.
 local function familyBar(progress, bar)
     local host = bars[progress]
     local VD = ns.VisualDesigns
@@ -617,40 +733,10 @@ local function familyBar(progress, bar)
     elseif host.zuiDeco then
         host.zuiDeco:Hide()
     end
-end
-
--- The quiet form of the progress (always, no change by combat): the full accent bar of the client was the brightest spot of the HUD.
--- The client's fill keeps its value and size but gives up its colour (alpha 0); a line of BAR_LINE px in a softened accent at the
--- bottom of the bar follows it (anchored to the fill, so the value of the client moves it), over a hairline of the whole width; the
--- percentage of the client stays in the middle, on the quiet ground. Only own textures on the own host and the colour of the fill
--- (as before): nothing of the client is moved or resized. The colour the client gave the fill comes back on Restore.
-local BAR_LINE, BAR_TRACK, BAR_SOFT = 3, 1, 0.4
-local barColors = setmetatable({}, { __mode = "k" }) -- the client's bar -> its colour before the first restyle
-
-local function barLines(host, bar)
-    local fill = type(bar.GetStatusBarTexture) == "function" and bar:GetStatusBarTexture() or nil
-    if type(fill) ~= "table" then
-        return
-    end
-    -- above the plate of the family (its lower edge lies on the bottom of the bar), below the percentage (on the client's bar)
-    local track = host:CreateTexture(nil, "OVERLAY", nil, 6)
-    track:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
-    track:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-    track:SetHeight(Kit.Px(host, BAR_TRACK))
-    local line = host:CreateTexture(nil, "OVERLAY", nil, 7)
-    line:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, 0)
-    line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
-    line:SetHeight(Kit.Px(host, BAR_LINE))
-    host.zuiTrack, host.zuiLine = track, line
-end
-
-local function paintLines(host)
-    local line, track = host.zuiLine, host.zuiTrack
-    if line then
-        line:SetColorTexture(mix("accent", "bg", BAR_SOFT))
-        local r, g, b = D.color("line")
-        track:SetColorTexture(r, g, b, 1)
-    end
+    local plate = compact and compact.plate
+    local rim = plate and (BAR_RIM[view.family] or BAR_RIM_PLATE) or BAR_RIM_PLAIN
+    placeLines(host, bar, rim, plate and BAR_RIM_SIDE[view.family] or rim)
+    paintLines(host, plate and compact.body and compact.body.color or nil)
 end
 
 local function styleBar(progress)
@@ -681,14 +767,13 @@ local function styleBar(progress)
         end
         -- the bar keeps Blizzard's size (frames of the client are never resized); the look comes from the texture, the
         -- colours and the panel behind it
-        host = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
+        host = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, BAR_PAD), surface = "bg", level = 0 })
         bars[progress] = host
         barLines(host, bar)
     end
     local r, g, b = D.color("accent")
     bar:SetStatusBarColor(r, g, b, host.zuiLine and 0 or 1)
-    paintLines(host)
-    familyBar(progress, bar)
+    familyBar(progress, bar) -- also places and paints the line
 end
 
 -- Modules ------------------------------------------------------------------------------------------------------------------
