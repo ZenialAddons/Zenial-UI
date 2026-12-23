@@ -10,6 +10,8 @@ local DT = ns.DT
 --   crits larger. A sketch of the engine's motion, not a copy of it.
 -- Every new number reads the settings at that moment. The loop is the OnUpdate of the stage frame: it runs only while the
 -- stage is shown and stops on release or on its first error. Nothing of the game is touched.
+-- Below the animation level "Standard" nothing moves: the strip is a still picture, each number at a point of its path (the
+-- direction, the arc and the fall stay readable), at its own size, without the crit pop, without a loop.
 
 local W, H = 600, 150
 local SELF_X, SELF_LOW, SELF_HIGH, ARC_WIDTH = 150, 42, 138, 70
@@ -145,7 +147,7 @@ end
 
 -- Motion -----------------------------------------------------------------------------------------------------------------------
 
-local function moveSelf(stage, node)
+local function moveSelf(stage, node, still)
     local t = node.t
     if t >= SELF_LIFE then
         stop(node)
@@ -159,7 +161,7 @@ local function moveSelf(stage, node)
         x = SELF_X + node.dir * ARC_WIDTH * (1 - (1 - p) * (1 - p))
     end
     local height = node.size
-    if node.crit then
+    if node.crit and not still then
         local B = DT.BLIZZARD
         local constants = _G.CombatTextConstants
         local scaleTime = constants and constants.CriticalHitScaleTime or B.scaleTime
@@ -176,10 +178,10 @@ local function moveSelf(stage, node)
     fs:ClearAllPoints()
     fs:SetPoint("CENTER", stage.canvas, "BOTTOMLEFT", x, y)
     local left = SELF_LIFE - t
-    fs:SetAlpha(left < SELF_FADE and left / SELF_FADE or 1)
+    fs:SetAlpha((still or left >= SELF_FADE) and 1 or left / SELF_FADE)
 end
 
-local function moveWorld(stage, node)
+local function moveWorld(stage, node, still)
     local t = node.t
     if t >= node.life then
         stop(node)
@@ -187,7 +189,7 @@ local function moveWorld(stage, node)
     end
     local x = ENEMY_X + node.vx * t
     local y = ENEMY_Y + JUMP * t - 0.5 * node.g * t * t
-    local pop = node.crit and 0.6 or 0.25
+    local pop = still and 0 or node.crit and 0.6 or 0.25
     local height = node.size * (1 + pop * max(0, 1 - t / WORLD_POP_TIME))
     local fs = node.fs
     fs:SetTextHeight(max(1, floor(height)))
@@ -195,7 +197,7 @@ local function moveWorld(stage, node)
     fs:SetPoint("CENTER", stage.canvas, "BOTTOMLEFT", x, y)
     local fade = node.life * 0.3
     local left = node.life - t
-    fs:SetAlpha(left < fade and left / fade or 1)
+    fs:SetAlpha((still or left >= fade) and 1 or left / fade)
 end
 
 local function step(stage, elapsed)
@@ -240,6 +242,81 @@ local function reset(stage)
     stage.selfClock, stage.worldClock = 0, 0.2
 end
 
+-- The still picture: where on its path each number stands (share of its life).
+local SELF_STILL = { 0.08, 0.36, 0.64, 0.92 }
+local WORLD_STILL = { 0.1, 0.32, 0.54, 0.76 }
+local WORLD_STILL_GAP = 12
+
+local function drawStill(stage)
+    reset(stage)
+    stage.selfIndex, stage.worldIndex, stage.driftIndex, stage.selfDir = 0, 0, 0, 1
+    local cfg = stage.cfg
+    if cfg == nil then
+        return
+    end
+    if cfg.selfShow then
+        for i = 1, #SELF_STILL do
+            spawnSelf(stage, cfg)
+            local node = stage.selfPool[i]
+            if node and node.live then
+                node.t = SELF_LIFE * SELF_STILL[i]
+                moveSelf(stage, node, true)
+            end
+        end
+    end
+    if cfg.showDamage then
+        -- the samples with a crit among them (indexes 1 to 4) side by side over the enemy, each at the height of its point of the
+        -- jump and the fall, so that none covers another
+        local total, n = 0, 0
+        for i = 1, #WORLD_STILL do
+            spawnWorld(stage, cfg)
+            local node = stage.worldPool[i]
+            if node and node.live then
+                node.t = node.life * WORLD_STILL[i]
+                moveWorld(stage, node, true)
+                local w = node.fs:GetStringWidth()
+                node.width = (type(w) == "number" and w > 0) and w or node.size * 0.6 * #(node.fs:GetText() or "")
+                total, n = total + node.width, n + 1
+            end
+        end
+        local x = ENEMY_X - (total + WORLD_STILL_GAP * (n - 1)) / 2
+        for i = 1, n do
+            local node = stage.worldPool[i]
+            local t = node.t
+            local y = ENEMY_Y + JUMP * t - 0.5 * node.g * t * t
+            y = max(node.size / 2 + LABEL_Y + 12, math.min(H - node.size / 2 - 4, y))
+            node.fs:ClearAllPoints()
+            node.fs:SetPoint("CENTER", stage.canvas, "BOTTOMLEFT", x + node.width / 2, y)
+            x = x + node.width + WORLD_STILL_GAP
+        end
+    end
+end
+
+local stills = setmetatable({}, { __mode = "k" }) -- every built stage, for a change of the animation level
+
+-- The loop while things move, the still picture (no loop) below level 2.
+local function applyMotion(stage)
+    if ns.CombatText.Static() then
+        stage.frame:SetScript("OnUpdate", nil)
+        stage.still = true
+        drawStill(stage)
+    else
+        if stage.still then
+            stage.still = false
+            reset(stage)
+        end
+        stage.frame:SetScript("OnUpdate", stage.loop)
+    end
+end
+
+ns.E.On("ZUI_PERF_CHANGED", function()
+    for stage in pairs(stills) do
+        if stage.cfg ~= nil then
+            applyMotion(stage)
+        end
+    end
+end, "config.preview.damagetext")
+
 -- Spec -------------------------------------------------------------------------------------------------------------------------
 
 local function newPool(canvas)
@@ -275,18 +352,22 @@ local spec = {
         paint()
         D.register(stage.frame, paint)
         reset(stage)
-        stage.frame:SetScript("OnUpdate", function(frame, elapsed)
+        stage.loop = function(frame, elapsed)
             local ok, err = pcall(step, stage, elapsed)
             if not ok then
                 frame:SetScript("OnUpdate", nil)
+                stage.loop = nil
                 C.LogFailure("config.preview:damagetext", err)
                 geterrorhandler()(err)
             end
-        end)
+        end
+        stage.frame:SetScript("OnUpdate", stage.loop)
+        stills[stage] = true
     end,
     update = function(stage)
         stage.cfg = DT.Cfg()
         stage:Fit(W, H)
+        applyMotion(stage)
     end,
     release = function(stage)
         reset(stage)
@@ -382,7 +463,17 @@ end
 
 local function stopText(node)
     node.live = false
+    node.staticOffset = nil
     node.fs:Hide()
+end
+
+-- Below level 2 the texts stand still (CT.Animation): each gets a fixed place beside the others of its place, once.
+local function settleText(node)
+    if node.staticOffset == nil then
+        local stage = node.stage
+        node.staticOffset = ns.CombatText.StackOffset(node.staticHeight, node.spacingStep, stage.texts, TEXT_POOL, node.stackKey)
+    end
+    return node.staticOffset
 end
 
 -- Ends every text and starts the clock anew.
@@ -440,24 +531,33 @@ function TB.Spawn(stage, o)
     node.fit = node.plate and 1 or FIT_FIXED
     node.anim, node.duration = o.anim, num(o.duration, 0.4, 3, 0.85)
     node.alpha = num(o.alpha, 0.2, 1, 1)
-    node.offset = slot * num(o.spacing, 0, 120, 0) * o.size * node.fit
+    node.spacingStep = num(o.spacing, 0, 120, 0) * o.size * node.fit
+    node.offset = slot * node.spacingStep
+    node.stackKey = node.plate and "plate" or node.side and "side" or "fixed"
+    node.staticHeight = math.min(MAX_HEIGHT, base * o.size * node.fit)
+    if CT.Static() then
+        settleText(node)
+    end
     fs:Show()
     return true
 end
 
 local function moveText(node)
-    local scale, alpha, dx, dy, done = ns.CombatText.Animation(node.anim, node.t, node.duration, DT.Texts.INTENSITY)
+    local CT = ns.CombatText
+    local level = CT.Level()
+    local scale, alpha, dx, dy, done = CT.Animation(node.anim, node.t, node.duration, DT.Texts.INTENSITY, level)
     if done then
         stopText(node)
         return
     end
     local fs = node.fs
     fs:SetTextHeight(max(1, math.min(MAX_HEIGHT, floor(node.base * node.size * node.fit * scale))))
+    local offset = CT.Static(level) and settleText(node) or node.offset
     local x, y
     if node.plate then
-        x, y = PLATE_X + dx, node.stage.plateTop + PLATE_LIFT + dy + node.offset
+        x, y = PLATE_X + dx, node.stage.plateTop + PLATE_LIFT + dy + offset
     else
-        x, y = (node.side and SIDE_X or FIXED_X) + dx, FIXED_Y + dy + node.offset
+        x, y = (node.side and SIDE_X or FIXED_X) + dx, FIXED_Y + dy + offset
     end
     fs:ClearAllPoints()
     fs:SetPoint("CENTER", node.canvas, "BOTTOMLEFT", x, math.min(y, BH))

@@ -58,12 +58,16 @@ local function restricted()
     return C.inCombat()
 end
 
+-- The pulse moves (alpha and size): below the animation level "Standard" the arc is a steady glow.
 local function animated()
+    local on = ANIMATE
     if PF.testAnimate ~= nil then
-        return PF.testAnimate == true
+        on = PF.testAnimate == true
     end
-    return ANIMATE
+    local k = ns.Perf and ns.Perf.k
+    return on and not (k and type(k.animLevel) == "number" and k.animLevel < 2)
 end
+PF.Animated = animated
 
 local function flowDirection(name, fallback)
     local util = _G.AnchorUtil
@@ -552,4 +556,25 @@ function PF.Pulse(btn)
         return pulse("procfx.preview", btn)
     end
     return nil
+end
+
+-- A level change: the pulses that exist stop below "Standard" (the arc stays a steady glow) and run again from it on.
+if ns.E and ns.E.On then
+    ns.E.On("ZUI_PERF_CHANGED", function()
+        local on = animated()
+        for _, slot in pairs(slots) do
+            for _, parts in ipairs(slot.parts or {}) do
+                local group = parts.pulse
+                if group then
+                    if on then
+                        if not group:IsPlaying() then
+                            group:Play()
+                        end
+                    else
+                        group:Stop()
+                    end
+                end
+            end
+        end
+    end, "procfx.pulse") -- not the module id: switching the module off (E.OffAll) must not cut this
 end

@@ -4,7 +4,8 @@ local ADDON, ns = ...
 -- anchor logic and the wiring of the module to the detection (Events.lua) and the log colours (LogColors.lua).
 -- The look of one card is in Card.lua. The view knows nothing of the game but through its api, so it runs in the tests:
 --   api.root() -> frame            parent of the cards and anchor of a card without a plate
---   api.animation(anim, age, duration, intensity) -> scale, alpha, dx, dy
+--   api.animation(anim, age, duration, intensity) -> scale, alpha, dx, dy   (the curve follows the animation level itself)
+--   api.level() -> number (optional, default 2)  the animation level: at 0 a card ends without its fade-out
 --   api.resolve(ref) -> anchor, valid   anchor frame of the plate (nil while the plate is in transition); valid = false when
 --                                       the plate is gone or belongs to another unit now
 --   api.env                        see Card.lua
@@ -42,6 +43,10 @@ end
 function Cards.NewView(api)
     local view = {}
     local active, pool, offsets = {}, {}, {}
+    local function level()
+        local value = api.level and api.level()
+        return type(value) == "number" and value or 2
+    end
     local lastNow, nextValidation = 0, 0
 
     local function release(index)
@@ -58,7 +63,9 @@ function Cards.NewView(api)
         local scale = card.scale * factor
         local opacity = card.anim == "fade" and age < card.duration * .15 and alpha or 1
         local remaining = card.duration - age
-        if card.fade > 0 and remaining < card.fade then opacity = opacity * math.max(0, remaining / card.fade) end
+        if card.fade > 0 and remaining < card.fade and level() >= 1 then
+            opacity = opacity * math.max(0, remaining / card.fade)
+        end
         if card.opacity ~= opacity then
             card.frame:SetAlpha(opacity)
             card.opacity = opacity
@@ -323,6 +330,8 @@ function Cards.Resolve(ref)
 end
 
 local view, ticker
+local ticking -- the timer of animation level 0 runs
+local TICK_KEY, STATIC_TICK = "ZUI_procCards", 0.05
 
 local function now()
     local ok, t = pcall(_G.GetTime)
@@ -330,17 +339,48 @@ local function now()
     if finite(t) then return t end
 end
 
-local function stopTicker()
-    if ticker then ticker:SetScript("OnUpdate", nil) end
+local function animLevel()
+    local CT = ns.CombatText
+    return CT and CT.Level and CT.Level() or 2
 end
 
+local function stopTicker()
+    if ticker then ticker:SetScript("OnUpdate", nil) end
+    if ticking then
+        ticking = false
+        ns.E.Cancel(TICK_KEY)
+    end
+end
+
+local function tick()
+    local t = now()
+    if t then view:Update(t) end
+    if not view:Busy() then stopTicker() end
+end
+
+-- At animation level 0 the cards stand still: a timer looks for their end and their plates; else an OnUpdate draws them.
 local function startTicker()
+    if animLevel() < 1 then
+        if ticker then ticker:SetScript("OnUpdate", nil) end
+        if not ticking then
+            ticking = true
+            ns.E.Every(TICK_KEY, STATIC_TICK, tick)
+        end
+        return
+    end
+    if ticking then
+        ticking = false
+        ns.E.Cancel(TICK_KEY)
+    end
     ticker = ticker or _G.CreateFrame("Frame")
-    ticker:SetScript("OnUpdate", function()
-        local t = now()
-        if t then view:Update(t) end
-        if not view:Busy() then stopTicker() end
-    end)
+    ticker:SetScript("OnUpdate", tick)
+end
+
+-- A level change: running cards switch the driver and settle at their next update.
+if ns.E and ns.E.On then
+    ns.E.On("ZUI_PERF_CHANGED", function()
+        if view and view:Busy() then startTicker() end
+    end, "procfx.cards")
 end
 
 local function theView()
@@ -348,6 +388,7 @@ local function theView()
         view = Cards.NewView({
             root = function() return ns.Root end,
             animation = function(...) return ns.CombatText.Animation(...) end,
+            level = animLevel,
             resolve = Cards.Resolve,
             env = realEnv(),
         })

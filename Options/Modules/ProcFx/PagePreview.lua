@@ -68,9 +68,13 @@ function PF.NewStage(parent)
             PF.PaintArt(arc.tex, spec)
             arc.spec = spec
             arc.frame:Show()
-            -- the pulse (when the effect is animated) runs only while the stage is on screen
+            -- the pulse (when the effect is animated) runs only while the stage is on screen and the animation level allows it
             if not arc.pulse then
                 arc.pulse = PF.Pulse(arc.frame)
+            elseif not PF.Animated() then
+                arc.pulse:Stop()
+            elseif f:IsShown() and not arc.pulse:IsPlaying() then
+                arc.pulse:Play()
             end
         end
         for i = #specs + 1, #self.arcs do
@@ -90,6 +94,9 @@ function PF.NewStage(parent)
     end
 
     function s:Play()
+        if not PF.Animated() then
+            return
+        end
         for _, arc in ipairs(self.arcs) do
             if arc.pulse then
                 arc.pulse:Play()

@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C = ns.C
+local C, E = ns.C, ns.E
 local CT = ns.CombatText
 
 local type, pcall, ipairs, math, table = type, pcall, ipairs, math, table
@@ -20,15 +20,20 @@ local GetTime = GetTime
 --               crit / heal texts), preview (shows without Acquire and evicts others)
 --   CT.Acquire(owner), CT.Release(owner), CT.IsRunning(), CT.Clear(), CT.Count()
 -- Nameplate mode shows nothing when no plate is found. Nothing here reads a protected value.
+-- The animation level (CT.Level) is read by the curves: below level 2 the texts stand still at fixed places beside each other
+-- (CT.StackOffset) and the screen flash stays off; at level 0 a timer (E.Every) drives the texts instead of an OnUpdate, since
+-- nothing is drawn between start and end. A level change takes effect at the next update of the running texts.
 
 local MULTIPLY = "\195\151" -- UTF-8 multiplication sign
 local FLASH_TIME = .3
 local RANKS = { streak = 4, proc = 3, kill = 2, crit = 1, heal = 1 }
 local KEY = "combattext"
+local TICK_KEY, STATIC_TICK = "ZUI_combattext", 0.05
 
 local owners, ownerCount = {}, 0
 local pool, active = {}, {}
 local driver, flashFrame, flashTexture, flashFailed
+local ticking -- the timer of level 0 runs
 local flash
 local lastGraphicAt
 local gradientCache, gradientCount = {}, 0
@@ -128,15 +133,24 @@ local function paint(effect, text)
     frame.text:SetText(displayText(effect, text))
 end
 
--- Where the effect sits: the plate (nameplate mode) or the anchor frame of the owner (fixed mode).
-local function point(effect, dx, dy, size)
+-- Where the effect sits: the plate (nameplate mode) or the anchor frame of the owner (fixed mode). `offset`: the stacking
+-- offset upwards (effect.offset while texts move, effect.staticOffset while they stand still).
+local function point(effect, dx, dy, size, offset)
     local frame = effect.frame
     frame:ClearAllPoints()
     if effect.mode == "nameplate" then
-        frame:SetPoint("CENTER", effect.target, "TOP", dx / size, (45 + dy + effect.offset) / size)
+        frame:SetPoint("CENTER", effect.target, "TOP", dx / size, (45 + dy + offset) / size)
     else
-        frame:SetPoint("CENTER", effect.target, "CENTER", (effect.x + dx) / size, (effect.y + dy + effect.offset) / size)
+        frame:SetPoint("CENTER", effect.target, "CENTER", (effect.x + dx) / size, (effect.y + dy + offset) / size)
     end
+end
+
+-- The fixed place of a standing text, once: the lowest free one beside the other standing texts of its place.
+local function settle(effect)
+    if effect.staticOffset == nil then
+        effect.staticOffset = CT.StackOffset(effect.staticHeight, effect.spacingStep, active, #active, effect.stackKey)
+    end
+    return effect.staticOffset
 end
 
 -- Nameplates -------------------------------------------------------------------------------------------------------------
@@ -271,7 +285,7 @@ end
 
 -- Update loop ------------------------------------------------------------------------------------------------------------
 
-local function step(effect, scale, alpha, dx, dy)
+local function step(effect, scale, alpha, dx, dy, static)
     if not plateValid(effect) then
         hide(effect)
         return
@@ -279,24 +293,57 @@ local function step(effect, scale, alpha, dx, dy)
     local size = effect.scale * scale
     effect.frame:SetScale(size)
     effect.frame:SetAlpha(alpha * effect.alpha)
-    point(effect, dx, dy, size)
+    if static then
+        -- a standing text keeps its point; it is set again only when the place changed (the start, a level change)
+        if effect.pointed ~= effect.staticOffset then
+            point(effect, 0, 0, size, effect.staticOffset)
+            effect.pointed = effect.staticOffset
+        end
+    else
+        point(effect, dx, dy, size, effect.offset)
+        effect.pointed = nil
+    end
+end
+
+local function stopTimer()
+    if ticking then
+        ticking = false
+        E.Cancel(TICK_KEY)
+    end
 end
 
 local function sleepIfIdle()
-    if driver and #active == 0 and flash == nil then
-        driver:Hide()
+    if #active == 0 and flash == nil then
+        if driver then
+            driver:Hide()
+        end
+        stopTimer()
     end
 end
 
 function CT.Update(t)
+    local level = CT.Level()
+    local static = CT.Static(level)
+    if static then
+        -- texts that started while they moved get their fixed places, the oldest first
+        for index = 1, #active do
+            if active[index].frame then
+                settle(active[index])
+            end
+        end
+        if flash then
+            hideFlash()
+        end
+    end
     for index = #active, 1, -1 do
         local effect = active[index]
-        local scale, alpha, dx, dy, done = CT.Animation(effect.anim, t - effect.started, effect.duration, effect.intensity)
+        local scale, alpha, dx, dy, done = CT.Animation(effect.anim, t - effect.started, effect.duration, effect.intensity,
+            level)
         if done then
             hide(effect)
             table.remove(active, index)
         elseif effect.frame then
-            local ok, err = pcall(step, effect, scale, alpha, dx, dy)
+            local ok, err = pcall(step, effect, scale, alpha, dx, dy, static)
             if not ok then
                 fail("step", err)
                 hide(effect)
@@ -322,15 +369,36 @@ function CT.Update(t)
     sleepIfIdle()
 end
 
+local function tick()
+    CT.Update(now())
+end
+
+-- Level 0: a timer (nothing moves, only the end and a lost plate are looked for); else the OnUpdate of the driver.
 local function wake()
+    if CT.Level() < 1 then
+        if driver then
+            driver:Hide()
+        end
+        if not ticking then
+            ticking = true
+            E.Every(TICK_KEY, STATIC_TICK, tick)
+        end
+        return
+    end
+    stopTimer()
     if not driver then
         driver = CreateFrame("Frame", nil, UIParent)
-        driver:SetScript("OnUpdate", function()
-            CT.Update(now())
-        end)
+        driver:SetScript("OnUpdate", tick)
     end
     driver:Show()
 end
+
+-- A level change: running texts switch the driver and settle at their next update.
+E.On("ZUI_PERF_CHANGED", function()
+    if #active > 0 or flash ~= nil then
+        wake()
+    end
+end, KEY)
 
 -- Placing ----------------------------------------------------------------------------------------------------------------
 
@@ -420,20 +488,35 @@ local function place(kind, opts, t)
         font = opts.font, color = color(opts.color), color2 = color(opts.color2), gradient = opts.gradient == true,
         anim = opts.anim, duration = opts.duration, intensity = opts.intensity,
         alpha = type(opts.alpha) == "number" and opts.alpha or 1,
-        -- spacing is given for size 1 and follows the base size, so lines keep their distance
-        offset = slot * (type(opts.spacing) == "number" and opts.spacing or 0) * base,
         x = type(opts.x) == "number" and opts.x or 0, y = type(opts.y) == "number" and opts.y or 0,
+        stackKey = target,
     }
+    -- spacing is given for size 1 and follows the base size, so lines keep their distance
+    effect.spacingStep = (type(opts.spacing) == "number" and opts.spacing > 0 and opts.spacing or 0) * base
+    effect.offset = slot * effect.spacingStep
+    local _, fontSize = CT.FontStyle(effect.font)
+    effect.staticHeight = fontSize * effect.scale
+    local level = CT.Level()
+    local static = CT.Static(level)
+    if static then
+        for index = 1, #active do
+            if active[index].frame then
+                settle(active[index])
+            end
+        end
+    end
     paint(effect, text)
     frame:SetScale(effect.scale)
-    frame:SetAlpha(1)
-    point(effect, 0, 0, effect.scale)
+    frame:SetAlpha(level < 1 and effect.alpha or 1)
+    point(effect, 0, 0, effect.scale, static and settle(effect) or effect.offset)
+    effect.pointed = static and effect.staticOffset or nil
     frame:Show()
     active[#active + 1] = effect
     if not preview and pair then
         lastGraphicAt = t
     end
-    if opts.flash == true then
+    -- the screen flash is decoration: only where things move (the setting stays as it is)
+    if opts.flash == true and not static then
         startFlash(effect, t)
     end
     wake()

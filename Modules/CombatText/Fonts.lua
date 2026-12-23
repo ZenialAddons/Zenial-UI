@@ -60,8 +60,28 @@ function CT.Fonts()
     return out
 end
 
+-- The animation level the texts and cards follow: the effective level of the settings (ns.Perf.k.animLevel, the animation
+-- level limited by the performance profile). 0 off, 1 reduced, 2 standard, 3 prominent.
+function CT.Level()
+    local k = ns.Perf and ns.Perf.k
+    local level = k and k.animLevel
+    if type(level) ~= "number" or level ~= level then
+        return 2
+    end
+    return math.max(0, math.min(3, math.floor(level)))
+end
+
+-- Below level 2 nothing moves or grows: the texts stand still and need fixed places beside each other (CT.StackOffset).
+function CT.Static(level)
+    return (level or CT.Level()) < 2
+end
+
+local PROMINENT = 1.25 -- level 3: the motion of a curve is that much stronger; the intensity a caller passes stays its own
+
 -- Animation curves. Returns scale, alpha, dx, dy, done. No tables, no randomness; shaking uses math.sin of the time.
-function CT.Animation(anim, age, duration, intensity)
+-- level (optional, default CT.Level()): 0 shows the end state (scale 1, full alpha, no offset) until the end; 1 keeps only the
+-- fade of the curve (no motion, no growing); 2 is the curve as drawn; 3 draws it with a stronger intensity.
+function CT.Animation(anim, age, duration, intensity, level)
     if type(duration) ~= "number" or duration ~= duration or duration <= 0 then
         duration = .85
     end
@@ -71,8 +91,21 @@ function CT.Animation(anim, age, duration, intensity)
     if type(intensity) ~= "number" or intensity ~= intensity then
         intensity = 2
     end
-    local p = math.max(0, math.min(1, age / duration))
+    if type(level) ~= "number" or level ~= level then
+        level = CT.Level()
+    end
     local done = age >= duration
+    if level < 1 then
+        return 1, 1, 0, 0, done
+    end
+    if level < 2 then
+        local _, alpha = CT.Animation(anim, age, duration, intensity, 2)
+        return 1, alpha, 0, 0, done
+    end
+    if level >= 3 then
+        intensity = intensity * PROMINENT
+    end
+    local p = math.max(0, math.min(1, age / duration))
     if anim == "slam" then
         local inv = 1 - math.min(1, p / .15)
         local wobble = 0
@@ -104,6 +137,48 @@ function CT.Animation(anim, age, duration, intensity)
     end
     local pop = 1 + (intensity * .12) * math.sin(math.min(1, p * 3) * math.pi)
     return pop, 1 - p * p, 0, p * (18 + intensity * 12), done
+end
+
+local STACK_GAP = 4
+
+-- The fixed place of a standing text (levels 0 and 1): the lowest offset (upwards from the place of the owner, >= 0) at which a
+-- text of `height` overlaps none of the standing texts in list[1..n] with the same stackKey. A standing text carries stackKey,
+-- staticOffset and staticHeight (others are skipped). `spacing` is the least distance of two centres (the spacing setting).
+-- No tables: the candidates are 0 and the places right above each standing text.
+local function stackDistance(other, height, spacing)
+    return math.max(spacing, (other.staticHeight + height) / 2 + STACK_GAP)
+end
+
+local function stackFree(offset, height, spacing, list, n, key)
+    for i = 1, n do
+        local other = list[i]
+        if other.stackKey == key and other.staticOffset
+            and math.abs(offset - other.staticOffset) < stackDistance(other, height, spacing) - 1e-6 then
+            return false
+        end
+    end
+    return true
+end
+
+function CT.StackOffset(height, spacing, list, n, key)
+    if type(height) ~= "number" or height ~= height or height < 0 then
+        height = 0
+    end
+    spacing = type(spacing) == "number" and spacing > 0 and spacing or 0
+    if stackFree(0, height, spacing, list, n, key) then
+        return 0
+    end
+    local best
+    for i = 1, n do
+        local other = list[i]
+        if other.stackKey == key and other.staticOffset then
+            local offset = other.staticOffset + stackDistance(other, height, spacing)
+            if (best == nil or offset < best) and stackFree(offset, height, spacing, list, n, key) then
+                best = offset
+            end
+        end
+    end
+    return best or 0
 end
 
 local function channel(v, fallback)
