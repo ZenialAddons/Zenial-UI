@@ -6,8 +6,8 @@ local MM = ns.MM
 -- Settings page of the minimap module. Every default under modules.minimap has exactly one control.
 Schema.Page({ id = "minimap", order = 300, icon = "minimap", module = "minimap",
     title = L("Minimap", "Minimap"),
-    desc = L("Form, Rahmen, Zonentext und Zusatzschaltflächen im ZENIAL-Stil.",
-        "Shape, frame, zone text and extra buttons in the ZENIAL style.") })
+    desc = L("Form, Rahmen, Zonentext und Zusatzschaltflächen im gewählten Design.",
+        "Shape, frame, zone text and extra buttons in the chosen design.") })
 
 -- The size is the scale of the layout item "minimap" in the active layout (one place, the editor shows the same value).
 -- "Custom" is only what the player chose in this session: it is not stored, the scale tells the rest.

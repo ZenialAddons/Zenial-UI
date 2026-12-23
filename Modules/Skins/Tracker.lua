@@ -619,6 +619,40 @@ local function familyBar(progress, bar)
     end
 end
 
+-- The quiet form of the progress (always, no change by combat): the full accent bar of the client was the brightest spot of the HUD.
+-- The client's fill keeps its value and size but gives up its colour (alpha 0); a line of BAR_LINE px in a softened accent at the
+-- bottom of the bar follows it (anchored to the fill, so the value of the client moves it), over a hairline of the whole width; the
+-- percentage of the client stays in the middle, on the quiet ground. Only own textures on the own host and the colour of the fill
+-- (as before): nothing of the client is moved or resized. The colour the client gave the fill comes back on Restore.
+local BAR_LINE, BAR_TRACK, BAR_SOFT = 3, 1, 0.4
+local barColors = setmetatable({}, { __mode = "k" }) -- the client's bar -> its colour before the first restyle
+
+local function barLines(host, bar)
+    local fill = type(bar.GetStatusBarTexture) == "function" and bar:GetStatusBarTexture() or nil
+    if type(fill) ~= "table" then
+        return
+    end
+    -- above the plate of the family (its lower edge lies on the bottom of the bar), below the percentage (on the client's bar)
+    local track = host:CreateTexture(nil, "OVERLAY", nil, 6)
+    track:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    track:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+    track:SetHeight(Kit.Px(host, BAR_TRACK))
+    local line = host:CreateTexture(nil, "OVERLAY", nil, 7)
+    line:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, 0)
+    line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+    line:SetHeight(Kit.Px(host, BAR_LINE))
+    host.zuiTrack, host.zuiLine = track, line
+end
+
+local function paintLines(host)
+    local line, track = host.zuiLine, host.zuiTrack
+    if line then
+        line:SetColorTexture(mix("accent", "bg", BAR_SOFT))
+        local r, g, b = D.color("line")
+        track:SetColorTexture(r, g, b, 1)
+    end
+end
+
 local function styleBar(progress)
     local bar = progress.Bar
     if type(bar) ~= "table" or progress.template ~= BAR_TEMPLATE then
@@ -629,21 +663,31 @@ local function styleBar(progress)
         Kit.HideArt(bar[key])
     end
     hideBarBackground(bar)
+    if barColors[bar] == nil and type(bar.GetStatusBarColor) == "function" then
+        local r, g, b, a = bar:GetStatusBarColor()
+        barColors[bar] = (type(r) == "number" and not C.secret(r)) and { r, g, b, a or 1 } or false
+    end
     bar:SetStatusBarTexture(D.tex[theme.barTexture] or D.tex.BarSoft)
-    bar:SetStatusBarColor(D.color("accent"))
     if type(bar.Label) == "table" then
         Kit.SetFont(bar.Label, "strong")
     end
-    if bars[progress] then
-        bars[progress]:Show() -- hidden when the area was switched off
+    local host = bars[progress]
+    if host then
+        host:Show() -- hidden when the area was switched off
     else
         if C.inCombat() then
+            bar:SetStatusBarColor(D.color("accent")) -- the full fill until the own line can be made
             return defer()
         end
         -- the bar keeps Blizzard's size (frames of the client are never resized); the look comes from the texture, the
         -- colours and the panel behind it
-        bars[progress] = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
+        host = Kit.Host(progress, { relative = bar, pad = Kit.Px(progress, 1), surface = "bg", level = 0 })
+        bars[progress] = host
+        barLines(host, bar)
     end
+    local r, g, b = D.color("accent")
+    bar:SetStatusBarColor(r, g, b, host.zuiLine and 0 or 1)
+    paintLines(host)
     familyBar(progress, bar)
 end
 
@@ -1047,6 +1091,13 @@ local function restore()
         for progress, host in pairs(bars) do
             local bar = progress.Bar
             if type(bar) == "table" then
+                -- the fill shows again: the colour the client gave it, else the accent of the skin
+                local c = barColors[bar]
+                if c then
+                    bar:SetStatusBarColor(c[1], c[2], c[3], c[4])
+                else
+                    bar:SetStatusBarColor(D.color("accent"))
+                end
                 for _, key in ipairs(BAR_ART) do
                     Kit.RestoreArt(bar[key])
                 end

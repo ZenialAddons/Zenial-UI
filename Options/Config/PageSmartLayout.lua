@@ -149,6 +149,6 @@ Schema.Add("smartlayout", {
         label = L("Form, Zonentext und Schaltflächen der Minimap", "Shape, zone text and buttons of the minimap"),
         run = openPage("minimap") },
     { type = "action", button = L("Öffnen", "Open"),
-        label = L("Kopfzeile und Stil des Questtrackers", "Header and style of the quest tracker"),
+        label = L("Kopfzeile und Aussehen des Questtrackers", "Header and look of the quest tracker"),
         run = openPage("skins") },
 })

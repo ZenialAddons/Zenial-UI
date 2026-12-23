@@ -15,8 +15,8 @@ end
 -- Settings page of the chat module. Every default under modules.chat has exactly one control.
 Schema.Page({ id = "chat", order = 310, icon = "chat", module = "chat",
     title = L("Chat", "Chat"),
-    desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im ZENIAL-Stil.",
-        "Background, font, tabs and edit box in the ZENIAL style.") })
+    desc = L("Hintergrund, Schrift, Reiter und Eingabefeld im gewählten Design.",
+        "Background, font, tabs and edit box in the chosen design.") })
 
 local function chatAddonLoaded()
     local _, loaded = C_AddOns.IsAddOnLoaded("ZenialChat")

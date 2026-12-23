@@ -190,7 +190,7 @@ local SPEC = {
         label = L("Combopunkte anzeigen", "Show combo points"),
         desc = L("Nur Schurke und Druide.", "Rogue and druid only.") },
     { section = "combo", type = "select", menu = true, key = "combo.style",
-        label = L("Stil", "Style"),
+        label = L("Anzeige", "Display"),
         values = function() return ns.ComboStyle.Values() end,
         hidden = function(unit) return ns.Controls.Value(ROOT .. unit .. ".combo.enabled") ~= true end },
     { section = "combo", type = "select", menu = true, key = "combo.position",
@@ -226,7 +226,7 @@ local SPEC = {
     { section = "portrait", type = "select", key = "portrait",
         label = L("Porträt", "Portrait"),
         values = {
-            { "theme", L("Wie im Stil", "As in the style") },
+            { "theme", L("Wie unter Aussehen", "As in Appearance") },
             { "class", L("Klassensymbol", "Class icon") },
             { "face", L("2D-Porträt", "2D portrait") },
             { "model", L("3D-Modell", "3D model") },

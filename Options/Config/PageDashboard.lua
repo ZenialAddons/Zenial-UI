@@ -425,8 +425,8 @@ local function build(content)
         header(L("Stand", "State"))
         stateRow(flow, { title = L("Profil", "Profile"), tag = DB.profileName, sub = "" }, "profiles")
         local modified = designTitle() == nil and ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
-        stateRow(flow, { title = L("Stil", "Style"), tag = styleTag(), sub = modified
-            and L("Einzelne Werte weichen vom gewählten Stil ab.", "Some values differ from the chosen style.") or "" },
+        stateRow(flow, { title = L("Design", "Design"), tag = styleTag(), sub = modified
+            and L("Einzelne Werte weichen vom gewählten Design ab.", "Some values differ from the chosen design.") or "" },
             "appearance")
         local densityTag, densityText = densityRow()
         if densityTag then

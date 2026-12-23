@@ -282,21 +282,26 @@ local famHeaders = setmetatable({}, { __mode = "k" }) -- header -> { band, parts
 -- Head material per family (Media/Families, 128 x 32 texels, 1 texel = 1 px: caps of 32 texels, stretching middle, art in rows
 -- 0 to `rows` - 1). The band is cut in nine cells: the four top and four bottom rows and the caps stay 1:1, only the middle row
 -- cells stretch, so the band grows with the title (the title of the player can be big). `inset` is the border of the material
--- (rows at the top and at the bottom) that does not carry text, `ink` the text colour of a light material (dark text only where it
--- lies completely on light ground), `base` the colour of a dark material (a title colour of too little contrast gets a light one),
+-- (rows at the top and at the bottom) that does not carry text: the title lies between them, with HEAD_PAD px above and below it.
+-- `ground` is the colour the title lies on (the mean of the art between the insets, read from the texture), `ink` the dark text
+-- colour of the family. The text colour follows the brightness of the ground: dark ink on a light band, a light title on a dark
+-- one (the title's own colour where it reads, else a light grey); the one with the higher contrast wins (WCAG, at least 4.5:1).
 -- `fold` the fixed gutter of an open book in the middle (two pages), `ribbon` the reading band that hangs from the top edge beside
--- the fold, below the head.
+-- the fold, below the head; both only where the title is not (a title that cannot be measured counts as reaching the middle).
 -- `ornament`: a mark in the right cap; the band then ends opts.clearRight units before the right edge of the header, so that a close
--- symbol does not lie on the mark.
+-- symbol does not lie on the mark, and the mark gives way to the plain end of the band when the title reaches into the cap.
 local HEAD_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
 local HEADS = {
-    classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", rows = 20, inset = { 4, 4 }, ink = { 0.165, 0.118, 0.063 } },
+    classic = { texture = HEAD_MEDIA .. "HeadParchment.tga", rows = 20, inset = { 4, 4 }, ink = { 0.165, 0.118, 0.063 },
+        ground = { 0.85, 0.779, 0.61 } },
     suess = { texture = HEAD_MEDIA .. "HeadBook.tga", rows = 18, inset = { 2, 3 }, ink = { 0.227, 0.145, 0.208 },
-        ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga", fold = HEAD_MEDIA .. "HeadBookFold.tga" },
-    comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", rows = 20, inset = { 2, 4 }, ink = { 0.043, 0.039, 0.071 } },
-    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 }, ornament = true,
-        plainCap = 4 },
+        ground = { 0.937, 0.883, 0.914 }, ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga", fold = HEAD_MEDIA .. "HeadBookFold.tga" },
+    comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", rows = 20, inset = { 2, 4 }, ink = { 0.043, 0.039, 0.071 },
+        ground = { 0.953, 0.765, 0.189 } },
+    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, ink = { 0.043, 0.075, 0.063 },
+        ground = { 0.059, 0.149, 0.125 }, ornament = true, plainCap = 4 },
 }
+local LIGHT_INK = { 0.93, 0.95, 0.94 }
 -- In the performance profile ("Schnell") a head carries no ornament, as the plates of the family (VisualDesigns.Style: spec.reduced): the
 -- open book drops its fold and ribbon, and a material with a mark in its right cap ends in the last `plainCap` texels of the art (the
 -- edge without the mark), so the band reaches the right edge of the header (no room for the mark is kept).
@@ -330,40 +335,152 @@ local function headCell(header, rec, i, texture, u0, u1, v0, v1, p1, x1, p2, x2,
     return t
 end
 
--- Size of the title in units: the font size of the title (the font object of the module headers without an own font).
-local function titleSize(text, fontObject)
+-- The title and the header may have different scales (the title of a Blizzard window is in the units of the window, the bar of the
+-- engine in the units of the root): every measure of the title is taken in the units of the header. `ratio` turns a length of the
+-- title into one of the header.
+local function effective(frame)
+    local s = type(frame) == "table" and type(frame.GetEffectiveScale) == "function" and frame:GetEffectiveScale() or nil
+    return type(s) == "number" and s > 0 and s or 1
+end
+local function ratio(header, text)
+    -- a font string: the scale of the frame it lies on, times its own
+    local own = type(text.GetScale) == "function" and text:GetScale() or nil
+    own = type(own) == "number" and own > 0 and own or 1
+    local parent = type(text.GetParent) == "function" and text:GetParent() or nil
+    return effective(parent) * own / effective(header)
+end
+
+-- Height of the title in units of the header: opts.size (the caller knows it), else the font size of the title (the font object of the
+-- module headers without an own font) or the height of its line, whichever is larger.
+local function titleSize(header, text, opts)
+    if type(opts.size) == "number" and opts.size > 0 then
+        return opts.size
+    end
     local size
     if type(text) == "table" and type(text.GetFont) == "function" then
         local _, s = text:GetFont()
         size = s
     end
+    local fontObject = opts.fontObject
     if (type(size) ~= "number" or size <= 0) and type(fontObject) == "table" and type(fontObject.GetFont) == "function" then
         local _, s = fontObject:GetFont()
         size = s
     end
-    return type(size) == "number" and size > 0 and size or 14
+    size = type(size) == "number" and size > 0 and size or 14
+    if type(text) == "table" and type(text.GetStringHeight) == "function" then
+        local line = text:GetStringHeight()
+        if type(line) == "number" and line > size and line < 2 * size then -- one line, not a wrapped text
+            size = line
+        end
+    end
+    return type(text) == "table" and size * ratio(header, text) or size
+end
+
+-- The anchor of a title on the header itself: LEFT on its left, centre or right edge (the offset is in the units of the title).
+local function seatOf(header, text)
+    if type(text.GetNumPoints) ~= "function" or text:GetNumPoints() ~= 1 then
+        return nil
+    end
+    local point, rel, relPoint, x, y = text:GetPoint(1)
+    if point == "LEFT" and rel == header and (relPoint == "LEFT" or relPoint == "CENTER" or relPoint == "RIGHT")
+        and type(x) == "number" and type(y) == "number" then
+        return relPoint, x, y
+    end
+    return nil
+end
+
+-- Width of the header: its edges on screen, else its width.
+local function widthOf(header)
+    local l = type(header.GetLeft) == "function" and header:GetLeft() or nil
+    local r = type(header.GetRight) == "function" and header:GetRight() or nil
+    if type(l) == "number" and type(r) == "number" and r > l then
+        return r - l
+    end
+    local w = type(header.GetWidth) == "function" and header:GetWidth() or nil
+    return type(w) == "number" and w or nil
+end
+
+-- The point of the title's single anchor (TOP, BOTTOM, LEFT ...), nil with none or two.
+local function pointOf(text)
+    if type(text.GetNumPoints) == "function" and text:GetNumPoints() == 1 then
+        return (text:GetPoint(1))
+    end
 end
 
 -- Height of the vertical centre of the title above (positive) or below (negative) the vertical centre of the header: the offset of
--- its anchor, otherwise measured. The band follows the title, not the header.
-local function titleLift(header, text)
+-- its anchor on the header, otherwise measured on screen. A title whose box is lower than its line (a font string that has not been
+-- laid out yet) counts its line from the edge it is anchored by. The band follows the title, not the header.
+local function titleLift(header, text, size)
     if type(text) ~= "table" then
         return 0
     end
-    if type(text.GetNumPoints) == "function" and text:GetNumPoints() == 1 then
-        local point, rel, relPoint, _, y = text:GetPoint(1)
-        if point == "LEFT" and rel == header and (relPoint == "LEFT" or relPoint == "CENTER" or relPoint == "RIGHT") and type(y) == "number" then
-            return y
+    local k = ratio(header, text)
+    local seat, _, y = seatOf(header, text)
+    if seat then
+        return y * k
+    end
+    local t = type(text.GetTop) == "function" and text:GetTop() or nil
+    local b = type(text.GetBottom) == "function" and text:GetBottom() or nil
+    local ht = type(header.GetTop) == "function" and header:GetTop() or nil
+    local hb = type(header.GetBottom) == "function" and header:GetBottom() or nil
+    if type(t) == "number" and type(b) == "number" and type(ht) == "number" and type(hb) == "number" then
+        t, b = t * k, b * k
+        local mid = (ht + hb) / 2
+        if t - b >= size / 2 then
+            return (t + b) / 2 - mid
         end
+        local point = pointOf(text) or ""
+        if point:find("TOP", 1, true) then
+            return t - size / 2 - mid
+        elseif point:find("BOTTOM", 1, true) then
+            return b + size / 2 - mid
+        end
+        return (t + b) / 2 - mid
     end
     if type(text.GetCenter) == "function" and type(header.GetCenter) == "function" then
         local _, ty = text:GetCenter()
         local _, hy = header:GetCenter()
         if type(ty) == "number" and type(hy) == "number" then
-            return ty - hy
+            return ty * k - hy
         end
     end
     return 0
+end
+
+-- Left and right edge of the title in units of the header, from the left edge of the header: from its anchor on the header and the
+-- width of the string, otherwise measured on screen (a box narrower than the string counts the string from the edge it is anchored
+-- by). nil when neither can be told.
+local function titleSpan(header, text)
+    if type(text) ~= "table" then
+        return nil
+    end
+    local k = ratio(header, text)
+    local seat, x = seatOf(header, text)
+    local sw = type(text.GetStringWidth) == "function" and text:GetStringWidth() or nil
+    sw = type(sw) == "number" and sw * k or nil
+    local hw = widthOf(header)
+    if seat and sw and hw then
+        local left = (seat == "LEFT" and 0 or seat == "CENTER" and hw / 2 or hw) + x * k
+        return left, left + sw
+    end
+    if type(text.GetLeft) == "function" and type(text.GetRight) == "function" and type(header.GetLeft) == "function" then
+        local l, r, hl = text:GetLeft(), text:GetRight(), header:GetLeft()
+        if type(l) == "number" and type(r) == "number" and type(hl) == "number" then
+            l, r = l * k - hl, r * k - hl
+            if sw and r - l < sw / 2 then
+                local point = pointOf(text) or ""
+                if point:find("LEFT", 1, true) then
+                    r = l + sw
+                elseif point:find("RIGHT", 1, true) then
+                    l = r - sw
+                else
+                    l, r = (l + r - sw) / 2, (l + r + sw) / 2
+                end
+            end
+            return l, r
+        end
+    end
+    return nil
 end
 
 -- Contrast of two colours (WCAG): (lighter + 0.05) / (darker + 0.05).
@@ -419,16 +536,24 @@ function Kit.FamilyHead(header, view, opts)
     if material then
         local u = Kit.Px(header, 1)
         local rows, texture = material.rows, material.texture
-        local size = titleSize(text, opts.fontObject)
-        -- text height + 2 x 3 px at least, never lower than the art; the interior is centred on the title
-        local height = math.max(rows * u, size + 2 * HEAD_PAD * u)
-        local lift = (opts.lift or titleLift(header, text)) - (material.inset[2] - material.inset[1]) * u / 2
+        local inset = material.inset
+        local size = titleSize(header, text, opts)
+        -- the title with HEAD_PAD px above and below it between the insets of the art, never lower than the art; the interior is
+        -- centred on the title
+        local height = math.max(rows * u, size + (2 * HEAD_PAD + inset[1] + inset[2]) * u)
+        local mid = titleLift(header, text, size)
+        local lift = (opts.lift or mid) - (inset[2] - inset[1]) * u / 2
         local top, bottom = lift + height / 2, lift - height / 2
         local slice = HEAD_SLICE * u
         local cap = HEAD_CAP * u
         local plain = spec.reduced == true
-        local mark = material.ornament and not plain
-        local gap = mark and type(opts.clearRight) == "number" and opts.clearRight or 0
+        local left, right = titleSpan(header, text)
+        local width = widthOf(header)
+        local gap = material.ornament and not plain and type(opts.clearRight) == "number" and opts.clearRight or 0
+        -- the mark of the right cap only beside the title: a title that reaches into the cap ends the band plainly
+        if material.ornament and not plain and right and type(width) == "number" and right > width - gap - cap then
+            plain = true
+        end
         local rightCap, rightU = cap, 0.75
         if material.ornament and plain then
             rightCap, rightU = (material.plainCap or HEAD_CAP) * u, 1 - (material.plainCap or HEAD_CAP) / 128
@@ -447,15 +572,16 @@ function Kit.FamilyHead(header, view, opts)
             end
         end
         -- the open book (fold in the middle, ribbon beside it) never runs through the title: a title centred in the band (the game menu, a
-        -- Blizzard window) or one that reaches the middle drops both
-        local overText = opts.seated == true
-        if not overText and type(text) == "table" and type(text.GetLeft) == "function" and type(header.GetCenter) == "function" then
-            local l, r, cx = text:GetLeft(), text:GetRight(), header:GetCenter()
-            if type(l) == "number" and type(r) == "number" and type(cx) == "number" and l < cx + 24 * u and r > cx - 24 * u then
+        -- Blizzard window), one that reaches the middle and one that cannot be measured drop both
+        local overText = opts.seated == true or spec.reduced == true -- (the book is ornament: not in "Schnell")
+        if not overText and material.fold then
+            if left and type(width) == "number" then
+                local cx = width / 2
+                overText = left < cx + 24 * u and right > cx - 24 * u
+            else
                 overText = true
             end
         end
-        overText = overText or plain -- (the book is ornament: not in "Schnell")
         if overText then
             rec.ribbon:Hide()
             if rec.fold then
@@ -485,36 +611,38 @@ function Kit.FamilyHead(header, view, opts)
             ribbon:SetDrawLayer("BACKGROUND", 3)
             ribbon:Show()
         end
+        local dark = contrast(material.ink, material.ground) >= contrast(LIGHT_INK, material.ground)
+        local used
         if type(text) == "table" and type(text.SetTextColor) == "function" then
-            -- dark ink only where the title lies on the light art of the band: a title measured outside of it (a plaque of the
-            -- client above the window) keeps the light text colour; `opts.seated` says the caller put it in the band itself
-            local lying = true
-            if material.ink and not opts.seated and type(text.GetCenter) == "function" and type(header.GetCenter) == "function" then
-                local _, ty = text:GetCenter()
-                local _, hy = header:GetCenter()
-                if type(ty) == "number" and type(hy) == "number" then
-                    local mid = ty - hy
-                    lying = mid <= top - material.inset[1] * u + u and mid >= bottom + material.inset[2] * u - u
-                end
+            -- the ink only where the title lies on the band: a title measured outside of it (a plaque of the client above the window)
+            -- keeps its colour; `opts.seated` says the caller put it in the band itself
+            local lying = opts.seated == true or (mid <= top - inset[1] * u + u and mid >= bottom + inset[2] * u - u)
+            local r, g, b
+            if type(text.GetTextColor) == "function" then
+                r, g, b = text:GetTextColor()
             end
-            if material.ink and not lying then
-                local r, g, b = D.color("text")
-                if type(r) == "number" and type(g) == "number" and type(b) == "number" then
-                    text:SetTextColor(r, g, b)
-                    rec.inked = true
-                end
-            elseif material.ink then
+            if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+                r, g, b = D.color("text")
+            end
+            if lying and dark then
                 text:SetTextColor(material.ink[1], material.ink[2], material.ink[3])
-                rec.inked = true
-            elseif material.base then
-                local r, g, b = D.color("text")
-                if type(r) == "number" and contrast({ r, g, b }, material.base) < TEXT_CONTRAST then
-                    text:SetTextColor(0.93, 0.95, 0.94)
+                rec.inked, used = true, material.ink
+            elseif dark then
+                -- off a light band: the light text colour of the surface
+                local tr, tg, tb = D.color("text")
+                if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
+                    text:SetTextColor(tr, tg, tb)
                     rec.inked = true
                 end
+            elseif lying and type(r) == "number" and contrast({ r, g, b }, material.ground) < TEXT_CONTRAST then
+                -- a light title on the dark band: its own colour where it reads, else a light grey
+                text:SetTextColor(LIGHT_INK[1], LIGHT_INK[2], LIGHT_INK[3])
+                rec.inked = true
             end
+        elseif dark then
+            used = material.ink
         end
-        return "material", material.ink
+        return "material", used
     end
     local band = rec.band
     band:SetColorTexture(line[1], line[2], line[3], line[4])

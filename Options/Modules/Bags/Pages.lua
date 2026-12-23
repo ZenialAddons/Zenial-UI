@@ -8,8 +8,8 @@ local Bags = ns.Bags
 -- Every default under modules.bags (but the saved views) has exactly one control.
 Schema.Page({ id = "bags", order = 350, icon = "bags", module = "bags",
     title = L("Taschen", "Bags"),
-    desc = L("Alle Taschen und die Bank in je einem Fenster im ZENIAL-Stil.",
-        "All bags and the bank in one window each, in the ZENIAL style.") })
+    desc = L("Alle Taschen und die Bank in je einem Fenster im gewählten Design.",
+        "All bags and the bank in one window each, in the chosen design.") })
 
 Schema.Add("bags", {
     { type = "text",

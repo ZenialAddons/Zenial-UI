@@ -160,7 +160,7 @@ local controls = {
     { type = "lines", path = P .. "texts", maxLength = 819, label = L("Texte", "Texts"),
         desc = L("Eine Zeile je Stufe.", "One line per step.") },
 
-    { type = "header", label = L("Stil", "Style") },
+    { type = "header", label = L("Aussehen", "Look") },
     { type = "color", path = P .. "color", alpha = false, label = L("Farbe", "Colour") },
     { type = "slider", path = P .. "size", min = 0.5, max = 3, step = 0.05, label = L("Größe", "Size") },
     { type = "select", path = P .. "font", values = fontValues, hidden = noFonts, label = L("Schrift", "Font") },

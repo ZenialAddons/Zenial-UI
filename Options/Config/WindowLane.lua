@@ -123,13 +123,7 @@ function Config.BuildLane(W, frame, header)
     sel.frame.zuiGold = true
     W.laneSelect = sel
 
-    -- no lane: what the window changes
-    bar.hint = D.text(bar, "body", "small")
-    bar.hint:SetJustifyH("LEFT")
-    bar.hint:SetWordWrap(false)
-    bar.hint:SetPoint("LEFT", sel.frame, "RIGHT", 14, 0)
-    bar.hint:SetPoint("RIGHT", bar, "RIGHT", -24, 0)
-    bar.hint:SetText(L("Du änderst den Standard.", "You are changing the default."))
+    -- no lane: the select says it all ("Bearbeiten für: Standard"), no line that repeats it
 
     -- a lane: the strip beside the select
     local strip = CreateFrame("Frame", nil, bar)
@@ -161,7 +155,6 @@ function Config.BuildLane(W, frame, header)
             bar.line:SetColorTexture(D.color("line"))
         end
         strip.text:SetTextColor(D.color("text"))
-        bar.hint:SetTextColor(D.color("muted"))
     end
     bar.paint = paint
     paint()
@@ -213,7 +206,6 @@ function Config.ApplyLane()
         Controls.StyleField(sel.frame, nil)
     end
     strip:SetShown(lane ~= nil)
-    bar.hint:SetShown(schemaPage and lane == nil)
     if lane then
         strip.text:SetText(stripText())
     end

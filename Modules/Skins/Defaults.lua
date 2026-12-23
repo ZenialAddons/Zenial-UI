@@ -1361,7 +1361,9 @@ do
             if type(title) == "table" and type(title.GetTextColor) == "function" then
                 tr, tg, tb = title:GetTextColor()
             end
+            -- the title has the size of the heads in the units of the bar (a root unit host), whatever scale the window has
             Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = Kit.HEAD.clear, lift = seated and 0 or nil, seated = seated,
+                size = r.fonts[title] and Kit.HEAD.title or nil,
                 reset = function(text)
                     if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
                         text:SetTextColor(tr, tg, tb)
