@@ -22,6 +22,13 @@ end
 Presets.CORE_HALF = 150
 Presets.CORE_DROP = 160
 
+-- The room between the player or target frame and the class bar or the target cast bar that hangs under it (#60): more than the
+-- deepest outer edge of the frame art of all design families below the frame (Identity.Place boxes, round and square portrait
+-- and none, every frame size of the templates: the comic portrait reaches 3 below), so at 1x no art of any family touches the
+-- bar (test_zenialui_presets_undergap). The same for every design: a design never moves a place. More does not fit: at size
+-- step 4 the target's rows below and the healer's party row leave no further unit. Presets.Check counts it (under:<item>/<frame>).
+Presets.UNDER_GAP = 4
+
 -- Options of the neutral arrangement (ZENIAL Modern, damage dealer, solo).
 local BASE = {
     bars = 3,            -- stacked action bars at the bottom centre (the rest is hidden)

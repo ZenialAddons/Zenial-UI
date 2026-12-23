@@ -342,6 +342,14 @@ local function place(o)
     -- the raid frames of the healer centred above the bars: the raid template of the healer and the healer variant of the
     -- shared template (there the party row stands in the same place)
     local healerRaid = o.raidMode == "centre"
+    -- what hangs under the player and the target frame (class bar, target cast bar) keeps the room of the outer edge of every
+    -- family's frame art (Presets.UNDER_GAP, #60); the templates of version 1 keep their places (2 to the target cast bar, 4
+    -- to the class bar, the classic target cast bar 4). The player cast bar of the raid healer stays 2 under the frame: the
+    -- frames would have to rise, and at size step 4 the target's aura rows would then reach the quest tracker.
+    local newer = o.v2 or o.shared
+    local castGap = newer and Presets.UNDER_GAP or 2
+    local classicCastGap = newer and Presets.UNDER_GAP or 4
+    local classGap = newer and Presets.UNDER_GAP or 4
     local low = o.noMiddle -- minimal: frames stand on the bottom rows (the middle third stays free)
     local noPet = flag(not o.petShow)
 
@@ -423,6 +431,7 @@ local function place(o)
         local most = floor(rootH / 3 - fb - o.th - 0.01)
         if lift > most then
             lift = max(most, o.tch - castH + lift - 4)
+            castGap = 2 -- #60: here the rows below take every unit: the cast bar keeps its old 2 under the frame
         end
     end
     local px, tx = -(half + o.pw / 2), half + o.tw / 2
@@ -442,7 +451,7 @@ local function place(o)
         put("target", "TOPLEFT", "hud", 16 + o.pw + 8, -16, { w = o.tw, h = o.th })
         put("targettarget", "TOPLEFT", "hud", 16 + o.pw + o.tw + 16, -16, { w = o.totW, h = o.totH,
             hidden = flag(not o.totShow) })
-        put("castbar_target", "TOPLEFT", "hud", 16 + o.pw + 8, -(16 + o.th + 4), { w = o.tw, h = 16 })
+        put("castbar_target", "TOPLEFT", "hud", 16 + o.pw + 8, -(16 + o.th + classicCastGap), { w = o.tw, h = 16 })
         put("pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4), { hidden = noPet })
         put("castbar_pet", "TOPLEFT", "hud", 16, -(16 + o.ph + 4 + 30), { hidden = noPet })
         topY = 16 + o.ph + 4 + 28 + 14
@@ -450,14 +459,14 @@ local function place(o)
         if o.raidMode == "classic" then
             -- the raid frames of the shared classic template reach under the target: they start below its cast bar and the
             -- room of both aura rows (the classic target does not rise for rows below)
-            raidY = max(topY, 16 + o.th + 4 + 16 + Presets.AuraReserve("target") + GAP)
+            raidY = max(topY, 16 + o.th + classicCastGap + 16 + Presets.AuraReserve("target") + GAP)
         end
         bottom("castbar_player", 0, castY, { w = 260 })
     else
         at("player", px, fb, { w = o.pw, h = o.ph })
         at("target", tx, fb + lift, { w = o.tw, h = o.th })
         at("targettarget", tx + o.tw / 2 + 8 + o.totW / 2, fb + lift, { w = o.totW, h = o.totH, hidden = flag(not o.totShow) })
-        at("castbar_target", tx, fb + lift - 2 - o.tch, { w = o.tw, h = o.tch })
+        at("castbar_target", tx, fb + lift - castGap - o.tch, { w = o.tw, h = o.tch })
         if healerRaid then
             at("castbar_player", px, fb - 2 - 22, { w = o.pw })
         elseif not (o.castFixed or o.column) then
@@ -517,8 +526,8 @@ local function place(o)
     elseif o.classUnder then
         -- version 2, high: the class bar hangs under the player frame (left aligned, 4 below) and follows it
         local cbW, cbH = Presets.Size("classbar")
-        at("classbar", fl + cbW / 2, fb - 4 - cbH, { follow = { id = "player", fp = "TOPLEFT", lp = "BOTTOMLEFT", x = 0, y = -4 } })
-        underClass = cbH + 4
+        at("classbar", fl + cbW / 2, fb - classGap - cbH, { follow = { id = "player", fp = "TOPLEFT", lp = "BOTTOMLEFT", x = 0, y = -classGap } })
+        underClass = cbH + classGap
         if o.castFixed then
             -- the hint row stands on the bars, the cast bar fixed at 29 % of the height (pushed up where the row of the
             -- healer's party frames would reach it at the smallest root)

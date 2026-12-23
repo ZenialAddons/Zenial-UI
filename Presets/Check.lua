@@ -172,7 +172,29 @@ end
 -- The party place and the raid place of the shared template never show together.
 local EXCLUSIVE = { party = "raid", raid = "party" }
 
-local function checkOne(style, list, W, H, CW, problems, tag, exclusive)
+-- #60: the class bar and the target cast bar that hang under the player or the target frame keep Presets.UNDER_GAP to it (room
+-- for the outer edge of the frame art of every family); only in the templates of version 2 and the shared one (`under`). (The
+-- player cast bar of the raid healer under the player frame keeps its 2, the target cast bar of the low mode with rows below
+-- the target too: Layouts.lua.)
+local UNDER_FRAMES = { player = true, target = true }
+local UNDER_ITEMS = { classbar = true, castbar_target = true }
+
+local function checkUnder(list, under, problems, tag, castFree)
+    for i = 1, #list do
+        local f = list[i]
+        if UNDER_FRAMES[f.id] then
+            for j = 1, #list do
+                local a = list[j]
+                local gap = f[2] - a[4]
+                if UNDER_ITEMS[a.id] and (castFree or a.id ~= "castbar_target") and a[1] < f[3] - EPS and f[1] < a[3] - EPS and gap >= -EPS and gap < under - EPS then
+                    problems[#problems + 1] = "under:" .. a.id .. "/" .. f.id .. tag
+                end
+            end
+        end
+    end
+end
+
+local function checkOne(style, list, W, H, CW, problems, tag, exclusive, under, castFree)
     local hudL, hudR = (W - CW) / 2, (W + CW) / 2
     local rl, rr = W / 2 - Presets.RESERVE.w / 2, W / 2 + Presets.RESERVE.w / 2
     local rb = H / 2 + Presets.RESERVE.lift - Presets.RESERVE.h / 2
@@ -225,6 +247,9 @@ local function checkOne(style, list, W, H, CW, problems, tag, exclusive)
                 problems[#problems + 1] = "overlap:" .. a.id .. "/" .. list[j].id .. tag
             end
         end
+    end
+    if under then
+        checkUnder(list, under, problems, tag, castFree)
     end
 end
 
@@ -420,6 +445,9 @@ local function checkWith(key, style, situation, role, o, width, height, hudAspec
     local shared = situation == Presets.SHARED
     local hasRaid = preset.raid ~= nil and not preset.raid.hidden and not preset.raid.standby
     local size = sizeFunction(o, opts, false)
+    local under = (o.v2 or o.shared) and Presets.UNDER_GAP or nil
+    -- the low mode (minimal) with rows of the target below: there the rows take the room, the target cast bar keeps its 2
+    local castFree = not (o.noMiddle and Presets.TargetBelow and Presets.TargetBelow() > 0)
     local roles = role and { role } or Presets.ROLES
     for _, r in ipairs(roles) do
         for bracket = 1, hasRaid and Presets.BRACKETS or 1 do
@@ -427,7 +455,7 @@ local function checkWith(key, style, situation, role, o, width, height, hudAspec
             if not role then
                 tag = tag .. "/" .. r
             end
-            checkOne(style, rects(preset, r, bracket, W, H, CW, o.partyMode, size), W, H, CW, problems, tag, shared)
+            checkOne(style, rects(preset, r, bracket, W, H, CW, o.partyMode, size), W, H, CW, problems, tag, shared, under, castFree)
         end
     end
     return #problems == 0, problems

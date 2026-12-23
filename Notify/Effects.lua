@@ -24,7 +24,7 @@ local BURST = { alpha = { 0.7, 0.9, 1.0 }, time = { 0.45, 0.55, 0.65 }, to = { 1
     size = 1.3 }
 local GLOW = { alpha = { 0.45, 0.65, 0.85 }, size = { 1.6, 1.8, 2.0 }, fadeIn = 0.25 }
 local PULSE = { alpha = { 0.4, 0.6, 0.8 }, half = { 0.5, 0.45, 0.4 }, low = 0.3, grow = 1.08, size = { 1.5, 1.7, 1.9 } }
-local FLASH = { alpha = { 0.45, 0.65, 0.85 }, up = 0.06, down = { 0.20, 0.26, 0.32 } }
+local FLASH = { alpha = { 0.45, 0.65, 0.85 }, up = 0.06, upSoft = 0.15, down = { 0.20, 0.26, 0.32 } }
 local FADE = { time = { 0.25, 0.4, 0.6 } }
 
 -- Recipes: which effects a kind plays at which intensity. Shared tables, callers must not change them.
@@ -43,23 +43,32 @@ FX.EFFECTS = { "pop", "glow", "pulse", "flash", "ring", "burst", "fade" }
 
 -- Gating ----------------------------------------------------------------------------------------------------------------------------
 
--- 3 full, 2 alpha effects only (animation level 0), 1 flash and static glow only (performance
--- profile). Unlike D.glow this does not look at Perf.k.glow: these are the notifications themselves.
+-- One source: the animation level (Perf.k.animLevel; the performance profile limits it to 0). Unlike D.glow this does not look
+-- at Perf.k.glow: these are the notifications themselves.
+--   2 and 3  every effect as built
+--   1        "Reduced": no motion, only fading in and out. Pop, ring and burst become the mark (a ring round the target) that
+--            fades in and out; a repeating pulse becomes the mark held until it is stopped (no lasting blinking area); flash, fade
+--            and the fade-in of the glow stay
+--   0        "Off": static. Every one-shot effect is the mark, shown at once and gone at once after MARK_HOLD seconds; a repeating
+--            pulse is the mark until it is stopped; the glow is static; "fade" shows the target as it is
+-- The mark lies round the target and leaves its middle free, so its count, key and time stay readable.
 local function tier()
-    if Perf.profile == "performance" then
-        return 1
+    local level = Perf.k.animLevel
+    if type(level) ~= "number" or level >= 2 then
+        return 3
     end
-    if Perf.k.animLevel < 1 then
-        return 2
-    end
-    return 3
+    return level >= 1 and 2 or 1
 end
 
-local MOTION = { pop = true, ring = true, burst = true, pulse = true }
+local MOTION = { pop = true, ring = true, burst = true }
+local MARK = { alpha = { 0.6, 0.8, 1.0 }, size = 1.25, hold = 0.9, fadeIn = 0.2, fadeOut = 0.45 }
 
 local function resolve(effect, t)
-    if t < 3 and (MOTION[effect] or (t == 1 and effect == "fade")) then
-        return "flash"
+    if t == 3 then
+        return effect
+    end
+    if MOTION[effect] or effect == "pulse" or (t == 1 and effect == "flash") then
+        return "mark"
     end
     return effect
 end
@@ -259,11 +268,11 @@ function BUILD.glow(frame)
     return e
 end
 
--- The glow stays until FX.Stop. Below tier 3 it is shown without the fade-in.
+-- The glow stays until FX.Stop. At the animation level 0 it is shown without the fade-in.
 function START.glow(e, frame, s, i, t)
     place(e, frame, s, GLOW.size[i])
     tint(e, 0.1)
-    e.fadeIn = t == 3
+    e.fadeIn = t >= 2
     if e.fadeIn then
         e.tex:SetAlpha(1)
         e.a:SetFromAlpha(0)
@@ -317,15 +326,52 @@ function BUILD.flash(frame)
     return e
 end
 
-function START.flash(e, _, _, i)
+function START.flash(e, _, _, i, t)
     e.tex:SetVertexColor(1, 1, 1, 1)
     e.tex:SetAlpha(1)
     e.up:SetFromAlpha(0)
     e.up:SetToAlpha(FLASH.alpha[i])
-    e.up:SetDuration(FLASH.up)
+    e.up:SetDuration(t == 2 and FLASH.upSoft or FLASH.up) -- "Reduced": a fade in, not a blink
     e.down:SetFromAlpha(FLASH.alpha[i])
     e.down:SetToAlpha(0)
     e.down:SetDuration(FLASH.down[i])
+end
+
+-- The mark of the levels below 2 (see tier): a ring round the target, no scale and no turn. Three alpha steps: in, hold, out; at
+-- level 0 in and out take no time (the mark is there at once and gone at once), at level 1 it fades. `lasting`: the mark stays
+-- until FX.Stop (the static form of a repeating pulse).
+function BUILD.mark(frame)
+    local tex = newTexture(frame, D.tex.FxRing, 3, true)
+    local g = tex:CreateAnimationGroup()
+    local e = { tex = tex, group = g, up = g:CreateAnimation("Alpha"), hold = g:CreateAnimation("Alpha"),
+        down = g:CreateAnimation("Alpha") }
+    e.up:SetOrder(1)
+    e.hold:SetOrder(2)
+    e.down:SetOrder(3)
+    oneShot(e)
+    return e
+end
+
+function START.mark(e, frame, s, i, t, once, lasting)
+    place(e, frame, s, MARK.size)
+    tint(e, 0.15)
+    local a = MARK.alpha[i]
+    e.lasting = lasting
+    if lasting then
+        e.tex:SetAlpha(a)
+        return
+    end
+    e.tex:SetAlpha(1)
+    local soft = t == 2
+    e.up:SetFromAlpha(soft and 0 or a)
+    e.up:SetToAlpha(a)
+    e.up:SetDuration(soft and MARK.fadeIn or 0)
+    e.hold:SetFromAlpha(a)
+    e.hold:SetToAlpha(a)
+    e.hold:SetDuration(MARK.hold)
+    e.down:SetFromAlpha(a)
+    e.down:SetToAlpha(soft and 0 or a)
+    e.down:SetDuration(soft and MARK.fadeOut or 0)
 end
 
 -- Public ----------------------------------------------------------------------------------------------------------------------------
@@ -363,6 +409,9 @@ function FX.Play(target, effect, intensity, once)
     end
     local i = levelOf(intensity)
     if name == "fade" then
+        if t == 1 then
+            return true -- "Off": the target shows as it is, nothing fades in
+        end
         return playFade(target, i)
     end
     local frame = overlayOf(target)
@@ -376,18 +425,19 @@ function FX.Play(target, effect, intensity, once)
     end
     stopEntry(e)
     e.from = effect
-    START[name](e, frame, sizeOf(target), i, t, once == true)
+    local lasting = name == "mark" and effect == "pulse" and once ~= true
+    START[name](e, frame, sizeOf(target), i, t, once == true, lasting)
     e.tex:Show()
     e.running = true
-    if name == "glow" and not e.fadeIn then
+    if (name == "glow" and not e.fadeIn) or lasting then
         return true -- static
     end
     e.group:Play()
     return true
 end
 
--- Stops one effect (nil: all) on the target and hides what it showed. A degraded effect (a flash standing in for a
--- pop) counts as that effect.
+-- Stops one effect (nil: all) on the target and hides what it showed. A degraded effect (the mark standing in for a pop,
+-- a ring or a pulse, the mark for a flash at level 0) counts as that effect.
 function FX.Stop(target, effect)
     if type(target) ~= "table" then
         return
@@ -395,7 +445,8 @@ function FX.Stop(target, effect)
     local frame = target.zuiFX
     if isOverlay(frame) then
         for name, e in pairs(frame.fx) do
-            if effect == nil or effect == name or (name == "flash" and e.from == effect) then
+            if effect == nil or effect == name or ((name == "flash" or name == "mark") and (e.from == effect
+                or (MOTION[effect] and MOTION[e.from]))) then
                 stopEntry(e)
             end
         end
@@ -425,8 +476,16 @@ function FX.Recipe(kind, intensity)
     return recipe[levelOf(intensity)]
 end
 
--- Plays the recipe of a kind with the intensity of the setting. Returns true when at least one effect started.
+-- One dominant hint (#60): on a target that carries the glow of a proc, a reset, a ready or a running out of the same spell
+-- adds nothing; the glow already says it. Such a kind counts as shown (true), so no caller plays a fallback of its own.
+local UNDER_GLOW = { reset = true, ready = true, expire = true }
+
+-- Plays the recipe of a kind with the intensity of the setting. Returns true when at least one effect started (or the
+-- glow on the target already shows it).
 function FX.PlayRecipe(target, kind)
+    if UNDER_GLOW[kind] and FX.IsPlaying(target, "glow") then
+        return true
+    end
     local i = levelOf(nil)
     local list = FX.Recipe(kind, i)
     local played = false

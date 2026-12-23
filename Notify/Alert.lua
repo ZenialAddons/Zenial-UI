@@ -11,6 +11,25 @@ local QUIET = 2 -- seconds of quiet after those events
 local quietUntil = 0
 local lastFire = {} -- kind -> spellID (0 = none) -> time
 
+-- One dominant hint per event (#60): a kind that follows another of the same spell within FLOOD seconds is the same event
+-- (a reset ends the cooldown at once: "ready"; a proc that resets: "reset"). It plays no effect of its own; its sound still
+-- follows the settings (the callers make it silent where the first one already sounded).
+local COVERED_BY = { ready = { "reset", "proc" }, reset = { "proc" } }
+
+local function covered(kind, id, now)
+    local list = id ~= 0 and COVERED_BY[kind]
+    if not list then
+        return false
+    end
+    for i = 1, #list do
+        local at = lastFire[list[i]] and lastFire[list[i]][id]
+        if at and now - at < FLOOD then
+            return true
+        end
+    end
+    return false
+end
+
 -- No notifications for `seconds` from now (a longer quiet time that is already running stays).
 function Notify.Quiet(seconds)
     if type(seconds) ~= "number" or seconds <= 0 then
@@ -50,7 +69,7 @@ function Notify.Fire(kind, target, info)
     end
     byKind[id] = now
     local played = false
-    if target and FX.PlayRecipe(target, kind) then
+    if target and (covered(kind, id, now) or FX.PlayRecipe(target, kind)) then
         played = true
     end
     if not (info and info.silent) then
