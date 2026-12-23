@@ -241,6 +241,75 @@ local function validate(raw)
 end
 Layout.Validate = validate
 
+-- What the check of the layouts (validate) leaves out of a profile table that comes from outside (an import), read only:
+-- { dropped = { { name, why = "name" (not a valid layout name or no layout) | "limit" (more than MAX_LAYOUTS) } },
+-- orphaned = { { path, role (nil for every role), situation, name } } = the entries of `auto` that name a dropped layout }.
+-- The import preview names both; Layout.CleanImport sets the orphaned entries to "use the default".
+local IMPORT_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
+local IMPORT_ROLES = { "TANK", "HEALER", "DAMAGER" }
+local IMPORT_SLOTS = { "all", "solo", "party", "dungeon", "raid", "pvp" }
+function Layout.ImportCheck(profile)
+    local out = { dropped = {}, orphaned = {} }
+    local raw = type(profile) == "table" and profile.layouts
+    if type(raw) ~= "table" then
+        return out
+    end
+    local kept = validate(raw)
+    local names = {}
+    for name in pairs(raw) do
+        if kept[name] == nil then
+            names[#names + 1] = name
+        end
+    end
+    table.sort(names, function(a, b)
+        return tostring(a) < tostring(b)
+    end)
+    local gone = {}
+    for i = 1, #names do
+        local name = names[i]
+        local why = (validLayoutName(name) and type(raw[name]) == "table") and "limit" or "name"
+        out.dropped[#out.dropped + 1] = { name = tostring(name), why = why }
+        if type(name) == "string" then
+            gone[name] = true
+        end
+    end
+    local auto = type(profile.auto) == "table" and profile.auto
+    if not auto or next(gone) == nil then
+        return out
+    end
+    local function check(value, path, role, situation)
+        if type(value) == "string" and gone[value] then
+            out.orphaned[#out.orphaned + 1] = { path = path, role = role, situation = situation, name = value }
+        end
+    end
+    for _, key in ipairs(IMPORT_SITUATIONS) do
+        check(auto[key], "auto." .. key, nil, key)
+    end
+    local roles = type(auto.roles) == "table" and auto.roles or {}
+    for _, role in ipairs(IMPORT_ROLES) do
+        local map = type(roles[role]) == "table" and roles[role]
+        for _, key in ipairs(map and IMPORT_SLOTS or {}) do
+            check(map[key], "auto.roles." .. role .. "." .. key, role, key)
+        end
+    end
+    return out
+end
+
+-- Sets the entries of `auto` in the imported profile table `profile` that name a layout the check leaves out to "" ("use the
+-- default"), in place, before the profile is stored. Returns Layout.ImportCheck(profile) as it was before.
+function Layout.CleanImport(profile)
+    local check = Layout.ImportCheck(profile)
+    local auto = type(profile) == "table" and type(profile.auto) == "table" and profile.auto
+    for _, e in ipairs(check.orphaned) do
+        if e.role then
+            auto.roles[e.role][e.situation] = ""
+        else
+            auto[e.situation] = ""
+        end
+    end
+    return check
+end
+
 DB.RegisterOpen("layouts", validate)
 DB.RegisterDefaults("layouts", { [DEFAULT] = { base = "default", items = {} } })
 

@@ -146,12 +146,17 @@ local function itemDefault(item, key)
     return item[key]
 end
 
+-- The layout that stands in while Layout.active is gone (deleted, also a trial discarded in combat) until the switch to the
+-- next one happened: the layout that switch will use (a hold while its layout exists, else Layout.Effective), never blindly
+-- "Default". Defined with the activation below.
+local standIn
+
 local function activeLayout()
     local layouts = DB.profile and DB.profile.layouts
     if not layouts then
         return nil
     end
-    return layouts[Layout.active] or layouts[DEFAULT]
+    return layouts[Layout.active] or layouts[standIn(layouts)] or layouts[DEFAULT]
 end
 
 -- point, anchor, x, y, w, h, scale, hidden of one item as `layout` ({ base, items }) defines them.
@@ -759,7 +764,11 @@ local function activeName()
     if Layout.owner ~= DB.profile then
         return nil, L("Das Layout wird gerade gewechselt.", "The layout is being switched.")
     end
-    return layouts[Layout.active] and Layout.active or DEFAULT
+    if layouts[Layout.active] then
+        return Layout.active
+    end
+    local name = standIn(layouts)
+    return layouts[name] and name or DEFAULT
 end
 
 local function sameOverride(a, b)
@@ -1103,6 +1112,59 @@ function Layout.SetException(role, situation, name)
     return true
 end
 
+-- The entries of the mapping that are stored but not evaluated now ("auto.enabled" off) and name an existing layout: a new
+-- exception switches the evaluation on and would make them apply again. { { path, role (nil for every role), situation ("all"
+-- for the whole role), name } } in a fixed order (every role first, then per role); `skip` = { [path] = true } leaves out
+-- the entries the new exception writes itself. Empty while the evaluation is on.
+function Layout.DormantExceptions(skip)
+    local out = {}
+    local profile = DB.profile
+    local auto = profile and profile.auto
+    if type(auto) ~= "table" or auto.enabled == true or type(profile.layouts) ~= "table" then
+        return out
+    end
+    skip = skip or {}
+    local function add(value, path, role, situation)
+        if type(value) == "string" and value ~= "" and profile.layouts[value] and not skip[path] then
+            out[#out + 1] = { path = path, role = role, situation = situation, name = value }
+        end
+    end
+    for i = 1, #SITUATION_ORDER do
+        local key = SITUATION_ORDER[i]
+        add(auto[key], "auto." .. key, nil, key)
+    end
+    local roles = type(auto.roles) == "table" and auto.roles or {}
+    for i = 1, #ROLE_ORDER do
+        local role = ROLE_ORDER[i]
+        local map = type(roles[role]) == "table" and roles[role]
+        for k = 1, map and #ROLE_SLOTS or 0 do
+            local key = ROLE_SLOTS[k]
+            add(map[key], "auto.roles." .. role .. "." .. key, role, key)
+        end
+    end
+    return out
+end
+
+-- Sets the entries of `list` (Layout.DormantExceptions) to "use the default" in one go; their layouts stay. Returns the
+-- entries it emptied ({ path, role, situation, name }, for Layout.RestoreExceptions). Re-evaluates once.
+function Layout.DropExceptions(list)
+    local dropped = {}
+    Layout.suspended = Layout.suspended + 1
+    local ran, err = pcall(function()
+        for _, e in ipairs(list or {}) do
+            if Layout.SetException(e.role, e.situation, "") then
+                dropped[#dropped + 1] = { path = e.path, role = e.role, situation = e.situation, name = e.name }
+            end
+        end
+    end)
+    Layout.suspended = Layout.suspended - 1
+    Layout.Reevaluate()
+    if not ran then
+        error(err, 0)
+    end
+    return dropped
+end
+
 local endHold
 
 -- Empties every exception (the voluntary change to one shared layout) and returns what it removed: a list of { path,
@@ -1149,18 +1211,23 @@ function Layout.ClearExceptions()
     return removed
 end
 
--- Writes back what Layout.ClearExceptions returned (entries with an unknown role or situation are left out). Re-evaluates once.
+-- Writes back what Layout.ClearExceptions returned (entries with an unknown role or situation are left out, and so is an
+-- entry whose layout no longer exists: it would only name a missing layout). Re-evaluates once. Returns true and the list
+-- of the entries left out because their layout is gone ({ path, role, situation, name }), or false.
 function Layout.RestoreExceptions(list)
     if type(list) ~= "table" or not DB.profile then
         return false
     end
+    local gone = {}
     Layout.suspended = Layout.suspended + 1
     local ok, err = pcall(function()
         for i = 1, #list do
             local e = list[i]
             local path = type(e) == "table" and type(e.name) == "string" and exceptionPath(e.role, e.situation)
-            if path then
+            if path and (e.name == "" or Layout.Exists(e.name)) then
                 DB.Set(path, e.name)
+            elseif path then
+                gone[#gone + 1] = { path = path, role = e.role, situation = e.situation, name = e.name }
             end
         end
     end)
@@ -1170,7 +1237,7 @@ function Layout.RestoreExceptions(list)
     if not ok then
         error(err, 0)
     end
-    return true
+    return true, gone
 end
 
 -- Holding: a layout used for now (to look at it or to edit it) without becoming the default. Layout.held, only for this
@@ -1199,6 +1266,14 @@ local function desired()
         return held, nil
     end
     return Layout.Effective()
+end
+
+function standIn(layouts)
+    local held = Layout.held
+    if held and layouts[held] then
+        return held
+    end
+    return (Layout.Effective())
 end
 
 local function commit()

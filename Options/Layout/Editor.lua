@@ -501,7 +501,9 @@ local function editableNames()
 end
 
 -- Choosing a layout in the editor holds it (Layout.Hold): it is shown and edited without becoming the default. The hold
--- belongs to the editor and ends when the editor closes; then the normal resolution applies again.
+-- belongs to the editor and ends when the editor closes; then the normal resolution applies again. ownedHold is the name
+-- the editor held (false without one): a hold taken since by something else (a layout trial of the setup, the setup's own
+-- hold) is not the editor's and stays.
 local ownedHold = false
 
 function Editor.SwitchLayout(direction)
@@ -524,7 +526,7 @@ function Editor.SwitchLayout(direction)
     end
     local ok, err = Layout.Hold(name)
     if ok then
-        ownedHold = true
+        ownedHold = name
     end
     return ok, err
 end
@@ -558,7 +560,7 @@ function Editor.Edit(name, opener)
         return false
     end
     if held then
-        ownedHold = true
+        ownedHold = name
     end
     if Toolbar.Refresh then
         Toolbar.Refresh()
@@ -1064,8 +1066,9 @@ function Editor.Close()
     ns.Preview.Stop()
     -- a layout chosen in the editor was only held: the normal resolution applies again
     if ownedHold then
+        local mine = ownedHold
         ownedHold = false
-        if Layout.held ~= nil then
+        if Layout.held ~= nil and Layout.held == mine then
             Layout.Release()
         end
     end

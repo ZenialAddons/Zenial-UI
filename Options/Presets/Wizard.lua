@@ -755,6 +755,7 @@ function Setup.Finish()
     end
     local report = Presets.Apply(choice)
     dropPlan()
+    Setup.recovered = nil
     if not report.ok then
         Setup.report = report
         ns.Print(L("Die Einrichtung konnte nicht angewendet werden.", "The setup could not be applied."))
@@ -763,16 +764,13 @@ function Setup.Finish()
                 "At most 50 layouts are possible. Delete layouts you do not need on the Layouts page."))
         end
         if report.rolledBack == false then
-            -- the way back did not complete: say where the player stands now (the data for a recovery is in the report)
+            -- the way back did not complete: say where the player stands now and what is left; the summary offers to try
+            -- the way back again (Setup.Recover)
             ns.Print(string.format(L("Nicht alles ließ sich zurücksetzen. Aktives Profil: „%s“.",
                 "Not everything could be put back. Active profile: “%s”."), tostring(DB.profileName)))
-            for _, left in ipairs(report.recovery and report.recovery.leftovers or {}) do
-                if left.kind == "profile" then
-                    ns.Print(string.format(L("Übrig ist das Profil „%s“. Du kannst es auf der Seite „Profile“ löschen.",
-                        "The profile “%s” is left. You can delete it on the Profiles page."), left.name))
-                elseif left.kind == "layout" then
-                    ns.Print(string.format(L("Übrig ist das Layout „%s“.", "The layout “%s” is left."), left.name))
-                end
+            local left = Setup.LeftoverText(report)
+            if left then
+                ns.Print(left)
             end
         else
             -- the plan refuses before the first write, or the failed apply was put back completely
@@ -808,10 +806,62 @@ function Setup.Finish()
         ns.Print(string.format(L("%s verwenden jetzt das Layout „%s“.", "%s now use the layout “%s”."),
             ns.Names.Role(e.role), e.name))
     end
+    local cleared = report.clearedExceptions or {}
+    if #cleared > 0 then
+        -- earlier exceptions that were switched off stay off: set to the default, with the undo of the page "Layouts"
+        local list = Kit.ExceptionList(cleared)
+        Kit.OfferExceptionUndo(cleared, string.format(L("Frühere Ausnahmen auf Standard gesetzt: %s",
+            "Earlier exceptions set to the default: %s"), list))
+        ns.Print(string.format(L("Frühere Ausnahmen auf Standard gesetzt: %s. Rückgängig unter „Layouts“.",
+            "Earlier exceptions set to the default: %s. Undo on the “Layouts” page."), list))
+    end
     if combat then
         Setup.CombatHint()
     end
     return true
+end
+
+-- What a failed apply left (report.recovery.leftovers) in one sentence, nil when nothing is left.
+function Setup.LeftoverText(report)
+    local parts = {}
+    for _, left in ipairs(report and report.recovery and report.recovery.leftovers or {}) do
+        if left.kind == "profile" then
+            parts[#parts + 1] = string.format(L("Profil „%s“", "profile “%s”"), left.name)
+        elseif left.kind == "layout" then
+            parts[#parts + 1] = string.format(L("Layout „%s“", "layout “%s”"), left.name)
+        elseif left.kind == "settings" then
+            parts[#parts + 1] = string.format(L("geänderte Einstellungen in „%s“", "changed settings in “%s”"), left.name)
+        elseif left.kind == "role" then
+            local role = Presets.isRole[left.name] and ns.Names.Role(left.name) or L("Automatisch", "Automatic")
+            parts[#parts + 1] = string.format(L("Rolle „%s“", "role “%s”"), role)
+        end
+    end
+    if #parts == 0 then
+        return nil
+    end
+    return string.format(L("Übrig: %s.", "Left: %s."), table.concat(parts, ", "))
+end
+
+-- "Erneut zurücksetzen" after a failed apply that could not put everything back: the same way back once more
+-- (Presets.Recover). Setup.recovered says how it went (true: everything is back); the summary shows it.
+function Setup.Recover()
+    local report = Setup.report
+    if not (report and report.ok == false and report.recovery) then
+        return false
+    end
+    local done = Presets.Recover(report) == true
+    Setup.recovered = done
+    if done then
+        ns.Print(L("Alles ist zurückgesetzt.", "Everything is put back."))
+    else
+        ns.Print(L("Es ließ sich wieder nicht alles zurücksetzen.", "Again not everything could be put back."))
+        local left = Setup.LeftoverText(report)
+        if left then
+            ns.Print(left)
+        end
+    end
+    Setup.Refresh()
+    return done
 end
 
 function Setup.CombatHint()

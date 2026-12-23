@@ -165,6 +165,7 @@ local function build(content)
         end)
     end)
     local roleRow = Kit.Setting(child)
+    local keepRow = Kit.Setting(child)
     local autoBar = Kit.Bar(child)
     local building = false
     local advanced = Kit.Section(child, L("Erweitert: einzelne Situationen", "Advanced: single situations"), function(open)
@@ -207,8 +208,21 @@ local function build(content)
             S.message = { err, "danger" }
             return false
         end
+        -- an exception made on purpose is evaluated: there is no second switch to find. Earlier exceptions that were
+        -- switched off do not come back with it unless the player keeps them (S.keepOld): they are set to "use the default",
+        -- with an undo.
+        local dropped = {}
         if name ~= "" and DB.Get("auto.enabled") ~= true then
-            DB.Set("auto.enabled", true) -- an exception made on purpose is evaluated: there is no second switch to find
+            if not S.keepOld then
+                local own = {}
+                own[role and ("auto.roles." .. role .. "." .. situation) or ("auto." .. situation)] = true
+                dropped = Layout.DropExceptions(Layout.DormantExceptions(own))
+            end
+            DB.Set("auto.enabled", true)
+        end
+        if #dropped > 0 then
+            Kit.OfferExceptionUndo(dropped, string.format(L("Auf Standard gesetzt: %s", "Set to the default: %s"),
+                Kit.ExceptionList(dropped)))
         end
         if name == "" then
             local text = string.format(L("%s verwendet wieder deinen Standard.", "%s uses your default again."), scope)
@@ -219,6 +233,7 @@ local function build(content)
         else
             S.message = { string.format(L("%s verwendet jetzt „%s“.", "%s now uses \"%s\"."), scope, name), "success" }
         end
+        S.dropped = #dropped > 0 and dropped or nil
         return true
     end
 
@@ -361,8 +376,39 @@ local function build(content)
         else
             autoBar.frame:Hide()
         end
+        -- one choice for the earlier exceptions: a new own layout switches them on again, or sets them to the default
+        local dormant = ns.Layout.DormantExceptions()
+        if #dormant > 0 then
+            keepRow:Set({ title = L("Frühere Ausnahmen behalten", "Keep earlier exceptions"),
+                switch = { on = S.keepOld == true, onChange = function(value)
+                    S.keepOld = value
+                    page:Refresh()
+                end } })
+            keepRow.frame:Show()
+            flow:Row(keepRow.frame, Kit.ROW_H)
+            note(string.format(S.keepOld and L("Gilt dann auch wieder: %s", "Then applies again too: %s")
+                or L("Mit einem neuen eigenen Layout auf Standard: %s", "Set to the default with a new own layout: %s"),
+                Kit.ExceptionList(dormant)), "muted")
+            flow:Gap(6)
+        else
+            keepRow.frame:Hide()
+        end
         if S.message then
             note(S.message[1], S.message[2])
+        end
+        local u = S.dropped and Kit.ExceptionUndo()
+        if u then
+            note(u.text, "success")
+            link(L("Rückgängig", "Undo"), function()
+                S.dropped = nil
+                local _, gone = Kit.UndoExceptions()
+                S.message = { L("Die früheren Ausnahmen gelten wieder.", "The earlier exceptions apply again."), "success" }
+                if #gone > 0 then
+                    S.message = { string.format(L("Ohne Layout, daher nicht zurück: %s", "Without a layout, so not back: %s"),
+                        Kit.ExceptionList(gone)), "warning" }
+                end
+                page:Refresh()
+            end)
         end
         local editorOk = Kit.EditorState()
         local roles, combos = layoutRoles(char)
@@ -527,10 +573,11 @@ local function build(content)
         end)
     end
     page.onHide = function()
-        S.message, S.advanced = nil, nil
+        S.message, S.advanced, S.keepOld, S.dropped = nil, nil, nil, nil
     end
     page.ui = { headers = headers, notes = notes, cards = cards, titles = titles, groups = groups, lines = lines,
-        exceptions = exceptions, links = links, roleRow = roleRow, autoBar = autoBar, advanced = advanced, state = S }
+        exceptions = exceptions, links = links, roleRow = roleRow, keepRow = keepRow, autoBar = autoBar, advanced = advanced,
+        state = S }
     return page
 end
 

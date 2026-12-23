@@ -284,6 +284,9 @@ local function validate(c)
     if c.keepCopy ~= nil and type(c.keepCopy) ~= "boolean" then
         return false, "keepCopy"
     end
+    if c.keepExceptions ~= nil and type(c.keepExceptions) ~= "boolean" then
+        return false, "keepExceptions"
+    end
     if c.layoutName ~= nil and not ns.Layout.CleanName(c.layoutName) then
         return false, "layoutName"
     end
@@ -774,6 +777,31 @@ local function changesOf(plan)
     return out
 end
 
+local exceptionLayout -- Exceptions (#47), below
+
+-- The layout an exception of `role` in `situation` names now when it can be used anew for the variant `variant`: it is on
+-- that variant and holds nothing of the player, i.e. no own deviation at all or exactly what Presets.MakeException would
+-- make from the default `std` (named `stdName`) now. A layout the player changed is never used anew (nil: a new one is made
+-- under a free name).
+local function reusableException(std, stdName, role, situation, variant)
+    local auto = DB.profile and DB.profile.auto
+    local roles = type(auto) == "table" and type(auto.roles) == "table" and auto.roles
+    local map = roles and type(roles[role]) == "table" and roles[role]
+    local name = map and map[situation]
+    local layout = type(name) == "string" and name ~= "" and name ~= DEFAULT_LAYOUT and DB.profile.layouts[name]
+    if not layout or layout.base ~= variant or name == stdName or Presets.Trial.Is(name) then
+        return nil
+    end
+    if next(layout.items or {}) == nil then
+        return name
+    end
+    local made = exceptionLayout(std, role, situation)
+    if made.base == variant and DB.util.deepEqual(made.items, layout.items) then
+        return name
+    end
+    return nil
+end
+
 -- The layout part of a plan: plan.layout = { name, base, action = "replace" (the default gets the template; its own
 -- deviations go) | "keep" (it is on the template already, untouched) | "create" (a new own layout), previous = { base,
 -- custom } (the default before), copy = name (a copy of the adjusted default that stays) }, plan.layouts = the
@@ -826,12 +854,18 @@ local function planLayout(c, plan)
             local want = c.exceptions and c.exceptions[role]
             if want then
                 local situation = want == true and "all" or want
-                local name = freeName(taken, ns.Names.Role(role))
-                taken[name] = true
                 local variant = Presets.Key(c.style, Presets.SHARED, role, c.density)
-                plan.exceptions[#plan.exceptions + 1] = { role = role, situation = situation, name = name, base = variant }
-                plan.layouts[#plan.layouts + 1] = { name = name, base = variant, created = true, kind = "exception", role = role,
-                    situation = situation }
+                -- the same choice again: the layout of this exception is used anew while it holds nothing of the player
+                local name = (not fresh) and reusableException(std, stdName, role, situation, variant)
+                local reuse = name ~= nil and name ~= false
+                if not reuse then
+                    name = freeName(taken, ns.Names.Role(role))
+                    taken[name] = true
+                end
+                plan.exceptions[#plan.exceptions + 1] = { role = role, situation = situation, name = name, base = variant,
+                    reuse = reuse }
+                plan.layouts[#plan.layouts + 1] = { name = name, base = variant, created = not reuse, kind = "exception",
+                    role = role, situation = situation }
             end
         end
     end
@@ -850,8 +884,11 @@ local function planLayout(c, plan)
     return true
 end
 
--- How many entries of `auto` name a layout now (the exceptions that keep applying), and whether they are evaluated.
-local function mappingOf(plan)
+-- How many entries of `auto` name a layout now (the exceptions that keep applying), and whether they are evaluated. With a
+-- requested exception while the evaluation is off, `dormant` names the stored entries that would apply again
+-- (ns.Layout.DormantExceptions); unless the choice keeps them (choice.keepExceptions), they are set to "use the default" with
+-- the apply (`cleared`) and no longer count as kept.
+local function mappingOf(plan, c)
     local auto = (not plan.fresh) and DB.profile and DB.profile.auto
     local n = 0
     if type(auto) == "table" then
@@ -869,7 +906,18 @@ local function mappingOf(plan)
         end
     end
     local touched = #plan.exceptions > 0
-    return { touched = touched, kept = n, enabled = touched or (type(auto) == "table" and auto.enabled == true) }
+    local dormant = {}
+    if touched and type(auto) == "table" then
+        local skip = {}
+        for _, e in ipairs(plan.exceptions) do
+            skip["auto.roles." .. e.role .. "." .. e.situation] = true
+        end
+        dormant = ns.Layout.DormantExceptions(skip)
+    end
+    local keepOld = c.keepExceptions == true
+    local cleared = keepOld and {} or dormant
+    return { touched = touched, kept = n - #cleared, enabled = touched or (type(auto) == "table" and auto.enabled == true),
+        dormant = dormant, keepOld = keepOld, cleared = cleared }
 end
 
 -- The decision about a choice, the single source for the preview, the summary, the block "this will be overwritten", Apply
@@ -913,7 +961,7 @@ function Presets.Plan(choice)
         return plan
     end
     plan.activeLayout = plan.layout.name
-    plan.mapping = mappingOf(plan)
+    plan.mapping = mappingOf(plan, choice)
     plan.overwrites = Presets.Overwrites(choice)
     local pw, ph = choice.width or 1920, choice.height or 1080
     local keys = { plan.key }
@@ -1197,8 +1245,11 @@ local function execute(report, choice, plan)
             end
         end
         report.exceptions = {}
+        -- earlier exceptions that were switched off stay off unless the choice keeps them (plan.mapping.cleared)
+        report.clearedExceptions = ns.Layout.DropExceptions(plan.mapping.cleared)
         for _, e in ipairs(plan.exceptions) do
-            local name, info = Presets.MakeException(e.role, e.situation, { name = e.name, from = plan.layout.name })
+            local name, info = Presets.MakeException(e.role, e.situation, { name = e.name, from = plan.layout.name,
+                replace = e.reuse, keepOld = true })
             if not name then
                 report.error = "exception:" .. e.role
                 return false
@@ -1367,7 +1418,7 @@ end
 -- variant and takes every own deviation of the default except those of the role-typical items (Presets.RoleDiff), so those
 -- come from the variant and everything else stays exactly as in the default. Outside "all" the party growth cannot follow
 -- the role (it is a role adjustment), so the party keeps the default's place then. On any other base it is a plain copy.
-local function exceptionLayout(std, role, situation)
+function exceptionLayout(std, role, situation)
     local diff = Presets.RoleDiff(std.base, role)
     if not diff then
         return DB.util.deepCopy(std), { variant = nil, changed = {}, settings = {} }
@@ -1403,8 +1454,12 @@ end
 -- of the template, under a free plain name (opts.name, else the role: "Heiler", "Heiler 2"), mapped through
 -- Layout.SetException; the automatic switch is turned on (that is what makes the exception count). The settings the variant
 -- needs (the party as a row for the healer) are written as adjustments of the role when the exception covers the whole role.
+-- Switching the evaluation on never brings back earlier exceptions silently: while it is off, the other stored entries
+-- (ns.Layout.DormantExceptions) are set to "use the default" unless opts.keepOld is true; info.cleared names them.
+-- opts.replace: `opts.name` is an existing layout that is used anew (Presets.Plan decides that only for a layout that holds
+-- nothing of the player); a failure puts it back as it was.
 -- The way back: Layout.SetException(role, situation, "") (the layout stays). Returns the name and { variant, changed (ids
--- from the variant), kept (own deviations of the default that stay), settings }, or false and a reason.
+-- from the variant), kept (own deviations of the default that stay), settings, cleared }, or false and a reason.
 function Presets.MakeException(role, situation, opts)
     opts = opts or {}
     situation = situation or "all"
@@ -1431,13 +1486,15 @@ function Presets.MakeException(role, situation, opts)
     if not name then
         return false, L("Ungültiger Layoutname.", "Invalid layout name.")
     end
-    if taken[name] then
+    local previous = opts.replace and name ~= DEFAULT_LAYOUT and layouts[name] and DB.util.deepCopy(layouts[name]) or nil
+    if taken[name] and not previous then
         return false, L("Ein Layout mit diesem Namen existiert bereits.", "A layout with this name already exists.")
     end
-    if #Layout.Names() >= LAYOUT_LIMIT then
+    if not previous and #Layout.Names() >= LAYOUT_LIMIT then
         return false, L("Es sind höchstens 50 Layouts möglich.", "At most 50 layouts are possible.")
     end
     local layout, info = exceptionLayout(layouts[from], role, situation)
+    info.cleared = {}
     local ok, why = true, nil
     Layout.suspended = Layout.suspended + 1
     local ran, err = pcall(function()
@@ -1450,9 +1507,14 @@ function Presets.MakeException(role, situation, opts)
             for _, entry in ipairs(info.settings) do
                 DB.Adjust.Set("roles", role, entry[1], entry[2])
             end
+            if DB.Get("auto.enabled") ~= true and not opts.keepOld then
+                local own = {}
+                own["auto.roles." .. role .. "." .. situation] = true
+                info.cleared = ns.Layout.DropExceptions(ns.Layout.DormantExceptions(own))
+            end
             DB.Set("auto.enabled", true)
         else
-            Layout.Commit(name, nil) -- nothing half: the layout goes again
+            Layout.Commit(name, previous) -- nothing half: the layout goes again (a layout used anew is put back)
         end
     end)
     Layout.suspended = Layout.suspended - 1
@@ -1469,9 +1531,10 @@ end
 -- Trying a template in the game (#47 "direkt ausprobiert") -----------------------------------------------------------------
 
 -- Presets.Trial shows the arrangement of a choice in the real HUD without changing the default, the mappings or any setting:
--- ONE provisional layout under a reserved name, used through Layout.Hold. Design, density settings and modules wait for
--- "Übernehmen" (Keep): the trial is the arrangement only. A trial left over (reload, crash, profile change) is removed at the
--- next load or profile change, before a list can show it; it never counts as a layout of the player (Presets.Trial.Is).
+-- ONE provisional layout under a reserved name, used through Layout.Hold. The trial is the arrangement only: taking it over
+-- is "Als Standard übernehmen" of the gallery (Setup.Gallery.ApplyDefault), the one way for that. A trial left over (reload,
+-- crash, profile change) is removed at the next load or profile change, before a list can show it; it never counts as a
+-- layout of the player (Presets.Trial.Is).
 -- The mark lives in the saved variables (global.presetTrial = { profile, name, base }), the choice only in the session.
 local Trial = {}
 Presets.Trial = Trial
@@ -1505,32 +1568,27 @@ function Trial.Is(name)
     return name ~= nil and Trial.Name() == name
 end
 
--- Removes the trial layout wherever the mark says it is (the active profile through the layout system, another profile in its
--- saved table) and the mark. True when nothing is left.
+-- Removes the trial layout where the mark says it is and the mark: in the active profile always through the layout system
+-- (Layout.Release, Layout.Delete), in another profile in its saved table. A mark of a profile that no longer exists only goes
+-- (renaming a profile moves the mark along, DB.RenameProfile): no other profile is searched, a layout of the same name there
+-- belongs to the player. True when nothing is left.
 local function removeTrial()
     local m = mark()
     if not m then
         return true
     end
     local Layout = ns.Layout
-    if m.profile == DB.profileName and DB.profile and DB.profile.layouts and DB.profile.layouts[m.name] then
-        if Layout.held == m.name then
-            Layout.Release()
-        end
-        if not Layout.Delete(m.name) then
-            return false
+    if m.profile == DB.profileName then
+        if DB.profile and DB.profile.layouts and DB.profile.layouts[m.name] then
+            if Layout.held == m.name then
+                Layout.Release()
+            end
+            if not Layout.Delete(m.name) then
+                return false
+            end
         end
     else
         local saved = ZenialUIDB.profiles and ZenialUIDB.profiles[m.profile]
-        if saved == nil then
-            -- the profile was renamed: the layout of that name on the trial base, wherever it is
-            for _, other in pairs(ZenialUIDB.profiles or {}) do
-                local l = type(other.layouts) == "table" and other.layouts[m.name]
-                if type(l) == "table" and l.base == m.base then
-                    saved = other
-                end
-            end
-        end
         if type(saved) == "table" and type(saved.layouts) == "table" then
             saved.layouts[m.name] = nil
             if saved.activeLayout == m.name then
@@ -1586,21 +1644,6 @@ end
 function Trial.Cancel()
     Trial.choice = nil
     return removeTrial()
-end
-
--- Takes the tried choice: mode "default" (the default gets the template, see Presets.Apply) or "layout" (saved as an own
--- layout). The trial ends first; returns the report of Presets.Apply (or { ok = false, error = "trial" } without a trial).
-function Trial.Keep(mode, over)
-    local c = Trial.choice
-    if not (c and Trial.Name()) then
-        return { ok = false, error = "trial" }
-    end
-    Trial.Cancel()
-    c.apply = mode == "layout" and "layout" or "default"
-    for k, v in pairs(over or {}) do
-        c[k] = v
-    end
-    return Presets.Apply(c)
 end
 
 -- A trial left over from an earlier session or another profile is removed as soon as a profile becomes active (also at the

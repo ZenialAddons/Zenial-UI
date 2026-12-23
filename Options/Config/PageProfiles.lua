@@ -150,10 +150,22 @@ local function build(content)
         return trim(importArea:GetText()), trim(nameEdit:GetText())
     end
 
-    local function finishImport(ok, result)
+    -- `left`: what the import left out (DB.Import): layouts that are not valid and the exceptions that named them
+    local function finishImport(ok, result, left)
         S.collision = nil
         if ok then
-            S.importMessage = { string.format(L("Das Profil „%s“ wurde importiert.", "The profile \"%s\" was imported."), result),
+            local text = string.format(L("Das Profil „%s“ wurde importiert.", "The profile \"%s\" was imported."), result)
+            if left and #left.dropped > 0 then
+                local names = {}
+                for i = 1, #left.dropped do
+                    names[i] = tostring(left.dropped[i].name)
+                end
+                text = text .. " " .. string.format(L("Nicht übernommene Layouts: %s.", "Layouts left out: %s."), table.concat(names, ", "))
+            end
+            if left and #left.orphaned > 0 and Kit.ExceptionList then
+                text = text .. " " .. string.format(L("Auf Standard gesetzt: %s.", "Set to the default: %s."), Kit.ExceptionList(left.orphaned))
+            end
+            S.importMessage = { text,
                 "success" }
             importArea:SetText("")
             nameEdit:SetText("")

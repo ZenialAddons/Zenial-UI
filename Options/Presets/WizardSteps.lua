@@ -137,11 +137,22 @@ function Setup.ViewHint(c, plan, view)
                 "%s use an own layout “%s”. It is made from your default with “Finish”."), ns.Names.Role(role), e.name)
         end
     end
-    -- an exception of the profile that keeps applying
-    if not plan.fresh and plan.mode == "default" and ns.Layout and ns.Layout.Effective then
+    -- an exception of the profile that applies after "Fertig": the planned mapping (plan.mapping), not today's. A requested
+    -- exception switches the evaluation on (Layout.Effective with opts.mapping); earlier entries that were switched off then
+    -- apply again only when the choice keeps them, otherwise they are set to the default (plan.mapping.cleared).
+    local m = plan.mapping or {}
+    if not plan.fresh and plan.mode == "default" and ns.Layout and ns.Layout.Effective and #(m.cleared or {}) == 0 then
         local g = Setup.VIEW_GEO[view.situation] or Setup.VIEW_GEO.solo
-        local name, reason = ns.Layout.Effective(g[1], role)
+        local name, reason = ns.Layout.Effective(g[1], role, m.enabled and { mapping = true } or nil)
         if reason and reason.kind ~= "default" and reason.kind ~= "fallback" and name ~= plan.layout.name then
+            local back = false
+            for _, e in ipairs(m.dormant or {}) do
+                back = back or e.path == reason.path
+            end
+            if back then
+                return string.format(L("Hier gilt dann wieder dein Layout „%s“. Alles andere verwendet dein Standardlayout.",
+                    "Your layout “%s” applies here again. Everything else uses your default layout."), name)
+            end
             return string.format(L("Hier gilt weiter dein Layout „%s“. Alles andere verwendet dein Standardlayout.",
                 "Your layout “%s” keeps applying here. Everything else uses your default layout."), name)
         end
@@ -634,6 +645,12 @@ local function summaryStep(parent)
         step.createRows[i] = Cards.Line(parent, 12, blockY, LEFT_W - 12, "body", "body", "text")
         step.createRows[i]:SetWordWrap(false)
     end
+    -- earlier exceptions that were switched off: a new one would switch them on again; one choice keeps or drops them
+    step.keep = Kit.Switch(parent)
+    step.keepLabel = Cards.Line(parent, 40, blockY, LEFT_W - 40, "strong", "body", "text")
+    step.keepLabel:SetText(L("Frühere Ausnahmen behalten", "Keep earlier exceptions"))
+    step.keepDesc = Cards.Line(parent, 40, blockY, LEFT_W - 40, "body", "small", "muted")
+    step.keepDesc:SetWordWrap(true)
     step.problemTitle = Cards.Line(parent, 0, blockY, LEFT_W, "strong", "label", "warning")
     step.problemTitle:SetText(L("Bitte beachten", "Please note"))
     for i = 1, PROBLEM_ROWS do
@@ -641,6 +658,10 @@ local function summaryStep(parent)
         step.problems[i]:SetWordWrap(false)
     end
     step.problem = Cards.Line(parent, 0, -(Setup.CONTENT_H - 18), LEFT_W, "body", "small", "warning")
+    -- a failed apply that could not put everything back: what is left and one button that tries the way back again
+    step.recoverText = Cards.Line(parent, 0, -(Setup.CONTENT_H - 60), LEFT_W - 200, "body", "small", "warning")
+    step.recoverButton = Kit.Button(parent)
+    step.recoverButton.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", LEFT_W, -(Setup.CONTENT_H - 64))
     -- the right side: the draft as it will look, and the lines of the choice
     step.caption = Cards.Line(parent, RIGHT_X, -(58 + SUM_STAGE_H + 6), RIGHT_W, "body", "small", "muted")
     step.caption:SetWordWrap(false)
@@ -700,6 +721,22 @@ local function summaryStep(parent)
         self.cards.current:SetSelected(c.target ~= "newProfile")
         self.cards.newProfile:SetSelected(c.target == "newProfile")
         self.problem:SetText(Setup.PlanProblem(plan))
+        local report = Setup.report
+        local failed = report and report.ok == false and report.rolledBack == false and report.recovery ~= nil
+        local recovered = report and report.ok == false and Setup.recovered == true
+        if failed then
+            self.recoverText:SetText(L("Nicht alles ließ sich zurücksetzen.", "Not everything could be put back.") .. " "
+                .. (Setup.LeftoverText(report) or ""))
+            Kit.SetColor(self.recoverText, "warning")
+            self.recoverButton:Configure({ label = L("Erneut zurücksetzen", "Put back again"), run = function()
+                Setup.Recover()
+            end })
+        elseif recovered then
+            self.recoverText:SetText(L("Alles ist zurückgesetzt.", "Everything is put back."))
+            Kit.SetColor(self.recoverText, "success")
+        end
+        self.recoverText:SetShown(failed or recovered or false)
+        self.recoverButton.frame:SetShown(failed or false)
         local block = plan.ok and Setup.OverwriteRows(c, plan) or {}
         local fresh = c.target == "newProfile"
         self.overwrites = block
@@ -733,6 +770,29 @@ local function summaryStep(parent)
         if #create > 0 then
             y = y - 22 - math.min(#create, CREATE_ROWS) * ROW_H - 8
         end
+        local dormant = plan.ok and plan.mapping and plan.mapping.dormant or {}
+        local keepShown = #dormant > 0
+        self.keepText = nil
+        if keepShown then
+            local list = Kit.ExceptionList(dormant)
+            local text = c.keepExceptions and L("Gilt dann auch wieder: %s", "Then applies again too: %s")
+                or L("Werden auf Standard gesetzt: %s", "Set to the default: %s")
+            self.keepText = Kit.Short(string.format(text, list), 160)
+            self.keep:Configure({ on = c.keepExceptions == true, onChange = function(value)
+                Setup.Choose("keepExceptions", value or nil)
+            end })
+            self.keep.frame:ClearAllPoints()
+            self.keep.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y - 2)
+            self.keepLabel:ClearAllPoints()
+            self.keepLabel:SetPoint("TOPLEFT", parent, "TOPLEFT", 40, y)
+            self.keepDesc:ClearAllPoints()
+            self.keepDesc:SetPoint("TOPLEFT", parent, "TOPLEFT", 40, y - 18)
+            self.keepDesc:SetText(self.keepText)
+            y = y - 18 - math.max(16, self.keepDesc:GetStringHeight()) - 10
+        end
+        self.keep.frame:SetShown(keepShown)
+        self.keepLabel:SetShown(keepShown)
+        self.keepDesc:SetShown(keepShown)
         local problems = plan.ok and Setup.ProblemLines(plan, PROBLEM_ROWS - 1) or {}
         self.problemLines = problems
         self.problemTitle:ClearAllPoints()

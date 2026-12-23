@@ -1052,6 +1052,23 @@ function DB.SetProfile(name)
     return true
 end
 
+-- `copy` (a copy of the saved profile `name`) without the layout of a running layout trial (Presets.Trial, marked in
+-- global.presetTrial): a copy or an export points to the layout that applies without the trial. The hold of the trial lives
+-- only in the session and is never part of the saved profile.
+local function withoutTrial(name, copy)
+    local trial = ZenialUIDB.global and ZenialUIDB.global.presetTrial
+    if type(trial) ~= "table" or trial.profile ~= name or type(trial.name) ~= "string" or type(copy) ~= "table" then
+        return copy
+    end
+    if type(copy.layouts) == "table" then
+        copy.layouts[trial.name] = nil
+    end
+    if copy.activeLayout == trial.name then
+        copy.activeLayout = nil
+    end
+    return copy
+end
+
 function DB.NewProfile(name, copyFrom)
     local clean, err = userName(name)
     if not clean then
@@ -1063,7 +1080,7 @@ function DB.NewProfile(name, copyFrom)
     if copyFrom ~= nil and (copyFrom == HIDDEN_PROFILE or not ZenialUIDB.profiles[copyFrom]) then
         return false, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
-    ZenialUIDB.profiles[clean] = copyFrom and deepCopy(ZenialUIDB.profiles[copyFrom]) or {}
+    ZenialUIDB.profiles[clean] = copyFrom and withoutTrial(copyFrom, deepCopy(ZenialUIDB.profiles[copyFrom])) or {}
     return true
 end
 
@@ -1123,6 +1140,11 @@ function DB.RenameProfile(old, new)
             rec.profile = clean
         end
     end
+    -- a running layout trial (Presets.Trial) goes on under the new name of its profile
+    local trial = ZenialUIDB.global.presetTrial
+    if type(trial) == "table" and trial.profile == old then
+        trial.profile = clean
+    end
     if DB.profileName == old then
         DB.profileName = clean
         E.Fire("ZUI_PROFILE_CHANGED", clean)
@@ -1138,7 +1160,7 @@ function DB.Export(name)
     if not saved then
         return nil, ns.L("Profil nicht gefunden.", "Profile not found.")
     end
-    return ns.Serialize.Encode({ zui = EXPORT_TAG, name = name, profile = deepCopy(saved) })
+    return ns.Serialize.Encode({ zui = EXPORT_TAG, name = name, profile = withoutTrial(name, deepCopy(saved)) })
 end
 
 -- The decoded export and the profile name it goes to (`name`, or the name stored in the text when `name` is nil).
@@ -1192,6 +1214,7 @@ function DB.ImportInfo(text, name)
         copy = exists and freeCopyName(clean) or clean }
 end
 
+-- Returns true, the profile name and what the import left out ({ dropped, orphaned } of Layout.ImportCheck), or false, message.
 -- Never replaces an existing profile unless `overwrite` is the resolved profile name itself (DB.ImportInfo(text,
 -- name).name): a confirmation belongs to one target, not to a switch.
 function DB.Import(text, name, overwrite)
@@ -1202,10 +1225,13 @@ function DB.Import(text, name, overwrite)
     if ZenialUIDB.profiles[clean] and overwrite ~= clean then
         return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
     end
+    -- layouts the layout code leaves out (invalid name, over the limit) are named to the caller; entries of `auto` on
+    -- them are set to "use the default" here instead of staying orphaned (Layout.CleanImport)
+    local left = ns.Layout and ns.Layout.CleanImport and ns.Layout.CleanImport(data.profile) or nil
     ZenialUIDB.profiles[clean] = cleanSparse(data.profile, DB.defaults, "") or {}
     if clean == DB.profileName then
         activate(clean)
         E.Fire("ZUI_PROFILE_CHANGED", clean)
     end
-    return true, clean
+    return true, clean, left
 end

@@ -114,6 +114,64 @@ function Kit.LayoutExceptions()
     return out
 end
 
+-- The undo of emptied exceptions: the change to one shared layout on this page, and earlier exceptions that a new one set to
+-- "use the default" (page "Roles and situations", the setup). { list (Layout.ClearExceptions), text, profile }. It belongs to
+-- the profile it was made in: a profile change drops it, and it never writes into another profile.
+local undo
+
+-- Offers the undo for `list` with `text`; an empty list offers none.
+function Kit.OfferExceptionUndo(list, text)
+    if type(list) == "table" and #list > 0 then
+        undo = { list = list, text = text, profile = DB.profile }
+    else
+        undo = nil
+    end
+end
+
+-- The undo on offer for the active profile, or nil.
+function Kit.ExceptionUndo()
+    if undo and undo.profile ~= DB.profile then
+        undo = nil
+    end
+    return undo
+end
+
+function Kit.DropExceptionUndo()
+    undo = nil
+end
+
+-- Writes the emptied entries back, those still on "use the default" only (a later own choice stays). Returns true and the
+-- entries left out because their layout is gone; false without an undo.
+function Kit.UndoExceptions()
+    local u = Kit.ExceptionUndo()
+    undo = nil
+    if not u then
+        return false, {}
+    end
+    local list = {}
+    for i = 1, #u.list do
+        local e = u.list[i]
+        if (DB.Get(e.path) or "") == "" then
+            list[#list + 1] = e
+        end
+    end
+    local ok, gone = ns.Layout.RestoreExceptions(list)
+    return ok == true, gone or {}
+end
+
+-- "Gruppe, alle Rollen: Alt · Heiler, alle Situationen: Heiler": the entries of `list` in short.
+function Kit.ExceptionList(list)
+    local parts = {}
+    for i = 1, #(list or {}) do
+        parts[i] = Kit.LayoutScope(list[i].role, list[i].situation) .. ": " .. tostring(list[i].name)
+    end
+    return table.concat(parts, " · ")
+end
+
+E.On("ZUI_PROFILE_CHANGED", function()
+    undo = nil
+end, "config_layouts_undo")
+
 -- What a layout is used for: "Standard für alles" (the default, no exception anywhere), "Standard" (the default beside
 -- exceptions), the scopes of its exceptions ("Heiler, alle Situationen · Raid, alle Rollen") or "nicht zugeordnet".
 function Kit.LayoutUse(name)
@@ -397,13 +455,16 @@ local function build(content)
         header(L("Ausnahmen", "Exceptions"))
         local list = Kit.LayoutExceptions()
         local buttons
-        if S.undo then
-            note(S.undoText, "success")
+        local u = Kit.ExceptionUndo()
+        if u then
+            note(u.text, "success")
             buttons = { { label = L("Rückgängig", "Undo"), run = function()
-                local restored = S.undo
-                S.undo, S.undoText = nil, nil
-                Layout.RestoreExceptions(restored)
+                local _, gone = Kit.UndoExceptions()
                 S.exceptionMessage = { L("Die Ausnahmen gelten wieder.", "The exceptions apply again."), "success" }
+                if #gone > 0 then
+                    S.exceptionMessage = { string.format(L("Die Ausnahmen gelten wieder. Ohne Layout, daher nicht zurück: %s",
+                        "The exceptions apply again. Without a layout, so not back: %s"), Kit.ExceptionList(gone)), "warning" }
+                end
                 refresh()
             end } }
         elseif #list == 0 then
@@ -441,9 +502,9 @@ local function build(content)
                     { label = L("Umstellen", "Switch"), primary = true, run = function()
                         S.confirmClear = nil
                         local removed = Layout.ClearExceptions()
-                        S.undo = removed
-                        S.undoText = string.format(L("Alle Rollen und Situationen verwenden jetzt „%s“. Kein Layout wurde gelöscht.",
-                            "Every role and situation now uses \"%s\". No layout was deleted."), Kit.DefaultLayout())
+                        Kit.OfferExceptionUndo(removed, string.format(
+                            L("Alle Rollen und Situationen verwenden jetzt „%s“. Kein Layout wurde gelöscht.",
+                                "Every role and situation now uses \"%s\". No layout was deleted."), Kit.DefaultLayout()))
                         refresh()
                     end },
                     { label = L("Abbrechen", "Cancel"), run = function()
@@ -648,7 +709,8 @@ local function build(content)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
     end
     page.onHide = function()
-        S.message, S.copyMessage, S.undo, S.undoText, S.confirmClear, S.exceptionMessage = nil, nil, nil, nil, nil, nil
+        S.message, S.copyMessage, S.confirmClear, S.exceptionMessage = nil, nil, nil, nil
+        Kit.DropExceptionUndo()
     end
     page.ui = { rows = rows, current = current, copyRow = copyRow, copyLayoutRow = copyLayoutRow, copyBar = copyBar,
         exceptionBar = exceptionBar, notes = notes, headers = headers, bar = bar, form = form, state = S }
