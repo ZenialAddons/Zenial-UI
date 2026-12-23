@@ -77,6 +77,16 @@ local function snap(def, v)
     return max(lo, min(hi, v))
 end
 
+-- A value off the step (a size from a template scaled for a small screen is 240.469) is shown at the step; the saved value stays.
+local function onStep(def, v)
+    local step = def.step
+    if type(step) ~= "number" or step <= 0 or type(v) ~= "number" then
+        return v
+    end
+    local lo = type(def.min) == "number" and def.min or 0
+    return tonumber(string.format("%.6f", lo + floor((v - lo) / step + 0.5) * step))
+end
+
 -- def.percent: a share of 0..1 is shown and typed as a percentage ("80 %"); the saved value stays the share.
 local function display(def, v)
     local fmt = def.format
@@ -90,7 +100,7 @@ local function display(def, v)
     if type(fmt) == "string" then
         text = string.format(fmt, v)
     else
-        text = string.format("%g", v)
+        text = string.format("%g", onStep(def, v))
         if def.unit then
             text = text .. " " .. def.unit
         end
@@ -254,7 +264,7 @@ Controls.Class("slider", {
             if c.def then
                 local v = c.pending or Read(c.def)
                 if type(v) == "number" then
-                    c.edit:SetText(string.format("%g", c.def.percent and floor(v * 100 + 0.5) or v))
+                    c.edit:SetText(string.format("%g", c.def.percent and floor(v * 100 + 0.5) or onStep(c.def, v)))
                     c.edit:HighlightText()
                 end
             end
