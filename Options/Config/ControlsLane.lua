@@ -105,6 +105,9 @@ local function labelCut(c)
             return cut == true
         end
     end
+    if c.labelWrap then
+        return false -- Config.Layout wraps a label only when both lines fit
+    end
     local room, need = label:GetWidth(), label:GetStringWidth()
     return type(room) == "number" and type(need) == "number" and room > 0 and need > room + 0.5
 end
@@ -221,6 +224,111 @@ end
 function Controls.LabelRoom(c, width)
     local left = PAD + (c.class.inputLeft and Controls.CHECK + Controls.CHECK_GAP or 0)
     return width - (left + Controls.RowZone(c) + 8)
+end
+
+-- Long labels ------------------------------------------------------------------------------------------------------------------
+-- A label that does not fit its cell on one line wraps to a second line (the row keeps its height and its place in the grid);
+-- when two lines are not enough or one word alone is too wide, the row takes the full width (Config.Layout). Measured with
+-- the font and the text of the row itself, so the language and the font size of the theme count.
+
+local LINE_GAP = D.space.xs -- the least room above and below a label of two lines in its row
+
+local function textWidth(fs)
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return type(w) == "number" and w or 0
+end
+
+-- The widths of the label of a row: the whole text, and for a break after word k the first line (first[k]) and the second
+-- line (second[k]); the height of one line. Kept on the row until text or font change: a layout (also while the window is
+-- dragged wider) measures nothing again. Measured on one line; the label shows its text and its wrap again afterwards.
+local function measureLabel(c)
+    local label = c.label
+    local text = label:GetText() or ""
+    local file, size = label:GetFont()
+    local m = c.labelMeasure
+    if m and m.text == text and m.size == size and m.file == file then
+        return m
+    end
+    m = { text = text, size = size, file = file, first = {}, second = {} }
+    local words = {}
+    for word in string.gmatch(text, "%S+") do
+        words[#words + 1] = word
+    end
+    if c.labelWrap then
+        label:SetWordWrap(false)
+    end
+    m.words = #words
+    m.full = textWidth(label)
+    for k = 1, #words - 1 do
+        label:SetText(table.concat(words, " ", 1, k))
+        m.first[k] = textWidth(label)
+        label:SetText(table.concat(words, " ", k + 1))
+        m.second[k] = textWidth(label)
+    end
+    label:SetText(words[1] or text)
+    local h = label:GetStringHeight()
+    m.lineH = type(h) == "number" and h or 0
+    label:SetText(text)
+    if c.labelWrap then
+        label:SetWordWrap(true)
+    end
+    c.labelMeasure = m
+    return m
+end
+
+-- The room the label of a row has in a cell of `width`: as LabelRoom, less a note ("Needs a /reload"), the hint of a
+-- layout item and "Default: ..." while a lane is chosen (ControlsLane: the zone widens by STD_W when it has room).
+function Controls.LabelSpace(c, width)
+    local room = Controls.LabelRoom(c, width)
+    if not c.note then
+        return room -- a kind without the parts of a setting row (Controls.LabelLines counts one line)
+    end
+    if Controls.lane and c.adjustable and room - STD_W >= MIN_LABEL then
+        room = room - STD_W
+    end
+    local note = c.note:GetText()
+    if note and note ~= "" then
+        room = room - textWidth(c.note)
+    end
+    if c.hintOn then
+        room = room - (8 + textWidth(c.hintText) + 4 + (c.hintLink.frame:GetWidth() or 0))
+    end
+    return room
+end
+
+-- The lines the label of a row needs in `room`: 1, 2 (the client fills the first line with as many words as fit, the rest
+-- goes to the second), or nil when two lines are not enough, the first word alone is too wide, or two lines of this font do
+-- not fit the height of the row with LINE_GAP above and below. Rows the grid does not size this way (no label, a description
+-- line, a cell of a grid, a row with a link) count as one line.
+function Controls.LabelLines(c, room)
+    if c.class.bare or not c.label or not c.compact or c.cell or c.linkOn then
+        return 1
+    end
+    local m = measureLabel(c)
+    if m.full <= room then
+        return 1
+    end
+    local k = 0
+    for i = 1, m.words - 1 do
+        if m.first[i] > room then
+            break
+        end
+        k = i
+    end
+    if k > 0 and m.second[k] <= room and 2 * m.lineH + 2 * LINE_GAP <= (c.height or Controls.ROW_H) then
+        return 2
+    end
+    return nil
+end
+
+-- Lets the label of a row wrap to a second line (Config.Layout) or keeps it on one line. Release turns it off again.
+function Controls.SetLabelWrap(c, on)
+    on = on == true
+    if not c.label or (c.labelWrap == true) == on then
+        return
+    end
+    c.labelWrap = on
+    c.label:SetWordWrap(on)
 end
 
 function Controls.StdFits(c)

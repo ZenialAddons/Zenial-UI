@@ -239,9 +239,10 @@ end
 
 -- Lays the rows out in a grid. A section heading (SECTION_H high, a divider under it) starts a section; the rows of a section
 -- stand in pairs, left cell then right cell, when the page is wide enough for two columns (Controls.TWO_COLUMNS_MIN), else one
--- below the other. A row with `wide`, a row of a wide kind (text, links, lines) and every row of a one-column page ends an open
--- pair and takes the full width. A hidden row is left out, the next row takes its place. A row is as high as its class says, a
--- pair as the higher cell. Every shown row gets col (1 or 2), x (from the inset), y, width and height.
+-- below the other. A row with `wide`, a row of a wide kind (text, links, lines), a row whose label does not fit its cell in two
+-- lines and every row of a one-column page ends an open pair and takes the full width. A hidden row is left out, the next row
+-- takes its place. A row is as high as its class says, a pair as the higher cell. Every shown row gets col (1 or 2), x (from
+-- the inset), y, width and height.
 function Config.Layout()
     local W = window()
     local child, y = W.scroll.child, SECTION_TOP
@@ -303,7 +304,19 @@ function Config.Layout()
                 y = y + c.height + SECTION_AFTER
             else
                 local h = c.height or Controls.Height(c.kind)
-                if cols == 1 or Controls.IsWide(c) or Config.RowTooNarrow(c) then
+                local wide = cols == 1 or Controls.IsWide(c) or Config.RowTooNarrow(c)
+                -- a long label wraps to a second line in its cell (the row keeps its height and its place); a label that
+                -- two lines do not hold (or one word alone) takes the full width, measured with the font of the row
+                local lines
+                if not wide then
+                    lines = Controls.LabelLines(c, Controls.LabelSpace(c, cellW))
+                    wide = lines == nil
+                end
+                if wide then
+                    lines = Controls.LabelLines(c, Controls.LabelSpace(c, rowW))
+                end
+                Controls.SetLabelWrap(c, lines == 2)
+                if wide then
                     if pair then
                         y, pair = y + pair, nil
                     end
@@ -855,6 +868,18 @@ function Config.OnSetting(path)
     end
     Config.UpdateFooter()
 end
+
+-- Another font size (theme, interface size) changes the room the labels need: an open page of rows lays itself out again.
+-- The fonts take their new size first (Design/Fonts.lua listens since the core loaded).
+local function relayoutFonts()
+    local W = window()
+    if W and W.frame:IsShown() and #W.rows > 0 and W.layoutWidth
+        and not (W.searching or W.active or W.offShown or W.releasing) then
+        Config.Layout()
+    end
+end
+ns.E.On("ZUI_THEME_CHANGED", relayoutFonts, "config")
+ns.E.On("ZUI_SCALE_CHANGED", relayoutFonts, "config")
 
 function Config.OnProfile()
     local W = window()

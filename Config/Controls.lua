@@ -324,6 +324,9 @@ local function build(kind, parent)
         c.label:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -PAD + 1)
         c.label:SetPoint("TOPRIGHT", c.note, "TOPLEFT", -8, 0)
         c.label:SetWordWrap(false)
+        if c.label.SetMaxLines then
+            c.label:SetMaxLines(2) -- a long label of the page grid wraps to two lines at most (Config.Layout)
+        end
         -- the text link "Settings" of a row with `link` (shown by Bind, placed by PlaceLabel)
         c.link = Controls.Link(frame, function()
             Controls.OpenLink(c)
@@ -443,6 +446,11 @@ function Control:Release()
     self:SetHint(false)
     self:SetCell(false)
     self:SetSection(false)
+    if self.labelWrap then
+        -- a reused row starts with its label on one line; only the page grid lets it wrap (Controls.SetLabelWrap)
+        self.labelWrap = false
+        self.label:SetWordWrap(false)
+    end
     self.frame:Hide()
     self.frame:ClearAllPoints()
     if self.hl then
