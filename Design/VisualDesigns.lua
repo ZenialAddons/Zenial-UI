@@ -319,7 +319,7 @@ PARAMS.suess.button = shape("Suess")
 PARAMS.classic.button = shape("Classic")
 PARAMS.tactical.button = shape("Tactical")
 PARAMS.minimal.button = shape("Minimal")
-PARAMS.signature.plateEnd = { texture = MEDIA .. "CastEndSignature.tga", ratio = 0.5 }
+-- Signature has none: its slanted stroke belongs to a slanted end, and the plaque of a nameplate ends straight
 PARAMS.horde.plateEnd = { texture = MEDIA .. "CastEndHorde.tga", ratio = 0.45 }
 PARAMS.alliance.plateEnd = { texture = MEDIA .. "CastEndAlliance.tga", ratio = 0.45 }
 PARAMS.suess.plateEnd = { texture = MEDIA .. "PlateEndSuess.tga", ratio = 0.5 }
