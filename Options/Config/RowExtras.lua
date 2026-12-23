@@ -374,7 +374,11 @@ local function ensureMenu(W)
     if W.rowMenu then
         return W.rowMenu
     end
-    local frame = CreateFrame("Frame", nil, W.frame)
+    -- The menu hangs under the root, as the list of a select does, not under the window: the window is a toplevel frame that
+    -- the client raises on a click into it, and that raise would lift the menu over the list (level 20). It takes the scale of
+    -- the window (placeMenu). Its rows come from a pool of its own and were built under it: a row of the shared pool keeps the
+    -- level it had on the page (Controls.Acquire) and could lie below the menu or above the list.
+    local frame = CreateFrame("Frame", nil, ns.Root)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
     frame:SetFrameLevel(10)
     frame:EnableMouse(true)
@@ -391,7 +395,7 @@ local function ensureMenu(W)
     catcher:SetScript("OnMouseDown", function()
         RowExtras.CloseMenu()
     end)
-    W.rowMenu = { frame = frame, catcher = catcher, rows = {}, byDef = {}, owner = nil }
+    W.rowMenu = { frame = frame, catcher = catcher, rows = {}, byDef = {}, owner = nil, pool = {} }
     return W.rowMenu
 end
 
@@ -452,6 +456,7 @@ end
 
 local function placeMenu(W, menu, btn)
     local frame = menu.frame
+    frame:SetScale(W.frame:GetScale()) -- both hang under the root: the menu is as large as the window
     frame:ClearAllPoints()
     local wl, wr, wt, wb = W.frame:GetLeft(), W.frame:GetRight(), W.frame:GetTop(), W.frame:GetBottom()
     local br, bb = btn:GetRight(), btn:GetBottom()
@@ -485,7 +490,7 @@ function RowExtras.OpenMenu(c, focusDef)
         menu.owner = c
         for i = 1, #c.menuDefs do
             local def = c.menuDefs[i]
-            local r = Controls.Acquire(def.type, menu.frame)
+            local r = Controls.Acquire(def.type, menu.frame, menu.pool)
             r.extraW = nil
             r.width = MENU_W - 2 * MENU_PAD
             r:Bind(def)

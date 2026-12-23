@@ -414,12 +414,16 @@ function Controls.Restyle()
 end
 
 -- Takes a control of this kind from the pool (or builds one) and puts it under `parent`. The caller binds
--- it, anchors it and shows it.
-function Controls.Acquire(kind, parent)
-    local list = Controls.free[kind]
+-- it, anchors it and shows it. `pool` (optional): a pool of its own for controls that always stay under `parent`
+-- (the menu of a row, RowExtras.lua). In the client SetParent keeps the frame level a control had under its old
+-- parent, and the levels of its parts: a control of the shared pool can land below or above a frame on another
+-- strata or level. A control built under `parent` sits right above it and goes back to its own pool on Release.
+function Controls.Acquire(kind, parent, pool)
+    local list = (pool or Controls.free)[kind]
     local c = list and table.remove(list)
     if not c then
         c = build(kind, parent)
+        c.pool = pool
     else
         c.frame:SetParent(parent)
     end
@@ -456,10 +460,11 @@ function Control:Release()
     if self.hl then
         self.hl:Hide()
     end
-    local list = Controls.free[self.kind]
+    local free = self.pool or Controls.free
+    local list = free[self.kind]
     if not list then
         list = {}
-        Controls.free[self.kind] = list
+        free[self.kind] = list
     end
     list[#list + 1] = self
 end
