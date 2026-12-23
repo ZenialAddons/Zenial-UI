@@ -235,10 +235,9 @@ local function build()
         else
             handled = false
         end
-        if self.SetPropagateKeyboardInput then
-            C.call(self.SetPropagateKeyboardInput, self, not handled)
-        end
+        E.PropagateKeys(self, not handled)
     end)
+    E.PropagateKeys(frame, true)
     frame:SetScript("OnHide", function()
         E.OffAll("setup_gallery")
         ui.stage:Release()

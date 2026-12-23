@@ -208,6 +208,37 @@ E.On("PLAYER_ENTERING_WORLD", C.SyncFighting, "events")
 
 local pending, pendingKeys = {}, {}
 
+-- Whether a frame that listens to the keyboard lets the key go on to the game. The client refuses this call for addons in combat
+-- (every key press would be a blocked action), so nothing is called there; a frame that keeps keys to itself when a fight starts
+-- lets them through first, else it would swallow movement and bindings until the end of the fight.
+-- A new frame keeps every key until it is told otherwise: one that was never told before the fight gives the keyboard back until
+-- the fight is over.
+local keeping = setmetatable({}, { __mode = "k" }) -- frame -> true while it keeps the key, false while it lets keys through
+
+function E.PropagateKeys(frame, on)
+    if type(frame.SetPropagateKeyboardInput) ~= "function" then
+        return
+    end
+    if not C.inCombat() then
+        keeping[frame] = not on
+        C.call(frame.SetPropagateKeyboardInput, frame, on)
+    elseif keeping[frame] ~= false then
+        frame:EnableKeyboard(false)
+        E.AfterCombat("zui_keys_" .. tostring(frame), function()
+            E.PropagateKeys(frame, true)
+            frame:EnableKeyboard(true)
+        end)
+    end
+end
+
+E.On("PLAYER_REGEN_DISABLED", function()
+    for frame, keeps in pairs(keeping) do
+        if keeps then
+            E.PropagateKeys(frame, true)
+        end
+    end
+end, "keys")
+
 function E.AfterCombat(key, fn)
     if not C.inCombat() then
         fn()

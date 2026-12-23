@@ -477,10 +477,9 @@ local function build()
                 Setup.StepStyle(key == "LEFT" and -1 or 1)
             end
         end
-        if self.SetPropagateKeyboardInput then
-            C.call(self.SetPropagateKeyboardInput, self, not handled)
-        end
+        E.PropagateKeys(self, not handled)
     end)
+    E.PropagateKeys(frame, true)
     frame:SetScript("OnHide", function()
         E.OffAll("setup")
         if Setup.stage then

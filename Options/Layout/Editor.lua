@@ -954,12 +954,6 @@ function Editor.OnWheel(id, delta)
     end
 end
 
-local function propagate(frame, flag)
-    if frame.SetPropagateKeyboardInput then
-        pcall(frame.SetPropagateKeyboardInput, frame, flag)
-    end
-end
-
 -- Only the keys the editor uses are consumed; everything else, movement keys included, goes on to the game.
 function Editor.OnKey(frame, key)
     local consumed = false
@@ -993,7 +987,7 @@ function Editor.OnKey(frame, key)
         consumed = true
         Editor.ResetSelected()
     end
-    propagate(frame, not consumed)
+    E.PropagateKeys(frame, not consumed)
 end
 
 -- Open and close -------------------------------------------------------------------------------------------------------------

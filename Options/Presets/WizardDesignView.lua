@@ -82,10 +82,9 @@ local function build()
         if handled then
             Setup.CloseDesignView()
         end
-        if self.SetPropagateKeyboardInput then
-            C.call(self.SetPropagateKeyboardInput, self, not handled)
-        end
+        E.PropagateKeys(self, not handled)
     end)
+    E.PropagateKeys(frame, true)
     frame:SetScript("OnHide", function()
         E.OffAll("setup_design")
         for _, side in pairs(ui.sides) do

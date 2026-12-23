@@ -421,10 +421,9 @@ local function build()
         elseif Config.OnKey(key) then
             handled = true
         end
-        if self.SetPropagateKeyboardInput then
-            C.call(self.SetPropagateKeyboardInput, self, not handled)
-        end
+        E.PropagateKeys(self, not handled)
     end)
+    E.PropagateKeys(frame, true)
     UISpecialFrames[#UISpecialFrames + 1] = "ZenialUIConfig"
     return W
 end

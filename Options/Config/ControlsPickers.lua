@@ -217,10 +217,9 @@ local function create()
         else
             handled = false
         end
-        if self.SetPropagateKeyboardInput then
-            C.call(self.SetPropagateKeyboardInput, self, not handled)
-        end
+        E.PropagateKeys(self, not handled)
     end)
+    E.PropagateKeys(frame, true)
     D.register(Popup, restylePopup)
 end
 
