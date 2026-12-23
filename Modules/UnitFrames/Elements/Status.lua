@@ -262,7 +262,9 @@ end
 -- health bar less half the font of name and level).
 local function arrange(frame)
     local geo = frame.zuiGeo
-    local line = not geo.identity and not geo.twoLine and not (geo.header and geo.header > 0)
+    -- the compact recipe of a family (focus, bosses, the small frames) is one line too: name and level share its only row
+    local compact = geo.identity ~= nil and geo.idLetter == "C"
+    local line = compact or (not geo.identity and not geo.twoLine and not (geo.header and geo.header > 0))
     frame.zuiStatusLine = line or nil
     if not line then
         return
@@ -283,7 +285,12 @@ local function arrange(frame)
         end
     end
     frame.zuiStatusOut = out
-    frame.zuiStatusSize = math.max(LINE_MIN, math.min(SIZE, floor(top + (barH - font) / 2 + out)))
+    local free = top + (barH - font) / 2
+    local nb = compact and frame.zuiIdBox and frame.zuiIdBox.name
+    if nb and type(nb.t) == "number" and type(nb.h) == "number" then
+        free = nb.t + math.max(0, (nb.h - font) / 2) -- the recipe says where the text row is
+    end
+    frame.zuiStatusSize = math.max(LINE_MIN, math.min(SIZE, floor(free + out)))
     frame.zuiStatusLead = geo.pad or 4
 end
 
