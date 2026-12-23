@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local D, Pixel = ns.D, ns.Pixel
+local D, Pixel, C = ns.D, ns.Pixel, ns.C
 
 local type, pairs, max, pcall = type, pairs, math.max, pcall
 
@@ -350,6 +350,13 @@ local function ratio(header, text)
     return effective(parent) * own / effective(header)
 end
 
+-- A measure of the title or the header as a plain number, nil when it is missing or secret (the inspect window carries the name of the
+-- other player, which can be secret in instances: its width and height are then secret as well and cannot be compared).
+local function measure(v)
+    v = C.plain(v)
+    return type(v) == "number" and v or nil
+end
+
 -- Height of the title in units of the header: opts.size (the caller knows it), else the font size of the title (the font object of the
 -- module headers without an own font) or the height of its line, whichever is larger.
 local function titleSize(header, text, opts)
@@ -359,16 +366,16 @@ local function titleSize(header, text, opts)
     local size
     if type(text) == "table" and type(text.GetFont) == "function" then
         local _, s = text:GetFont()
-        size = s
+        size = measure(s)
     end
     local fontObject = opts.fontObject
     if (type(size) ~= "number" or size <= 0) and type(fontObject) == "table" and type(fontObject.GetFont) == "function" then
         local _, s = fontObject:GetFont()
-        size = s
+        size = measure(s)
     end
     size = type(size) == "number" and size > 0 and size or 14
     if type(text) == "table" and type(text.GetStringHeight) == "function" then
-        local line = text:GetStringHeight()
+        local line = measure(text:GetStringHeight())
         if type(line) == "number" and line > size and line < 2 * size then -- one line, not a wrapped text
             size = line
         end
@@ -391,13 +398,12 @@ end
 
 -- Width of the header: its edges on screen, else its width.
 local function widthOf(header)
-    local l = type(header.GetLeft) == "function" and header:GetLeft() or nil
-    local r = type(header.GetRight) == "function" and header:GetRight() or nil
-    if type(l) == "number" and type(r) == "number" and r > l then
+    local l = type(header.GetLeft) == "function" and measure(header:GetLeft()) or nil
+    local r = type(header.GetRight) == "function" and measure(header:GetRight()) or nil
+    if l and r and r > l then
         return r - l
     end
-    local w = type(header.GetWidth) == "function" and header:GetWidth() or nil
-    return type(w) == "number" and w or nil
+    return type(header.GetWidth) == "function" and measure(header:GetWidth()) or nil
 end
 
 -- The point of the title's single anchor (TOP, BOTTOM, LEFT ...), nil with none or two.
@@ -419,11 +425,11 @@ local function titleLift(header, text, size)
     if seat then
         return y * k
     end
-    local t = type(text.GetTop) == "function" and text:GetTop() or nil
-    local b = type(text.GetBottom) == "function" and text:GetBottom() or nil
-    local ht = type(header.GetTop) == "function" and header:GetTop() or nil
-    local hb = type(header.GetBottom) == "function" and header:GetBottom() or nil
-    if type(t) == "number" and type(b) == "number" and type(ht) == "number" and type(hb) == "number" then
+    local t = type(text.GetTop) == "function" and measure(text:GetTop()) or nil
+    local b = type(text.GetBottom) == "function" and measure(text:GetBottom()) or nil
+    local ht = type(header.GetTop) == "function" and measure(header:GetTop()) or nil
+    local hb = type(header.GetBottom) == "function" and measure(header:GetBottom()) or nil
+    if t and b and ht and hb then
         t, b = t * k, b * k
         local mid = (ht + hb) / 2
         if t - b >= size / 2 then
@@ -440,7 +446,8 @@ local function titleLift(header, text, size)
     if type(text.GetCenter) == "function" and type(header.GetCenter) == "function" then
         local _, ty = text:GetCenter()
         local _, hy = header:GetCenter()
-        if type(ty) == "number" and type(hy) == "number" then
+        ty, hy = measure(ty), measure(hy)
+        if ty and hy then
             return ty * k - hy
         end
     end
@@ -456,16 +463,16 @@ local function titleSpan(header, text)
     end
     local k = ratio(header, text)
     local seat, x = seatOf(header, text)
-    local sw = type(text.GetStringWidth) == "function" and text:GetStringWidth() or nil
-    sw = type(sw) == "number" and sw * k or nil
+    local sw = type(text.GetStringWidth) == "function" and measure(text:GetStringWidth()) or nil
+    sw = sw and sw * k or nil
     local hw = widthOf(header)
     if seat and sw and hw then
         local left = (seat == "LEFT" and 0 or seat == "CENTER" and hw / 2 or hw) + x * k
         return left, left + sw
     end
     if type(text.GetLeft) == "function" and type(text.GetRight) == "function" and type(header.GetLeft) == "function" then
-        local l, r, hl = text:GetLeft(), text:GetRight(), header:GetLeft()
-        if type(l) == "number" and type(r) == "number" and type(hl) == "number" then
+        local l, r, hl = measure(text:GetLeft()), measure(text:GetRight()), measure(header:GetLeft())
+        if l and r and hl then
             l, r = l * k - hl, r * k - hl
             if sw and r - l < sw / 2 then
                 local point = pointOf(text) or ""
@@ -668,11 +675,20 @@ function Kit.FamilyHeadTrack(header, opts)
     return kind
 end
 
+-- One head that raises (a window of the client in an unexpected state) is logged and does not hold up the others. No breaker: one
+-- broken head must not stop the heads of every other window from following the design.
+local function redrawHead(header, opts)
+    local kind, ink = Kit.FamilyHead(header, Kit.FamilyView(), opts)
+    if opts.after then
+        opts.after(kind, ink)
+    end
+end
+
 ns.E.On("ZUI_THEME_CHANGED", function()
     for header, opts in pairs(trackedHeads) do
-        local kind, ink = Kit.FamilyHead(header, Kit.FamilyView(), opts)
-        if opts.after then
-            opts.after(kind, ink)
+        local ok, err = pcall(redrawHead, header, opts)
+        if not ok then
+            C.LogFailure("skins.familyhead", err)
         end
     end
 end, "kitfamilyhead")

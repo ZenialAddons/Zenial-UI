@@ -70,12 +70,16 @@ local BREAK = { [32] = true, [45] = true }
 -- The text that fits `width` in the font of `fs`: the whole text, else the longest run of whole characters from its start (UTF-8: an
 -- umlaut is one character), without the client's "...", at the word boundary when that costs two letters at most. Returns the text, the number of characters kept (nil: the whole text) and
 -- whether the whole text fits. A text that cannot be measured (secret, no font) comes back unchanged as if it fitted.
+-- A text fits with FIT_RESERVE px to spare: the probe measures under UIParent, the font string of the name may raster a little wider under
+-- another scale, and a difference below one pixel would bring back the client's "...".
+local FIT_RESERVE = 1
 function UF.FitText(fs, text, width)
     if type(width) ~= "number" then
         return text, nil, true
     end
+    local fit = width - FIT_RESERVE
     local whole = UF.TextWidth(fs, text)
-    if not whole or whole <= width then
+    if not whole or whole <= fit then
         return text, nil, true
     end
     local n = charStarts(text)
@@ -84,7 +88,7 @@ function UF.FitText(fs, text, width)
     while lo < hi do
         local mid = floor((lo + hi + 1) / 2)
         local w = UF.TextWidth(fs, prefix(text, mid, n))
-        if w and w <= width then
+        if w and w <= fit then
             lo = mid
         else
             hi = mid - 1
@@ -129,12 +133,16 @@ function UF.FitCached(frame, key, fs, text, width)
     end
     c.text, c.width, c.file, c.size = text, width, file, size
     c.out, c.n, c.whole = UF.FitText(fs, text, width)
+    c.floor, c.floorW = nil, nil -- the floor of the unit frames (showName) is worked out again for the new cut
     return c.out, c.n, c.whole
 end
 
--- The fewest characters a cut name keeps, so similar names stay apart ("Thal" / "Thor"); a shorter cut lets the value go first.
+-- Four characters keep similar names apart ("Thal" / "Thor"). Not a rule of the cut: FitText keeps what fits its room, and a name that
+-- keeps fewer than NAME_FLOOR characters shows those three (showName here, setName of the group frames); a one-line name in front of
+-- the value keeps only what fits, the value goes first.
 local NAME_MIN_CHARS = 4
 UF.NAME_MIN_CHARS = NAME_MIN_CHARS
+local NAME_FLOOR = 3
 
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 
@@ -206,7 +214,32 @@ local function levelRoom(frame)
     return false
 end
 
--- The name in its room: a readable name (frame.zuiNamePlain) cut to whole characters, a secret one as the client cuts it.
+-- A name below the floor gets the width its three letters need where the layout gave it the width of its room: the letters reach over
+-- the edge a little, as on the group frames (a name as wide as its text needs nothing). frame.zuiNameFloorW: the width set here, given
+-- back to the room when the name fits again before the next layout.
+local function floorWidth(frame, fs, need)
+    local room, w = frame.zuiNameRoom, fs:GetWidth()
+    if need and need > room and (w == room or w == frame.zuiNameFloorW) then
+        if w ~= need then
+            fs:SetWidth(need)
+        end
+        frame.zuiNameFloorW = need
+    end
+end
+local function roomWidth(frame, fs)
+    local widened = frame.zuiNameFloorW
+    if widened then
+        frame.zuiNameFloorW = nil
+        if fs:GetWidth() == widened then -- no layout since: the width of the room again
+            fs:SetWidth(frame.zuiNameRoom)
+        end
+    end
+end
+
+-- The name in its room: a readable name (frame.zuiNamePlain) cut to whole characters, a secret one as the client cuts it. A cut that
+-- keeps fewer than NAME_FLOOR characters shows the first three, never an empty name (measured once per cut, FitCached). Not a name
+-- between two anchors (one line, in front of the value or the raid marker): there the letters would run into the value, which goes
+-- first.
 local function showName(frame)
     local fs, plain = frame.zuiName, frame.zuiNamePlain
     if plain == nil then
@@ -215,7 +248,22 @@ local function showName(frame)
         end
         return
     end
-    fs:SetText((UF.FitCached(frame, "zuiNameFitCache", fs, plain, frame.zuiNameRoom)))
+    local out, kept, whole = UF.FitCached(frame, "zuiNameFitCache", fs, plain, frame.zuiNameRoom)
+    if not whole and (kept or 0) < NAME_FLOOR and fs:GetNumPoints() == 1 then
+        local c = frame.zuiNameFitCache
+        if not c.floor then
+            local first = UF.FirstChars(plain, NAME_FLOOR)
+            local trimmed = first:gsub(TRAIL, "")
+            c.floor = trimmed ~= "" and trimmed or first
+            local w = UF.TextWidth(fs, c.floor)
+            c.floorW = w and math.ceil(w + FIT_RESERVE) or nil
+        end
+        out = c.floor
+        floorWidth(frame, fs, c.floorW)
+    else
+        roomWidth(frame, fs)
+    end
+    fs:SetText(out)
 end
 
 -- The small target frame (recipe C): a name wider than its box drops the value of the health text, the name then takes its room

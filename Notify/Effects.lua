@@ -51,7 +51,8 @@ FX.EFFECTS = { "pop", "glow", "pulse", "flash", "ring", "burst", "fade" }
 --            and the fade-in of the glow stay
 --   0        "Off": static. Every one-shot effect is the mark, shown at once and gone at once after MARK_HOLD seconds; a repeating
 --            pulse is the mark until it is stopped; the glow is static; "fade" shows the target as it is
--- The mark lies round the target and leaves its middle free, so its count, key and time stay readable.
+-- The mark lies round the target and leaves its middle free, so its count, key and time stay readable. The held mark of a repeating
+-- pulse is an entry of its own ("steady"): a one-shot mark played meanwhile on the same target does not end it.
 local function tier()
     local level = Perf.k.animLevel
     if type(level) ~= "number" or level >= 2 then
@@ -63,9 +64,12 @@ end
 local MOTION = { pop = true, ring = true, burst = true }
 local MARK = { alpha = { 0.6, 0.8, 1.0 }, size = 1.25, hold = 0.9, fadeIn = 0.2, fadeOut = 0.45 }
 
-local function resolve(effect, t)
+local function resolve(effect, t, once)
     if t == 3 then
         return effect
+    end
+    if effect == "pulse" and not once then
+        return "steady"
     end
     if MOTION[effect] or effect == "pulse" or (t == 1 and effect == "flash") then
         return "mark"
@@ -95,6 +99,7 @@ local function buildOverlay(target)
     frame:EnableMouse(false)
     frame:SetFrameLevel(target:GetFrameLevel() + OVERLAY_LEVEL)
     frame.fx = {}
+    frame.zuiTarget = target -- a level change plays a held pulse again in its new form
     return frame
 end
 
@@ -374,6 +379,9 @@ function START.mark(e, frame, s, i, t, once, lasting)
     e.down:SetDuration(soft and MARK.fadeOut or 0)
 end
 
+-- The held mark of a repeating pulse: the same ring, its own entry.
+BUILD.steady, START.steady = BUILD.mark, START.mark
+
 -- Public ----------------------------------------------------------------------------------------------------------------------------
 
 local function playFade(target, i)
@@ -392,6 +400,30 @@ local function playFade(target, i)
     return true
 end
 
+-- Starts the entry `name` (the resolved form of `effect`) on the overlay of `target`.
+local function start(target, effect, name, i, t, once)
+    local frame = overlayOf(target)
+    if not frame then
+        return false
+    end
+    local e = frame.fx[name]
+    if not e then
+        e = BUILD[name](frame)
+        frame.fx[name] = e
+    end
+    stopEntry(e)
+    e.from, e.level, e.once = effect, i, once == true
+    local lasting = name == "steady"
+    START[name](e, frame, sizeOf(target), i, t, once == true, lasting)
+    e.tex:Show()
+    e.running = true
+    if (name == "glow" and not e.fadeIn) or lasting then
+        return true -- static
+    end
+    e.group:Play()
+    return true
+end
+
 -- Plays one effect on `target`. Returns true when it started. `intensity` 1..3 (default: the setting). `once` only
 -- matters for "pulse": one pulse instead of repeating. Restarting an effect stops the running one first.
 function FX.Play(target, effect, intensity, once)
@@ -399,7 +431,7 @@ function FX.Play(target, effect, intensity, once)
         return false
     end
     local t = tier()
-    local name = resolve(effect, t)
+    local name = resolve(effect, t, once == true)
     if not (BUILD[name] or name == "fade") then
         return false
     end
@@ -414,30 +446,11 @@ function FX.Play(target, effect, intensity, once)
         end
         return playFade(target, i)
     end
-    local frame = overlayOf(target)
-    if not frame then
-        return false
-    end
-    local e = frame.fx[name]
-    if not e then
-        e = BUILD[name](frame)
-        frame.fx[name] = e
-    end
-    stopEntry(e)
-    e.from = effect
-    local lasting = name == "mark" and effect == "pulse" and once ~= true
-    START[name](e, frame, sizeOf(target), i, t, once == true, lasting)
-    e.tex:Show()
-    e.running = true
-    if (name == "glow" and not e.fadeIn) or lasting then
-        return true -- static
-    end
-    e.group:Play()
-    return true
+    return start(target, effect, name, i, t, once)
 end
 
 -- Stops one effect (nil: all) on the target and hides what it showed. A degraded effect (the mark standing in for a pop,
--- a ring or a pulse, the mark for a flash at level 0) counts as that effect.
+-- a ring or a pulse, the held mark of a repeating pulse, the mark for a flash at level 0) counts as that effect.
 function FX.Stop(target, effect)
     if type(target) ~= "table" then
         return
@@ -445,7 +458,7 @@ function FX.Stop(target, effect)
     local frame = target.zuiFX
     if isOverlay(frame) then
         for name, e in pairs(frame.fx) do
-            if effect == nil or effect == name or ((name == "flash" or name == "mark") and (e.from == effect
+            if effect == nil or effect == name or ((name == "flash" or name == "mark" or name == "steady") and (e.from == effect
                 or (MOTION[effect] and MOTION[e.from]))) then
                 stopEntry(e)
             end
@@ -497,13 +510,17 @@ function FX.PlayRecipe(target, kind)
     return played
 end
 
--- A level change that turns motion off settles the repeating pulses.
+-- A level change gives a repeating pulse the form of the new level: without motion the held mark, with motion the pulse again. A
+-- single pulse (once) just ends.
 E.On("ZUI_PERF_CHANGED", function()
-    if tier() < 3 then
-        for frame in pairs(overlays) do
-            local e = frame.fx.pulse
-            if e and e.running then
-                stopEntry(e)
+    local t = tier()
+    for frame in pairs(overlays) do
+        local e = frame.fx[t < 3 and "pulse" or "steady"]
+        if e and e.running then
+            stopEntry(e)
+            local target = frame.zuiTarget
+            if not e.once and type(target) == "table" then
+                start(target, "pulse", t < 3 and "steady" or "pulse", e.level, t)
             end
         end
     end
