@@ -77,10 +77,14 @@ local function snap(def, v)
     return max(lo, min(hi, v))
 end
 
+-- def.percent: a share of 0..1 is shown and typed as a percentage ("80 %"); the saved value stays the share.
 local function display(def, v)
     local fmt = def.format
     if type(fmt) == "function" then
         return fmt(v)
+    end
+    if def.percent then
+        return string.format("%d %%", floor(v * 100 + 0.5))
     end
     local text
     if type(fmt) == "string" then
@@ -201,6 +205,9 @@ local function commitSlider(c)
     local text = string.gsub(c.edit:GetText(), ",", ".")
     local n = tonumber((string.match(text, "^%s*(-?%d*%.?%d+)")))
     if n then
+        if def.percent then
+            n = n / 100
+        end
         local v = snap(def, n)
         if v ~= Read(def) then
             c:Commit(v)
@@ -245,7 +252,7 @@ Controls.Class("slider", {
             if c.def then
                 local v = c.pending or Read(c.def)
                 if type(v) == "number" then
-                    c.edit:SetText(string.format("%g", v))
+                    c.edit:SetText(string.format("%g", c.def.percent and floor(v * 100 + 0.5) or v))
                     c.edit:HighlightText()
                 end
             end

@@ -25,7 +25,7 @@ Schema.Add("nameplates.behavior", {
     { type = "slider", path = P .. "target.scale", min = 1, max = 1.5, step = 0.05, format = "%.2f",
         label = L("Ziel vergrößern", "Enlarge target"),
         desc = L("Bei 1 bleibt alles unverändert.", "At 1 nothing changes.") },
-    { type = "slider", path = P .. "nonTargetAlpha", min = 0.1, max = 1, step = 0.05, format = "%.2f",
+    { type = "slider", path = P .. "nonTargetAlpha", min = 0.1, max = 1, step = 0.05, percent = true,
         label = L("Andere Plaketten abdunkeln", "Dim other plates"),
         desc = L("Deckkraft der Plaketten, die nicht dein Ziel sind. Bei 1 bleibt alles unverändert.",
             "Opacity of the plates that are not your target. At 1 nothing changes.") },

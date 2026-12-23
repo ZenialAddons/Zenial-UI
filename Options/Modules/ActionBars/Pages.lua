@@ -67,9 +67,9 @@ local function barControls(n)
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.VISIBILITY) },
-        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, percent = true,
             label = L("Deckkraft", "Opacity") },
-        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, percent = true,
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
             desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 
@@ -119,9 +119,9 @@ local function specialControls(key)
                 "While the bar is off, the key bindings apply to Blizzard's bar again.") },
         { type = "select", path = base .. "visibility", protected = true,
             label = ns.Visibility.Label(), values = ns.Visibility.Values(AB.SPECIAL_VISIBILITY) },
-        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "alpha", min = 0, max = 1, step = 0.05, percent = true,
             label = L("Deckkraft", "Opacity") },
-        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "fadeOutOfCombat", min = 0, max = 1, step = 0.05, percent = true,
             label = L("Reduziert außerhalb des Kampfes", "Reduced display out of combat"),
             desc = L("0 schaltet die reduzierte Darstellung aus.", "0 turns the reduced display off.") },
 

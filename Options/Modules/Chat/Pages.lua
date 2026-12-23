@@ -35,7 +35,7 @@ Schema.Add("chat", {
                 "Set the position and tabs of the chat windows in the game.")
         end },
     { type = "header", label = L("Fenster", "Window") },
-    { type = "slider", path = "modules.chat.bgAlpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+    { type = "slider", path = "modules.chat.bgAlpha", min = 0, max = 1, step = 0.05, percent = true,
         label = L("Deckkraft des Hintergrunds", "Background opacity") },
     { type = "slider", path = "modules.chat.width", min = 0, max = 1200, step = 10,
         format = sizeText(function() return L("Unverändert", "Unchanged") end),

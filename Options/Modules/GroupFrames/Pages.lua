@@ -337,7 +337,7 @@ local function display(kind)
         { type = "slider", menu = true, path = base .. "power.height", min = 1, max = 12, step = 1, unit = "px",
             label = L("Höhe der Ressourcenleiste", "Resource bar height") },
         { type = "header", label = L("Reichweite", "Range") },
-        { type = "slider", path = base .. "range.alpha", min = 0, max = 1, step = 0.05, format = "%.2f",
+        { type = "slider", path = base .. "range.alpha", min = 0, max = 1, step = 0.05, percent = true,
             label = L("Deckkraft außer Reichweite", "Opacity out of range"),
             desc = L("Bei 1 bleiben Mitglieder außer Reichweite unverändert.",
                 "At 1 members out of range stay as they are.") },
