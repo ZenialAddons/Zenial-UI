@@ -22,17 +22,6 @@ Schema.Page({ id = PAGE, parent = "reminders", order = 50, icon = "afk", module 
     title = L("Einträge", "Entries"),
     desc = L("Es erinnert nur, was dein Charakter erlernt hat.", "Only what your character has learned reminds you.") })
 
-local CLASS_NAME = {
-    WARRIOR = { "Krieger", "Warrior" }, PALADIN = { "Paladin", "Paladin" }, PRIEST = { "Priester", "Priest" },
-    SHAMAN = { "Schamane", "Shaman" }, DRUID = { "Druide", "Druid" }, ROGUE = { "Schurke", "Rogue" },
-    MAGE = { "Magier", "Mage" }, WARLOCK = { "Hexenmeister", "Warlock" }, HUNTER = { "Jäger", "Hunter" },
-}
-
-local function className(class)
-    local t = CLASS_NAME[class]
-    return t and L(t[1], t[2]) or class
-end
-
 -- Values ---------------------------------------------------------------------------------------------------------------------
 
 -- "Aus" and the four bars by their names (an own name too).
@@ -203,7 +192,7 @@ end
 sort(classes)
 for i = 1, #classes do
     local class = classes[i]
-    controls[#controls + 1] = { type = "header", label = className(class), hidden = function()
+    controls[#controls + 1] = { type = "header", label = RM.ClassName(class), hidden = function()
         return RM.Class() ~= class
     end }
     section(class, "class")

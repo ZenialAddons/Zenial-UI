@@ -206,6 +206,7 @@ ns.Bounds = {
     ["modules.reminders.bars.4.perRow"] = { 1, 16 },
     ["modules.reminders.bars.4.size"] = { 16, 64 },
     ["modules.reminders.bars.4.spacing"] = { 0, 20 },
+    ["modules.reminders.groupBuff.size"] = { 24, 72 },
     ["modules.swingtimer.height"] = { 4, 40 },
     ["modules.swingtimer.spacing"] = { 0, 20 },
     ["modules.swingtimer.width"] = { 60, 600 },

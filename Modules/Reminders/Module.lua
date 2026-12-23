@@ -1,7 +1,7 @@
 local ADDON, ns = ...
 
 local C, E, L, RM = ns.C, ns.E, ns.L, ns.RM
-local Ev, Bars = RM.Eval, RM.Bars
+local Ev, Bars, GroupButton = RM.Eval, RM.Bars, RM.GroupButton
 
 local type, pairs, tonumber = type, pairs, tonumber
 
@@ -283,6 +283,7 @@ local function syncPreview()
     if want ~= state.previewing then
         state.previewing = want
         Bars.SetPreview(want)
+        GroupButton.SetPreview(want)
         Bars.Render(state.ctx, reader())
     end
 end
@@ -359,6 +360,14 @@ function M.Ignore(key)
     return true
 end
 
+-- The group buff button took over the group, or gave it back (RM.CountsGroup).
+function M.GroupChanged()
+    if state.active then
+        syncListeners()
+        markGroup()
+    end
+end
+
 function M.IsIgnored(key)
     return state.ignored[key] == true
 end
@@ -402,6 +411,7 @@ function M:OnEnable()
     state.dirty, state.debouncing, state.wakeAt = false, false, nil
     state.groupDirty, state.groupAt, state.groupEvents = true, nil, false
     Bars.StartAll()
+    GroupButton.Enable()
     for _, event in ipairs(EVENTS) do
         self:On(event, request)
     end
@@ -437,6 +447,8 @@ function M:OnDisable()
         state.fired[k] = nil
     end
     Bars.StopAll()
+    GroupButton.SetPreview(false)
+    GroupButton.Disable()
     local click = clicks()
     if click then
         click.Disable()
@@ -453,6 +465,7 @@ function M:OnSettings(path)
     if not path then
         -- another profile: everything anew
         Bars.StartAll()
+        GroupButton.Changed(true)
         syncListeners()
         syncPreview()
         markGroup()
@@ -464,6 +477,11 @@ function M:OnSettings(path)
         Bars.Render(state.ctx, reader())
         return
     end
+    if string.find(path, "^modules%.reminders%.groupBuff") then
+        GroupButton.Changed()
+    elseif string.find(path, "^modules%.reminders%.entries") then
+        GroupButton.Changed(true)
+    end
     syncListeners()
     markGroup()
 end
@@ -471,6 +489,7 @@ end
 local function restyle()
     if state.active then
         Bars.Restyle()
+        GroupButton.Restyle()
         Bars.Render(state.ctx, reader())
     end
 end

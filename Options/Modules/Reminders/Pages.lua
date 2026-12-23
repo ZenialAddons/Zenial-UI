@@ -6,14 +6,14 @@ if not (RM and RM.Eval) then
 end
 
 -- Settings of the reminder module (REMINDERS-PLAN.md section 4), built like the page "Cooldowns und Procs": the main page with
--- the general switches, a tab "Leisten" with one page per bar (the same rows as a cooldown group) and a tab "Einträge"
--- (Entries.lua). Every scalar under modules.reminders has exactly one row here; the entries are an open map that only the
--- functions of the module write.
+-- the general switches, a tab "Leisten" with one page per bar (the same rows as a cooldown group), a tab "Gruppe"
+-- (Group.lua) and a tab "Einträge" (Entries.lua). Every scalar under modules.reminders has exactly one row; the entries are an open
+-- map that only the functions of the module write.
 
 Schema.Page({ id = "reminders", order = 185, icon = "afk", module = "reminders", elements = false,
     title = L("Erinnerungen", "Reminders"),
     tabs = { { "_root", L("Allgemein", "General") }, { "bars", L("Leisten", "Bars") },
-        { "reminders.entries", L("Einträge", "Entries") } },
+        { "reminders.group", L("Gruppe", "Group") }, { "reminders.entries", L("Einträge", "Entries") } },
     desc = L("Zeigt, was fehlt oder bald abläuft: Stärkungen, Gifte, Aufspüren, Verbrauchsmaterial.",
         "Shows what is missing or about to run out: buffs, poisons, tracking, consumables.") })
 
@@ -38,10 +38,6 @@ Schema.Add("reminders", {
     { type = "links", label = L("Laufende Stärkungen und Procs zeigt", "Running buffs and procs are shown by"),
         items = { { label = L("Cooldowns und Procs", "Cooldowns and procs"), page = "cooldowns" } } },
     { type = "header", label = L("Wann erinnern", "When to remind") },
-    { type = "toggle", path = "modules.reminders.group",
-        label = L("Gruppe mitzählen", "Count the group"),
-        desc = L("Zeigt, wie vielen Gruppenmitgliedern in Reichweite deine Stärkung fehlt, nur außerhalb des Kampfes.",
-            "Shows how many group members in range lack your buff, out of combat only.") },
     { type = "toggle", path = "modules.reminders.mounted",
         label = L("Auch beim Reiten", "Also while mounted") },
     { type = "toggle", path = "modules.reminders.resting",

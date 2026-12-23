@@ -132,14 +132,9 @@ local function familyFrame(aux)
     end
 end
 
-local function newIcon(parent, size)
-    local icon = D.icon(parent, size)
-    icon.count:SetText("")
-    local cd = icon.cd
-    if cd.SetReverse then
-        cd:SetReverse(true) -- the swipe shows the time that is left
-    end
-    -- the badge: a small dark plate with a glyph in the top left corner (rank and group)
+-- What an icon of D.icon gets on top (the bars and the group buff button): the frame of the design family, and the badge, a small
+-- dark plate with a glyph in the top left corner.
+function Bars.Dress(icon)
     local badge = CreateFrame("Frame", nil, icon)
     badge:EnableMouse(false)
     badge:SetFrameLevel(icon:GetFrameLevel() + 2)
@@ -150,14 +145,24 @@ local function newIcon(parent, size)
     badge.glyph:SetPoint("BOTTOMRIGHT", badge, "BOTTOMRIGHT", -1, 1)
     badge:Hide()
     icon.zuiBadge = badge
-    icon:EnableMouse(true)
-    icon:SetScript("OnEnter", onEnter)
-    icon:SetScript("OnLeave", onLeave)
-    icon:SetScript("OnMouseUp", onMouseUp)
     local aux = { icon = icon }
     icon.zuiAux = aux -- the registry holds its keys weakly: the icon keeps the restyle object alive
     D.register(aux, familyFrame)
     familyFrame(aux)
+end
+
+local function newIcon(parent, size)
+    local icon = D.icon(parent, size)
+    icon.count:SetText("")
+    local cd = icon.cd
+    if cd.SetReverse then
+        cd:SetReverse(true) -- the swipe shows the time that is left
+    end
+    Bars.Dress(icon)
+    icon:EnableMouse(true)
+    icon:SetScript("OnEnter", onEnter)
+    icon:SetScript("OnLeave", onLeave)
+    icon:SetScript("OnMouseUp", onMouseUp)
     icon:Hide()
     return icon
 end
@@ -169,9 +174,9 @@ local function paintBorder(icon, state)
     end
 end
 
-local function paintBadge(icon, state, size)
+-- glyph nil: no badge.
+function Bars.Badge(icon, glyph, colorKey, size)
     local badge = icon.zuiBadge
-    local glyph = STATE_BADGE[state]
     if not glyph then
         badge:Hide()
         return
@@ -183,7 +188,7 @@ local function paintBadge(icon, state, size)
     local r, g, b = D.color("bg")
     badge.bg:SetColorTexture(r, g, b, 0.85)
     D.setIcon(badge.glyph, glyph)
-    badge.glyph:SetVertexColor(D.color(STATE_COLOR[state]))
+    badge.glyph:SetVertexColor(D.color(colorKey))
     badge:Show()
 end
 
@@ -208,7 +213,7 @@ local function draw(icon, cfg, size, key, state, texture, title, expires, window
             icon.tex:SetVertexColor(1, 1, 1)
         end
         paintBorder(icon, state)
-        paintBadge(icon, state, size)
+        Bars.Badge(icon, STATE_BADGE[state], STATE_COLOR[state], size)
     end
     local cd = icon.cd
     if state == "expiring" and expires and window and window > 0 then

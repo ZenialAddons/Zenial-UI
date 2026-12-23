@@ -91,6 +91,9 @@ function AB.ShortKey(key)
 end
 
 function AB.BindingCommand(b)
+    if b.zuiCommand then
+        return b.zuiCommand -- a button beside the bars (AB.Keybind.Add)
+    end
     local spec = b.zuiBar.spec -- the pet and stance bars carry their own binding prefix
     return (spec and spec.binding or AB.BARS[b.zuiBar.n].binding) .. b.zuiIndex
 end

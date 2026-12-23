@@ -4,4 +4,5 @@
     <Binding name="ZENIALUI_RADIAL3" category="ADDONS"/>
     <Binding name="ZENIALUI_RADIAL4" category="ADDONS"/>
     <Binding name="ZENIALUI_RADIAL5" category="ADDONS"/>
+    <Binding name="CLICK ZenialUIGroupBuff:LeftButton" category="ADDONS"/>
 </Bindings>

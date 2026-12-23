@@ -426,7 +426,7 @@ function Ev.Run(ctx, cat, cfg, used, ignored)
     -- in combat or while the client keeps them secret the auras say nothing: no aura reminder (the last known state would
     -- miss every buff cast or lost since). Weapons and tracking stay.
     ctx.locked = read.aurasLocked() or not ctx.scanned
-    local groupOn = cfg.group == true
+    local groupOn = RM.CountsGroup(cfg)
     for i = 1, #cat do
         local rec = cat[i]
         local data = rec.data
@@ -519,7 +519,7 @@ function Ev.RefreshGroup(ctx, cat, cfg, used)
     local counts = ctx.groupCounts
     wipe(counts)
     local read = ctx.read
-    if cfg.group ~= true or read.fighting() then
+    if not RM.CountsGroup(cfg) or read.fighting() then
         return
     end
     for i = 1, #cat do
@@ -532,7 +532,7 @@ end
 
 -- Does any entry on this bar set need the group (the module listens to the group's auras only then).
 function Ev.WantsGroup(cat, cfg, used)
-    if cfg.group ~= true then
+    if not RM.CountsGroup(cfg) then
         return false
     end
     for i = 1, #cat do

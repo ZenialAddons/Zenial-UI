@@ -41,6 +41,9 @@ local Ev = RM.Eval
 --
 --   Grp.SamePlayer(ctx, rec)        rec = order, member or class row: is the same player still behind rec.unit (ask before a cast)
 --   Grp.Fail(ctx, id)               the cast failed: the member stands at the end of the queue for Grp.DEFER seconds
+--   Grp.Sent(ctx, id, key, greater) the cast went out: the member (group version: everybody near it reaches) counts as served for
+--                                   Grp.WAIT seconds, until the aura is there (then Run)
+--   Grp.HasClass()                  can this class buff a group at all, whatever is learned
 --   Grp.Pin(ctx, id or nil)         keeps a member at the front while its blessing is being chosen
 --   Grp.Find(ctx, id)               the member, also when nothing is left to do for it
 --   Grp.CycleUnit(ctx, member, dir), Grp.CycleClass(ctx, class, dir)   dir 1 or -1: automatic -> every learned blessing -> automatic;
@@ -50,7 +53,7 @@ local Ev = RM.Eval
 --
 -- Stored per character: DB.Char().reminders.blessClass[CLASS] = key, blessUnit["Name-Realm"] = { key, server time }. Reading never
 -- stores anything; the first choice of the player does.
-local Grp = { DEFER = 6, MAX_UNITS = 200, GROUP_MIN = 3 }
+local Grp = { DEFER = 6, WAIT = 2, MAX_UNITS = 200, GROUP_MIN = 3 }
 RM.Group = Grp
 
 -- How many levels a rank may be above its target; nil: no limit, the highest learned rank. Classic hands a low target the rank that
@@ -252,6 +255,7 @@ function Grp.NewContext(reader)
         done = {},                 -- kind -> area -> the group version stands in the queue
         area = {},                 -- class -> the kind its group version brings
         defer = {},                -- member id -> until when it stands at the end
+        sent = {}, sentAt = {},    -- member id -> the buff that was just cast on it, and until when that counts
         pin = nil, nextWake = nil,
     }
 end
@@ -304,6 +308,20 @@ local function addKind(ctx, data)
         end
     end
     return kind
+end
+
+function Grp.HasClass()
+    local class = RM.Class()
+    if class == "PALADIN" then
+        return blessings() ~= nil
+    end
+    local cat = RM.Catalog(class)
+    for i = 1, #cat do
+        if cat[i].data.group then
+            return true
+        end
+    end
+    return false
 end
 
 function Grp.Spells(ctx)
@@ -583,6 +601,9 @@ local function resolve(ctx, m, slots, classes, units)
             k = s
             state = not m.readable and "unknown" or m.src[k] and PRESENT[m.src[k]] or "missing"
         end
+        if state == "missing" and ctx.sent[m.id] == ctx.kinds[k].key then
+            state = "mine" -- just cast, the aura is on its way
+        end
         if state == "missing" and m.near and not m.me
             and ctx.read.spellInRange(spellFor(ctx.kinds[k], m.level), m.unit) == false then
             m.near = false
@@ -689,6 +710,20 @@ local function areaOf(ctx, m)
     return ctx.choose and m.class or "ALL"
 end
 
+function Grp.Sent(ctx, id, key, greater)
+    local m = ctx.kindOf[key or false] and Grp.Find(ctx, id)
+    if not m then
+        return
+    end
+    local till, area = ctx.read.now() + Grp.WAIT, areaOf(ctx, m)
+    for i = 1, ctx.count do
+        local other = ctx.roster[i]
+        if other == m or greater and other.near and areaOf(ctx, other) == area then
+            ctx.sent[other.id], ctx.sentAt[other.id] = key, till
+        end
+    end
+end
+
 local function firstNeeding(ctx, s, k, area)
     for pass = 1, 2 do
         for i = 1, ctx.count do
@@ -788,6 +823,13 @@ function Grp.Run(ctx, cfg)
             ctx.nextWake = at
         end
     end
+    for id, at in pairs(ctx.sentAt) do
+        if at <= now then
+            ctx.sent[id], ctx.sentAt[id] = nil, nil
+        elseif not ctx.nextWake or at < ctx.nextWake then
+            ctx.nextWake = at
+        end
+    end
     local slots = ctx.choose and 1 or #kinds
     local classes, units
     if ctx.choose then
@@ -882,6 +924,10 @@ function Client.members(units, subs)
         end
     end
     return n
+end
+
+function Client.inRaid()
+    return ask(_G.IsInRaid) == true
 end
 
 function Client.isMe(unit)

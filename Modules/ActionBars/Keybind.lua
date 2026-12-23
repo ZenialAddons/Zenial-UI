@@ -20,6 +20,14 @@ AB.Keybind = KB
 KB.overlays = {} -- [button] = overlay frame, created once per button and reused
 KB.active = false
 
+-- Buttons of other modules the mode offers too, each with a binding command of its own: show(true) brings the button up for the
+-- mode and returns it (nil: not offered now), show(false) ends that.
+local extras = {}
+
+function KB.Add(command, show)
+    extras[#extras + 1] = { command = command, show = show }
+end
+
 local panel, hover
 local shown = {} -- the overlays of this run
 
@@ -388,6 +396,13 @@ local function collect()
             end
         end
     end
+    for i = 1, #extras do
+        local b = extras[i].show(true)
+        if b and b:IsVisible() then
+            b.zuiCommand = extras[i].command
+            out[#out + 1] = b
+        end
+    end
     return out
 end
 
@@ -462,6 +477,9 @@ function KB.Stop(reason)
     end
     panel:Hide()
     AB.SetGrid(KB.gridBefore == true)
+    for i = 1, #extras do
+        extras[i].show(false)
+    end
     if reason == "combat" then
         ns.Print(L("Die Tastenbelegung wurde wegen des Kampfes beendet.", "Key binding mode ended because of combat."))
     end

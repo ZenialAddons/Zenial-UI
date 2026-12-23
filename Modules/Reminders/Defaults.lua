@@ -213,6 +213,25 @@ function RM.GroupCfg()
     return type(cfg) == "table" and cfg or RM.defaults.groupBuff
 end
 
+-- Do the bars count the members without a buff: the setting, and only while no group buff button deals with the group.
+function RM.CountsGroup(cfg)
+    local Button = RM.GroupButton
+    return cfg.group == true and not (Button ~= nil and Button.Handles())
+end
+
+local CLASS_NAME = {
+    WARRIOR = { "Krieger", "Warrior" }, PALADIN = { "Paladin", "Paladin" }, PRIEST = { "Priester", "Priest" },
+    SHAMAN = { "Schamane", "Shaman" }, DRUID = { "Druide", "Druid" }, ROGUE = { "Schurke", "Rogue" },
+    MAGE = { "Magier", "Mage" }, WARLOCK = { "Hexenmeister", "Warlock" }, HUNTER = { "Jäger", "Hunter" },
+}
+RM.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+
+-- The name of a class to show; an unknown one by its token.
+function RM.ClassName(class)
+    local t = CLASS_NAME[class]
+    return t and L(t[1], t[2]) or class
+end
+
 -- The size of the group buff button, clamped to the limits.
 function RM.GroupSize()
     return clamped(RM.GroupCfg().size, RM.defaults.groupBuff.size, RM.LIMITS.groupSize[1], RM.LIMITS.groupSize[2])

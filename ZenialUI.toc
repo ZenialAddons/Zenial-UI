@@ -3,7 +3,7 @@
 ## Notes: Unit, group and raid frames, action bars, nameplates, cast bars and a layout editor for WoW Forever
 ## Notes-deDE: Einheiten-, Gruppen- und Raidframes, Aktionsleisten, Namensplaketten, Castbars und Layout-Editor für WoW Forever
 ## Author: ZENIAL
-## Version: 2.4.0-alpha.3
+## Version: 2.4.0-alpha.4
 ## OptionalDeps: ZenialCrit
 ## SavedVariables: ZenialUIDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialUI\Media\Icon.tga
@@ -193,6 +193,8 @@ Modules\Reminders\Defaults.lua
 Modules\Reminders\Evaluate.lua
 Modules\Reminders\GroupBuff.lua
 Modules\Reminders\Bars.lua
+Modules\Reminders\GroupButton.lua
+Modules\Reminders\GroupPanel.lua
 Modules\Reminders\Module.lua
 Modules\Reminders\Adopt.lua
 Modules\GroupFrames\Defaults.lua
