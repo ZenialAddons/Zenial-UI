@@ -167,7 +167,7 @@ end
 function Kit.IsTrialLayout(name)
     local Presets = ns.Presets
     local trial = Presets and Presets.Trial
-    local fn = type(trial) == "table" and trial.IsTrial or Presets and Presets.IsTrial
+    local fn = type(trial) == "table" and (trial.Is or trial.IsTrial) or Presets and Presets.IsTrial
     if type(fn) ~= "function" then
         return false
     end

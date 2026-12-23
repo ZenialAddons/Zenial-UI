@@ -104,7 +104,7 @@ end
 -- What the summary compares against (the values of the suggestion): the size, the choices of the screen and module steps.
 local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules", "visualDesign", "visualDesignKeep" }
 
--- Lowers the size step until the four layouts of the choice are valid at the screen.
+-- Lowers the size step until the layout of the choice is valid at the screen.
 function Setup.Fit()
     local c = Setup.choice
     while c.sizeStep > 1 and not Presets.CheckChoice(c) do
@@ -112,11 +112,28 @@ function Setup.Fit()
     end
 end
 
+-- The fields whose deliberate change the choice remembers (choice.picked): the start values of "KennoBes Einstellungen"
+-- (Presets.OwnerStart) never replace them. For the modules each switch the player turned is remembered on its own.
+local PICKED = { visualDesign = true, density = true, smart = true, style = true }
+
 -- A step changes only the pending choice, never the database.
 function Setup.Choose(field, value)
     local c = Setup.choice
     if not c then
         return
+    end
+    c.picked = c.picked or {}
+    if field == "modules" then
+        local before = c.modules or {}
+        local picked = c.picked.modules or {}
+        for id, v in pairs(value or {}) do
+            if before[id] ~= v then
+                picked[id] = true
+            end
+        end
+        c.picked.modules = picked
+    elseif PICKED[field] then
+        c.picked[field] = true
     end
     c[field] = value
     if field == "visualDesign" then
@@ -134,22 +151,16 @@ function Setup.Choose(field, value)
     Setup.Refresh()
 end
 
--- "KennoBes Einstellungen" (Owner.lua) on or off for the pending choice. On: the design is the one of the faction, resolved
--- when it is read; the other steps show it as their preselection. Off: the design the suggestion had. The values are
--- written only with "Fertig", like everything else.
+-- "KennoBes Einstellungen" (Owner.lua) on or off for the pending choice: its start values (the design "Modern" and its module
+-- switches) replace what the player did not pick on purpose; off, those return to the suggestion (Presets.OwnerStart). The
+-- other steps show them as their preselection. The values are written only with "Fertig", like everything else.
 function Setup.SetOwner(on)
     local c = Setup.choice
     on = on == true
     if not c or (c.owner == true) == on then
         return
     end
-    local VD = ns.VisualDesigns
-    c.owner = on or nil
-    if VD then
-        local base = Setup.base or {}
-        c.visualDesign = on and VD.FACTION or base.visualDesign
-        c.visualDesignKeep = (not on) and base.visualDesignKeep or nil
-    end
+    Presets.OwnerStart(c, on, Setup.base)
     Setup.Refresh()
 end
 
@@ -187,8 +198,8 @@ local function newChoice(keepTarget, owner)
         Setup.base[field] = c[field]
     end
     Setup.moreOpen, Setup.previewMode = false, c.mode
-    if owner and ns.VisualDesigns then
-        c.owner, c.visualDesign, c.visualDesignKeep = true, ns.VisualDesigns.FACTION, nil
+    if owner then
+        Presets.OwnerStart(c, true, Setup.base)
     end
 end
 
@@ -470,13 +481,28 @@ function Setup.Finish()
     end
     local report = Presets.Apply(choice)
     if not report.ok then
+        Setup.report = report
         ns.Print(L("Die Einrichtung konnte nicht angewendet werden.", "The setup could not be applied."))
         if report.error == "layoutlimit" then
             ns.Print(L("Es sind höchstens 50 Layouts möglich. Lösche auf der Seite „Layouts“ nicht benötigte Layouts.",
                 "At most 50 layouts are possible. Delete layouts you do not need on the Layouts page."))
         end
-        -- the plan refuses before the first write and a failed apply puts everything back: either way nothing changed
-        ns.Print(L("Es wurde nichts geändert.", "Nothing was changed."))
+        if report.rolledBack == false then
+            -- the way back did not complete: say where the player stands now (the data for a recovery is in the report)
+            ns.Print(string.format(L("Nicht alles ließ sich zurücksetzen. Aktives Profil: „%s“.",
+                "Not everything could be put back. Active profile: “%s”."), tostring(DB.profileName)))
+            for _, left in ipairs(report.recovery and report.recovery.leftovers or {}) do
+                if left.kind == "profile" then
+                    ns.Print(string.format(L("Übrig ist das Profil „%s“. Du kannst es auf der Seite „Profile“ löschen.",
+                        "The profile “%s” is left. You can delete it on the Profiles page."), left.name))
+                elseif left.kind == "layout" then
+                    ns.Print(string.format(L("Übrig ist das Layout „%s“.", "The layout “%s” is left."), left.name))
+                end
+            end
+        else
+            -- the plan refuses before the first write, or the failed apply was put back completely
+            ns.Print(L("Es wurde nichts geändert.", "Nothing was changed."))
+        end
         return false
     end
     local combat = C.inCombat()
@@ -498,6 +524,10 @@ function Setup.Finish()
     if #report.modulesOff > 0 then
         ns.Print(L("Ausgeschaltete Module schaltest du oben neben dem Namen auf ihrer Seite ein.",
             "You can switch the modules that are off on their page, next to the name."))
+    end
+    if report.verified == false then
+        ns.Print(string.format(L("%d Einstellungen haben nicht den geplanten Wert.", "%d settings do not have the planned value."),
+            #report.mismatches))
     end
     if combat then
         Setup.CombatHint()

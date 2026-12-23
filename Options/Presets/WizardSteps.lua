@@ -12,9 +12,10 @@ local function choice()
     return Setup.choice
 end
 
--- The preset key of version 2 of the choice (style, situation, role, density); without a density the one of version 1.
-local function key(c, style, mode, role, density)
-    return Presets.Key(style or c.style, mode or c.mode, role or c.role, density or c.density)
+-- The template key of the choice: the shared template the plan bases the layout on (Presets.ChoiceKey), the same for every
+-- situation and role.
+local function key(c)
+    return Presets.ChoiceKey(c)
 end
 
 local function options(c, over)
@@ -54,10 +55,10 @@ local STYLE_TEXT = {
         "Compact and dense: the raid frames take centre stage."),
     classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
 }
-local ARRANGE_NAME = {
-    modern = L("Standard", "Standard"), minimal = L("Freie Sicht", "Clear view"), tactical = L("PvP-Fokus", "PvP focus"),
-    raid = L("Raid-Fokus", "Raid focus"), classic = L("Original-nah", "Near original"),
-}
+local ARRANGE_NAME = {}
+for _, id in ipairs(Presets.STYLES) do
+    ARRANGE_NAME[id] = Presets.StyleName(id)
+end
 Setup.ARRANGE_NAME = ARRANGE_NAME
 
 -- The name of a design as the Appearance page shows it.
@@ -160,7 +161,7 @@ local function styleStep(parent)
                     Setup.SetPreviewMode(id)
                 end })
         end
-        self.preview:Set(key(c, nil, Setup.previewMode), options(c, { labels = true, design = c.visualDesign }))
+        self.preview:Set(key(c), options(c, { labels = true, design = c.visualDesign }))
     end
     return step
 end
@@ -295,12 +296,18 @@ end
 
 -- 3. Done --------------------------------------------------------------------------------------------------------------------------
 
--- The text of every group of Presets.Overwrites; the same plan (Presets.Plan) decides what Apply writes.
+-- The text of every group of Presets.Overwrites, read from the plan (Presets.Plan) that Apply writes.
 local OVERWRITE_TEXT = {
-    style = function(c)
-        if c.visualDesign ~= nil then
+    style = function(c, plan)
+        if c.owner == true then
+            -- the owner values replace font, colours and sizes as well: the plan names them, nothing is promised to stay
+            return L("Design und KennoBes Einstellungen, auch Schrift und Größen",
+                "Design and KennoBe's settings, also font and sizes")
+        elseif c.visualDesign ~= nil and plan.keeps.font then
             return L("Design der Oberfläche (deine Farben, Schrift und Größen bleiben)",
                 "Interface design (your colours, font and sizes stay)")
+        elseif c.visualDesign ~= nil then
+            return L("Design der Oberfläche", "Interface design")
         end
         return L("Stil und Farben der Oberfläche", "Style and colours of the interface")
     end,
@@ -319,12 +326,15 @@ local OVERWRITE_TEXT = {
     pvp = function()
         return L("PvP-Hervorhebungen an Castbars, Auren, Plaketten", "PvP emphasis on cast bars, auras, nameplates")
     end,
-    layouts = function(c)
-        if c.autoSwitch == true then
-            return L("Zuordnung der Layouts je Situation und Rolle", "Assignment of layouts per situation and role")
+    layouts = function(c, plan)
+        local lay = plan.layout
+        if not lay then
+            return L("Standardlayout", "Default layout")
+        elseif lay.action == "keep" then
+            return string.format(L("Standardlayout „%s“ bleibt auf dieser Anordnung", "Default layout “%s” stays on this arrangement"),
+                lay.name)
         end
-        return L("Zuordnung der Layouts je Situation und Rolle (Automatik bleibt aus)",
-            "Assignment of layouts per situation and role (switching stays off)")
+        return string.format(L("Standardlayout „%s“ bekommt diese Anordnung", "Default layout “%s” gets this arrangement"), lay.name)
     end,
     modules = function(c)
         return string.format(L("Modulschalter: %d geändert", "Module switches: %d changed"), #Presets.ModulesDiffering(c))
@@ -345,35 +355,31 @@ end
 -- The lines of the block "This will be overwritten": { { keys = { group keys of Presets.Overwrites }, text } }, one line
 -- per group, at most eight. Read from the plan, like Apply.
 function Setup.OverwriteRows(c, plan)
+    plan = plan or Presets.Plan(c)
     local rows = {}
-    for _, k in ipairs((plan or Presets.Plan(c)).overwrites) do
-        rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c) }
+    for _, k in ipairs(plan.overwrites) do
+        rows[#rows + 1] = { keys = { k }, text = OVERWRITE_TEXT[k](c, plan) }
     end
     return rows
 end
 
--- The lines of the block "This will be created": the new profile and the layouts of the plan (new ones and reused ones).
+-- The lines of the block "This will be created": the new profile with its one layout, the copy of an adjusted default,
+-- an own layout and the exceptions of the plan.
 function Setup.CreateRows(c, plan)
     plan = plan or Presets.Plan(c)
     local rows = {}
     if plan.fresh then
         rows[#rows + 1] = string.format(L("Neues Profil „%s“", "New profile “%s”"), plan.profile)
+        rows[#rows + 1] = L("Ein Layout für alle Situationen und Rollen", "One layout for every situation and role")
     end
-    if #plan.layouts > 0 then
-        if plan.reused > 0 then
-            rows[#rows + 1] = string.format(L("Layouts: %d neu, %d vorhandene werden genutzt",
-                "Layouts: %d new, %d existing ones are used"), plan.created, plan.reused)
-        else
-            rows[#rows + 1] = string.format(L("Layouts: %d neu", "Layouts: %d new"), plan.created)
-        end
-        local names = {}
-        for _, l in ipairs(plan.layouts) do
-            if l.created then
-                names[#names + 1] = l.name
-            end
-        end
-        if #names > 0 then
-            rows[#rows + 1] = Kit.Short(table.concat(names, ", "), 58)
+    for _, l in ipairs(plan.layouts or {}) do
+        if l.created and l.kind == "copy" then
+            rows[#rows + 1] = Kit.Short(string.format(L("Kopie deines Standards: „%s“", "Copy of your default: “%s”"), l.name), 58)
+        elseif l.created and l.kind == "own" then
+            rows[#rows + 1] = Kit.Short(string.format(L("Eigenes Layout „%s“", "Own layout “%s”"), l.name), 58)
+        elseif l.created and l.kind == "exception" then
+            rows[#rows + 1] = Kit.Short(string.format(L("Layout „%s“ für %s", "Layout “%s” for %s"), l.name,
+                ns.Names.Role(l.role)), 58)
         end
     end
     return rows
@@ -391,8 +397,27 @@ function Setup.PlanProblem(plan)
         "This choice cannot be applied. Pick another size or arrangement.")
 end
 
--- The lines on the left of the summary, all read from the same choice that Apply gets.
-function Setup.SummaryRows(c)
+-- The name of a value of a select setting as the settings show it (the value itself without one).
+local function valueName(path, value)
+    local control
+    if ns.Schema and ns.Schema.Find then
+        control = select(2, ns.Schema.Find(path))
+    end
+    local values = control and control.values
+    if type(values) == "function" then
+        values = values()
+    end
+    for _, v in ipairs(type(values) == "table" and values or {}) do
+        if v[1] == value then
+            return tostring(v[2])
+        end
+    end
+    return tostring(value)
+end
+
+-- The lines on the left of the summary, all read from the plan that Apply writes (Presets.Plan of the same choice).
+function Setup.SummaryRows(c, plan)
+    plan = plan or Presets.Plan(c)
     local density = c.density
     for _, def in ipairs(Presets.DENSITIES) do
         if def.key == density then
@@ -405,33 +430,31 @@ function Setup.SummaryRows(c)
         string.format(L("Anordnung: %s", "Arrangement: %s"), ARRANGE_NAME[c.style] or "-"),
         string.format(L("Dichte: %s", "Density: %s"), density or "-"),
         string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
-        string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode][1]),
-        c.autoSwitch and L("Automatisch umstellen: an", "Switch automatically: on")
-            or L("Automatisch umstellen: aus", "Switch automatically: off"),
+        string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode] and MODE_TEXT[c.mode][1] or "-"),
     }
+    -- the layout: one for every situation and role (or an own one the default does not use)
+    local lay = plan.layout
+    if lay and plan.mode == "layout" then
+        rows[#rows + 1] = string.format(L("Layout: „%s“ (eigenes)", "Layout: “%s” (own)"), lay.name)
+    elseif lay then
+        rows[#rows + 1] = string.format(L("Layout: „%s“ für alles", "Layout: “%s” for everything"), lay.name)
+    end
     if c.owner == true then
         table.insert(rows, 1, L("KennoBes Einstellungen: an", "KennoBe's settings: on"))
     end
     if c.smart then
         rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
     end
-    if c.modules then
-        local on, off = 0, 0
-        for _, m in ipairs(ns.Modules.List()) do
-            local value = c.modules[m.id]
-            if value == nil then
-                value = m.default
-            end
-            if value then
-                on = on + 1
-            else
-                off = off + 1
-            end
-        end
-        rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), on, off)
+    if plan.modules then
+        rows[#rows + 1] = string.format(L("Module: %d an, %d aus", "Modules: %d on, %d off"), plan.modules.on, plan.modules.off)
     end
     rows[#rows + 1] = string.format(L("Größe: %s", "Size: %s"), SIZE_TEXT[c.sizeStep][1])
-    if c.visualDesign and Presets.PortraitMissing(c.visualDesign) then
+    for _, change in ipairs(plan.changes or {}) do
+        if change.path == "theme.fontFace" and change.role == nil then
+            rows[#rows + 1] = string.format(L("Schrift: %s", "Font: %s"), valueName(change.path, change.to))
+        end
+    end
+    if plan.portrait then
         rows[#rows + 1] = L("Porträt: 2D-Porträt", "Portrait: 2D portrait")
     end
     -- what the player changed against the suggestion
@@ -456,22 +479,16 @@ function Setup.SummaryRows(c)
     return rows
 end
 
--- The caption under the HUD preview: design, role, situation, modules and Smart Layout of the choice.
-function Setup.PreviewCaption(c)
-    local on = 0
-    for _, m in ipairs(ns.Modules.List()) do
-        local value = c.modules and c.modules[m.id]
-        if value == nil then
-            value = m.default
-        end
-        on = on + (value and 1 or 0)
-    end
+-- The caption under the HUD preview: design, role, situation, modules (of the plan) and Smart Layout of the choice.
+function Setup.PreviewCaption(c, plan)
+    plan = plan or Presets.Plan(c)
+    local on = plan.modules and plan.modules.on or 0
     return Kit.Short(string.format(L("%s · %s · %s · %d Module · Smart Layout %s", "%s · %s · %s · %d modules · Smart Layout %s"),
-        c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-", ROLE_TEXT[c.role][1], situationNames()[c.mode], on,
+        c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-", ROLE_TEXT[c.role][1], situationNames()[c.mode] or "-", on,
         Setup.SmartText(c.smart)), 70)
 end
 
-local LINES = 14 -- the settings of the owner, design, arrangement, density, role, situation, switch, Smart Layout, modules, size, portrait, performance level, HUD width, changed modules
+local LINES = 14 -- the settings of the owner, design, arrangement, density, role, situation, layout, Smart Layout, modules, size, font or portrait, performance level, HUD width, changed modules
 local ROWS = 8
 local CREATE_ROWS = 3
 local ROW_H = 20
@@ -507,7 +524,9 @@ local function summaryStep(parent)
     step.caption = Cards.Line(parent, 372, -500, 440, "body", "small", "muted")
     function step:Refresh()
         local c = choice()
-        local rows = Setup.SummaryRows(c)
+        local plan = Presets.Plan(c)
+        self.plan = plan
+        local rows = Setup.SummaryRows(c, plan)
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")
         end
@@ -523,8 +542,6 @@ local function summaryStep(parent)
             Setup.ProfileHasChanges() and L("empfohlen", "recommended") or "")
         self.cards.current:SetSelected(c.target ~= "newProfile")
         self.cards.newProfile:SetSelected(c.target == "newProfile")
-        local plan = Presets.Plan(c)
-        self.plan = plan
         self.problem:SetText(Setup.PlanProblem(plan))
         local block = Setup.OverwriteRows(c, plan)
         local fresh = c.target == "newProfile"
@@ -554,8 +571,9 @@ local function summaryStep(parent)
             line:SetText(create[i] or "")
             line:SetShown(create[i] ~= nil)
         end
-        self.preview:Set(key(c), options(c, { labels = true, design = c.visualDesign, modules = c.modules, smart = c.smart }))
-        self.caption:SetText(Setup.PreviewCaption(c))
+        self.preview:Set(plan.key or key(c), options(c, { labels = true, design = c.visualDesign, modules = plan.modules
+            and plan.modules.values or c.modules, smart = c.smart }))
+        self.caption:SetText(Setup.PreviewCaption(c, plan))
     end
     return step
 end
