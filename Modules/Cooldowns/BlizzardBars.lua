@@ -5,7 +5,8 @@ local C, E, CD = ns.C, ns.E, ns.CD
 local ipairs, type = ipairs, type
 
 -- Hides Blizzard's own cooldown bars (the viewers Essential and Utility; not the CVar) while the
--- setting modules.cooldowns.hideBlizzard is on and the module runs. The buff viewers (BuffIconCooldownViewer,
+-- setting modules.cooldowns.hideBlizzard is on (the default), the module runs and a group that is switched on shows the
+-- bar's list (`covered`): our icons stand in for the bar then. The buff viewers (BuffIconCooldownViewer,
 -- BuffBarCooldownViewer) go with it only while the matching element of ours (CD.TrackedEl) is on and shows every one of
 -- its entries (TE.Covers: set up in its container; a failed setup leaves Blizzard's viewer in place); they are not part of
 -- State and Pending, which answer for Essential and Utility alone. The veil (ns.Blizz.Veil) leaves the frames running, so
@@ -15,6 +16,7 @@ local BB = {}
 CD.BlizzBars = BB
 
 local FRAMES = { "EssentialCooldownViewer", "UtilityCooldownViewer" }
+local SOURCE = { EssentialCooldownViewer = "essential", UtilityCooldownViewer = "utility" } -- the list each bar shows
 local EXTRA = { { "BuffIconCooldownViewer", "buffs" }, { "BuffBarCooldownViewer", "bars" } }
 local veiled = {}    -- the buff viewers this file veiled (only these are given back)
 local boxes = {}     -- viewer -> the alpha its Edit Mode box had before the veil
@@ -64,16 +66,18 @@ local function unveil(frame)
     unveilBox(frame)
 end
 
-local function frames()
-    local out = {}
-    for _, name in ipairs(FRAMES) do
-        local frame = _G[name]
-        if type(frame) == "table" then
-            out[#out + 1] = frame
+-- True when a group that is switched on shows this list of Blizzard's: only then our icons stand in for Blizzard's bar. A
+-- bar whose list no group shows (own lists everywhere) stays, the player would lose it without a replacement.
+local function covered(source)
+    for n = 1, CD.GROUPS do
+        local cfg = CD.Cfg(n)
+        if cfg and cfg.enabled == true and CD.Source(n) == source then
+            return true
         end
     end
-    return out
+    return false
 end
+BB.Covered = covered
 
 -- The client's switch for the manager ("0": off). Unknown counts as on.
 local function viewerEnabled()
@@ -93,36 +97,50 @@ function BB.Wanted()
     return root ~= nil and root.hideBlizzard == true and state ~= nil and state.active == true
 end
 
--- "missing": no bars to hide (the frames are absent or the manager is switched off), "shown", "hidden".
+-- "missing": no bar to hide (the frames are absent, the manager is switched off, or no group shows a list of Blizzard's),
+-- "shown": a bar that a group stands in for is visible, "hidden": every such bar is hidden.
 function BB.State()
-    local list = frames()
-    if #list == 0 or not viewerEnabled() then
+    if not viewerEnabled() then
         return "missing"
     end
-    for _, frame in ipairs(list) do
-        if not ns.Blizz.IsVeiled(frame) then
-            return "shown"
+    local any = false
+    for _, name in ipairs(FRAMES) do
+        local frame = _G[name]
+        if type(frame) == "table" and covered(SOURCE[name]) then
+            if not ns.Blizz.IsVeiled(frame) then
+                return "shown"
+            end
+            any = true
         end
     end
-    return "hidden"
+    return any and "hidden" or "missing"
 end
 
--- True while the bars are not yet as the setting wants them (it follows after combat).
+-- True while a bar is not yet as the setting wants it (it follows after combat).
 function BB.Pending()
-    local state = BB.State()
-    if state == "missing" then
+    if not viewerEnabled() then
         return false
     end
-    return BB.Wanted() ~= (state == "hidden")
+    local want = BB.Wanted()
+    for _, name in ipairs(FRAMES) do
+        local frame = _G[name]
+        if type(frame) == "table" and (want and covered(SOURCE[name])) ~= ns.Blizz.IsVeiled(frame) then
+            return true
+        end
+    end
+    return false
 end
 
 local function apply()
     local want = BB.Wanted()
-    for _, frame in ipairs(frames()) do
-        if want then
-            veil(frame)
-        else
-            unveil(frame)
+    for _, name in ipairs(FRAMES) do
+        local frame = _G[name]
+        if type(frame) == "table" then
+            if want and covered(SOURCE[name]) then
+                veil(frame)
+            else
+                unveil(frame)
+            end
         end
     end
     local elements = CD.TrackedEl

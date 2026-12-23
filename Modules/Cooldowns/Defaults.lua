@@ -62,7 +62,7 @@ CD.defaults = {
         ["4"] = group(false, "own") },
     procs = { enabled = true, size = 44, max = 4, spacing = 6, pulse = true, visibility = "always", maxStackGlow = false },
     trackedBuffs = tracked(true), trackedBars = tracked(false),
-    hideBlizzard = false,
+    hideBlizzard = true, -- with the module on, Blizzard's Essential and Utility bars are hidden: one cooldown display, not two
 }
 
 DB.RegisterDefaults("modules.cooldowns", CD.defaults)

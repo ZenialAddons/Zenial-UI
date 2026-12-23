@@ -52,8 +52,8 @@ local function barControls(n)
                 "Blizzard's cooldown bars are shown as well."),
             desc = afterCombatNote, hidden = function() return barState() ~= "shown" end, run = setHidden(true) },
         { type = "action", key = "blizzBarsShow" .. n, noSearch = true, button = L("Wieder zeigen", "Show again"),
-            label = L("Blizzards Leisten Essenziell und Strategisch sind ausgeblendet.",
-                "Blizzard's Essential and Utility bars are hidden."),
+            label = L("Blizzards Leisten sind ausgeblendet, wo eine Gruppe ihre Liste zeigt.",
+                "Blizzard's bars are hidden where a group shows their list."),
             desc = afterCombatNote, hidden = function() return barState() ~= "hidden" end, run = setHidden(false) },
     }
 end

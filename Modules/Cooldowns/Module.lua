@@ -386,6 +386,9 @@ function M:OnSettings(path)
         if key == "enabled" or key == "spells" or key == "source" then
             CD.Watch.Refresh()
         end
+        if key == "enabled" or key == "source" then
+            CD.BlizzBars.Sync() -- Blizzard's bar is hidden only while a group shows its list
+        end
         if key == "source" and CD.ProcState.on then
             CD.ProcsRebuild()
         end
