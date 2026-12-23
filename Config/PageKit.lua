@@ -160,6 +160,13 @@ function Flow:Row(frame, height, inset)
     else
         frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", self.edge + (inset or 0), -self.y)
         frame:SetPoint("TOPRIGHT", self.child, "TOPRIGHT", -self.edge, -self.y)
+        -- an item that measures itself (a list row) lays out at the width it gets here and may need more than asked for
+        if frame.zuiFit then
+            local need = frame.zuiFit(self.width - 2 * self.edge - (inset or 0))
+            if type(need) == "number" and need > height then
+                height = need
+            end
+        end
     end
     frame.zuiY = self.y -- where the row starts; a search result scrolls to it
     frame:SetHeight(height)
@@ -321,8 +328,36 @@ function Page:Listen(events, fn)
     end
 end
 
+-- The fonts of the page (theme, interface size) give the texts another size: a page whose list rows measured their texts lays
+-- itself out again, once per real font change (ZUI_THEME_CHANGED also comes for colours only).
+local function fontSignature(page)
+    local probe = page.fontProbe
+    if not probe then
+        probe = Kit.Text(page.scroll.child, "body", "small", "muted")
+        probe:Hide()
+        page.fontProbe = probe
+    end
+    local file, size = probe:GetFont()
+    return tostring(file) .. "|" .. tostring(size)
+end
+
 function Page:OnShow()
     self.shown = true
+    self.fontSig = fontSignature(self)
+    if not self.onFont then
+        self.onFont = function()
+            if not self.shown then
+                return
+            end
+            local sig = fontSignature(self)
+            if sig ~= self.fontSig then
+                self.fontSig = sig
+                self:Refresh()
+            end
+        end
+    end
+    E.On("ZUI_THEME_CHANGED", self.onFont, self.owner)
+    E.On("ZUI_SCALE_CHANGED", self.onFont, self.owner)
     if self.onShow then
         self.onShow(self)
     end

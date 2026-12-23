@@ -875,13 +875,13 @@ local function build(content)
             { label = L("Bearbeiten", "Edit"), run = function()
                 openEdit(index, rule)
             end },
-            { label = L("Hoch", "Up"), enabled = index > 1, run = function()
+            { label = L("Hoch", "Up"), rare = true, enabled = index > 1, run = function()
                 local list = listOf(rules)
                 list[index - 1], list[index] = list[index], list[index - 1]
                 writeRules(list, nil)
                 refresh()
             end },
-            { label = L("Runter", "Down"), enabled = index < #rules, run = function()
+            { label = L("Runter", "Down"), rare = true, enabled = index < #rules, run = function()
                 local list = listOf(rules)
                 list[index + 1], list[index] = list[index], list[index + 1]
                 writeRules(list, nil)
@@ -889,7 +889,7 @@ local function build(content)
             end },
         }
         if design then
-            list[#list + 1] = { label = L("Design bearbeiten", "Edit design"), run = function()
+            list[#list + 1] = { label = L("Design bearbeiten", "Edit design"), rare = true, run = function()
                 NP.Designer.Open(design)
             end }
         end

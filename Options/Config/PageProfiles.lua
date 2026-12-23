@@ -113,6 +113,7 @@ local function build(content)
         refresh()
     end
 
+    -- "Use" stays visible; duplicate and rename fold into "More" on a narrow row; delete stands apart at the end
     local function profileButtons(name)
         local protected = name == DEFAULT
         return {
@@ -122,10 +123,10 @@ local function build(content)
                     "The profile \"%s\" now applies to this character."), name), "success" } or { err, "danger" }
                 refresh()
             end },
-            { label = L("Duplizieren", "Duplicate"), run = function()
+            { label = L("Duplizieren", "Duplicate"), rare = true, run = function()
                 openForm("copy", name)
             end },
-            { label = L("Umbenennen", "Rename"), enabled = not protected, run = function()
+            { label = L("Umbenennen", "Rename"), rare = true, enabled = not protected, run = function()
                 openForm("rename", name)
             end },
             { label = L("Löschen", "Delete"), danger = true, enabled = not protected,
