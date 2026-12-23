@@ -9,14 +9,60 @@ local ipairs, type = ipairs, type
 -- BuffBarCooldownViewer) go with it only while the matching element of ours (CD.TrackedEl) is on and shows every one of
 -- its entries (TE.Covers: set up in its container; a failed setup leaves Blizzard's viewer in place); they are not part of
 -- State and Pending, which answer for Essential and Utility alone. The veil (ns.Blizz.Veil) leaves the frames running, so
--- they keep their data; only alpha and mouse change. Applied out of combat only; the module's OnDisable gives the bars back.
+-- they keep their data; only alpha and mouse change (and the alpha of the viewer's Edit Mode box, see veilBox). Applied out of
+-- combat only; the module's OnDisable gives the bars back.
 local BB = {}
 CD.BlizzBars = BB
 
 local FRAMES = { "EssentialCooldownViewer", "UtilityCooldownViewer" }
 local EXTRA = { { "BuffIconCooldownViewer", "buffs" }, { "BuffBarCooldownViewer", "bars" } }
 local veiled = {}    -- the buff viewers this file veiled (only these are given back)
+local boxes = {}     -- viewer -> the alpha its Edit Mode box had before the veil
 local KEY_APPLY, KEY_GUARD = "zui_cooldowns_blizzbars", "cooldowns.blizzbars"
+
+-- Edit Mode draws the box of a viewer (frame.Selection, EditModeSystemSelectionBaseTemplate) with ignoreParentAlpha, so the
+-- veil's alpha 0 leaves the highlighted box and its label on screen over an invisible viewer. The veil already turns the
+-- box's mouse off (it is a child), so it can be neither selected nor moved; its own alpha goes to 0 with the veil and back
+-- with it. Blizzard never sets an alpha on the box; only the alpha of our own call changes, no Blizzard table is written.
+local function veilBox(frame)
+    local box = frame.Selection
+    if type(box) ~= "table" or type(box.SetAlpha) ~= "function" or type(box.GetAlpha) ~= "function" then
+        return
+    end
+    if boxes[frame] == nil then
+        boxes[frame] = box:GetAlpha()
+    end
+    if box:GetAlpha() ~= 0 then
+        C.guard(KEY_GUARD .. ".box", box.SetAlpha, box, 0)
+    end
+end
+
+local function unveilBox(frame)
+    local old = boxes[frame]
+    if old == nil then
+        return
+    end
+    boxes[frame] = nil
+    local box = frame.Selection
+    if type(box) == "table" and type(box.SetAlpha) == "function" then
+        C.guard(KEY_GUARD .. ".box", box.SetAlpha, box, old)
+    end
+end
+
+local function veil(frame)
+    if ns.Blizz.Veil(frame, KEY_GUARD) then
+        veilBox(frame)
+        return true
+    end
+    return false
+end
+
+local function unveil(frame)
+    if ns.Blizz.IsVeiled(frame) and not ns.Blizz.Unveil(frame) then
+        return
+    end
+    unveilBox(frame)
+end
 
 local function frames()
     local out = {}
@@ -74,9 +120,9 @@ local function apply()
     local want = BB.Wanted()
     for _, frame in ipairs(frames()) do
         if want then
-            ns.Blizz.Veil(frame, KEY_GUARD)
-        elseif ns.Blizz.IsVeiled(frame) then
-            ns.Blizz.Unveil(frame)
+            veil(frame)
+        else
+            unveil(frame)
         end
     end
     local elements = CD.TrackedEl
@@ -84,13 +130,11 @@ local function apply()
         local frame = _G[extra[1]]
         if type(frame) == "table" then
             if want and elements and elements.Covers(extra[2]) then
-                ns.Blizz.Veil(frame, KEY_GUARD)
+                veil(frame)
                 veiled[frame] = true
             elseif veiled[frame] then
                 veiled[frame] = nil
-                if ns.Blizz.IsVeiled(frame) then
-                    ns.Blizz.Unveil(frame)
-                end
+                unveil(frame)
             end
         end
     end
