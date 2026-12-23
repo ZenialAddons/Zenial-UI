@@ -118,6 +118,7 @@ IDENTITY.classic = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 56, 6, 57, 15 }, justify = "RIGHT", ax = "S" },
+        level = { text = { 99, 6, 12, 15 }, ax = "R", justify = "RIGHT", minFrameH = 40 },
         value = { text = { 26, 6, 30, 15 }, justify = "LEFT", ax = "L" },
     },
     G = {
@@ -259,6 +260,7 @@ IDENTITY.suess = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 33, 6, 53, 13 }, justify = "LEFT", ax = "S" },
+        level = { text = { 33, 6, 12, 13 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 85, 5, 31, 14 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -390,6 +392,7 @@ IDENTITY.comic = {
             parts = { Frame = true, Mask = true, Line = true, Shadow = true },
         },
         name = { text = { 31, 4, 55, 16 }, justify = "LEFT", ax = "S" },
+        level = { text = { 31, 4, 12, 16 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 86, 4, 31, 16 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -526,6 +529,7 @@ IDENTITY.tactical = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 60, 4, 54, 18 }, justify = "RIGHT", ax = "S" },
+        level = { text = { 100, 4, 12, 18 }, ax = "R", justify = "RIGHT", minFrameH = 40 },
         value = { text = { 30, 4, 30, 18 }, justify = "LEFT", ax = "L" },
     },
     G = {
@@ -645,6 +649,7 @@ IDENTITY.alliance = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 32, 6, 50, 14 }, justify = "LEFT", ax = "S" },
+        level = { text = { 32, 6, 12, 14 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 82, 6, 30, 14 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -768,6 +773,7 @@ IDENTITY.horde = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 32, 6, 47, 14 }, justify = "LEFT", ax = "S" },
+        level = { text = { 32, 6, 12, 14 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 79, 6, 30, 14 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -858,6 +864,7 @@ IDENTITY.minimal = {
         health = { rect = { 0, 16, 120, 6 }, ax = "S" },
         power = { rect = { 0, 23, 120, 2 }, ax = "S" },
         name = { text = { 1, 0, 70, 12 }, justify = "LEFT", ax = "S" },
+        level = { text = { 1, 0, 12, 12 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 72, 0, 48, 12 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -977,6 +984,7 @@ IDENTITY.signature = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 34, 6, 50, 16 }, justify = "LEFT", ax = "S" },
+        level = { text = { 34, 6, 12, 16 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 84, 6, 32, 16 }, justify = "RIGHT", ax = "R" },
     },
     G = {
@@ -1086,6 +1094,7 @@ IDENTITY.modern = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 33, 2, 53, 19 }, justify = "LEFT", ax = "S" },
+        level = { text = { 33, 2, 12, 19 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 86, 2, 30, 19 }, justify = "RIGHT", ax = "R" },
         lines = {
             { rect = { 0, 26, 120, 2 }, ax = "S", color = "accent" },
@@ -1186,6 +1195,7 @@ IDENTITY.modern = {
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 33, 2, 53, 19 }, justify = "LEFT", ax = "S" },
+        level = { text = { 33, 2, 12, 19 }, ax = "L", justify = "LEFT", minFrameH = 40 },
         value = { text = { 86, 2, 30, 19 }, justify = "RIGHT", ax = "R" },
         lines = {
             { rect = { 0, 26, 120, 2 }, ax = "S", color = "accent" },

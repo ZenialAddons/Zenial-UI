@@ -30,6 +30,7 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 --   (health.plain: the rect of a masked health bar in the performance profile, which draws no masks: the bar ends straight before a
 --   cut instead of running into it)
 --   (an ornament or elite ornament with bareOnly shows in this variant alone; one with portrait = true goes with the portrait)
+--   (level.minFrameH: the level box is only placed on a frame of at least this height in px, the compact art below 40)
 --   (health.hold: the health bar keeps its rect when the resource is off or higher; power.gap: the resource mask is a gap for its
 --   number and is only set while the number shows, Family.LayoutIdentity)
 --   orn      optional: closing pieces at the near end in the place of the variant ({ name, file, rect, atlas, ax, flip }; flip
@@ -443,6 +444,9 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
         put(out, "level", level.bare, "R")
     else
         put(out, "level", level and not follows and level.text, level and level.ax, level and level.portrait, level and level.top)
+    end
+    if level and level.minFrameH and H < level.minFrameH then
+        out.level.shown = false -- the level of the compact art: only from this frame height on (below it the name keeps its room)
     end
     local sprite = level and level.sprite
     put(out, "levelSprite", sprite and sprite.rect, sprite and sprite.ax, sprite and (sprite.portrait or level.portrait),
