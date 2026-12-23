@@ -66,8 +66,8 @@ Schema.Add("general", {
 Schema.Page({ id = "appearance", order = 20, icon = "eye",
     title = L("Aussehen", "Appearance") })
 
--- The design the page shows: the choice in the preview, else the saved one. A family with an identity (not legacy, modern
--- or raid) fixes corners and portrait shape itself; the minimal family the portrait style as well.
+-- The design the page shows: the choice in the preview, else the saved one. A family with an identity (not legacy or raid)
+-- fixes corners and portrait shape itself; the minimal family the portrait style as well.
 local function chosenDesign()
     return ns.VisualDesigns.Get(ns.VisualDesigns.Chosen())
 end
@@ -75,6 +75,12 @@ end
 local function setByDesign()
     local design = chosenDesign()
     return design ~= nil and design.params ~= nil and design.params.identity ~= nil
+end
+
+-- The portrait shape stays the player's choice in a family with arts of its own for the round portrait (modern).
+local function portraitShapeByDesign()
+    local design = chosenDesign()
+    return setByDesign() and design.params.identity.Pr == nil
 end
 
 local function portraitStyleByDesign()
@@ -373,8 +379,8 @@ Schema.Add("appearance", {
         } },
     { type = "select", path = "theme.portraitShape",
         label = L("Porträtform", "Portrait shape"),
-        desc = designNote(L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."), setByDesign),
-        disabled = setByDesign,
+        desc = designNote(L("Das 3D-Modell bleibt eckig.", "The 3D model stays square."), portraitShapeByDesign),
+        disabled = portraitShapeByDesign,
         values = { { "square", L("Eckig", "Square") }, { "round", L("Rund", "Round") } } },
     { type = "select", menu = true, path = "theme.portraitRing",
         label = L("Porträtring", "Portrait ring"),
