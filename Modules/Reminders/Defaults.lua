@@ -11,7 +11,8 @@ local type, pairs, ipairs, floor = type, pairs, ipairs, math.floor
 -- Stored per profile:    modules.reminders.entries.<key> = { on = bool, bar = "1".."4", warn = seconds }   (open map; a
 --                        field only while it differs from the default: `on` nil = automatic, `bar` nil = the bar of the
 --                        data, `warn` nil = automatic by duration)
--- Stored per character:  DB.Char().reminders = { used = { [key] = true }, adopted = { ... } }   (see RM.CharStore)
+-- Stored per character:  DB.Char().reminders = { used = { [key] = true }, adopted = { ... } }   (see RM.CharStore), plus the
+--                        blessings chosen for the group (blessClass, blessUnit: Modules/Reminders/GroupBuff.lua)
 local RM = { BARS = 4, MAX_WARN = 3600 }
 ns.RM = RM
 
@@ -36,12 +37,14 @@ RM.defaults = {
     mounted = false,  -- also remind while mounted
     resting = true,   -- also remind in rested areas
     bars = { ["1"] = bar(true), ["2"] = bar(true), ["3"] = bar(true), ["4"] = bar(false) },
+    -- the button that buffs the group: hideDone = only while something is missing, greater = use the group versions
+    groupBuff = { enabled = true, hideDone = false, greater = true, size = 40 },
 }
 
 DB.RegisterDefaults("modules.reminders", RM.defaults)
 
 -- Limits the module applies itself (the settings page brings the slider limits of Core/Bounds.lua later).
-RM.LIMITS = { size = { 16, 64 }, spacing = { 0, 20 }, perRow = { 1, 16 } }
+RM.LIMITS = { size = { 16, 64 }, spacing = { 0, 20 }, perRow = { 1, 16 }, groupSize = { 24, 72 } }
 
 -- Entries --------------------------------------------------------------------------------------------------------------------
 
@@ -203,6 +206,18 @@ function RM.Geometry(n)
         clamped(cfg.perRow, def.perRow, RM.LIMITS.perRow[1], RM.LIMITS.perRow[2]), growth
 end
 
+-- The settings of the group buff button (always the current profile's table).
+function RM.GroupCfg()
+    local root = RM.Root()
+    local cfg = root and root.groupBuff
+    return type(cfg) == "table" and cfg or RM.defaults.groupBuff
+end
+
+-- The size of the group buff button, clamped to the limits.
+function RM.GroupSize()
+    return clamped(RM.GroupCfg().size, RM.defaults.groupBuff.size, RM.LIMITS.groupSize[1], RM.LIMITS.groupSize[2])
+end
+
 local DEFAULT_TITLE = {
     { "Allgemein", "General" }, { "Kampf", "Combat" }, { "Verbrauchsmaterial", "Consumables" }, { "Eigene", "Own" },
 }
@@ -253,7 +268,7 @@ local function setField(key, field, value)
     return DB.Set(entryPath(key), row) == true
 end
 
--- What this character has used once (Verbrauchsmaterial, stones and oils): the per-character store, repaired on access.
+-- The store of this character, created and repaired: for writers only. Readers take RM.Used, which stores nothing.
 function RM.CharStore()
     local char = DB.Char()
     local store = char.reminders
@@ -270,8 +285,42 @@ function RM.CharStore()
     return store
 end
 
+local function storedUsed()
+    local store = DB.Char().reminders
+    local used = type(store) == "table" and store.used
+    return type(used) == "table" and used or nil
+end
+
+-- Stands in while nothing is stored: always empty itself. A write (Ev.LearnUsed gets this table) goes into the real store.
+local NONE_USED = setmetatable({}, {
+    __index = function(_, key)
+        local used = storedUsed()
+        return used and used[key]
+    end,
+    __newindex = function(_, key, value)
+        local used = storedUsed()
+        if not used and value ~= nil then
+            used = RM.CharStore().used
+        end
+        if used then
+            used[key] = value
+        end
+    end,
+})
+
+-- What this character has used once (consumables, stones and oils): key -> true, to read. Asking stores nothing.
 function RM.Used()
-    return RM.CharStore().used
+    return storedUsed() or NONE_USED
+end
+
+-- Remembers that this character used an entry; true when that is new.
+function RM.MarkUsed(key)
+    local used = storedUsed()
+    if used and used[key] == true then
+        return false
+    end
+    RM.CharStore().used[key] = true
+    return true
 end
 
 -- Is the entry on: the switch of the player decides first; without one an entry is on when the data marks it (`def`) or
@@ -335,9 +384,11 @@ end
 
 -- Forgets what this character used once (the reset of the settings page).
 function RM.ForgetUsed()
-    local used = RM.Used()
-    for key in pairs(used) do
-        used[key] = nil
+    local used = storedUsed()
+    if used then
+        for key in pairs(used) do
+            used[key] = nil
+        end
     end
     if ns.Reminders and ns.Reminders.Request then
         ns.Reminders.Request()

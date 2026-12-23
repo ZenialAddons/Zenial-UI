@@ -5,6 +5,7 @@ local _, NS = ...
 -- order; several chains mean "any one of these" (armors, aspects, blessings). `also` are spells that
 -- count as covering the buff without being a rank of it (the group version of a buff).
 -- `def`: on without asking once the warning system is on. Consumables stay opt-in.
+-- `blessings`, `blessingOrder` and `groupReagents` (below `families`) are for buffing a whole group; the reminders do not read them.
 NS.BuffData = {
     classes = {
         PRIEST = {
@@ -19,7 +20,7 @@ NS.BuffData = {
                 ranks = {{168, 7300, 7301}, {7302, 7320, 10219, 10220}, {6117, 22782, 22783}}},
         },
         DRUID = {
-            {key = "druid_wild", bar = "combat", def = true, group = true, ranks = {{1126, 5232, 5234, 6756, 8907, 9884, 9885}}, also = {21849, 21850}},
+            {key = "druid_wild", bar = "combat", def = true, group = true, ranks = {{1126, 5232, 6756, 5234, 8907, 9884, 9885}}, also = {21849, 21850}},
             {key = "druid_thorns", bar = "combat", ranks = {{467, 782, 1075, 8914, 9756, 9910}}},
         },
         PALADIN = {
@@ -66,6 +67,38 @@ NS.BuffData = {
             {key = "sham_frostbrand", ranks = {{8033, 8038, 10456, 16355, 16356}}},
             {key = "sham_windfury", ranks = {{8232, 8235, 10486, 16362}}},
         },
+    },
+    -- The paladin's lasting blessings one by one (the entry pala_blessing above takes them as one buff): `ranks` the single version,
+    -- `also` the greater version, which reaches every member of the target's class; lowest rank first. Light, Salvation and
+    -- Sanctuary are missing on purpose: their spells do not exist in WoW Forever (game tables 1.60.1.70790 to 1.60.1.71542).
+    blessings = {
+        {key = "might", ranks = {{19740, 19834, 19835, 19836, 19837, 19838, 25291}}, also = {25782, 25916}},
+        {key = "wisdom", ranks = {{19742, 19850, 19852, 19853, 19854, 25290}}, also = {25894, 25918}},
+        {key = "kings", ranks = {{20217}}, also = {25898}},
+    },
+    -- Which blessing a member gets without a choice of the player, best first. A role goes before the class: TANK for every class,
+    -- HEALER for the classes that can heal or fight. A blessing that lowers threat never belongs in here. Hunters: Might only raises
+    -- melee attack power in this version.
+    blessingOrder = {
+        TANK = {"kings", "might"},
+        HEALER = {"wisdom", "kings"},
+        WARRIOR = {"might", "kings"},
+        ROGUE = {"might", "kings"},
+        HUNTER = {"kings", "wisdom", "might"},
+        SHAMAN = {"might", "kings", "wisdom"},
+        DRUID = {"might", "kings", "wisdom"},
+        PALADIN = {"might", "kings", "wisdom"},
+        PRIEST = {"wisdom", "kings"},
+        MAGE = {"wisdom", "kings"},
+        WARLOCK = {"wisdom", "kings"},
+    },
+    -- Group version of a buff -> the item one cast uses up (SpellReagents 1.60.1.71542). Every `also` spell of a group buff and of a
+    -- blessing is in here.
+    groupReagents = {
+        [21562] = 17028, [21564] = 17029, [27681] = 17029, [27683] = 17029,
+        [23028] = 17020,
+        [21849] = 17021, [21850] = 17026,
+        [25782] = 21177, [25916] = 21177, [25894] = 21177, [25918] = 21177, [25898] = 21177,
     },
     -- For every class. Gathering only asks for abilities the character has learned.
     general = {
