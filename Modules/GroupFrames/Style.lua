@@ -91,7 +91,8 @@ end
 -- stay. A family tints no surface.
 -- A family with an identity (Design/Identity.lua, recipes in Design/IdentityRecipes.lua) gives a frame of sufficient size its own
 -- silhouette instead: the plate, the name zone, the ornaments and the bar masks of its recipe (Family.LayoutIdentity of the unit
--- frames draws them), the bars and texts sit in the boxes of the recipe, the outlines of the target and of a threat follow the plate.
+-- frames draws them), the bars and texts sit in the boxes of the recipe, the outline of a threat follows the plate (the target keeps
+-- its four corner angles at the edge of the frame).
 -- A frame that is too small for the recipe keeps the compact plate described above. Everything is a child region without a click
 -- area, laid out in the usual restyle (also in combat).
 local Family = {}
@@ -554,10 +555,10 @@ local function layoutIdentity(frame, view, art, letter)
     followTarget(frame)
 end
 
--- The outline of the target and of a threat on a family with an identity: the strip PlateOutline of the plate (inside the plate edge,
--- Design/IdentityRecipes.lua parts.Outline) in a painter of the outline box. True: it is drawn, the four edges stay away. False: the
--- outline box draws its four edges as before (no identity, or the recipe has no outline part). The threat (normal 30) takes the part
--- OutlineWarn where the recipe has one (ZENIAL Signature: a double ring), so target and threat also differ in form.
+-- The outline of a threat on a family with an identity: the strip PlateOutline of the plate (inside the plate edge,
+-- Design/IdentityRecipes.lua parts.Outline, or OutlineWarn where the recipe has one: a double ring) in a painter of the outline box.
+-- True: it is drawn, the four edges stay away. False: the outline box draws its four edges as before (no identity, or the recipe has
+-- no outline part). The target draws four corner angles at the edge of the frame in every design instead (Elements/Body.lua).
 local OUTLINE_TEX = { "Outline1", "Outline2", "Outline3" }
 function Family.PlateOutline(frame, box, r, g, b, normal)
     local base = frame:GetFrameLevel()

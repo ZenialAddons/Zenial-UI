@@ -18,7 +18,11 @@ local floor = math.floor
 
 -- A frame with the silhouette of a design family (Style.lua, frame.zuiIdBox) puts the name in the box `name` of its recipe (on the zone,
 -- cut at the width of that box and before the value when both share a row), the second text and a text that shows the value alone in
--- the box `value`. A recipe without those boxes (the smallest raid frames) keeps the layout below inside the health bar.
+-- the box `value`. A box on the health bar keeps clear of the symbols in the corners of the bar (role icon, leader marker, raid marker:
+-- clearOfSymbols), so "-820" never lies on the role icon. A recipe without those boxes (the smallest raid frames) keeps the layout below
+-- inside the health bar.
+-- A one-line frame shows the icon of the centre (ready check, resurrection, summon) beside the name, the name keeps the rest of its room
+-- (placeName; design review 2, finding 9).
 local MODES = { name = true, ["name-deficit"] = true, ["name-percent"] = true, ["health-percent"] = true,
     ["name-health-percent"] = true, deficit = true, percent = true, none = true }
 -- the modes with a second line under the name, and what that line shows
@@ -178,6 +182,47 @@ local function subSize(frame, forWord)
     end
 end
 
+-- The place of the name in a one-line frame (frame.zuiNameSlot, set by the layout: on, rel "hb" = from the left edge of the health bar
+-- or "frame" = from the top left of the frame, x, y, w, h, justify). With the icon of the centre beside it (frame.zuiNameIcon) the icon
+-- takes the start of the room and the name the rest, from its left edge; a new room is measured once (setName, UF.FitCached), on the
+-- change of the icon (a ready check, a resurrection, a summon), never on a health update.
+local ICON_GAP = 2
+
+local function placeName(frame)
+    local slot, main = frame.zuiNameSlot, frame.zuiMain
+    if slot and slot.on then
+        local room = frame.zuiNameIcon and (frame.zuiCentre:GetWidth() or 0) + ICON_GAP or 0
+        local w = math.max(slot.w - room, 1)
+        main:ClearAllPoints()
+        if slot.rel == "hb" then
+            main:SetPoint("LEFT", frame.zuiHealth, "LEFT", slot.x + room, 0)
+            main:SetWidth(w)
+        else
+            main:SetPoint("TOPLEFT", frame, "TOPLEFT", slot.x + room, -slot.y)
+            main:SetSize(w, slot.h)
+        end
+        main:SetJustifyH(frame.zuiNameIcon and slot.rel == "hb" and "LEFT" or slot.justify)
+        frame.zuiNameRoom, frame.zuiMainW = w, w
+    end
+    if GF.PlaceCentre then
+        GF.PlaceCentre(frame)
+    end
+end
+
+-- The icon of the centre at the start of the room of the name (Status.lua, mode "name").
+function GF.PlaceNameIcon(frame)
+    local slot, tex = frame.zuiNameSlot, frame.zuiCentre
+    if not (slot and slot.on and tex) then
+        return
+    end
+    tex:ClearAllPoints()
+    if slot.rel == "hb" then
+        tex:SetPoint("LEFT", frame.zuiHealth, "LEFT", slot.x, 0)
+    else
+        tex:SetPoint("LEFT", frame, "TOPLEFT", slot.x, -(slot.y + slot.h / 2))
+    end
+end
+
 -- Brings visibility, colour and content in line with the state, the centre icon and the mode. Called by a full update
 -- and by the status element when the state or the centre icon changes.
 function GF.SyncText(frame)
@@ -188,7 +233,15 @@ function GF.SyncText(frame)
     local kind = mainKind(frame)
     local twoLine = frame.zuiTwoLine
     local state, icon = frame.zuiState, frame.zuiCentreOn
-    local showMain = kind ~= nil and not (not twoLine and (icon or state))
+    -- one line: the word of a state takes it; the icon of the centre stands beside a name and takes the place of a value
+    local showMain = kind ~= nil and not (not twoLine and (state or (icon and kind ~= "name")))
+    local slot = frame.zuiNameSlot
+    local beside = showMain and icon == true and not twoLine and kind == "name" and slot ~= nil and slot.on == true
+    if beside ~= (frame.zuiNameIcon == true) or frame.zuiNameDirty then
+        frame.zuiNameDirty = nil
+        frame.zuiNameIcon = beside or nil
+        placeName(frame)
+    end
     -- the head row of a family plate holds the second text on the right, whatever the height of the frame
     local room = frame.zuiIdBoxed == true and frame.zuiIdSub == true or (frame.zuiIdBoxed ~= true and (twoLine or frame.zuiHeadRow == true))
     local showSub = SUB[frame.zuiTextMode] ~= nil and room and not state and not icon and not frame.zuiSubOff
@@ -353,6 +406,37 @@ local function nameSize(w, cap)
     return math.max(size, NAME_MIN)
 end
 
+-- The left edge and the width of box `b` clear of the symbols on the health bar (role icon, leader marker, raid marker; GF.IconReach):
+-- a text that starts at the left moves right past them and keeps its width up to the end of the bar or the aura zone, one that ends
+-- at the right moves left the same way, a centred one is cut at both sides. A box the symbols do not meet stays as it is.
+local function clearOfSymbols(frame, b, justify)
+    local l, r = b.l, b.l + b.w
+    if not (b.shown and GF.IconReach) then
+        return l, b.w
+    end
+    local lo, hi = GF.IconReach(frame, b.t, b.h)
+    if l >= lo and r <= hi then
+        return l, b.w
+    end
+    local hb = frame.zuiIdBox.health
+    local far = math.min(hi, hb.l + hb.w)
+    local z = frame.zuiAuraZone
+    if z and z.on and z.n > 0 then
+        far = math.min(far, z.l - ICON_GAP)
+    end
+    local near = math.max(lo, hb.l)
+    if justify == "LEFT" then
+        local nl = math.max(l, lo)
+        r, l = math.min(r + (nl - l), far), nl
+    elseif justify == "RIGHT" then
+        local nr = math.min(r, hi)
+        l, r = math.max(l - (r - nr), near), nr
+    else
+        l, r = math.max(l, lo), math.min(r, hi)
+    end
+    return l, math.max(r - l, 1)
+end
+
 -- The texts in the boxes of the recipe. False: this recipe has no box for them, the layout of the health bar applies.
 local function layoutIdentity(frame)
     local art, box = frame.zuiIdArt, frame.zuiIdBox
@@ -389,7 +473,8 @@ local function layoutIdentity(frame)
     local outline = ink and "none" or "theme"
     if valueBox and readout then
         local kind = VALUE_KIND[m] or m
-        D.font(main, "number", fitSize(vb.w, math.min(vb.h, D.type.small), VALUE_WIDE[kind]), "theme")
+        local _, w = clearOfSymbols(frame, vb, art.value.justify or "RIGHT")
+        D.font(main, "number", fitSize(w, math.min(vb.h, D.type.small), VALUE_WIDE[kind]), "theme")
         main:SetTextColor(SWAP_READOUT[1], SWAP_READOUT[2], SWAP_READOUT[3])
     else
         -- the size of the name fits the zone (or the box) once, here: at most the height minus 2 px, the size of the theme as the limit
@@ -397,10 +482,19 @@ local function layoutIdentity(frame)
         D.font(main, valueBox and "number" or "strong", math.max(MIN_SIZE, math.min(D.type.small, room - 2)), outline)
     end
     main:SetWordWrap(false)
+    local justify = valueBox and (art.value.justify or "RIGHT") or (spec and spec.justify or "LEFT")
+    -- the value box clear of the symbols on the bar ("-820" never on the role icon)
+    local vl, vw = clearOfSymbols(frame, vb, art.value and art.value.justify or "RIGHT")
     -- the name stops before the value when both stand in one row
-    local left, right = mb.l, mb.l + mb.w
-    if not valueBox and frame.zuiIdSub and vb.t < mb.t + mb.h and vb.t + vb.h > mb.t and vb.l > mb.l and vb.l < right then
-        right = vb.l
+    local left, right
+    if valueBox then
+        left, right = vl, vl + vw
+    else
+        local nl, nw = clearOfSymbols(frame, mb, justify)
+        left, right = nl, nl + nw
+        if frame.zuiIdSub and vb.t < mb.t + mb.h and vb.t + vb.h > mb.t and vl > left and vl < right then
+            right = vl
+        end
     end
     local width = math.max(right - left, 1)
     frame.zuiNameRoom = width
@@ -413,28 +507,32 @@ local function layoutIdentity(frame)
     else
         frame.zuiMainValue = nil
     end
-    local justify = valueBox and (art.value.justify or "RIGHT") or (spec and spec.justify or "LEFT")
     main:SetJustifyH(justify)
     main:SetJustifyV("MIDDLE")
+    -- the place of the name for the icon of the centre beside it (placeName)
+    local slot = frame.zuiNameSlot or {}
+    frame.zuiNameSlot = slot
+    slot.on, slot.rel, slot.x, slot.y, slot.w, slot.h, slot.justify = not valueBox, "frame", left, mb.t, width, mb.h, justify
+    frame.zuiNameDirty = true
     sub:ClearAllPoints()
     frame.zuiSubSizeNow = nil
     frame.zuiSubValue, frame.zuiSubOff = nil, nil
     if frame.zuiIdSub or frame.zuiIdReadout then
-        sub:SetPoint("TOPLEFT", frame, "TOPLEFT", vb.l, -vb.t)
-        sub:SetSize(vb.w, vb.h)
+        sub:SetPoint("TOPLEFT", frame, "TOPLEFT", vl, -vb.t)
+        sub:SetSize(vw, vb.h)
         sub:SetJustifyH(art.value.justify or "RIGHT")
         sub:SetJustifyV("MIDDLE")
         if readout then
             local cap = math.min(vb.h, D.type.small)
-            frame.zuiSubValueSize = fitSize(vb.w, cap, VALUE_WIDE[SUB[m]])
-            frame.zuiSubWordSize = math.min(frame.zuiSubValueSize, fitSize(vb.w, cap, WORD_TEXTS))
+            frame.zuiSubValueSize = fitSize(vw, cap, VALUE_WIDE[SUB[m]])
+            frame.zuiSubWordSize = math.min(frame.zuiSubValueSize, fitSize(vw, cap, WORD_TEXTS))
             subSize(frame, false)
             sub:SetTextColor(SWAP_READOUT[1], SWAP_READOUT[2], SWAP_READOUT[3])
         else
             D.font(sub, "number", "tiny", "theme")
             sub:SetTextColor(D.color("muted"))
         end
-        fitSubValue(frame, sub, vb.w)
+        fitSubValue(frame, sub, vw)
     end
     GF.SyncText(frame)
     return true
@@ -442,10 +540,10 @@ end
 
 local element
 
--- The leader marker came or went on this frame (Marks.lua): the text of a cell without a name box takes the room it leaves (or gives it
--- back). Font strings only, no protected frame: safe in combat.
+-- The leader marker came or went on this frame (Marks.lua): the text takes the room it leaves (or gives it back), in a box of the
+-- recipe too (clearOfSymbols). Font strings only, no protected frame: safe in combat.
 function GF.RefitText(frame)
-    if element and frame.zuiMain and frame.zuiGeo and not frame.zuiIdBoxed then
+    if element and frame.zuiMain and frame.zuiGeo then
         element.Layout(frame)
     end
 end
@@ -499,7 +597,8 @@ element = UF.Element("grouptext", {
         end
         -- the room the symbols take at the sides; the leader marker only on the frame that shows it (Marks.lua)
         local inset, shift = GF.TextInset(frame)
-        local width = math.max(geo.barWidth - inset - (geo.identity and 2 or 6), 16)
+        -- 1 px of the bar on each side (design review 2, finding 9: the classic cells gave 3 px a side, the name needs them)
+        local width = math.max(geo.barWidth - inset - 2, 16)
         local main, sub = frame.zuiMain, frame.zuiSub
         local head = frame.zuiHeadRow == true and geo.header or 0
         if geo.identity then
@@ -559,6 +658,12 @@ element = UF.Element("grouptext", {
             fitMainValue(frame, main, width, "strong", "theme")
             fitSubValue(frame, sub, width)
         end
+        -- the place of the name in one line, for the icon of the centre beside it (placeName)
+        local slot = frame.zuiNameSlot or {}
+        frame.zuiNameSlot = slot
+        slot.on, slot.rel, slot.x, slot.y, slot.w, slot.h, slot.justify =
+            head == 0 and not frame.zuiTwoLine, "hb", (geo.barWidth - width) / 2 + shift, 0, width, 0, "CENTER"
+        frame.zuiNameDirty = true
         if frame.zuiHeadSeen ~= (head > 0) then
             frame.zuiHeadSeen = head > 0
         end

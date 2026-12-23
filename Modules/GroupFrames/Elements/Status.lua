@@ -116,19 +116,36 @@ local function textShift(frame)
     return frame.zuiMarkShift or 0
 end
 
+-- Modes: "word" beside the word of a state; "name" beside the name of a one-line frame (the text element gives the name the room
+-- after the icon and places it, Elements/Text.lua GF.PlaceNameIcon: the icon stands beside the name, not in its place); "bottom" in
+-- the second line; "center" in the middle of the bar (a frame whose line shows a value).
 local function placeCentre(frame, withWord)
-    local tex, mode = frame.zuiCentre, withWord and "word" or (frame.zuiTwoLine and "bottom" or "center")
+    local tex = frame.zuiCentre
+    local mode = withWord and "word" or (frame.zuiNameIcon and "name") or (frame.zuiTwoLine and "bottom" or "center")
     if frame.zuiCentreMode == mode then
         return
     end
     frame.zuiCentreMode = mode
     tex:ClearAllPoints()
-    if mode == "word" then
+    if mode == "name" then
+        if GF.PlaceNameIcon then
+            GF.PlaceNameIcon(frame)
+        end
+    elseif mode == "word" then
         tex:SetPoint("RIGHT", frame.zuiWord, "LEFT", -2, 0)
     elseif mode == "bottom" then
         tex:SetPoint("BOTTOM", frame.zuiHealth, "BOTTOM", textShift(frame), 2)
     else
         tex:SetPoint("CENTER", frame.zuiHealth, "CENTER", textShift(frame), 0)
+    end
+end
+
+-- The text element moved the name or the icon left or took the place beside the name (Elements/Text.lua): the icon goes where it now
+-- belongs.
+function GF.PlaceCentre(frame)
+    frame.zuiCentreMode = nil
+    if frame.zuiCentreName then
+        placeCentre(frame, wordOn(frame))
     end
 end
 
@@ -153,7 +170,7 @@ local function showCentre(frame)
             tex:Show()
         end
     end
-    -- single-line frames give the line to the icon
+    -- a one-line frame shows the icon beside the name (Elements/Text.lua), a value gives its line to the icon
     frame.zuiCentreOn = icon ~= nil and frame.zuiState == nil
     if GF.SyncText then
         GF.SyncText(frame)
@@ -228,7 +245,8 @@ local function fitWord(frame)
     if not geo or not UF.TextWidth then
         return textShift(frame)
     end
-    local full = math.max((geo.barWidth or frame.zuiW or 0) - (geo.identity and 2 or 6), 8)
+    -- the same margin as the name (Elements/Text.lua): 1 px of the bar on each side
+    local full = math.max((geo.barWidth or frame.zuiW or 0) - 2, 8)
     local inset, shift = 0, 0
     if GF.TextInset then
         inset, shift = GF.TextInset(frame)

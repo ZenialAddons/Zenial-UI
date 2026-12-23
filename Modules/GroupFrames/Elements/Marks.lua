@@ -374,6 +374,35 @@ local function placeIcon(region, frame, s)
 end
 
 
+-- The symbols on the health bar beside a text box of a family with an identity (Elements/Text.lua): the left edge the box must keep
+-- clear of (from the left edge of the frame, 0: nothing there) and the right edge it may reach (frame.zuiW: nothing there), counting
+-- the icons (role, leader marker, raid marker) whose height meets the rows t .. t + h of the box, the leader marker only on the frame
+-- that shows it. Computed with the layout of a frame (and when the leader marker comes or goes), never per event.
+function GF.IconReach(frame, t, h)
+    local slot = GF.IconSlots(frame)
+    local geo, box = frame.zuiGeo, frame.zuiIdBox
+    local hb = box and box.health
+    local lo, hi = 0, frame.zuiW
+    if not (geo and geo.identity and hb and hb.shown) then
+        return lo, hi
+    end
+    for id, it in pairs(ITEM) do
+        local s = slot[id]
+        if it.on and it.icon and it.corner and s.x and (id ~= "leader" or frame.zuiLeaderShown) then
+            local dy = math.max(0, math.min(2 + PLATE_PAD, math.floor((hb.h - it.h) / 2)))
+            local top = CORNER[it.corner][3] < 0 and hb.t + dy or hb.t + hb.h - dy - it.h
+            if top - PLATE_PAD < t + h and top + it.h + PLATE_PAD > t then
+                if CORNER[it.corner][2] > 0 then
+                    lo = math.max(lo, s.x + it.w + ICON_GAP - PLATE_PAD)
+                else
+                    hi = math.min(hi, frame.zuiW - (s.x + it.w + ICON_GAP - PLATE_PAD))
+                end
+            end
+        end
+    end
+    return lo, hi
+end
+
 -- The room the text gives up at the sides and the shift of its centre: the leader marker counts only on the frame that shows it, so
 -- the other cells of a raid keep that room for the name.
 function GF.TextInset(frame)
@@ -515,7 +544,7 @@ UF.Element("groupmarks", {
 -- Threat ------------------------------------------------------------------------------------------------------------------
 
 -- An outline in the threat colour: the unit's own situation (UnitThreatSituation(unit)), hidden when the client
--- hides it. The outline sits inside the one of the target highlight.
+-- hides it. The outline sits inside the corners of the target highlight.
 local COLOR = { "threatHigh", "threatUnsafe", "threatAggro" }
 local SIDES = { "top", "bottom", "left", "right" }
 
@@ -548,8 +577,10 @@ local function updateThreat(frame)
     end
 end
 
+-- The threat is a continuous outline (the target has four corner angles at the edge of the frame, Body.lua): thick, and one pixel
+-- inside the corners, so both read at once and without their colours.
 local function styleThreat(box)
-    local t, inset = px(2), px(2)
+    local t, inset = px(3), px(3)
     local lines, frame = box.lines, box.owner
     -- a family with an identity: the strip PlateOutline of the plate (Style.lua), coloured by the next status
     local status = frame.zuiThreatStatus

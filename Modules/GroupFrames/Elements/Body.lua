@@ -98,36 +98,37 @@ UF.Element("grouprange", {
 
 -- Target outline -------------------------------------------------------------------------------------------------------
 
-local SIDES = { "top", "bottom", "left", "right" }
+-- The target is told by its form, not only by its colour (design review 2, finding 9): four corner angles at the edge of the frame,
+-- in every design and profile, while a threat draws a continuous outline inside them (Marks.lua), so both read at once. One texture
+-- per corner (as many as the four edges before): the corner of the shipped ring RoundBorder3 (1 texel wide), two pixels per texel,
+-- unfiltered; arms of CORNER_W x CORNER_H pixels. The corners lie outside the plate of a family, which keeps its outline for a threat.
+local CORNERS = { "tl", "tr", "bl", "br" }
+local CORNER_POINT = { tl = "TOPLEFT", tr = "TOPRIGHT", bl = "BOTTOMLEFT", br = "BOTTOMRIGHT" }
+local CORNER_TEXELS_W, CORNER_TEXELS_H, RING_TEXELS = 5, 4, 32
 
 local function styleOutline(box)
-    local t = px(2)
-    local lines, frame = box.lines, box.owner
+    local corners, frame = box.corners, box.owner
     local r, g, b = D.color("accent")
-    -- a family with an identity: the strip PlateOutline inside the plate edge instead of the four edges (Style.lua)
-    local strip = GF.Family.PlateOutline(frame, box, r, g, b, 34)
+    -- a family plate gives up the strip of the target it drew before (Style.lua): one form for the target everywhere
+    local painter = box.zuiIdPaintOutline
+    if painter then
+        painter:Hide()
+    end
+    box:SetFrameLevel(frame:GetFrameLevel() + 34)
+    local w, h = px(2 * CORNER_TEXELS_W), px(2 * CORNER_TEXELS_H)
+    local u, v = CORNER_TEXELS_W / RING_TEXELS, CORNER_TEXELS_H / RING_TEXELS
     for i = 1, 4 do
-        lines[SIDES[i]]:SetShown(not strip)
+        local key = CORNERS[i]
+        local t = corners[key]
+        t:ClearAllPoints()
+        t:SetPoint(CORNER_POINT[key], frame, CORNER_POINT[key], 0, 0)
+        t:SetSize(w, h)
+        -- the top left corner of the ring, mirrored for the other three
+        local right, bottom = key == "tr" or key == "br", key == "bl" or key == "br"
+        t:SetTexCoord(right and u or 0, right and 0 or u, bottom and v or 0, bottom and 0 or v)
+        t:SetVertexColor(r, g, b, 1)
+        t:Show()
     end
-    if strip then
-        return
-    end
-    for i = 1, 4 do
-        lines[SIDES[i]]:ClearAllPoints()
-        lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
-    end
-    lines.top:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-    lines.top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
-    lines.top:SetHeight(t)
-    lines.bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
-    lines.bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-    lines.bottom:SetHeight(t)
-    lines.left:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -t)
-    lines.left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, t)
-    lines.left:SetWidth(t)
-    lines.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -t)
-    lines.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, t)
-    lines.right:SetWidth(t)
 end
 
 GF.StyleTargetOutline = styleOutline
@@ -165,11 +166,13 @@ UF.Element("grouptarget", {
         local box = CreateFrame("Frame", nil, frame)
         box:SetAllPoints(frame)
         box:SetFrameLevel(frame:GetFrameLevel() + 34)
-        local lines = {}
+        local corners = {}
         for i = 1, 4 do
-            lines[SIDES[i]] = box:CreateTexture(nil, "OVERLAY")
+            local t = box:CreateTexture(nil, "OVERLAY")
+            t:SetTexture(D.tex.RoundBorder3, "CLAMP", "CLAMP", "NEAREST")
+            corners[CORNERS[i]] = t
         end
-        box.lines, box.owner = lines, frame
+        box.corners, box.owner = corners, frame
         box:Hide()
         frame.zuiTarget = box
         styleOutline(box)
