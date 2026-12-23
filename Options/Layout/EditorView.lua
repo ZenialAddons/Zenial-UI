@@ -179,7 +179,11 @@ end
 
 -- Labels on a tile: the title, below it the size, below that "Automatic". Each stands only where it fits whole in the
 -- current font; a tile too small for its title shows its outline and a small mark, the info sign tells the rest.
+-- The labels stand on a dark plate that is as large as the shown text (PLATE_X/PLATE_Y around it, never beyond the tile):
+-- the tile shows the real frame under it ("Gruppenframes" over a member name, "Ziel 240 x 52" over the health values), and
+-- only the corner the text needs is covered, so the frame being aligned stays visible.
 local INSET_X, INSET_Y, LINE_GAP, MARK, MARK_INSET = 5, 4, 1, 6, 3
+local PLATE_X, PLATE_Y, PLATE_ALPHA = 3, 2, 0.86
 
 local function textWidth(fs)
     return fs:GetStringWidth() or 0
@@ -215,19 +219,45 @@ local function fitLabels(o)
     f.tFile, f.tSize, f.sFile, f.sSize, f.aFile, f.aSize = tFile, tSize, sFile, sSize, aFile, aSize
     local room = ew - 2 * INSET_X
     local bottom = INSET_Y + lineHeight(title)
-    local showTitle = textWidth(title) <= room and bottom <= eh
+    local tw = textWidth(title)
+    local sw, aw = 0, 0
+    local showTitle = tw <= room and bottom <= eh
     local showSize, showAuto = false, false
     if showTitle then
         bottom = bottom + LINE_GAP + lineHeight(size)
-        showSize = textWidth(size) <= room and bottom <= eh
+        sw = textWidth(size)
+        showSize = sw <= room and bottom <= eh
         if showSize and o.zuiAutoOn then
             bottom = bottom + LINE_GAP + lineHeight(auto)
-            showAuto = textWidth(auto) <= room and bottom <= eh
+            aw = textWidth(auto)
+            showAuto = aw <= room and bottom <= eh
         end
     end
     title:SetShown(showTitle)
     size:SetShown(showSize)
     auto:SetShown(showAuto)
+    local plate = o.zuiPlate
+    if showTitle then
+        -- the widths measured above: the plate measures nothing of its own
+        local w = tw
+        local h = lineHeight(title)
+        if showSize then
+            w = math.max(w, sw)
+            h = h + LINE_GAP + lineHeight(size)
+        end
+        if showAuto then
+            w = math.max(w, aw)
+            h = h + LINE_GAP + lineHeight(auto)
+        end
+        local left = INSET_X - PLATE_X
+        local top = math.max(0, INSET_Y - PLATE_Y)
+        plate:ClearAllPoints()
+        plate:SetPoint("TOPLEFT", o, "TOPLEFT", left, -top)
+        plate:SetSize(math.min(w + 2 * PLATE_X, ew - 2 * left), math.min(h + INSET_Y - top + PLATE_Y, eh - top))
+        plate:Show()
+    else
+        plate:Hide()
+    end
     local mark = o.zuiMark
     if showTitle then
         mark:Hide()
@@ -250,6 +280,8 @@ local function styleOverlay(o)
     o:SetAlpha(o.zuiHidden and 0.6 or 1)
     o:SetFrameLevel(stage:GetFrameLevel() + (selected and LEVEL.selected or LEVEL.overlay))
     o.zuiTitle:SetTextColor(D.color(selected and "accent" or "text"))
+    local pr, pg, pb = D.color("bg")
+    o.zuiPlate:SetColorTexture(pr, pg, pb, PLATE_ALPHA)
     o.zuiMark:SetColorTexture(D.color(selected and "accent" or "muted"))
     o.zuiEye:SetShown(o.zuiHidden == true)
 end
@@ -408,6 +440,9 @@ local function createOverlay(item)
     o.zuiTitle:SetPoint("TOPLEFT", o, "TOPLEFT", INSET_X, -INSET_Y)
     o.zuiTitle:SetText(item.spec.title or id)
     o.zuiFit = {}
+    -- the plate under the labels (fitLabels sizes it); its colour follows the palette in styleOverlay
+    o.zuiPlate = o:CreateTexture(nil, "ARTWORK")
+    o.zuiPlate:Hide()
     -- the mark of a tile too small for its title
     o.zuiMark = o:CreateTexture(nil, "OVERLAY")
     o.zuiMark:Hide()

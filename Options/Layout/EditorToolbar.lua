@@ -7,15 +7,16 @@ local L = ns.L
 
 local format = string.format
 
--- The toolbar of the layout editor: a compact movable panel at the top centre. Built on the first Open.
-local Toolbar = {}
+-- The toolbar of the layout editor: a compact movable panel at the top centre. Built on the first Open. Under the buttons: the
+-- edited layout with what it is used for (#47), the values of the chosen element and two lines on how the editor is used.
+local Toolbar = { HEIGHT = 156 }
 Editor.Toolbar = Toolbar
 
 local SPACINGS = { 4, 8, 16, 32 }
 local GROUPS = { 0, 5, 10, 25, 40 }
 local CONFIRM_SECONDS = 4
 
-local bar, status, hint, layoutName, tip
+local bar, status, hint, hintMore, layoutName, scope, tip
 local buttons = {}
 Toolbar.buttons = buttons
 local confirmArmed = false
@@ -171,7 +172,7 @@ function Toolbar.Build()
     bar = CreateFrame("Frame", "ZenialUIEditorToolbar", stage)
     bar:SetFrameLevel(View.LEVEL.toolbar)
     bar:SetPoint("TOP", stage, "TOP", 0, -14)
-    bar:SetSize(660, 126)
+    bar:SetSize(660, Toolbar.HEIGHT)
     bar:SetClampedToScreen(true)
     bar:SetMovable(true)
     bar:EnableMouse(true)
@@ -331,20 +332,33 @@ function Toolbar.Build()
         bar:SetWidth(x + 6)
     end
 
+    -- the edited layout and what it is used for: "Heiler · Heiler, alle Situationen"
+    scope = D.text(bar, "strong", "small")
+    scope:SetJustifyH("LEFT")
+    scope:SetWordWrap(false)
+    scope:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -78)
+    scope:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -78)
     status = D.text(bar, "body", "small")
     status:SetTextColor(D.color("muted"))
     status:SetJustifyH("LEFT")
     status:SetWordWrap(false)
-    status:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -80)
-    status:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -80)
-    -- how the editor is used, dimmed, under the values of the chosen element
+    status:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -98)
+    status:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -98)
+    -- how the editor is used, dimmed, under the values of the chosen element; the second line takes what does not fit
     hint = D.text(bar, "body", "small")
     hint:SetTextColor(D.color("muted"))
     hint:SetAlpha(0.75)
     hint:SetJustifyH("LEFT")
     hint:SetWordWrap(false)
-    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -100)
-    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -100)
+    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -116)
+    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -116)
+    hintMore = D.text(bar, "body", "small")
+    hintMore:SetTextColor(D.color("muted"))
+    hintMore:SetAlpha(0.75)
+    hintMore:SetJustifyH("LEFT")
+    hintMore:SetWordWrap(false)
+    hintMore:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -132)
+    hintMore:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -132)
     if bar:GetWidth() < 780 then
         bar:SetWidth(780) -- room for the hint line in both languages
     end
@@ -355,6 +369,25 @@ end
 
 local function anchorText(anchor, point)
     return format("%s · %s", anchor == "screen" and L("Bildschirm", "Screen") or "HUD", point)
+end
+
+-- "Mein Layout · Standard für alles", "Heiler · Heiler, alle Situationen · zum Bearbeiten gewählt" (held for the editor while
+-- another layout would apply), a switch that waits for the end of combat.
+local function scopeText()
+    local name = Layout.active or ""
+    local Kit = ns.Config and ns.Config.Kit
+    local text = name
+    if Kit and type(Kit.LayoutUse) == "function" then
+        text = name .. " · " .. Kit.LayoutUse(name)
+    end
+    local st = Layout.Status and Layout.Status()
+    if st and st.held == name and Layout.Effective and Layout.Effective() ~= name then
+        text = text .. " · " .. L("zum Bearbeiten gewählt", "chosen for editing")
+    end
+    if st and st.pending and st.pending ~= name then
+        text = text .. " · " .. format(L("nach dem Kampf: %s", "after combat: %s"), st.pending)
+    end
+    return text
 end
 
 function Toolbar.Refresh()
@@ -373,6 +406,7 @@ function Toolbar.Refresh()
         x, y, w, h, scale, point = ax, ay, aw, ah, as, ap
     end
     layoutName:SetText(Layout.active or "")
+    scope:SetText(scopeText())
     setState(buttons.grid, View.gridOn)
     buttons.spacing.zuiText:SetText(tostring(View.spacing))
     setState(buttons.spacing, false, not View.gridOn)
@@ -394,6 +428,7 @@ function Toolbar.Refresh()
     for i = 1, #GROUPS do
         setState(buttons["group_" .. GROUPS[i]], preview ~= nil and preview.group == GROUPS[i], preview == nil)
     end
+    local more = ""
     if Editor.Attaching() then
         hint:SetText(L("Klicke das Element an, dem dieses folgen soll. Esc bricht ab.",
             "Click the element this one should follow. Esc cancels."))
@@ -405,7 +440,9 @@ function Toolbar.Refresh()
     else
         hint:SetText(L("Klicken wählt aus · Ziehen verschiebt · Umschalt-Klick wählt mehrere · Pfeiltasten verschieben genau",
             "Click selects · Drag moves · Shift-click selects several · Arrow keys move precisely"))
+        more = L("Erneut klicken wählt das Element darunter", "Click again to pick the element below")
     end
+    hintMore:SetText(more)
     if item then
         status:SetText(format(L("%s   x %.1f   y %.1f   Breite %d   Höhe %d   Skalierung %.2f   %s",
             "%s   x %.1f   y %.1f   width %d   height %d   scale %.2f   %s"), item.spec.title or id, x, y,
@@ -422,6 +459,15 @@ end
 
 function Toolbar.Hint()
     return hint
+end
+
+-- The second line of the hint and the line with the edited layout and what it is used for.
+function Toolbar.HintMore()
+    return hintMore
+end
+
+function Toolbar.Scope()
+    return scope
 end
 
 function Toolbar.Hide()

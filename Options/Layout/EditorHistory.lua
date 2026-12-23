@@ -40,10 +40,12 @@ function History.Count()
     return #undo, #redo
 end
 
--- Name of the layout the editor writes to; the same rule Layout.Set follows.
+-- Name of the layout the editor writes to, or nil while nothing may be written. The rule of the core (Layout.Set): only the
+-- layout that was settled for this profile (Layout.owner); between a profile change and the activation of its layout nothing
+-- is written, neither under the name of the old profile nor into "Default".
 function History.LayoutName()
     local layouts = DB.profile and DB.profile.layouts
-    if not layouts then
+    if not layouts or Layout.owner ~= DB.profile then
         return nil
     end
     return layouts[Layout.active] and Layout.active or "Default"
@@ -83,7 +85,8 @@ function History.Push(changes, key)
     end
     local now = GetTime()
     local last = undo[#undo]
-    if key and last and last.key == key and now - last.time <= History.coalesceSeconds and last.layout == name then
+    if key and last and last.key == key and now - last.time <= History.coalesceSeconds and last.layout == name
+        and last.profile == DB.profile then
         last.time = now
         for i = 1, #kept do
             local c = kept[i]
@@ -99,7 +102,7 @@ function History.Push(changes, key)
             end
         end
     else
-        undo[#undo + 1] = { layout = name, key = key, time = now, changes = kept }
+        undo[#undo + 1] = { layout = name, profile = DB.profile, key = key, time = now, changes = kept }
         if #undo > History.limit then
             table.remove(undo, 1)
         end
@@ -107,10 +110,14 @@ function History.Push(changes, key)
     changed()
 end
 
--- Writes the stored overrides of one step back in a single commit.
+-- Writes the stored overrides of one step back in a single commit: only into the layout and the profile the step was
+-- made in, and only while the core lets the editor write there (History.LayoutName).
 local function restore(step, field)
+    if step.profile ~= DB.profile or step.layout ~= History.LayoutName() then
+        return false
+    end
     local layout = DB.profile.layouts[step.layout]
-    if not layout or step.layout ~= History.LayoutName() then
+    if not layout then
         return false
     end
     local items = {}

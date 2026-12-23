@@ -491,11 +491,27 @@ function Editor.Redo()
     return false
 end
 
+-- The layouts the editor steps through: those of the profile, without one the setup assistant only tries out.
+local function editableNames()
+    local Kit = ns.Config and ns.Config.Kit
+    if Kit and type(Kit.LayoutNames) == "function" then
+        return Kit.LayoutNames()
+    end
+    return Layout.Names()
+end
+
+-- Choosing a layout in the editor holds it (Layout.Hold): it is shown and edited without becoming the default. The hold
+-- belongs to the editor and ends when the editor closes; then the normal resolution applies again.
+local ownedHold = false
+
 function Editor.SwitchLayout(direction)
     if not open or drag or C.inCombat() then
         return false
     end
-    local names = Layout.Names()
+    local names = editableNames()
+    if #names == 0 then
+        return false
+    end
     local index = 1
     for i = 1, #names do
         if names[i] == Layout.active then
@@ -506,7 +522,48 @@ function Editor.SwitchLayout(direction)
     if name == Layout.active then
         return false
     end
-    return Layout.Activate(name)
+    local ok, err = Layout.Hold(name)
+    if ok then
+        ownedHold = true
+    end
+    return ok, err
+end
+
+-- Opens the editor on layout `name` without changing the default: when another layout applies now, `name` is held while the
+-- editor is open. `opener` opens the editor (default Editor.Open; the settings pass Kit.OpenEditor, which returns to the page).
+-- Nothing is held when the editor does not open.
+function Editor.Edit(name, opener)
+    if C.inCombat() then
+        ns.Print(L("Der Layout-Editor lässt sich im Kampf nicht öffnen.",
+            "The layout editor cannot be opened in combat."))
+        return false
+    end
+    local held = false
+    if type(name) == "string" and name ~= Layout.active then
+        local ok, err = Layout.Hold(name)
+        if not ok then
+            ns.Print(err)
+            return false
+        end
+        held = true
+    end
+    if not open then
+        local openEditor = opener or Editor.Open
+        openEditor()
+    end
+    if not open then
+        if held then
+            Layout.Release()
+        end
+        return false
+    end
+    if held then
+        ownedHold = true
+    end
+    if Toolbar.Refresh then
+        Toolbar.Refresh()
+    end
+    return true
 end
 
 function Editor.SetGrid(on, spacing)
@@ -1005,6 +1062,13 @@ function Editor.Close()
     Toolbar.Hide()
     History.Clear()
     ns.Preview.Stop()
+    -- a layout chosen in the editor was only held: the normal resolution applies again
+    if ownedHold then
+        ownedHold = false
+        if Layout.held ~= nil then
+            Layout.Release()
+        end
+    end
     E.Fire("ZUI_EDITOR", false)
 end
 

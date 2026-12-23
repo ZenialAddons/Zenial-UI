@@ -16,7 +16,7 @@ Editor.Panel = Panel
 
 local WIDTH, PAD, ROW_H, GAP = 300, 12, 26, 4
 local FIELD_W = 84
-local TOP = 148 -- below the toolbar: 14 margin, 126 height, 8 gap
+local TOP = 14 + Editor.Toolbar.HEIGHT + 8 -- below the toolbar: 14 margin, its height, 8 gap
 local SEP = "\31"
 
 local frame, content, scroll, title, message, status, takeButton, resetButton, attachButton, detachButton
