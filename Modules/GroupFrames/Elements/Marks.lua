@@ -240,14 +240,15 @@ local function fill(frame)
 end
 
 -- The room the icons take at the left and at the right edge (the text gives way): the widest of the two corners of a side,
--- each with one more gap after the last icon; 0 when nothing stands there. Aura rows do not count.
-function GF.MarkInsets(frame)
+-- each with one more gap after the last icon; 0 when nothing stands there. Aura rows do not count. `noLeader`: without the leader
+-- marker (it shows on one frame of the group; GF.TextInset).
+function GF.MarkInsets(frame, noLeader)
     fill(frame)
     for corner in pairs(SUM) do
         SUM[corner] = 0
     end
-    for _, it in pairs(ITEM) do
-        if it.on and it.icon and it.corner then
+    for id, it in pairs(ITEM) do
+        if it.on and it.icon and it.corner and not (noLeader and id == "leader") then
             SUM[it.corner] = SUM[it.corner] + it.w + ICON_GAP
         end
     end
@@ -373,11 +374,30 @@ local function placeIcon(region, frame, s)
 end
 
 
+-- The room the text gives up at the sides and the shift of its centre: the leader marker counts only on the frame that shows it, so
+-- the other cells of a raid keep that room for the name.
+function GF.TextInset(frame)
+    if frame.zuiLeaderShown or frame.zuiMarkInsetFree == nil then
+        return frame.zuiMarkInset or 0, frame.zuiMarkShift or 0
+    end
+    return frame.zuiMarkInsetFree, frame.zuiMarkShiftFree
+end
+
 local function showLeader(frame, which)
     if which == frame.zuiLeaderShown then
         return
     end
+    local before = (frame.zuiLeaderShown ~= nil)
     frame.zuiLeaderShown = which
+    if before ~= (which ~= nil) and frame.zuiMarkInsetFree ~= nil and frame.zuiMarkInsetFree ~= frame.zuiMarkInset then
+        -- the text of this cell gives way to the marker or takes its room back
+        if GF.RefitText then
+            GF.RefitText(frame)
+        end
+        if GF.RefitWord then
+            GF.RefitWord(frame)
+        end
+    end
     local tex = frame.zuiLeader
     if which then
         D.setIcon(tex, which)
@@ -421,6 +441,8 @@ UF.Element("groupmarks", {
         local gs, size = frame.zuiGS, iconSize(frame)
         local left, right = GF.MarkInsets(frame)
         frame.zuiMarkInset, frame.zuiMarkShift = left + right, (left - right) / 2
+        left, right = GF.MarkInsets(frame, true)
+        frame.zuiMarkInsetFree, frame.zuiMarkShiftFree = left + right, (left - right) / 2
         frame.zuiLeader:SetSize(size, size)
         paintPlate(frame.zuiLeaderPlate)
         paintPlate(frame.zuiRolePlate)

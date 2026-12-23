@@ -107,6 +107,15 @@ local function wordOn(frame)
     return frame.zuiState ~= nil and not frame.zuiIdReadout
 end
 
+-- The shift of the centre of the text (the symbols at the sides, Marks.lua).
+local function textShift(frame)
+    if GF.TextInset then
+        local _, shift = GF.TextInset(frame)
+        return shift
+    end
+    return frame.zuiMarkShift or 0
+end
+
 local function placeCentre(frame, withWord)
     local tex, mode = frame.zuiCentre, withWord and "word" or (frame.zuiTwoLine and "bottom" or "center")
     if frame.zuiCentreMode == mode then
@@ -117,15 +126,19 @@ local function placeCentre(frame, withWord)
     if mode == "word" then
         tex:SetPoint("RIGHT", frame.zuiWord, "LEFT", -2, 0)
     elseif mode == "bottom" then
-        tex:SetPoint("BOTTOM", frame.zuiHealth, "BOTTOM", frame.zuiMarkShift or 0, 2)
+        tex:SetPoint("BOTTOM", frame.zuiHealth, "BOTTOM", textShift(frame), 2)
     else
-        tex:SetPoint("CENTER", frame.zuiHealth, "CENTER", frame.zuiMarkShift or 0, 0)
+        tex:SetPoint("CENTER", frame.zuiHealth, "CENTER", textShift(frame), 0)
     end
 end
 
 local function showCentre(frame)
     local icon, color = pickIcon(frame)
     local tex = frame.zuiCentre
+    -- a word that has no room for the icon beside it stands alone (fitWord): it says the state itself
+    if icon ~= nil and frame.zuiWordIcon == false and wordOn(frame) then
+        icon = nil
+    end
     if icon == nil then
         if frame.zuiCentreName ~= nil then
             frame.zuiCentreName = nil
@@ -157,6 +170,61 @@ function GF.SyncWord(frame)
             if frame.zuiCentreName then
                 placeCentre(frame, on)
             end
+        end
+    end
+end
+
+-- The word of a state stays inside its cell: centred in the room of the text when it fits there with the centre icon beside it, else
+-- centred on the whole bar, else without the icon (frame.zuiWordIcon = false: the word says the state), else at the size where it fits.
+-- The three words are fixed: measured with the layout, never on an update. Returns the shift of the word.
+local WORD_LIST = { Text.WORD_OFFLINE, Text.WORD_DEAD, Text.WORD_GHOST }
+local WORD_MIN = 6
+local function widestWord(word)
+    local widest = 0
+    for i = 1, #WORD_LIST do
+        widest = math.max(widest, UF.TextWidth(word, WORD_LIST[i]) or 0)
+    end
+    return widest
+end
+
+local function fitWord(frame)
+    local word, geo = frame.zuiWord, frame.zuiGeo
+    D.font(word, "strong", "small", "theme")
+    frame.zuiWordIcon = true
+    if not geo or not UF.TextWidth then
+        return textShift(frame)
+    end
+    local full = math.max((geo.barWidth or frame.zuiW or 0) - (geo.identity and 2 or 6), 8)
+    local inset, shift = 0, 0
+    if GF.TextInset then
+        inset, shift = GF.TextInset(frame)
+    end
+    local widest = widestWord(word)
+    local icon = (frame.zuiCentre:GetWidth() or 0) + 2
+    if widest + icon <= full - inset then
+        return shift
+    end
+    if widest + icon <= full then
+        return 0
+    end
+    frame.zuiWordIcon = false
+    if widest > full then
+        local size = math.floor(D.type.small or 11)
+        while size > WORD_MIN and widest > full do
+            size = size - 1
+            D.font(word, "strong", size, "theme")
+            widest = widestWord(word)
+        end
+    end
+    return 0
+end
+
+-- The leader marker came or went (Marks.lua): the word and the centre icon follow the room of the text.
+function GF.RefitWord(frame)
+    if frame.zuiWord and frame.zuiGeo then
+        UF.elements.groupstatus.Layout(frame)
+        if frame.zuiState or frame.zuiCentreName then
+            showCentre(frame)
         end
     end
 end
@@ -341,7 +409,7 @@ UF.Element("groupstatus", {
 
     Layout = function(frame)
         local word, hb = frame.zuiWord, frame.zuiHealth
-        local shift = frame.zuiMarkShift or 0
+        local shift = fitWord(frame)
         word:ClearAllPoints()
         if frame.zuiTwoLine then
             word:SetPoint("BOTTOM", hb, "BOTTOM", shift, 2)

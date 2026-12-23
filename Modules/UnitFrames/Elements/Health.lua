@@ -133,6 +133,13 @@ local function updateValue(frame)
     if frame.zuiHealthShowText then
         local fs = frame.zuiHealthText
         local word = stateWord(unit)
+        if word ~= frame.zuiHealthWordNow then
+            -- a name in front of the health text gets the room of the word, or back the room of the number (Name.lua)
+            frame.zuiHealthWordNow = word
+            if frame.zuiNameValueFixed and UF.RefitNameValue then
+                UF.RefitNameValue(frame)
+            end
+        end
         if frame.zuiHealthReadout then
             -- the readout of a family with an identity: a big and a small text, each with its own renderer
             local small = frame.zuiHealthSmall
@@ -160,6 +167,15 @@ local function hot(frame)
     end
 end
 
+-- A new maximum: the value, and the room of a name that stops in front of the health text (Name.lua; measured again only when the
+-- maximum text changes).
+local function maxed(frame)
+    hot(frame)
+    if frame.zuiNameValueFixed and UF.RefitNameValue then
+        UF.RefitNameValue(frame)
+    end
+end
+
 local function full(frame)
     updateValue(frame)
     updateColor(frame)
@@ -183,12 +199,149 @@ local WIDEST = {
 -- The format whose Text.Split gives the absolute value first and the percentage second: the readout swaps the two.
 local PERCENT_SECOND = "current-percent"
 local probe
+-- the separator of the two values as the renderers write them (Format.lua)
+local SEP = { ["current-percent"] = "  ", ["current-max"] = " / " }
 -- the widest text of each format as one line (built once), and six characters of the name font
 local WIDEST_LINE = {}
 for format, words in pairs(WIDEST) do
-    WIDEST_LINE[format] = table.concat(words, " ")
+    WIDEST_LINE[format] = table.concat(words, SEP[format] or " ")
 end
 local NAME_ROOM = "nnnnnn"
+
+-- The widest text of `format` for a unit with the readable maximum `max`: the widest abbreviated value over every order of magnitude up
+-- to the maximum (999, 9.9k, 99.9k ... and the maximum itself), with "100%" or the maximum behind it.
+local function widestFor(fs, format, max)
+    local abbr = AbbreviateNumbers
+    local cur, curW = "", 0
+    local function try(n)
+        local t = abbr(n, Text.Options)
+        local w = UF.TextWidth(fs, t) or 0
+        if w > curW then
+            cur, curW = t, w
+        end
+    end
+    local n = 9
+    while n < max do
+        try(n)
+        n = n * 10 + 9
+    end
+    try(max)
+    local line
+    if format == "current" then
+        line = cur
+    elseif format == "current-percent" then
+        line = cur .. SEP[format] .. "100%"
+    elseif format == "current-max" then
+        line = cur .. SEP[format] .. abbr(max, Text.Options)
+    elseif format == "deficit" then
+        line = "-" .. cur
+    else
+        line = WIDEST_LINE[format]
+    end
+    return line and UF.TextWidth(fs, line) or 0
+end
+
+-- the width last worked out from a readable maximum, by unit and name (a secret maximum in combat keeps it); small and bounded
+local lastWidth, lastCount = {}, 0
+
+local function remember(unit, name, w)
+    local byName = lastWidth[unit]
+    if not byName then
+        byName = {}
+        lastWidth[unit] = byName
+    end
+    if byName[name] == w then
+        return
+    end
+    if byName[name] == nil then
+        lastCount = lastCount + 1
+        if lastCount > 64 then
+            lastWidth, lastCount = { [unit] = byName }, 1
+            for k in pairs(byName) do
+                byName[k] = nil
+            end
+        end
+    end
+    byName[name] = w
+end
+
+-- The width of the widest text the health text of this frame can show for its unit, in its font (one-line frames: the name stops in
+-- front of it, Name.lua): from the readable maximum health of the unit, else the width last worked out for this unit and name, else
+-- the widest text of the format. Measured once per format, maximum and font (frame.zuiValueWide), so a health update measures nothing;
+-- 0 when it cannot be measured. `name`: the readable full name of the unit when the caller has it (else read here). The state word of a
+-- dead or offline unit counts while it shows.
+local numberWidth
+
+function UF.HealthTextWidth(frame, name)
+    local w = numberWidth(frame, name)
+    -- the state word stands in place of the value while the unit is dead or offline (updateValue refits on a change)
+    local word = frame.zuiHealthWordNow
+    if word then
+        local fs = frame.zuiHealthText
+        local file, size = fs:GetFont()
+        local c = frame.zuiValueWord
+        if not c then
+            c = {}
+            frame.zuiValueWord = c
+        end
+        if c.word ~= word or c.file ~= file or c.size ~= size then
+            c.word, c.file, c.size, c.w = word, file, size, UF.TextWidth(fs, word) or 0
+        end
+        if c.w > w then
+            return c.w
+        end
+    end
+    return w
+end
+
+numberWidth = function(frame, name)
+    local format = frame.zuiHealthFormat or frame.zuiCfg.health.text
+    local generic = WIDEST_LINE[format]
+    if not generic or not UF.TextWidth then
+        return 0
+    end
+    local fs, unit = frame.zuiHealthText, frame.unit
+    local max = unit and type(AbbreviateNumbers) == "function" and Text.Options and UnitHealthMax(unit)
+    if name == nil and unit then
+        name = C.FullName(unit)
+    end
+    local named = unit and name and name ~= ""
+    if not secret(max) and max and max > 0 then
+        local file, size = fs:GetFont()
+        local c = frame.zuiValueWide
+        if not c then
+            c = {}
+            frame.zuiValueWide = c
+        end
+        if c.format ~= format or c.max ~= max or c.file ~= file or c.size ~= size then
+            c.format, c.max, c.file, c.size = format, max, file, size
+            c.w = widestFor(fs, format, max)
+        end
+        if named then
+            remember(unit, name, c.w)
+        end
+        return c.w
+    end
+    local known = named and lastWidth[unit] and lastWidth[unit][name]
+    if known then
+        return known
+    end
+    local file, size = fs:GetFont()
+    local g = frame.zuiValueGeneric
+    if not g then
+        g = {}
+        frame.zuiValueGeneric = g
+    end
+    if g.format ~= format or g.file ~= file or g.size ~= size then
+        g.format, g.file, g.size = format, file, size
+        g.w = UF.TextWidth(fs, generic) or 0
+    end
+    return g.w
+end
+
+-- A format that shows two values keeps only the first one that matters when both do not fit: the percentage of "current  percent",
+-- the current value of "current / max".
+local NARROW = { ["current-percent"] = "percent", ["current-max"] = "current" }
 
 -- The largest size up to `cap` (and the height `h`) at which `sample` is not wider than `w`, measured with one font string that is reused.
 local function fitSize(sample, w, h, cap)
@@ -233,6 +386,32 @@ local function valueFits(frame, vb, nb)
     return true
 end
 
+-- The format the value shows in a box `w` wide and `h` high, at the size `fs` has: the format itself when its widest text fits; else the
+-- narrower format (NARROW: the second value goes whole, never a "..." in a number); else that one at a smaller size, down to MIN_SIZE
+-- (fs gets the font). False when not even that fits: the value is not shown. Decided by the widest text, so 99 % and 100 % never
+-- switch the layout.
+local function fitFormat(fs, format, w, h)
+    local line = WIDEST_LINE[format]
+    local width = line and UF.TextWidth(fs, line)
+    if not width or width <= w then
+        return format
+    end
+    local narrow = NARROW[format]
+    if narrow then
+        format, line = narrow, WIDEST_LINE[narrow]
+        width = UF.TextWidth(fs, line)
+        if not width or width <= w then
+            return format
+        end
+    end
+    D.font(fs, "number", fitSize(line, w, h, D.type.small), "theme")
+    width = UF.TextWidth(fs, line)
+    if not width or width <= w then
+        return format
+    end
+    return false
+end
+
 local function layoutIdentity(frame)
     local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
     local mirror = geo.mirror == true
@@ -240,6 +419,7 @@ local function layoutIdentity(frame)
     local spec = art.value
     local vb, sb = box.value, box.small
     frame.zuiHealthPercentOnly = frame.zuiIdLetter == "C" or nil
+    frame.zuiHealthFormat = nil
     frame.zuiHealthRender = renderFor(frame, frame.zuiCfg.health.text)
     fs:ClearAllPoints()
     small:ClearAllPoints()
@@ -282,25 +462,40 @@ local function layoutIdentity(frame)
         end
         D.font(fs, "number", fitSize(bigWord, vb.w, vb.h, vb.h), "theme")
         fs:SetTextColor(READOUT_INK[1], READOUT_INK[2], READOUT_INK[3])
+        -- the small text goes whole when its widest text does not fit its box even at the smallest size (no "..." in a number)
+        local smallFits = false
         if sb.shown then
             small:SetPoint("TOPLEFT", frame, "TOPLEFT", sb.l, -sb.t)
             small:SetSize(sb.w, sb.h)
             small:SetJustifyH("CENTER")
             small:SetJustifyV("MIDDLE")
-            D.font(small, "number", fitSize(smallWord or bigWord, sb.w, sb.h, D.type.tiny), "theme")
+            local sample = smallWord or bigWord
+            D.font(small, "number", fitSize(sample, sb.w, sb.h, D.type.tiny), "theme")
+            local sw = UF.TextWidth(small, sample)
+            smallFits = not sw or sw <= sb.w
             local c = spec.smallColor
             if c then
                 small:SetTextColor(c[1], c[2], c[3])
             end
         end
-        small:SetShown(show and frame.zuiHealthHasSmall == true and sb.shown)
+        small:SetShown(show and frame.zuiHealthHasSmall == true and sb.shown and smallFits)
     else
         if frame.zuiHealthReadout then
             fs:SetTextColor(D.color("text"))
         end
-        -- the text lies on the bar: its letters stay inside the box of the recipe (the font is cut to the height of the box)
+        -- the text lies on the bar: its letters stay inside the box of the recipe (the font is cut to the height of the box), and the
+        -- widest text of the format inside its width (fitFormat: the second value goes first)
         D.font(fs, "number", ns.Identity.FitSize("small", vb.h), "theme")
         small:Hide()
+        local format = frame.zuiHealthPercentOnly and frame.zuiCfg.health.text ~= "none" and "percent" or frame.zuiCfg.health.text
+        local fitted = fitFormat(fs, format, vb.w, vb.h)
+        if fitted == false then
+            frame.zuiHealthTextFits = false
+            show = false
+        elseif fitted ~= format then
+            frame.zuiHealthFormat = fitted
+            frame.zuiHealthRender = Text.Health(fitted)
+        end
     end
     frame.zuiHealthReadout = readout
     fs:SetShown(show)
@@ -308,7 +503,7 @@ end
 
 UF.Element("health", {
     events = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_CONNECTION", "UNIT_FACTION" },
-    on = { UNIT_HEALTH = hot, UNIT_MAXHEALTH = hot },
+    on = { UNIT_HEALTH = hot, UNIT_MAXHEALTH = maxed },
     Update = full,
 
     Create = function(frame)
@@ -327,6 +522,7 @@ UF.Element("health", {
         local h = cfg.health
         frame.zuiHealthMode = h.color
         frame.zuiGradient = h.color == "gradient"
+        frame.zuiHealthFormat = nil
         frame.zuiHealthRender = renderFor(frame, h.text)
         frame.zuiHealthBig, frame.zuiHealthSmallRender = Text.Split(h.text)
         if h.text == PERCENT_SECOND then
@@ -357,8 +553,8 @@ UF.Element("health", {
             return
         end
         frame.zuiIdValueCut, frame.zuiIdValueCheck = nil, nil
-        if frame.zuiHealthPercentOnly then
-            frame.zuiHealthPercentOnly = nil
+        if frame.zuiHealthPercentOnly or frame.zuiHealthFormat then
+            frame.zuiHealthPercentOnly, frame.zuiHealthFormat = nil, nil
             frame.zuiHealthRender = renderFor(frame, frame.zuiCfg.health.text)
         end
         if frame.zuiHealthSized then
@@ -416,8 +612,8 @@ UF.Element("health", {
                 frame.zuiHealthSmall:SetAlpha(1)
                 frame.zuiHealthSmall:SetText(small)
             else
-                fs:SetText(Text.Plain(frame.zuiHealthPercentOnly and cfg.text ~= "none" and "percent" or cfg.text,
-                    fake.health, 50000))
+                fs:SetText(Text.Plain(frame.zuiHealthFormat or (frame.zuiHealthPercentOnly and cfg.text ~= "none" and "percent")
+                    or cfg.text, fake.health, 50000))
             end
         end
     end,

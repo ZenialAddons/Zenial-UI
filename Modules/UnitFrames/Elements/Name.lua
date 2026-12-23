@@ -6,9 +6,135 @@ local Identity = ns.Identity
 local UnitClass, UnitIsPlayer, UnitLevel, UnitClassification = UnitClass, UnitIsPlayer, UnitLevel, UnitClassification
 local secret = C.secret
 local L = ns.L
+local byte, sub, floor = string.byte, string.sub, math.floor
 
--- Name and level. The name of a foreign unit may be a secret string: it only goes to SetText. A name that is too
--- long is cut by the width of the text (word wrap off), never by measuring it.
+-- Name and level. The name of a foreign unit may be a secret string: it only goes to SetText and the client cuts it at the width of
+-- its text. A readable name gets the room of its place (frame.zuiNameRoom, worked out with the layout from the boxes, the level, the
+-- badge, the raid marker and the widest health text of the format) and is shortened to whole characters that fit, without the
+-- client's "...": "Torva", not "To...". Measured on a new name, a layout or a level change, never on a health update.
+
+-- Measuring (also used by the group frames) ----------------------------------------------------------------------------------
+
+-- One probe font string without a width of its own: a font string with a width may answer with the width it shows after cutting.
+local probe
+
+-- The width of a plain text in the font of `fs`; nil for a secret or missing text, a font string without a font or an answer that is
+-- not a plain number.
+function UF.TextWidth(fs, text)
+    if secret(text) or type(text) ~= "string" then
+        return nil
+    end
+    if not probe then
+        probe = UIParent:CreateFontString(nil, "OVERLAY")
+        probe:SetWordWrap(false)
+        probe:Hide()
+    end
+    local file, size, flags = fs:GetFont()
+    if not file then
+        return nil
+    end
+    probe:SetFont(file, size, flags or "")
+    probe:SetText(text)
+    local w = probe:GetStringWidth()
+    if type(w) ~= "number" or secret(w) then
+        return nil
+    end
+    return w
+end
+
+-- the byte where each character of a UTF-8 string starts (reused, one string at a time)
+local STARTS = {}
+local function charStarts(s)
+    local n, i, len = 0, 1, #s
+    while i <= len do
+        n = n + 1
+        STARTS[n] = i
+        local b = byte(s, i)
+        i = i + (b < 0x80 and 1 or b < 0xE0 and 2 or b < 0xF0 and 3 or 4)
+    end
+    return n
+end
+
+local function prefix(s, k, n)
+    if k >= n then
+        return s
+    end
+    return sub(s, 1, STARTS[k + 1] - 1)
+end
+
+-- A cut name does not end on a space or a hyphen ("Kenno", not "Kenno ").
+local TRAIL = "[%s%-%.,']+$"
+-- the characters between two words
+local BREAK = { [32] = true, [45] = true }
+
+-- The text that fits `width` in the font of `fs`: the whole text, else the longest run of whole characters from its start (UTF-8: an
+-- umlaut is one character), without the client's "...", at the word boundary when that costs two letters at most. Returns the text, the number of characters kept (nil: the whole text) and
+-- whether the whole text fits. A text that cannot be measured (secret, no font) comes back unchanged as if it fitted.
+function UF.FitText(fs, text, width)
+    if type(width) ~= "number" then
+        return text, nil, true
+    end
+    local whole = UF.TextWidth(fs, text)
+    if not whole or whole <= width then
+        return text, nil, true
+    end
+    local n = charStarts(text)
+    -- the largest count k (0 .. n - 1) whose characters fit
+    local lo, hi = 0, n - 1
+    while lo < hi do
+        local mid = floor((lo + hi + 1) / 2)
+        local w = UF.TextWidth(fs, prefix(text, mid, n))
+        if w and w <= width then
+            lo = mid
+        else
+            hi = mid - 1
+        end
+    end
+    -- cut inside a word: end at the word boundary before it when that costs two letters at most ("Gorvath der", not "Gorvath der U";
+    -- "Gorvath", not "Gorvath d"), as long as three characters stay
+    if lo > 0 and lo < n and not BREAK[byte(text, STARTS[lo + 1])] then
+        for i = lo, math.max(lo - 2, 1), -1 do
+            if BREAK[byte(text, STARTS[i])] then
+                if i - 1 >= 3 then
+                    lo = i - 1
+                end
+                break
+            end
+        end
+    end
+    local out = prefix(text, lo, n)
+    local trimmed = out:gsub(TRAIL, "")
+    if trimmed ~= "" then
+        out = trimmed
+    end
+    return out, lo, false
+end
+
+-- The first `chars` characters of a UTF-8 string.
+function UF.FirstChars(text, chars)
+    local n = charStarts(text)
+    return prefix(text, chars, n)
+end
+
+-- FitText with a cache on the frame (field `key`): the same text in the same room and font is not measured again.
+function UF.FitCached(frame, key, fs, text, width)
+    local c = frame[key]
+    if not c then
+        c = {}
+        frame[key] = c
+    end
+    local file, size = fs:GetFont()
+    if c.text == text and c.width == width and c.file == file and c.size == size then
+        return c.out, c.n, c.whole
+    end
+    c.text, c.width, c.file, c.size = text, width, file, size
+    c.out, c.n, c.whole = UF.FitText(fs, text, width)
+    return c.out, c.n, c.whole
+end
+
+-- The fewest characters a cut name keeps, so similar names stay apart ("Thal" / "Thor"); a shorter cut lets the value go first.
+local NAME_MIN_CHARS = 4
+UF.NAME_MIN_CHARS = NAME_MIN_CHARS
 
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 
@@ -43,18 +169,90 @@ end
 
 local layoutIdentity
 
+-- The room of the name: what the layout gave it (frame.zuiNameBase), less the level text where the level stands in the name's row
+-- right after it (frame.zuiNameLevelGap: the gap between them). The level is measured as it reads ("60", "??", "60+"); called by the
+-- layout and on a level change. True when the room changed.
+local function levelRoom(frame)
+    local base = frame.zuiNameBase
+    if base == nil then
+        return false
+    end
+    local room = base
+    local gap = frame.zuiNameLevelGap
+    if gap then
+        -- measured once per level text and font (the ticker of the eventless frames updates the level four times a second)
+        local level = frame.zuiLevel
+        local text = level:GetText()
+        local w = 0
+        if not secret(text) then
+            local file, size = level:GetFont()
+            local c = frame.zuiLevelW
+            if not c then
+                c = {}
+                frame.zuiLevelW = c
+            end
+            if c.text ~= text or c.file ~= file or c.size ~= size then
+                c.text, c.file, c.size, c.w = text, file, size, UF.TextWidth(level, text) or 0
+            end
+            w = c.w
+        end
+        room = base - w - gap
+    end
+    room = math.max(room, 1)
+    if room ~= frame.zuiNameRoom then
+        frame.zuiNameRoom = room
+        return true
+    end
+    return false
+end
+
+-- The name in its room: a readable name (frame.zuiNamePlain) cut to whole characters, a secret one as the client cuts it.
+local function showName(frame)
+    local fs, plain = frame.zuiName, frame.zuiNamePlain
+    if plain == nil then
+        if frame.unit then
+            C.SetUnitName(fs, frame.unit)
+        end
+        return
+    end
+    fs:SetText((UF.FitCached(frame, "zuiNameFitCache", fs, plain, frame.zuiNameRoom)))
+end
+
 -- The small target frame (recipe C): a name wider than its box drops the value of the health text, the name then takes its room
--- (Health.lua decided the static part). A name whose width is not readable (secret) keeps the last state. Runs on a new name only.
+-- (layoutIdentity; Health.lua decided the static part): name and value are not both cut. A readable name is measured whole, a secret
+-- one as the client shows it; a width that is not readable keeps the last state. Runs on a new name and a layout only.
 local function fitValue(frame)
     if not frame.zuiIdValueCheck or not frame.zuiNameOn then
         return
     end
-    local fs = frame.zuiName
-    local w = C.guard("uf.namefit", fs.GetStringWidth, fs) -- guarded: a secret text may refuse the measure
-    if type(w) ~= "number" or secret(w) then
-        return
+    local fs, plain = frame.zuiName, frame.zuiNamePlain
+    local cut
+    if plain ~= nil then
+        -- measured once per name and font: the ticker of the eventless frames updates the name four times a second
+        local file, size = fs:GetFont()
+        local c = frame.zuiNameWide
+        if not c then
+            c = {}
+            frame.zuiNameWide = c
+        end
+        if c.text ~= plain or c.file ~= file or c.size ~= size then
+            c.text, c.file, c.size, c.w = plain, file, size, UF.TextWidth(fs, plain)
+        end
+        local w, own = c.w, frame.zuiNameRoomOwn
+        if not w or not own then
+            return
+        end
+        cut = w > own
+    else
+        if frame.unit then
+            C.SetUnitName(fs, frame.unit)
+        end
+        local w = C.guard("uf.namefit", fs.GetStringWidth, fs) -- guarded: a secret text may refuse the measure
+        if type(w) ~= "number" or secret(w) then
+            return
+        end
+        cut = w > frame.zuiIdBox.name.w
     end
-    local cut = w > frame.zuiIdBox.name.w
     if cut ~= (frame.zuiIdValueCut == true) then
         frame.zuiIdValueCut = cut or nil
         frame.zuiHealthText:SetShown(frame.zuiHealthShowText == true and not cut)
@@ -67,8 +265,17 @@ local function updateName(frame)
         return
     end
     local unit, fs = frame.unit, frame.zuiName
-    C.SetUnitName(fs, unit)
+    frame.zuiNamePlain = C.FullName(unit)
+    if frame.zuiNameValueFixed then
+        -- another unit (or name): the widest health text of this one
+        local base = frame.zuiNameValueFixed - UF.HealthTextWidth(frame, frame.zuiNamePlain)
+        if base ~= frame.zuiNameBase then
+            frame.zuiNameBase = base
+            levelRoom(frame)
+        end
+    end
     fitValue(frame)
+    showName(frame)
     if frame.zuiNameClass then
         local _, class = UnitClass(unit)
         if not secret(class) and class and UnitIsPlayer(unit) then
@@ -150,24 +357,78 @@ local function updateLevel(frame)
         plainLevel(frame, fs, level, UnitClassification(unit))
     end
     levelColor(frame, fs, level)
+    -- a level of another width gives the name in its row another room
+    if levelRoom(frame) and frame.zuiNamePlain ~= nil and frame.zuiNameOn then
+        showName(frame)
+    end
 end
 
 -- One-line frames: the name runs up to what stands behind it, the raid marker, else the health text, whatever the width
--- of that text is. A name that does not fit is cut with "..." by the engine (word wrap off). Without such a neighbour
--- the name keeps the width UF.NameRoom gives it.
-local function fitName(frame, name, lead, trail, sign)
+-- of that text is. A secret name that does not fit is cut with "..." by the engine (word wrap off); a readable one is cut to
+-- what fits in front of the widest health text of the format, so it does not change with the health. Without such a neighbour
+-- the name keeps the width UF.NameRoom gives it. `before`: the room the badge and the gaps take before the name; `levelGap`:
+-- set when the level text stands before it too (levelRoom takes its width off).
+local function fitName(frame, name, lead, trail, sign, before, levelGap)
     local after = frame.zuiCfg.raidTarget == true and frame.zuiRaid or frame.zuiHealthText
+    local geo = frame.zuiGeo
     if after then
         name:SetWidth(0)
         name:SetPoint(trail, after, lead, -3 * sign, 0)
+        local pad = geo.pad or 4
+        local behind = 3 + pad
+        if after == frame.zuiRaid then
+            -- the size RaidTarget.lua gives the marker on one line
+            behind = behind + math.min(14, math.max(10, floor(frame.zuiH * 0.4))) + 3
+        end
+        -- `before` holds the pad at the lead end already
+        local fixed = geo.barWidth - before - behind
+        frame.zuiNameLevelGap = levelGap
+        if frame.zuiHealthShowText and UF.HealthTextWidth then
+            -- the health text shares the line: the widest text it can show for this unit comes off (UF.RefitNameValue)
+            frame.zuiNameValueFixed = fixed
+            frame.zuiNameBase = fixed - UF.HealthTextWidth(frame)
+        else
+            frame.zuiNameBase = fixed
+        end
     else
-        name:SetWidth((UF.NameRoom(frame)))
+        local width = UF.NameRoom(frame)
+        name:SetWidth(width)
+        frame.zuiNameBase = width
+    end
+end
+
+-- A one-line name in front of the health text (fitName): its room again from the widest health text of the unit, on a new unit or name
+-- and a new maximum; measured only when the maximum text changes (UF.HealthTextWidth caches).
+function UF.RefitNameValue(frame)
+    local fixed = frame.zuiNameValueFixed
+    if not fixed then
+        return
+    end
+    local base = fixed - UF.HealthTextWidth(frame)
+    if base ~= frame.zuiNameBase then
+        frame.zuiNameBase = base
+        if levelRoom(frame) and frame.zuiNamePlain ~= nil and frame.zuiNameOn then
+            showName(frame)
+        end
+    end
+end
+
+-- The room of the name on a path of the layout without boxes (levelRoom takes the level off where it shares the row).
+local function setRoom(frame, base, gap)
+    frame.zuiNameBase, frame.zuiNameLevelGap = base, gap
+end
+
+local function finishRoom(frame)
+    levelRoom(frame)
+    if frame.zuiNamePlain ~= nil then
+        showName(frame)
     end
 end
 
 local function full(frame)
-    updateName(frame)
+    -- the level first: its width is part of the room of the name in a shared row
     updateLevel(frame)
+    updateName(frame)
 end
 
 -- A family with an identity (Design/Identity.lua): name and level sit in the boxes of the recipe (frame.zuiIdBox). The name is cut at the
@@ -254,10 +515,12 @@ function layoutIdentity(frame)
     end
     -- the value of the small frame was dropped (Health.lua): the name takes its room when both are on one row
     local vb = box.value
+    local ownWidth = right - left
     if frame.zuiIdValueCut and vb.shown and vb.t < nb.t + nb.h and vb.t + vb.h > nb.t then
         left = math.min(left, vb.l)
         right = math.max(right, vb.l + vb.w)
     end
+    frame.zuiNameRoomOwn = ownWidth - bs
     local justify = spec and spec.justify or "LEFT"
     if mirror then
         justify = SWAP[justify]
@@ -284,6 +547,9 @@ function layoutIdentity(frame)
         name:SetPoint("TOPLEFT", frame, "TOPLEFT", left, y)
         name:SetSize(math.max(right - left, 1), nb.h)
     end
+    -- the room of the readable name: the box, less the level that follows the text of the name (minimal)
+    frame.zuiNameBase = math.max(right - left, 1)
+    frame.zuiNameLevelGap = (after and frame.zuiLevelOn) and (lvl.gap or 4) or nil
     -- the level
     local placed = false
     if lvl then
@@ -324,6 +590,10 @@ function layoutIdentity(frame)
         end
     end
     level:SetShown(frame.zuiLevelOn == true and placed)
+    levelRoom(frame)
+    if frame.zuiNamePlain ~= nil then
+        showName(frame)
+    end
 end
 
 UF.Element("name", {
@@ -361,6 +631,7 @@ UF.Element("name", {
         local geo, hb = frame.zuiGeo, frame.zuiHealth
         local name, level = frame.zuiName, frame.zuiLevel
         if geo.identity then
+            frame.zuiNameValueFixed = nil
             layoutIdentity(frame)
             fitValue(frame)
             return
@@ -396,7 +667,18 @@ UF.Element("name", {
         if badge then
             badge:ClearAllPoints()
         end
+        -- the room of a readable name (levelRoom takes the level off where it shares the row), set again on every path below
+        frame.zuiNameLevelGap, frame.zuiNameValueFixed = nil, nil
         if geo.header and geo.header > 0 then
+            local padL, padR = geo.padLeft or pad, geo.padRight or pad
+            local inner = geo.barWidth - padL - padR
+            if frame.zuiLevelOn then
+                setRoom(frame, inner - bs, 4)
+            elseif badge then
+                setRoom(frame, inner - bs - 2, nil)
+            else
+                setRoom(frame, math.max(inner, 20), nil)
+            end
             -- the head row of a family plate: name left, level right (badge before it), centred in the row above the bars;
             -- the mirrored frame (target) has the level left and the name right, the text itself stays upright; the compact
             -- target of target keeps its name on the left (mockup) whatever side the portrait is on
@@ -424,6 +706,7 @@ UF.Element("name", {
                 else
                     name:SetWidth(math.max(geo.barWidth - (geo.padLeft or pad) - (geo.padRight or pad), 20))
                 end
+                finishRoom(frame)
                 return
             end
             name:SetJustifyH("LEFT")
@@ -448,6 +731,7 @@ UF.Element("name", {
             else
                 name:SetWidth(math.max(geo.barWidth - (geo.padLeft or pad) - (geo.padRight or pad), 20))
             end
+            finishRoom(frame)
             return
         end
         name:SetJustifyH(lead)
@@ -467,8 +751,10 @@ UF.Element("name", {
                 -- the name runs up to the level and the badge beside it, however wide the level text is
                 name:SetWidth(0)
                 name:SetPoint("TOP" .. trail, level, "TOP" .. lead, -(4 + bs) * sign, 0)
+                setRoom(frame, room - bs, 4)
             else
                 name:SetWidth(math.max(room - bs, 20))
+                setRoom(frame, math.max(room - bs, 20), nil)
             end
         elseif frame.zuiLevelOn then
             -- one line: level, badge, name, and the health text on the trailing side
@@ -480,7 +766,7 @@ UF.Element("name", {
             else
                 name:SetPoint(lead, level, trail, 4 * sign, 0)
             end
-            fitName(frame, name, lead, trail, sign)
+            fitName(frame, name, lead, trail, sign, pad + (badge and 2 + bs or 4), 0)
         else
             level:SetPoint(trail, hb, trail, -pad * sign, 0)
             level:SetJustifyH(trail)
@@ -490,8 +776,9 @@ UF.Element("name", {
             else
                 name:SetPoint(lead, hb, lead, pad * sign, 0)
             end
-            fitName(frame, name, lead, trail, sign)
+            fitName(frame, name, lead, trail, sign, pad + bs, nil)
         end
+        finishRoom(frame)
     end,
 
     Preview = function(frame, fake)
@@ -499,15 +786,6 @@ UF.Element("name", {
         local kind = UF.Class.Of(fake.classification)
         if frame.zuiIdArt then
             UF.Family.SetElite(frame, UF.Family.EliteMode(kind))
-        end
-        if frame.zuiNameOn then
-            frame.zuiName:SetText(fake.name or "")
-            fitValue(frame)
-            if frame.zuiNameClass and fake.class and not fake.hostile then
-                setColor(frame, frame.zuiName, "zuiNameRGB", D.classColor(fake.class))
-            else
-                plainName(frame, frame.zuiName)
-            end
         end
         if frame.zuiLevelOn then
             local level = fake.level or 60
@@ -517,6 +795,17 @@ UF.Element("name", {
                 plainLevel(frame, frame.zuiLevel, level, fake.classification)
             end
             levelColor(frame, frame.zuiLevel, level)
+            levelRoom(frame)
+        end
+        if frame.zuiNameOn then
+            frame.zuiNamePlain = fake.name or ""
+            fitValue(frame)
+            showName(frame)
+            if frame.zuiNameClass and fake.class and not fake.hostile then
+                setColor(frame, frame.zuiName, "zuiNameRGB", D.classColor(fake.class))
+            else
+                plainName(frame, frame.zuiName)
+            end
         end
     end,
 })
