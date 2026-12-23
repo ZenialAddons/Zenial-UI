@@ -134,29 +134,12 @@ local function create()
     D.panel(f)
     ns.Kit.FamilyTrack(f, {}) -- visual design family: plate, inner line and body
     f.rows = H.rows
-    -- the head material of the family behind the title (the title hangs on the head frame: a frame draws above its parent's regions)
-    local head = CreateFrame("Frame", nil, f)
-    head:EnableMouse(false)
-    head:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4)
-    head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
-    head:SetHeight(32)
-    f.title = D.text(head, "strong", "label")
-    f.title:SetPoint("LEFT", head, "LEFT", PAD - 4, 0)
-    head.Text = f.title
-    ns.Kit.FamilyHeadTrack(head, { text = f.title, lift = 0, clearRight = 28,
-        reset = function(text) text:SetTextColor(D.color("text")) end,
-        after = function(_, ink)
-            f.headInk = ink
-            if f.closeButton then
-                f.closeButton.ink = ink
-                f.closeButton.paint(false)
-            end
-        end })
+    -- the head of every window (Kit.WindowHead: band, title, close symbol on the corner square, the family's head material)
     local close = ns.Config.IconButton(f, "close", 22)
-    f.closeButton, close.ink = close, f.headInk
-    close.paint(false)
-    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    f.closeButton = close
     close:SetScript("OnClick", function() f:Hide() end)
+    local head = ns.Kit.WindowHead(f, { pad = PAD, close = close, after = function(_, ink) f.headInk = ink end })
+    f.title = head.Text
     -- ESC closes the window like the game's own windows.
     if type(_G.UISpecialFrames) == "table" then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = "ZenialUILootRollHistory" end
 

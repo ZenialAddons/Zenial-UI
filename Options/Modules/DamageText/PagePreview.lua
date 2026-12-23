@@ -424,6 +424,18 @@ local function newPlate(canvas)
     return plate
 end
 
+-- The example data of the plate under the texts: the plain enemy (name, level, health) without auras, crowd control, damage over
+-- time and the data of the other kinds, so the crit and kill texts over the plate stand free (the preview only; in the game the
+-- texts keep their place).
+local function quietSample(sample)
+    local out = {}
+    for k, v in pairs(sample) do
+        out[k] = v
+    end
+    out.debuffs, out.buffs, out.control, out.dots, out.quest = {}, {}, nil, nil, false
+    return out
+end
+
 -- The example plate of the nameplate designer (an enemy with the current design); false when the module code or its settings are
 -- missing, then the simple plate stands in. Returns the height of the bar in canvas units.
 local function realPlate(stage)
@@ -442,7 +454,11 @@ local function realPlate(stage)
         end
         P.previewDesign = nil
         NP.Style(P)
-        NP.FillPreview(P, NP.PreviewSample(nil))
+        NP.FillPreview(P, quietSample(NP.PreviewSample(nil, true)))
+        -- nothing above the plate but its name: the text rises into free room (the raid marker sits there in most designs)
+        if P.raidIcon then
+            P.raidIcon:Hide()
+        end
         local w, h = NP.BaseSize(P)
         local s = P.pscale or 1
         P:ClearAllPoints()

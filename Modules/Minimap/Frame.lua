@@ -91,13 +91,15 @@ end
 -- Design family ----------------------------------------------------------------------------------------------------
 
 -- The visual design families (Design/VisualDesigns.lua) draw the setting of the map in the material of the family: a square
--- map gets the plate (Panel:SetFamilyPlate on `rim`, a frame round the own panel whose edge lies just outside the map), a round
--- map the socket ring of the family (a sprite of Media/Families in a frame above the map, no square edge round a round map), and
--- the zone bar the compact plate (position, text and clicks of the bar stay as the module has them; nothing on the bare bar).
--- The map content and its mask stay the client's, zoom, tracking, the button collector and every click stay as they are; no
--- frame has a click area. Legacy, raid and modern draw nothing here (modern keeps the own panel); nothing is written to a setting.
-local BAND = { classic = 4, suess = 2, comic = 5, minimal = 1, tactical = 2, alliance = 3, horde = 3 } -- px of the socket band
-local SOCKET_PX = 52 -- px of the portrait the socket art was made for
+-- map gets the plate (Panel:SetFamilyPlate on `rim`, which covers the own panel: the plate stays inside the visible box of the
+-- map, so a map at the screen edge keeps all of it), a round map the map ring of the family (mapRing: a 256 texel sprite of
+-- Media/Families with a band of about 3 texels, in a frame above the map, no square edge round a round map), and the zone bar
+-- the compact plate (position, text and clicks of the bar stay as the module has them; nothing on the bare bar). The ring is
+-- anchored to the map itself, so it follows every map size and scale; its band lies on the edge of the map circle, at most
+-- MM.PAD outside it (inside the own panel's square). The map content and its mask stay the client's, zoom, tracking, the
+-- button collector and every click stay as they are; no frame has a click area. Legacy, raid and modern draw nothing here
+-- (modern keeps the own panel); nothing is written to a setting.
+local RING_TEXELS = 256 -- texels of the map ring file across
 
 -- The own panel gives its fill and edges to the family (it draws them again for legacy and modern).
 local function quietBack(quiet)
@@ -155,8 +157,6 @@ local function ensureRim(back, map)
     ring:SetFrameLevel(max(map:GetFrameLevel() + 1, 0))
     ring.tex = ring:CreateTexture(nil, "ARTWORK")
     ring.tex:SetAllPoints(ring)
-    ring.line = ring:CreateTexture(nil, "ARTWORK", nil, 1)
-    ring.line:SetAllPoints(ring)
     ring:Hide()
     rim.ring = ring
     frames.rim = rim
@@ -182,7 +182,7 @@ function MM.LayoutFamily()
     quietBack(true)
     rim.zuiRound = round
     if round then
-        -- no square edge round a round map: the ring of the family (socket band on the outside of the circle)
+        -- no square edge round a round map: the map ring of the family, its band on the edge of the circle
         rim.zuiPanel:SetFamilyPlate(nil)
         rim.zuiPanel:SetBackgroundAlpha(0)
         rim.zuiPanel:SetBorderColor(0, 0, 0, 0)
@@ -190,24 +190,20 @@ function MM.LayoutFamily()
         rim:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
         rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", 0, 0)
         rim:Show()
-        local width = map:GetWidth()
-        local socket = border.socket
-        if type(width) == "number" and not C.secret(width) and width > 0 and socket and socket.texture then
-            local band = BAND[view.family] or 2
-            local size = width * SOCKET_PX / (SOCKET_PX - 2 * band + 1) -- one pixel under the map: no gap against the mask
+        local spec = border.mapRing
+        local width, own, root = map:GetWidth(), map:GetEffectiveScale(), ring:GetEffectiveScale()
+        if spec and spec.texture and type(width) == "number" and not C.secret(width) and width > 0
+            and type(own) == "number" and type(root) == "number" and own > 0 and root > 0 then
+            -- the band (texels of the file across) at the size of the map, in units of the ring; half of it lies outside the
+            -- map edge, so the band covers the soft edge of the mask, never more than the own panel's margin
+            local band = width * own / root * (spec.band or 3) / RING_TEXELS
+            local out = math.min(MM.PAD, math.floor(band / 2))
             rim.zuiWidth = width
             ring:ClearAllPoints()
-            ring:SetPoint("CENTER", map, "CENTER", 0, 0)
-            ring:SetSize(size, size)
-            ring.tex:SetTexture(socket.texture)
-            if socket.line then
-                ring.line:SetTexture(socket.line)
-                local c = socket.lineColor or { 1, 1, 1, 1 }
-                ring.line:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
-                ring.line:Show()
-            else
-                ring.line:Hide()
-            end
+            ring:SetPoint("TOPLEFT", map, "TOPLEFT", -out, out)
+            ring:SetPoint("BOTTOMRIGHT", map, "BOTTOMRIGHT", out, -out)
+            ring.zuiOut = out
+            ring.tex:SetTexture(spec.texture)
             ring:Show()
         else
             ring:Hide()
@@ -216,12 +212,11 @@ function MM.LayoutFamily()
         ring:Hide()
         rim.zuiPanel:SetBackgroundAlpha(nil)
         rim.zuiPanel:SetBorderColor(nil, nil, nil, nil)
-        local line = border.line or {}
-        local depth = (line.start or 0) + (line.width or 1) -- px of the edge, from the outside in
-        local out = max(0, depth - MM.PAD)
+        -- the plate covers the own panel: its edge stays inside the visible box of the map (the inner line may lie on the map's
+        -- outermost pixels)
         rim:ClearAllPoints()
-        rim:SetPoint("TOPLEFT", back, "TOPLEFT", -out, out)
-        rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", out, -out)
+        rim:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
+        rim:SetPoint("BOTTOMRIGHT", back, "BOTTOMRIGHT", 0, 0)
         rim.zuiPanel:SetFamilyEdge(nil)
         rim.zuiPanel:SetFamilyPlate(border, {})
         rim:Show()

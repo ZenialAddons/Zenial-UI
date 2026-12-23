@@ -750,6 +750,20 @@ Config.ReleaseOffExample = function()
     end
 end
 
+-- The example shows what the module does at full brightness: a preview dims its picture for a module or a part that is off (the
+-- picture as a whole, on the frames of the stage), and on this view everything is off by definition. The frames of the stage get
+-- their full alpha back after each update; what lies inside the picture keeps its own alpha.
+local function fullBright(stage)
+    local frame = stage.frame
+    frame:SetAlpha(1)
+    stage.canvas:SetAlpha(1)
+    if type(frame.GetChildren) == "function" then
+        for _, child in ipairs({ frame:GetChildren() }) do
+            child:SetAlpha(1)
+        end
+    end
+end
+
 -- The example of `pageId` in the box of the view, at most `height` high; nil when there is none (no preview, failed, in combat
 -- before it was ever built).
 local function showExample(W, pageId, width, height)
@@ -803,6 +817,7 @@ local function showExample(W, pageId, width, height)
         offFailed(entry, err)
         return nil
     end
+    fullBright(stage)
     return entry
 end
 

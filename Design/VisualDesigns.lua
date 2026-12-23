@@ -136,6 +136,7 @@ local PARAMS = {
         -- issue #55: a darker, quieter leather for the panels (tracker, cast bar plate) and no gloss lift: the warmth sits in the brass edges
         body = { color = { 0.2, 0.161, 0.118, 1 }, cut = 2 },
         socket = { texture = MEDIA .. "SocketClassic.tga", line = MEDIA .. "SocketLineClassic.tga", lineColor = { 0.42, 0.322, 0.192, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingClassic.tga", band = 3.6 }, -- minimap ring: texels of its band in 256
         divider = { width = 2, color = { 0.706, 0.58, 0.361, 1 }, color2 = { 0.165, 0.118, 0.063, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
     },
@@ -146,6 +147,7 @@ local PARAMS = {
         star = { texture = MEDIA .. "StarSuess.tga", size = 7, color = WHITE, out = 3 },
         body = { color = { 0.278, 0.216, 0.31, 1 }, cut = 4 },
         socket = { texture = MEDIA .. "SocketSuess.tga", line = MEDIA .. "SocketLineSuess.tga", lineColor = { 0.949, 0.847, 0.918, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingSuess.tga", band = 3 }, -- minimap ring: texels of its band in 256
         divider = { width = 1, color = { 0.949, 0.847, 0.918, 0.6 } },
         headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 2 },
@@ -166,6 +168,7 @@ local PARAMS = {
         shadow = { dx = 3, dy = 3, compactDx = 2, compactDy = 2, alpha = 0.9 },
         body = { color = { 0.098, 0.094, 0.133, 1 }, cut = 0 }, -- neutral ink, no violet cast (owner 2026-12-07)
         socket = { texture = MEDIA .. "SocketComic.tga", line = MEDIA .. "SocketLineComic.tga", lineColor = { 0.949, 0.761, 0.188, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingComic.tga", band = 3.2 }, -- minimap ring: texels of its band in 256
         divider = { width = 2, color = { 0.949, 0.761, 0.188, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 1, 0.85, 0.2, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
@@ -182,6 +185,7 @@ local PARAMS = {
         material = { texture = MEDIA .. "EdgeMinimal.tga", band = 4, width = 1, compactWidth = 1, tint = { 0.82, 0.84, 0.88, 0.55 } },
         targetEdge = "accent", header = { color = { 0.82, 0.84, 0.88, 0.55 }, height = 1 }, cap = { ends = 0 },
         socket = { texture = MEDIA .. "SocketMinimal.tga", line = MEDIA .. "SocketLineMinimal.tga", lineColor = { 0.788, 0.812, 0.839, 0.8 } },
+        mapRing = { texture = MEDIA .. "MapRingMinimal.tga", band = 1.2 }, -- minimap ring: texels of its band in 256
         divider = { width = 1, color = { 0.361, 0.396, 0.431, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         -- issue #55: the baseline under the name thickens for a threat alone (elite and rare have the diamond, the class colour stays off it)
@@ -195,6 +199,7 @@ local PARAMS = {
         compactShine = { height = 1, color = { 0.624, 0.816, 0.737, 1 }, fraction = 0.25 },
         body = { color = { 0.059, 0.149, 0.125, 1 }, cut = 3 },
         socket = { texture = MEDIA .. "SocketTactical.tga", line = MEDIA .. "SocketLineTactical.tga", lineColor = { 0.431, 0.576, 0.518, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingTactical.tga", band = 3.2 }, -- minimap ring: texels of its band in 256
         divider = { width = 1, color = { 0.431, 0.576, 0.518, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 0.2, 0.24, 0.28, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
@@ -206,6 +211,7 @@ local PARAMS = {
         header = { color = { 0.16, 0.24, 0.4, 1 }, height = 2 },
         body = { color = { 0.102, 0.133, 0.188, 1 }, cut = 1 },
         socket = { texture = MEDIA .. "SocketAlliance.tga", line = MEDIA .. "SocketLineAlliance.tga", lineColor = { 0.357, 0.502, 0.667, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingAlliance.tga", band = 3.2 }, -- minimap ring: texels of its band in 256
         divider = { width = 1, color = { 0.416, 0.455, 0.502, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
@@ -226,6 +232,7 @@ local PARAMS = {
         header = { color = { 0.5, 0.22, 0.16, 1 }, height = 2 },
         body = { color = { 0.176, 0.137, 0.133, 1 }, cut = 1 },
         socket = { texture = MEDIA .. "SocketHorde.tga", line = MEDIA .. "SocketLineHorde.tga", lineColor = { 0.576, 0.345, 0.31, 1 } },
+        mapRing = { texture = MEDIA .. "MapRingHorde.tga", band = 3.2 }, -- minimap ring: texels of its band in 256
         divider = { width = 1, color = { 0.42, 0.396, 0.396, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
@@ -638,7 +645,7 @@ function VisualDesigns.Style(view, role, state)
             spec.lineCompact = lineOf(p.lineCompact, alpha)
             spec.body = p.body and { color = { p.body.color[1], p.body.color[2], p.body.color[3], 1 }, gradient = p.body.gradient,
                 cut = p.body.cut } or nil
-            spec.socket, spec.divider = p.socket, p.divider
+            spec.socket, spec.divider, spec.mapRing = p.socket, p.divider, p.mapRing
             spec.header = p.headerRow and { height = compact and p.headerRow.compactHeight or p.headerRow.height } or nil
             if compact and p.compactShine and not reduced then
                 spec.topShine = { height = p.compactShine.height, color = tone(p.compactShine.color, alpha), fraction = p.compactShine.fraction }
