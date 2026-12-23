@@ -14,39 +14,77 @@ local RESULT_H = 68
 
 -- Navigation -------------------------------------------------------------------------------------------------------
 
+-- The surfaces of an entry over the sidebar (Window.lua: the sidebar is "bg" under Config.SIDE_SHADE of black): hover and the
+-- selected entry lay "raised" over it at these strengths. Titles are "muted" at rest and "text" when selected; nothing is drawn
+-- with less opacity, so every entry that can be clicked keeps at least 4.5:1 (test_zenialui_config_navstate.lua).
+local HOVER_A, SELECTED_A = 0.5, 0.8
+Config.NAV_HOVER_A, Config.NAV_SELECTED_A = HOVER_A, SELECTED_A
+local OFF_ICON_A = 0.6 -- the symbol of a module that is off is paler; its title is not, the pill "Off" says it
+local MARK, PILL_H, PILL_PAD = 14, 16, 6
+
 local function paintItem(item)
     local selected = item.selected
     local r, g, b = D.color("raised")
-    item.bg:SetColorTexture(r, g, b, selected and 0.8 or (item.hot and 0.5 or 0))
+    item.bg:SetColorTexture(r, g, b, selected and SELECTED_A or (item.hot and HOVER_A or 0))
     item.bg:SetShown(selected or item.hot == true)
     item.edge:SetColorTexture(D.color("accent"))
     item.edge:SetShown(selected)
     item.title.zuiColor = selected and "text" or "muted"
     Controls.Paint(item.title)
+    item.title:SetAlpha(1)
     item.icon:SetVertexColor(D.color(selected and "accent" or "muted"))
-    -- module switched off: pale title and icon
-    local alpha = item.dim and 0.45 or 1
-    item.title:SetAlpha(alpha)
-    item.icon:SetAlpha(alpha)
-    if item.dotColor then
-        item.dot:SetColorTexture(D.color(item.dotColor))
-        item.dot:Show()
-    else
-        item.dot:Hide()
+    item.icon:SetAlpha(item.dim and not selected and OFF_ICON_A or 1)
+    -- the state of a module: a pill with a word ("Off", "Waiting") and / or a symbol for a problem
+    if item.pillText then
+        item.pill.bg:SetColorTexture(D.color("line"))
+        item.pill.text:SetTextColor(D.color("muted"))
+    end
+    if item.markIcon then
+        item.mark:SetVertexColor(D.color(item.markColor or "warning"))
     end
 end
 
--- Dot colour for the state of a module page (failed: danger; reload needed or skipped: warning), else nil.
-local function dotColor(id)
+-- What the sidebar shows of the state of a module page: Config.ModuleStatus (WindowPage.lua) has the kind and the words.
+-- off and waiting are words (a pill), the problems are symbols in their colour: failed a cross, skipped a warning sign,
+-- reload needed the circle arrow. Without colour the symbols still differ.
+local MARKS = {
+    failed = { icon = "notready", color = "danger" },
+    skipped = { icon = "warning", color = "warning" },
+    reload = { icon = "reset", color = "warning" },
+}
+
+local function moduleMarks(id)
     local m = id and ns.Modules and ns.Modules.Get(id)
     if not m then
         return nil
     end
-    local _, color = Config.ModuleState(m)
-    if color == "danger" or color == "warning" then
-        return color
+    local status = Config.ModuleStatus(m)
+    local pill
+    if not status.on then
+        pill = L("Aus", "Off")
+    elseif status.kind == "waiting" then
+        pill = L("Wartet", "Waiting")
     end
-    return nil
+    return pill, MARKS[status.kind], status
+end
+
+-- Tooltip of an entry with a state worth a sentence (not for a plain "off" or "active").
+local function showItemTip(item)
+    local tip = _G.GameTooltip
+    local status = item.status
+    if not (tip and tip.SetOwner and tip.SetText and status and status.note) then
+        return
+    end
+    tip:SetOwner(item, "ANCHOR_RIGHT")
+    tip:SetText(status.text .. "\n" .. status.note, 1, 1, 1, 1, true)
+    tip:Show()
+end
+
+local function hideItemTip(item)
+    local tip = _G.GameTooltip
+    if tip and tip.Hide and item.status and item.status.note then
+        tip:Hide()
+    end
 end
 
 local function getItem(W, i)
@@ -65,20 +103,31 @@ local function getItem(W, i)
     item.edge:SetWidth(ns.Pixel.px(3))
     item.icon = item:CreateTexture(nil, "OVERLAY")
     item.icon:SetSize(16, 16)
-    item.dot = item:CreateTexture(nil, "OVERLAY")
-    item.dot:SetSize(8, 8)
-    item.dot:SetPoint("RIGHT", item, "RIGHT", -14, 0)
-    item.dot:Hide()
+    -- the state: a symbol for a problem, a pill with a word for off / waiting (right edge, symbol left of the pill)
+    item.mark = item:CreateTexture(nil, "OVERLAY")
+    item.mark:SetSize(MARK, MARK)
+    item.mark:Hide()
+    local pill = CreateFrame("Frame", nil, item)
+    pill:SetHeight(PILL_H)
+    pill:SetPoint("RIGHT", item, "RIGHT", -12, 0)
+    pill.bg = pill:CreateTexture(nil, "BACKGROUND")
+    pill.bg:SetAllPoints(pill)
+    pill.text = D.text(pill, "strong", "tiny")
+    pill.text:SetPoint("CENTER", pill, "CENTER", 0, 0)
+    pill:Hide()
+    item.pill = pill
     item.title = D.text(item, "strong", "body")
     item.title:SetJustifyH("LEFT")
     item.title:SetWordWrap(false)
     item:SetScript("OnEnter", function()
         item.hot = true
         paintItem(item)
+        showItemTip(item)
     end)
     item:SetScript("OnLeave", function()
         item.hot = false
         paintItem(item)
+        hideItemTip(item)
     end)
     item:SetScript("OnClick", function()
         Config.NavClick(item.pageId)
@@ -172,8 +221,30 @@ function Config.RefreshNav()
             item.icon:Show()
             item.title:SetPoint("LEFT", item, "LEFT", 42, 0)
             item.dim = page.module ~= nil and DB.Get("modules." .. page.module .. ".enabled") ~= true
-            item.dotColor = dotColor(page.module)
-            item.title:SetPoint("RIGHT", item, "RIGHT", item.dotColor and -30 or -16, 0)
+            local pill, mark, status = moduleMarks(page.module)
+            item.pillText, item.markIcon, item.status = pill, mark and mark.icon, status
+            item.markColor = mark and mark.color
+            item.dotColor = item.markColor -- kept for callers that ask for the problem colour
+            local right = 12
+            if pill then
+                item.pill.text:SetText(pill)
+                local w = item.pill.text:GetStringWidth()
+                item.pill:SetWidth(math.floor((type(w) == "number" and w or 0) + 2 * PILL_PAD + 0.5))
+                item.pill:Show()
+                right = right + item.pill:GetWidth() + 6
+            else
+                item.pill:Hide()
+            end
+            if mark then
+                D.setIcon(item.mark, mark.icon)
+                item.mark:ClearAllPoints()
+                item.mark:SetPoint("RIGHT", item, "RIGHT", -right, 0)
+                item.mark:Show()
+                right = right + MARK + 6
+            else
+                item.mark:Hide()
+            end
+            item.title:SetPoint("RIGHT", item, "RIGHT", -math.max(16, right), 0)
             item.title:SetText(page.title or page.id)
             paintItem(item)
             item:Show()

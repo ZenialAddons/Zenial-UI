@@ -10,6 +10,7 @@ local DEFAULT_W, DEFAULT_H, MIN_W, MIN_H = 980, 640, 820, 520
 local SIDE_W, HEADER_H = 220, 64
 local EDITOR_W = 32 -- the layout button of the header is a symbol
 Config.SIDE_W, Config.HEADER_H = SIDE_W, HEADER_H
+Config.SIDE_SHADE = 0.22 -- black over "bg": the sidebar is the darkest surface (WindowNav.lua checks its contrast against it)
 local SCALE_MIN, SCALE_MAX, SCALE_STEP = 0.80, 1.25, 0.05
 local SCALE_TRACK, SCALE_BOX_W = 80, 126 -- window size slider in the header: track + percent text
 Config.SCALE_ZONE = SCALE_BOX_W + 10 -- room the slider takes left of the layout button
@@ -223,7 +224,7 @@ local function build()
     local shade = side:CreateTexture(nil, "BACKGROUND", nil, -6)
     shade:SetAllPoints(side)
     shade:SetColorTexture(D.color("black"))
-    shade:SetAlpha(0.22)
+    shade:SetAlpha(Config.SIDE_SHADE)
     local divider = D.line(side, true)
     divider:SetPoint("TOPRIGHT", side, "TOPRIGHT", 0, 0)
     divider:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", 0, 0)
@@ -289,6 +290,9 @@ local function build()
         end
         if W.subtitleFull then
             Config.SetSubtitle(W.subtitleFull)
+        end
+        if W.offShown and Config.LayoutOff then
+            Config.LayoutOff() -- the view of a module that is off follows the width
         end
     end)
     local headerLine = D.line(frame)
@@ -549,7 +553,16 @@ function Config.BuildScaleSlider(header, editorFrame)
     W.scaleBox = box
 end
 
--- Sets the subtitle: one line, cut with an ellipsis where the header ends (the room before the layout button).
+-- Sets the subtitle where the header ends (the room before the layout button). It wraps to a second line when two lines fit
+-- the header with the font in use, else it is cut with an ellipsis and its full text is the tooltip. While the state of a
+-- module stands under the title (W.subtitleShift, Config.LayoutHeadModule) it starts after that, on one line.
+local SUBTITLE_Y, SUBTITLE_WRAP_Y = 38, 37
+
+local function stringWidth(fs)
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return type(w) == "number" and w or 0
+end
+
 function Config.SetSubtitle(text)
     if not W then
         return
@@ -557,30 +570,55 @@ function Config.SetSubtitle(text)
     text = tostring(text or "")
     W.subtitleFull, W.subtitleCut = text, false
     local fs, hit = W.subtitle, W.subtitleHit
-    fs:SetText(text)
+    local shift = W.subtitleShift or 0
+    local shown = shift > 0 and text ~= "" and ("· " .. text) or text
+    fs:SetWordWrap(false)
+    if fs.SetMaxLines then
+        fs:SetMaxLines(1)
+    end
+    fs:SetText(shown)
     local editor = W.editor and W.editor.frame
     local room = (W.header:GetWidth() or 0) - (SIDE_W + 24) - (14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + Config.SCALE_ZONE + 14)
-    if room > 60 and (fs:GetStringWidth() or 0) > room then
-        local starts = {}
-        for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
-            starts[#starts + 1] = pos
-        end
-        local function prefix(n)
-            return string.sub(text, 1, (starts[n + 1] or (#text + 1)) - 1) .. "…"
-        end
-        local lo, hi = 0, #starts -- the most characters that fit before the ellipsis
-        while lo < hi do
-            local mid = math.ceil((lo + hi) / 2)
-            fs:SetText(prefix(mid))
-            if (fs:GetStringWidth() or 0) <= room then
-                lo = mid
-            else
-                hi = mid - 1
+        - shift
+    local y = SUBTITLE_Y
+    W.subtitleLines = 1
+    if room > 60 and stringWidth(fs) > room then
+        local Kit = Config.Kit
+        local lineH = fs:GetStringHeight()
+        if shift == 0 and Kit and Kit.WrapLines and type(lineH) == "number" and lineH > 0
+            and SUBTITLE_WRAP_Y + 2 * lineH <= HEADER_H - 1 and Kit.WrapLines(fs, shown, room) <= 2 then
+            -- two lines fit: no ellipsis
+            y = SUBTITLE_WRAP_Y
+            W.subtitleLines = 2
+            fs:SetWidth(room)
+            fs:SetWordWrap(true)
+            if fs.SetMaxLines then
+                fs:SetMaxLines(2)
             end
+        else
+            local starts = {}
+            for pos in string.gmatch(shown, "()[^\128-\191][\128-\191]*") do
+                starts[#starts + 1] = pos
+            end
+            local function prefix(n)
+                return string.sub(shown, 1, (starts[n + 1] or (#shown + 1)) - 1) .. "…"
+            end
+            local lo, hi = 0, #starts -- the most characters that fit before the ellipsis
+            while lo < hi do
+                local mid = math.ceil((lo + hi) / 2)
+                fs:SetText(prefix(mid))
+                if stringWidth(fs) <= room then
+                    lo = mid
+                else
+                    hi = mid - 1
+                end
+            end
+            fs:SetText(prefix(lo))
+            W.subtitleCut = true
         end
-        fs:SetText(prefix(lo))
-        W.subtitleCut = true
     end
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", W.header, "TOPLEFT", SIDE_W + 24 + shift, -y)
     hit:SetShown(W.subtitleCut)
 end
 
@@ -625,6 +663,7 @@ function Config.OnHide()
     Controls.suspended = true
     Config.HideCustom()
     Config.PreviewHide()
+    Config.ReleaseOffExample() -- the example of a module that is off lives only while it is shown
     -- an unapplied design choice ends with the window (nothing was written)
     if ns.VisualDesigns then
         ns.VisualDesigns.Cancel()

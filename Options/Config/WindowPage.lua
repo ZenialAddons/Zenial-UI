@@ -356,28 +356,42 @@ local function short(text)
     return text
 end
 
-local function moduleState(m)
-    -- failed and skipped count only while the switch is on; a reload note stays (the module is not fully off before it)
+-- The state of a module as the window shows it. kind: "off", "active", "waiting" (switched on, starts after combat or once the
+-- setup is done), "skipped" (an addon that does the same is loaded), "failed" (OnEnable raised), "reload" (switched off, but
+-- only a reload takes it down fully). on: the switch of the profile. text and color: the short state; note: one sentence that
+-- explains a state the player may wonder about (nil for off and active). Failed and skipped count only while the switch is on;
+-- a reload note stays (the module is not fully off before it).
+function Config.ModuleStatus(m)
     local on = DB.Get("modules." .. m.id .. ".enabled") == true
     if not on and not m.needsReload then
-        return L("Aus", "Off"), "muted"
+        return { kind = "off", on = false, text = L("Aus", "Off"), color = "muted" }
     end
     if m.failed and on then
-        return string.format(L("Fehlgeschlagen: %s", "Failed: %s"), short(m.reason)), "danger"
+        return { kind = "failed", on = true, text = string.format(L("Fehlgeschlagen: %s", "Failed: %s"), short(m.reason)),
+            color = "danger", note = L("Beim Start ist ein Fehler aufgetreten. Aus- und wieder einschalten versucht es erneut.",
+                "It failed to start. Switching it off and on again tries once more.") }
     end
     if m.needsReload then
-        return L("Neustart nötig", "Needs a reload"), "warning"
+        return { kind = "reload", on = on, text = L("Neustart nötig", "Needs a reload"), color = "warning",
+            note = L("Ganz aus ist es erst nach einem Neuladen der Oberfläche (/reload).",
+                "It is fully off only after a reload of the interface (/reload).") }
     end
     if m.active then
-        return L("Aktiv", "Active"), "success"
+        return { kind = "active", on = true, text = L("Aktiv", "Active"), color = "success" }
     end
-    if on and m.reason then
-        return string.format(L("Übersprungen: %s", "Skipped: %s"), short(m.reason)), "warning"
+    if m.reason then
+        return { kind = "skipped", on = true, text = string.format(L("Übersprungen: %s", "Skipped: %s"), short(m.reason)),
+            color = "warning", note = L("Es startet nicht, solange das andere Addon geladen ist.",
+                "It does not start while the other addon is loaded.") }
     end
-    if on then
-        return L("Wartet auf Aktivierung", "Waiting to activate"), "muted"
-    end
-    return L("Aus", "Off"), "muted"
+    return { kind = "waiting", on = true, text = L("Wartet auf Aktivierung", "Waiting to activate"), color = "muted",
+        note = C.inCombat() and L("Es startet nach dem Kampf.", "It starts after combat.")
+            or L("Es startet, sobald die Einrichtung abgeschlossen ist.", "It starts once the setup is done.") }
+end
+
+local function moduleState(m)
+    local status = Config.ModuleStatus(m)
+    return status.text, status.color
 end
 Config.ModuleState = moduleState
 
@@ -462,7 +476,7 @@ function Config.HeadModuleOff()
     return id ~= nil and Schema.ModuleOff(Config.GetPage())
 end
 
-local HEAD_GAP, HEAD_MAX_TITLE, HEAD_MIN_TITLE, HEAD_SPACE, HEAD_MIN_STATE = 14, 360, 120, 12, 40
+local HEAD_GAP, HEAD_MAX_TITLE, HEAD_SPACE, HEAD_MIN_STATE = 14, 360, 12, 40
 
 function Config.BuildHeadModule(W, header)
     local frame = CreateFrame("Frame", nil, header)
@@ -474,11 +488,13 @@ function Config.BuildHeadModule(W, header)
             ns.Modules.SetEnabled(id, DB.Get("modules." .. id .. ".enabled") ~= true)
         end
     end
+    -- the full state when it is cut, and the sentence that explains a state (waiting, reload, skipped, failed)
     local function showTip(owner)
         local tip = _G.GameTooltip
-        if tip and (W.headStateCut or W.headStateHidden) then
+        local note = W.headStateNote
+        if tip and (W.headStateCut or W.headStateHidden or note) then
             tip:SetOwner(owner, "ANCHOR_BOTTOM")
-            tip:SetText(W.headStateFull, 1, 1, 1, 1, true)
+            tip:SetText(note and (W.headStateFull .. "\n" .. note) or W.headStateFull, 1, 1, 1, 1, true)
             tip:Show()
         end
     end
@@ -519,8 +535,36 @@ function Config.BuildHeadModule(W, header)
     W.headMod, W.headSwitch, W.headState, W.headStateHit = frame, box, state, hit
 end
 
--- Shows or hides the switch, sets its state and text, and anchors title and switch: the switch stands right of the title,
--- the title stops before it (before the lane select or the layout button when there is no switch).
+-- Shows or hides the switch, sets its state and text, and anchors title and switch: the switch stands right of the title, the
+-- title stops before it (before the lane select or the layout button when there is no switch). The title is never shortened
+-- while the header has its room; the state text stands beside the switch when it fits there whole, else under the title, in
+-- front of the subtitle (W.subtitleShift), cut with an ellipsis only when even that line is too narrow (its tooltip has it all).
+local function textWidth(fs)
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return type(w) == "number" and w or 0
+end
+
+local function cutTo(fs, text, room)
+    local starts = {}
+    for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
+        starts[#starts + 1] = pos
+    end
+    local function prefix(n)
+        return string.sub(text, 1, (starts[n + 1] or (#text + 1)) - 1) .. "…"
+    end
+    local lo, hi = 0, #starts
+    while lo < hi do
+        local mid = math.ceil((lo + hi) / 2)
+        fs:SetText(prefix(mid))
+        if textWidth(fs) <= room then
+            lo = mid
+        else
+            hi = mid - 1
+        end
+    end
+    fs:SetText(prefix(lo))
+end
+
 function Config.LayoutHeadModule()
     local W = window()
     if not W or not W.headMod then
@@ -530,11 +574,17 @@ function Config.LayoutHeadModule()
     W.headModule = id
     W.headStateCut, W.headStateHidden = false, false
     local right = W.headRight or W.editor.frame
+    local shiftBefore = W.subtitleShift or 0
     W.title:ClearAllPoints()
     W.title:SetPoint("TOPLEFT", W.header, "TOPLEFT", Config.SIDE_W + 24, -10)
     if not id then
         W.headMod:Hide()
+        W.headStateBelow = false
+        W.subtitleShift = 0
         W.title:SetPoint("TOPRIGHT", right, "TOPLEFT", -12, 14)
+        if shiftBefore ~= 0 and W.subtitleFull then
+            Config.SetSubtitle(W.subtitleFull)
+        end
         return
     end
     local x0 = Config.SIDE_W + 24
@@ -543,50 +593,44 @@ function Config.LayoutHeadModule()
     local zone = 14 + 28 + 10 + ((editor and editor:GetWidth()) or 120) + Config.SCALE_ZONE
     local headW = W.header:GetWidth() or 0
     local avail = headW > 0 and math.max(0, headW - x0 - zone - HEAD_SPACE) or math.huge
-    local fixed = Controls.Switch.W + 8
+    local switchW = Controls.Switch.W
     local text = W.headStateFull or ""
-    local full = W.headState:GetStringWidth() or 0
-    -- the title has priority: it keeps its whole text (up to the maximum); only the state text gives way
-    local titleMin = math.max(HEAD_MIN_TITLE, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE))
-    -- no room even for the title minimum and a small state text: the state text goes, the switch carries it as a tooltip
-    if avail < titleMin + fixed + HEAD_MIN_STATE + HEAD_GAP then
-        W.headStateHidden = true
-        fixed = Controls.Switch.W
-        full = 0
+    local full = textWidth(W.headState)
+    local titleFull = textWidth(W.title)
+    -- the title keeps its whole text (up to the maximum) as long as there is room for it and the switch
+    local titleW = math.max(0, math.min(titleFull, HEAD_MAX_TITLE, avail - HEAD_GAP - switchW))
+    -- the state beside the switch when it fits there whole, else under the title
+    local below = titleW + HEAD_GAP + switchW + 8 + full > avail
+    W.headStateBelow = below
+    local stateW
+    W.headState:ClearAllPoints()
+    if below then
+        -- in front of the subtitle, at most half of the line, so the subtitle keeps its start
+        local room = math.max(HEAD_MIN_STATE, math.floor((avail + HEAD_GAP + switchW) / 2))
+        W.headStateCut = full > room + 0.5
+        if W.headStateCut then
+            cutTo(W.headState, text, room)
+        end
+        stateW = math.max(1, math.min(textWidth(W.headState), room))
+        W.headState:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0, -38)
+        W.headMod:SetWidth(switchW)
+        W.subtitleShift = stateW + 10
+    else
+        stateW = math.max(1, full)
+        W.headState:SetPoint("LEFT", W.headSwitch.input, "RIGHT", 8, 0)
+        W.headMod:SetWidth(switchW + 8 + stateW)
+        W.subtitleShift = 0
     end
-    W.headState:SetShown(not W.headStateHidden)
-    W.headStateHit:SetShown(not W.headStateHidden)
-    -- the state text gives way first, down to a small room of its own; the title keeps its minimum while there is room
-    local room = math.max(0, math.min(full, math.max(avail - titleMin - HEAD_GAP - fixed, HEAD_MIN_STATE)))
-    W.headStateCut = room < full - 0.5
-    if W.headStateCut then
-        local starts = {}
-        for pos in string.gmatch(text, "()[^\128-\191][\128-\191]*") do
-            starts[#starts + 1] = pos
-        end
-        local function prefix(n)
-            return string.sub(text, 1, (starts[n + 1] or (#text + 1)) - 1) .. "…"
-        end
-        local lo, hi = 0, #starts
-        while lo < hi do
-            local mid = math.ceil((lo + hi) / 2)
-            W.headState:SetText(prefix(mid))
-            if (W.headState:GetStringWidth() or 0) <= room then
-                lo = mid
-            else
-                hi = mid - 1
-            end
-        end
-        W.headState:SetText(prefix(lo))
-    end
-    local stateW = W.headStateHidden and 0 or math.max(1, math.min(W.headState:GetStringWidth() or 0, math.max(room, 1)))
-    local titleW = math.max(0, math.min(W.title:GetStringWidth() or 0, HEAD_MAX_TITLE, avail - HEAD_GAP - fixed - stateW))
     W.headState:SetWidth(stateW + 2) -- a little slack, so the client does not cut the text it was measured for
-    W.headMod:SetWidth(fixed + stateW)
+    W.headState:Show()
+    W.headStateHit:Show()
     W.headMod:ClearAllPoints()
     W.headMod:SetPoint("TOPLEFT", W.header, "TOPLEFT", x0 + titleW + HEAD_GAP, -16)
     W.title:SetPoint("TOPRIGHT", W.headMod, "TOPLEFT", -HEAD_GAP + 2, 6)
     W.headMod:Show()
+    if W.subtitleShift ~= shiftBefore and W.subtitleFull then
+        Config.SetSubtitle(W.subtitleFull)
+    end
 end
 
 function Config.RefreshHeadModule()
@@ -597,8 +641,9 @@ function Config.RefreshHeadModule()
     end
     local m = ns.Modules.Get(id)
     Controls.Switch.Set(W.headSwitch, DB.Get("modules." .. id .. ".enabled") == true)
-    local text, color = moduleState(m)
-    W.headStateFull = text
+    local status = Config.ModuleStatus(m)
+    local text, color = status.text, status.color
+    W.headStateFull, W.headStateNote = text, status.note
     W.headState:SetWidth(4096) -- measure uncut
     W.headState:SetText(text)
     W.headState.zuiColor = color
@@ -627,28 +672,285 @@ function Config.OnModuleState(id)
     end
 end
 
--- The hint of a page whose module is off: centred in the content area. The footer is hidden then, so the hint frame reaches
--- down to the window edge (the middle of the content area without the footer gap).
+-- The page of a module that is switched off (#59) ---------------------------------------------------------------------------------
+-- Instead of its settings: what the module does (its description), a small example from the preview of its pages and one action,
+-- "Switch the module on", that makes the same call as the switch in the header (one change, one event). The example is built only
+-- while this view is shown and out of combat, and released when the view is left; it draws sample frames in the window and never
+-- runs the module, so a visit changes no setting, no module state and no frame of the game.
+local OFF_MAX_W, OFF_MARGIN, OFF_TOP, OFF_PAD, OFF_GAP = 560, 24, 28, 20, 12
+local OFF_ICON, OFF_EXAMPLE_MAX, OFF_CAPTION_H = 18, 160, 18
+
+-- The preview the example comes from: the shown page, else the first page of the module (main page, then its pages in their order)
+-- that has one. Returns the page id and the spec, or nil.
+local function previewOf(pageId)
+    local shown = Schema.GetPreview(pageId)
+    if shown then
+        return pageId, shown
+    end
+    Schema.Pages() -- fills the children of every page
+    local function find(page)
+        local spec = Schema.GetPreview(page.id)
+        if spec then
+            return page.id, spec
+        end
+        for i = 1, #(page.children or {}) do
+            local id, found = find(page.children[i])
+            if id then
+                return id, found
+            end
+        end
+    end
+    local root = Schema.GetPage(Schema.Root(pageId) or pageId)
+    if root then
+        return find(root)
+    end
+end
+
+-- Puts the content of the stage in the middle of it, smaller when it is larger than the room (as the preview strip does).
+local function fitStage(stage, w, h, maxScale)
+    local scale = math.min(maxScale or 1, stage.width / math.max(1, w), stage.height / math.max(1, h))
+    local canvas = stage.canvas
+    canvas:SetSize(w, h)
+    canvas:SetScale(scale)
+    canvas:ClearAllPoints()
+    canvas:SetPoint("CENTER", stage.frame, "CENTER", 0, 0)
+    stage.scale = scale
+    return canvas, scale
+end
+
+-- A preview may lean on its running module; for a module that is off the example is left out then, quietly (the failure log is
+-- saved, and a visit writes nothing).
+local function offFailed(entry)
+    entry.failed = true
+end
+
+-- Lets go of the example: hidden, and the module's preview frees what it holds (spec.release).
+local function releaseExample(W)
+    local off = W.off
+    local entry = off and off.example
+    if not entry then
+        return
+    end
+    off.example = nil
+    off.releases = (off.releases or 0) + 1
+    if entry.stage then
+        entry.stage.frame:Hide()
+        if entry.spec.release then
+            local ok, err = pcall(entry.spec.release, entry.stage)
+            if not ok then
+                offFailed(entry, err)
+            end
+        end
+    end
+end
+Config.ReleaseOffExample = function()
+    local W = window()
+    if W then
+        releaseExample(W)
+    end
+end
+
+-- The example of `pageId` in the box of the view, at most `height` high; nil when there is none (no preview, failed, in combat
+-- before it was ever built).
+local function showExample(W, pageId, width, height)
+    local off = W.off
+    local id, spec = previewOf(pageId)
+    if not id then
+        releaseExample(W)
+        return nil
+    end
+    local entry = off.entries[id]
+    if not entry then
+        entry = { pageId = id }
+        off.entries[id] = entry
+    end
+    entry.spec = spec
+    if off.example and off.example ~= entry then
+        releaseExample(W)
+    end
+    if entry.failed then
+        return nil
+    end
+    if not entry.stage then
+        if C.inCombat() then
+            return nil
+        end
+        local frame = CreateFrame("Frame", nil, off.box)
+        frame:SetClipsChildren(true)
+        local canvas = CreateFrame("Frame", nil, frame)
+        canvas:SetPoint("CENTER", frame, "CENTER", 0, 0)
+        canvas:SetSize(1, 1)
+        entry.stage = { frame = frame, canvas = canvas, width = 1, height = 1, pageId = id, scale = 1, Fit = fitStage }
+        off.builds = (off.builds or 0) + 1
+        local ok, err = pcall(spec.build, entry.stage)
+        if not ok then
+            frame:Hide()
+            offFailed(entry, err)
+            return nil
+        end
+    end
+    local stage = entry.stage
+    stage.width, stage.height = math.max(80, width), math.max(1, height)
+    stage.frame:ClearAllPoints()
+    stage.frame:SetPoint("TOPLEFT", off.box, "TOPLEFT", 0, 0)
+    stage.frame:SetSize(stage.width, stage.height)
+    stage.frame:Show()
+    off.example = entry
+    local ok, err = pcall(spec.update, stage, nil)
+    if not ok then
+        releaseExample(W)
+        stage.frame:Hide()
+        offFailed(entry, err)
+        return nil
+    end
+    return entry
+end
+
+local function buildOff(W)
+    local frame = CreateFrame("Frame", nil, W.frame)
+    frame:SetPoint("TOPLEFT", W.view, "TOPLEFT", 0, 0)
+    frame:SetPoint("BOTTOMRIGHT", W.frame, "BOTTOMRIGHT", 0, 0)
+    local card = CreateFrame("Frame", nil, frame)
+    D.panel(card, { surface = "panel", shadow = false })
+    local icon = Controls.Icon(card, "settings", OFF_ICON, "accent")
+    local heading = D.text(card, "strong", "label")
+    heading:SetJustifyH("LEFT")
+    heading:SetWordWrap(false)
+    local desc = D.text(card, "body", "body")
+    desc:SetJustifyH("LEFT")
+    desc:SetJustifyV("TOP")
+    local note = D.text(card, "body", "small")
+    note:SetJustifyH("LEFT")
+    note:SetJustifyV("TOP")
+    local caption = D.text(card, "strong", "tiny")
+    caption:SetJustifyH("LEFT")
+    local box = CreateFrame("Frame", nil, card)
+    D.panel(box, { surface = "bg", shadow = false })
+    local button = Config.Kit.Button(card)
+    local function paint()
+        heading:SetTextColor(D.color("text"))
+        desc:SetTextColor(D.color("text"))
+        caption:SetTextColor(D.color("muted"))
+        icon:SetVertexColor(D.color("accent"))
+    end
+    paint()
+    D.register(heading, paint)
+    W.off = { frame = frame, card = card, icon = icon, heading = heading, desc = desc, note = note, caption = caption, box = box,
+        button = button, entries = {} }
+    W.offHint = W.off -- the name the view had while it was a single sentence
+    frame:SetScript("OnSizeChanged", function()
+        if W.offShown and frame:IsShown() then
+            Config.LayoutOff()
+        end
+    end)
+    frame:Hide()
+end
+
+-- Lays the view out for the shown page: the card in the middle of the content area, its texts measured at the card's width.
+function Config.LayoutOff()
+    local W = window()
+    local off = W and W.off
+    if not off or not W.offShown then
+        return
+    end
+    local id = Config.HeadModule()
+    local m = id and ns.Modules.Get(id)
+    if not m then
+        return
+    end
+    local Kit = Config.Kit
+    local pageId = Config.GetPage()
+    local root = Schema.GetPage(Schema.Root(pageId) or pageId)
+    -- the content area from the window itself (the view frame may not have its new size yet while the window resizes)
+    local areaW = (W.frame:GetWidth() or 980) - Config.SIDE_W - 1
+    local areaH = (W.frame:GetHeight() or 640) - Config.HEADER_H - 1
+    local cardW = math.max(240, math.min(OFF_MAX_W, areaW - 2 * OFF_MARGIN))
+    local inner = cardW - 2 * OFF_PAD
+    local status = Config.ModuleStatus(m)
+    D.setIcon(off.icon, (root and root.icon) or "settings")
+    off.icon:ClearAllPoints()
+    off.icon:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -OFF_PAD)
+    off.heading:SetText(L("Dieses Modul ist ausgeschaltet.", "This module is switched off."))
+    off.heading:ClearAllPoints()
+    off.heading:SetPoint("LEFT", off.icon, "RIGHT", 8, 0)
+    off.heading:SetPoint("RIGHT", off.card, "RIGHT", -OFF_PAD, 0)
+    local y = OFF_PAD + OFF_ICON + OFF_GAP
+    -- what it does: the description of the module (the sentence the setup wizard also shows)
+    local text = (m.desc ~= nil and m.desc ~= "") and m.desc or (root and root.desc) or ""
+    local lines = math.max(1, (Kit.WrapLines(off.desc, text, inner)))
+    local descH = lines * Kit.LineHeight(off.desc)
+    off.desc:ClearAllPoints()
+    off.desc:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -y)
+    off.desc:SetWidth(inner)
+    off.desc:SetHeight(descH)
+    off.desc:SetWordWrap(true)
+    off.desc:SetText(text)
+    y = y + descH + OFF_GAP
+    -- a state worth a sentence (a reload still pending) under it
+    if status.note then
+        off.note:SetText(status.text .. " – " .. status.note)
+        off.note:SetTextColor(D.color(status.color))
+        local noteH = math.max(1, (Kit.WrapLines(off.note, off.note:GetText(), inner))) * Kit.LineHeight(off.note)
+        off.note:ClearAllPoints()
+        off.note:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -y)
+        off.note:SetWidth(inner)
+        off.note:SetHeight(noteH)
+        off.note:SetWordWrap(true)
+        off.note:Show()
+        y = y + noteH + OFF_GAP
+    else
+        off.note:SetText("")
+        off.note:Hide()
+    end
+    -- the example, when the window has the height for it
+    local _, spec = previewOf(pageId)
+    local exampleH = spec and math.min(OFF_EXAMPLE_MAX, spec.height) or 0
+    local rest = OFF_PAD + Kit.BUTTON_H
+    local entry
+    if exampleH > 0 and OFF_TOP + y + OFF_CAPTION_H + exampleH + OFF_GAP + rest + OFF_MARGIN <= areaH then
+        off.caption:SetText(Controls.Upper(L("Beispiel", "Example")))
+        off.caption:ClearAllPoints()
+        off.caption:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -y)
+        off.box:ClearAllPoints()
+        off.box:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -(y + OFF_CAPTION_H))
+        off.box:SetSize(inner, exampleH)
+        entry = showExample(W, pageId, inner, exampleH)
+    else
+        releaseExample(W)
+    end
+    off.caption:SetShown(entry ~= nil)
+    off.box:SetShown(entry ~= nil)
+    if entry then
+        y = y + OFF_CAPTION_H + exampleH + OFF_GAP
+    end
+    -- the one action: the same call as the switch in the header
+    off.button:Configure({ label = L("Modul aktivieren", "Switch the module on"), primary = true, run = function()
+        ns.Modules.SetEnabled(id, true)
+    end })
+    off.button.frame:ClearAllPoints()
+    off.button.frame:SetPoint("TOPLEFT", off.card, "TOPLEFT", OFF_PAD, -y)
+    y = y + Kit.BUTTON_H + OFF_PAD
+    off.card:ClearAllPoints()
+    off.card:SetPoint("TOP", off.frame, "TOP", 0, -OFF_TOP)
+    off.card:SetSize(cardW, y)
+    off.height = y
+end
+
+-- Shows or hides the view of a module that is off. The footer is hidden then, so the view reaches down to the window edge.
 local function showOffHint(W, on)
     W.offShown = on
-    if not W.offHint then
-        local frame = CreateFrame("Frame", nil, W.frame)
-        frame:SetPoint("TOPLEFT", W.view, "TOPLEFT", 0, 0)
-        frame:SetPoint("BOTTOMRIGHT", W.frame, "BOTTOMRIGHT", 0, 0)
-        local text = D.text(frame, "body", "small")
-        text:SetPoint("LEFT", frame, "LEFT", 40, 0)
-        text:SetPoint("RIGHT", frame, "RIGHT", -40, 0)
-        text:SetJustifyH("CENTER")
-        text:SetWordWrap(true)
-        text.zuiColor = "muted"
-        Controls.Paint(text)
-        D.register(text, function()
-            Controls.Paint(text)
-        end)
-        text:SetText(L("Modul deaktiviert. Oben neben dem Namen aktivieren.", "Module disabled. Switch it on next to the name above."))
-        W.offHint = { frame = frame, text = text }
+    if not W.off then
+        if not on then
+            return
+        end
+        buildOff(W)
     end
-    W.offHint.frame:SetShown(on)
+    W.off.frame:SetShown(on)
+    if on then
+        Config.LayoutOff()
+    else
+        releaseExample(W)
+    end
 end
 
 -- Custom pages ------------------------------------------------------------------------------------------------------------------
