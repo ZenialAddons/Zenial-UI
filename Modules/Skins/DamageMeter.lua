@@ -27,7 +27,6 @@ local type, pairs, ipairs, tostring = type, pairs, ipairs, tostring
 -- changes and recycled entries. The source window and the windows 2 and 3 keep the normal look. Texts and values are never
 -- read: only the width of the window and the anchor points.
 local AREA = "damagemeter"
-local ADDON_NAME = "Blizzard_DamageMeter"
 local WINDOWS = 3                                -- MAX_DAMAGE_METER_SESSION_WINDOWS
 local BAR_ATLAS = "UI-HUD-CoolDownManager-Bar"   -- DamageMeterEntry.xml: the bar texture the client gives every entry
 local ENTRY_FLAGS = "OUTLINE"                    -- the text sits on a coloured bar
@@ -485,17 +484,15 @@ end
 
 -- Area ------------------------------------------------------------------------------------------------------------------
 
-local function onAddonLoaded(_, name)
-    if name == ADDON_NAME and SK.Active(AREA) then
-        SK.Refresh(AREA)
-    end
+local function meterMade()
+    return type(_G.DamageMeter) == "table" and _G.DamageMeter or nil
 end
 
 local function install()
     local meter = _G.DamageMeter
     if type(meter) ~= "table" then
         -- the damage meter is not loaded (it is switched off or loads on demand): start when it appears
-        E.On("ADDON_LOADED", onAddonLoaded, "skins")
+        SK.WhenMade(AREA, meterMade)
         return
     end
     if type(meter.SetupSessionWindow) == "function" and SK.Once(state.hooked, meter) then

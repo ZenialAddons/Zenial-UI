@@ -94,8 +94,10 @@ local function makeWindow(frame, rec)
     if not rec.host then
         local relative = type(frame.Background) == "table" and frame.Background or frame
         -- the frame of the visual design family goes round the window only (not the edit box, the tabs or the buttons)
-        -- the edge follows the transparency of the window: at 0 there is no surface and no edge
-        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg", family = "border", familyAlpha = CH.Cfg().bgAlpha })
+        -- the edge follows the transparency of the window: at 0 there is no surface and no edge. The window is a reading surface
+        -- (Kit.ReadingSpec): the thin edge of the family and an almost neutral body, so the text and not the area catches the eye
+        rec.host, rec.panel = Kit.Host(frame, { relative = relative, surface = "bg", family = "border", quiet = true,
+            familyAlpha = CH.Cfg().bgAlpha })
     end
 end
 
@@ -106,6 +108,16 @@ local function editBoxOf(frame)
         box = name and _G[name .. "EditBox"]
     end
     return type(box) == "table" and box or nil
+end
+
+-- The edit box in use (it has the keyboard focus) carries the accent line under it, as the selected tab does: the client's focus
+-- art is transparent, so this line says where the typing goes. Shown and hidden through the focus scripts of the box (hooked once,
+-- only own textures change in them) and on every restyle; nothing runs while the box is idle.
+local function editFocus(rec)
+    local box, mark = rec.box, rec.editMark
+    if mark and box then
+        mark:SetShown(type(box.HasFocus) == "function" and box:HasFocus() == true)
+    end
 end
 
 local function makeEditBox(frame, rec)
@@ -121,6 +133,25 @@ local function makeEditBox(frame, rec)
         for _, part in ipairs(CH.EDIT_ART) do
             Kit.HideArt(_G[name .. part])
         end
+    end
+    local host = rec.editHost
+    rec.editMark = Kit.Line(host, "OVERLAY", 2, function(texture, px)
+        texture:ClearAllPoints()
+        texture:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+        texture:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+        texture:SetHeight(px)
+    end, "accent")
+    rec.editMark:Hide()
+    if type(box.HookScript) == "function" then
+        local function update()
+            if CH.Active() then
+                editFocus(rec)
+            elseif rec.editMark then
+                rec.editMark:Hide()
+            end
+        end
+        box:HookScript("OnEditFocusGained", update)
+        box:HookScript("OnEditFocusLost", update)
     end
 end
 
@@ -260,6 +291,7 @@ function CH.Style(frame)
         C.guard("chat.art", CH.HideWindowArt, frame) -- the client's background goes only when ours is there
     end
     CH.ApplyFonts(frame, rec)
+    editFocus(rec)
     if rec.panel then
         rec.panel:SetBackgroundAlpha(CH.Cfg().bgAlpha)
         Kit.FamilyAlpha(rec.host, CH.Cfg().bgAlpha)

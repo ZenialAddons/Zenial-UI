@@ -482,17 +482,11 @@ local function hookOnce(frame)
     end
 end
 
-local function onAddonLoaded()
-    if not state.installed and spellsFrame() and SK.Active(AREA) then
-        SK.Refresh(AREA)
-    end
-end
-
 local function install()
     local frame = spellsFrame()
     if not frame then
-        -- the window is not made yet: start when the client has loaded its addon
-        E.On("ADDON_LOADED", onAddonLoaded, "skins")
+        -- the window is not made yet: start when the client has made it (an addon loaded, or the window opens the first time)
+        SK.WhenMade(AREA, spellsFrame)
         return
     end
     hookOnce(frame)

@@ -245,17 +245,15 @@ end
 
 -- Area ------------------------------------------------------------------------------------------------------------------
 
-local function onAddonLoaded(_, name)
-    if name == "Blizzard_UIPanels_Game" and SK.Active(AREA) then
-        SK.Refresh(AREA)
-    end
+local function anyContainer()
+    return containers()[1]
 end
 
 local function install()
     local list = containers()
     if #list == 0 then
-        -- the bag windows are not made yet: start when the client has loaded them
-        E.On("ADDON_LOADED", onAddonLoaded, "skins")
+        -- the bag windows are not made yet: start when the client has made them (whichever addon loads them)
+        SK.WhenMade(AREA, anyContainer)
         return
     end
     for _, frame in ipairs(list) do

@@ -278,17 +278,11 @@ local function hookOnce()
     end
 end
 
-local function onAddonLoaded()
-    if characterFrame() and SK.Active(AREA) and not state.rehooked then
-        SK.Refresh(AREA)
-    end
-end
-
 local function install()
     hookOnce()
     if not characterFrame() then
-        -- the window is not made yet: start when the client has loaded it
-        E.On("ADDON_LOADED", onAddonLoaded, "skins")
+        -- the window is not made yet: start when the client has made it (an addon loaded, or the window opens the first time)
+        SK.WhenMade(AREA, characterFrame)
     end
 end
 

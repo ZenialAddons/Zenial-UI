@@ -16,6 +16,7 @@ local HEADER_H, TOGGLE_W = 22, 96
 local LARGE_SLOTS, LIST_ROWS, ROW_H = 3, 8, 14
 local LIST_H = LIST_ROWS * ROW_H + 8
 local BAR_WIDTH = WIDTH - 64
+local URGENT = 10 -- seconds: from here the time left and its bar take the warning colour (issue #62)
 
 local function settings() return ns.LootRoll.Settings() end
 local function state() return ns.LootRoll.state end
@@ -268,11 +269,14 @@ local function createCard()
 
     card.name = label(card, "strong", "label", "text")
     card.name:SetWordWrap(false)
+    card.name:SetJustifyH("LEFT") -- a name of two lines reads from the icon on
     card.sub = label(card, "body", "small", "gold")
     card.sub:SetWordWrap(false)
+    card.sub:SetJustifyH("LEFT")
     card.barBack = card:CreateTexture(nil, "BACKGROUND")
     card.barFill = card:CreateTexture(nil, "ARTWORK")
-    card.seconds = label(card, "body", "small", "dim")
+    -- the time left is the second thing to read after the item: strong, in the text colour (warning colour near the end)
+    card.seconds = label(card, "strong", "body", "text")
     card.seconds:SetJustifyH("RIGHT")
     card.status = label(card, "body", "small", "muted")
     card.status:SetWordWrap(false)
@@ -339,19 +343,23 @@ local function applyMode(card, large)
     card.icon:ClearAllPoints(); card.name:ClearAllPoints(); card.sub:ClearAllPoints()
     card.barBack:ClearAllPoints(); card.barFill:ClearAllPoints(); card.seconds:ClearAllPoints()
     card.status:ClearAllPoints(); card.toggle.frame:ClearAllPoints(); card.close:ClearAllPoints()
+    -- a long item name breaks onto a second line on the large card (whole words, then the line below follows it); the compact card
+    -- keeps one line
+    card.name:SetWordWrap(large)
+    if card.name.SetMaxLines then card.name:SetMaxLines(large and 2 or 1) end
     if large then
         card.close:SetPoint("TOPRIGHT", -4, -4)
         card.icon:SetPoint("TOPLEFT", 8, -8); card.icon:SetSize(40, 40)
-        card.name:SetPoint("TOPLEFT", 56, -9); card.name:SetWidth(WIDTH - 84)
-        card.sub:SetPoint("TOPLEFT", 56, -28); card.sub:SetWidth(WIDTH - 66)
-        card.barBack:SetPoint("TOPLEFT", 8, -54); card.barBack:SetSize(BAR_WIDTH, 6)
-        card.barFill:SetPoint("TOPLEFT", 8, -54); card.barFill:SetSize(BAR_WIDTH, 6)
-        card.seconds:SetPoint("TOPRIGHT", -8, -51); card.seconds:SetWidth(44)
+        card.name:SetPoint("TOPLEFT", 56, -6); card.name:SetWidth(WIDTH - 84)
+        card.sub:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -2); card.sub:SetWidth(WIDTH - 66)
+        card.barBack:SetPoint("TOPLEFT", 8, -60); card.barBack:SetSize(BAR_WIDTH, 6)
+        card.barFill:SetPoint("TOPLEFT", 8, -60); card.barFill:SetSize(BAR_WIDTH, 6)
+        card.seconds:SetPoint("TOPRIGHT", -8, -56); card.seconds:SetWidth(44)
         card.status:SetPoint("TOPLEFT", 8, -94); card.status:SetWidth(WIDTH - 22 - TOGGLE_W)
         card.toggle.frame:SetPoint("TOPRIGHT", -8, -92)
         for index, button in ipairs(card.buttons) do
             button.frame:ClearAllPoints()
-            button.frame:SetPoint("TOPLEFT", 8 + (index - 1) * 110, -66)
+            button.frame:SetPoint("TOPLEFT", 8 + (index - 1) * 110, -70)
             button.paintText = nil
         end
     else
@@ -414,16 +422,18 @@ local function render(card, roll, large, now)
     card.name:SetTextColor(r, g, b)
     card.icon.count:SetText((roll.count or 1) > 1 and tostring(roll.count) or "")
     card.barBack:SetColorTexture(D.color("bg"))
-    card.barFill:SetColorTexture(D.color("accent"))
 
     local pending = roll.status == "PENDING"
     card.close:SetShown(not pending)
     local left = math.max(0, roll.endsAt - now)
     -- The own choice does not end the roll: the time runs on for the others until the result is there or the time is over.
     local running = pending or (roll.status == "WAITING" and left > 0)
+    -- the last seconds of an open roll: warning colour on the time and its bar (the number itself says it without colour)
+    local urgent = pending and left <= URGENT
+    card.barFill:SetColorTexture(D.color(urgent and "warning" or "accent"))
     card.seconds:SetText(running and string.format("%d", math.ceil(left)) or "")
     if large then
-        tint(card.seconds, "dim")
+        tint(card.seconds, urgent and "warning" or "text")
         local fraction = (running and roll.duration and roll.duration > 0) and math.min(1, left / roll.duration) or 0
         card.barFill:SetWidth(math.max(1, BAR_WIDTH * fraction))
         card.barFill:SetShown(running)
@@ -452,7 +462,7 @@ local function render(card, roll, large, now)
     tint(card.status, key)
     if not large then
         card.seconds:SetText(running and string.format("%d", math.ceil(left)) or short)
-        tint(card.seconds, running and "dim" or key)
+        tint(card.seconds, running and (urgent and "warning" or "text") or key)
     end
 
     local expanded = large and C.expanded[roll.rollID] == true

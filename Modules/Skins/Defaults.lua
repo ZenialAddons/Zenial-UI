@@ -206,6 +206,43 @@ function SK.Refresh(area)
     end
 end
 
+-- A window the client makes after ZenialUI loaded, for the areas that style a window themselves (spells, character, bags, damage
+-- meter; the areas of SK.Windows search with S.discover). Until `find()` returns it, two signals look again: every ADDON_LOADED (the
+-- name of one addon is not enough: the client makes some windows after its addon loaded, so the first opening stayed Blizzard's,
+-- issues #42 and #62) and the client opening a panel (EventRegistry "UIParentPanelManager.ShowUIPanel", also through the secure panel
+-- manager). The first signal that finds it starts the area once (SK.Refresh); later signals return at once. Called from the area's
+-- Install, which runs on every start of the area: one wait per area (the listener is given again on every start, because the stop of
+-- the module drops its listeners; E.On keeps one), no polling, no hook on a Blizzard frame.
+local waits = {}
+
+function SK.WhenMade(area, find)
+    if find() then
+        return
+    end
+    local rec = waits[area]
+    if not rec or rec.done then
+        rec = { owner = {} }
+        waits[area] = rec
+        rec.look = function()
+            if rec.done or not find() then
+                return
+            end
+            rec.done = true
+            if SK.Active(area) then
+                SK.Refresh(area)
+            end
+        end
+        local registry = _G.EventRegistry
+        if type(registry) == "table" and type(registry.RegisterCallback) == "function" then
+            C.guard(SK.Key(area) .. ".panels", function()
+                registry:RegisterCallback("UIParentPanelManager.ShowUIPanel", rec.look, rec.owner)
+                return true
+            end)
+        end
+    end
+    ns.E.On("ADDON_LOADED", rec.look, "skins")
+end
+
 function SK.SetupAll()
     for _, area in ipairs(SK.AREAS) do
         SK.Setup(area)

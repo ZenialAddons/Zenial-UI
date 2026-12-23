@@ -398,11 +398,11 @@ local function familyDash(dash, view)
 end
 
 -- Plate of the family on the own background panel (it replaces the plain panel edge); off = the panel is not drawn, the
--- background is the client's or the panel belongs to the smart column.
+-- background is the client's or the panel belongs to the smart column. The tracker is a reading surface (Kit.ReadingSpec, issue
+-- #62): the thin edge of the family and an almost neutral body, so the head, the quest titles and the progress come first.
 local function familyPanel(host, off)
     local view = (not off) and family() or nil
-    local VD = ns.VisualDesigns
-    local border = view and VD.Style(view, "border", "normal")
+    local border = view and Kit.ReadingSpec(view, "bg")
     local panel = host.zuiPanel
     if host.zuiDeco then
         host.zuiDeco:Hide()
@@ -411,7 +411,7 @@ local function familyPanel(host, off)
         return
     end
     panel:SetFamilyEdge(nil)
-    panel:SetFamilyPlate((view and not border.native) and border or nil, {})
+    panel:SetFamilyPlate((border and not border.native) and border or nil, {})
 end
 
 -- Only the counter of an open objective ("3/8") takes the progress colour: a colour escape round it, the rest of the line keeps

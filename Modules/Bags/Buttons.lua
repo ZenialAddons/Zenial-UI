@@ -70,7 +70,13 @@ function Buttons.ReadSettings()
 end
 
 -- The template's own "new" glow: the glow of the item's quality and its flash, as the client's bag window shows it (on) or
--- hides it (off). Textures and animations only (combat-safe).
+-- hides it (off). Textures and animations only (combat-safe). The animation level "Aus" (ns.Perf.k.animLevel 0) keeps the glow
+-- still: the glow shows the new item, the flash is motion only (issue #62, as #52 for the combat texts).
+local function moving()
+    local k = ns.Perf and ns.Perf.k
+    return not k or k.animLevel == nil or k.animLevel > 0
+end
+
 local function newGlow(button, on, quality)
     local tex = button.NewItemTexture
     if not tex then
@@ -81,7 +87,10 @@ local function newGlow(button, on, quality)
         local atlases = _G.NEW_ITEM_ATLAS_BY_QUALITY
         tex:SetAtlas(type(atlases) == "table" and quality ~= nil and atlases[quality] or "bags-glow-white")
         tex:Show()
-        if flash and glow and not flash:IsPlaying() and not glow:IsPlaying() then
+        if flash and glow and not moving() then
+            flash:Stop()
+            glow:Stop()
+        elseif flash and glow and not flash:IsPlaying() and not glow:IsPlaying() then
             flash:Play()
             glow:Play()
         end

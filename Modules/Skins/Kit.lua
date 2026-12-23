@@ -193,6 +193,31 @@ local function familyOff(owner, panel)
     return false
 end
 
+-- Reading surfaces (issue #62): the big quiet areas that lie beside the combat HUD the whole time (the chat windows, the quest tracker)
+-- wear the family by its edge, not by their area: the compact plate of the family (the thin edge, no ornament) and a body that keeps
+-- only QUIET_TINT of the colour of the family over the neutral ground of the surface. The frames of the combat HUD keep the full
+-- material, so they come first in the picture; the text on the surface reads on an almost neutral ground in every family.
+-- `surface` is the colour key of that ground (default "bg"). Returns the border spec (nil without a view, native for modern).
+local QUIET_TINT = 0.25
+
+function Kit.ReadingSpec(view, surface)
+    local VD = ns.VisualDesigns
+    local spec = view and VD and VD.Style(view, "borderCompact", "compact")
+    if not spec or spec.native then
+        return spec
+    end
+    local body = spec.body
+    local c = body and body.color
+    if type(c) == "table" then
+        local r, g, b = D.color(surface or "bg")
+        if type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            local t = QUIET_TINT
+            spec.body = { color = { r + (c[1] - r) * t, g + (c[2] - g) * t, b + (c[3] - b) * t, 1 }, cut = body.cut }
+        end
+    end
+    return spec
+end
+
 function Kit.Family(owner, opts)
     opts = opts or {}
     local panel = opts.panel or owner.zuiPanel
@@ -201,7 +226,12 @@ function Kit.Family(owner, opts)
     end
     local view = Kit.FamilyView(opts.preview)
     local VD = ns.VisualDesigns
-    local spec = view and VD.Style(view, opts.compact and "borderCompact" or "border", opts.compact and "compact" or "normal")
+    local spec
+    if opts.quiet then
+        spec = Kit.ReadingSpec(view, opts.surface)
+    else
+        spec = view and VD.Style(view, opts.compact and "borderCompact" or "border", opts.compact and "compact" or "normal")
+    end
     if not spec or spec.native then
         return familyOff(owner, panel)
     end
@@ -264,8 +294,12 @@ local HEADS = {
     suess = { texture = HEAD_MEDIA .. "HeadBook.tga", rows = 18, inset = { 2, 3 }, ink = { 0.227, 0.145, 0.208 },
         ribbon = HEAD_MEDIA .. "HeadBookRibbon.tga", fold = HEAD_MEDIA .. "HeadBookFold.tga" },
     comic = { texture = HEAD_MEDIA .. "HeadCaption.tga", rows = 20, inset = { 2, 4 }, ink = { 0.043, 0.039, 0.071 } },
-    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 }, ornament = true },
+    tactical = { texture = HEAD_MEDIA .. "HeadTactical.tga", rows = 20, inset = { 2, 2 }, base = { 0.059, 0.149, 0.125 }, ornament = true,
+        plainCap = 4 },
 }
+-- In the performance profile ("Schnell") a head carries no ornament, as the plates of the family (VisualDesigns.Style: spec.reduced): the
+-- open book drops its fold and ribbon, and a material with a mark in its right cap ends in the last `plainCap` texels of the art (the
+-- edge without the mark), so the band reaches the right edge of the header (no room for the mark is kept).
 local HEAD_CAP, HEAD_SLICE, HEAD_PAD, TEXT_CONTRAST = 32, 4, 3, 4.5
 
 local function hideHead(rec)
@@ -392,13 +426,19 @@ function Kit.FamilyHead(header, view, opts)
         local top, bottom = lift + height / 2, lift - height / 2
         local slice = HEAD_SLICE * u
         local cap = HEAD_CAP * u
-        local gap = material.ornament and type(opts.clearRight) == "number" and opts.clearRight or 0
+        local plain = spec.reduced == true
+        local mark = material.ornament and not plain
+        local gap = mark and type(opts.clearRight) == "number" and opts.clearRight or 0
+        local rightCap, rightU = cap, 0.75
+        if material.ornament and plain then
+            rightCap, rightU = (material.plainCap or HEAD_CAP) * u, 1 - (material.plainCap or HEAD_CAP) / 128
+        end
         local y = { top, top - slice, bottom + slice, bottom }
         local v = { 0, HEAD_SLICE / 32, (rows - HEAD_SLICE) / 32, rows / 32 }
         local cols = {
             { 0, 0.25, "LEFT", 0, "LEFT", cap },
-            { 0.25, 0.75, "LEFT", cap, "RIGHT", -cap - gap },
-            { 0.75, 1, "RIGHT", -cap - gap, "RIGHT", -gap },
+            { 0.25, 0.75, "LEFT", cap, "RIGHT", -rightCap - gap },
+            { rightU, 1, "RIGHT", -rightCap - gap, "RIGHT", -gap },
         }
         for c = 1, 3 do
             local col = cols[c]
@@ -415,6 +455,7 @@ function Kit.FamilyHead(header, view, opts)
                 overText = true
             end
         end
+        overText = overText or plain -- (the book is ornament: not in "Schnell")
         if overText then
             rec.ribbon:Hide()
             if rec.fold then
@@ -565,7 +606,7 @@ function Kit.Host(parent, opts)
     hosts[host] = parent
     host:SetScale(Kit.Scale(parent))
     if opts.family then
-        familyHosts[host] = { panel = panel, alpha = opts.familyAlpha }
+        familyHosts[host] = { panel = panel, alpha = opts.familyAlpha, quiet = opts.quiet, surface = opts.quiet and (opts.surface or "panel") or nil }
         Kit.Family(host, familyHosts[host])
     end
     return host, panel
