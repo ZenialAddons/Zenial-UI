@@ -15,8 +15,8 @@ local M = ns.Modules.New("cooldowns", {
 })
 ns.Cooldowns = M
 
-local KEY_PASS, KEY_SPELLS, KEY_WORLD = "zui_cooldowns_pass", "zui_cooldowns_spells", "zui_cooldowns_world"
-local KEY_VIEWER, KEY_TALENTS, KEY_BLIZZ = "zui_cooldowns_viewer", "zui_cooldowns_talents", "zui_cooldowns_blizzlists"
+local KEY_PASS, KEY_REFRESH = "zui_cooldowns_pass", "zui_cooldowns_refresh"
+local KEY_TALENTS, KEY_BLIZZ = "zui_cooldowns_talents", "zui_cooldowns_blizzlists"
 local WORLD_SETTLE = 5      -- seconds after entering the world in which talent events are noise
 
 -- Everything the module owns lives here; tests read it through M.State().
@@ -102,33 +102,68 @@ refreshSpells = function()
     CD.AlertsDirty()
 end
 
--- Blizzard's lists may have changed (data loaded, hotfix, the settings window of the manager closed): read them again,
--- bundled per frame and run out of combat.
-local function onBlizzLists()
-    E.NextFrame(KEY_BLIZZ, function()
-        E.AfterCombat(KEY_BLIZZ, refreshSpells)
-    end)
+-- The client's cooldown manager has its data (static, class and specialisation).
+local function refreshViewer()
+    if state.active then
+        CD.Watch.Refresh()
+    end
 end
 
-local function onSpells()
-    E.NextFrame(KEY_SPELLS, refreshSpells)
-end
+-- The spell book, Blizzard's lists, the world and the manager's data: every event of a frame lands in one refresh, which
+-- reads the lists once and adds what each kind of event needs on top. due holds what the coming refresh has to do.
+local due = { spells = false, lists = false, world = false, viewer = false }
 
-local function refreshWorld()
+local function refreshDue()
+    local spells, lists, world, viewer = due.spells, due.lists, due.world, due.viewer
+    due.spells, due.lists, due.world, due.viewer = false, false, false, false
     if not state.active then
         return
     end
-    refreshSpells()
-    if CD.ProcState.on then
-        CD.ProcsRebuild()
+    local ran = false
+    if spells or world then
+        refreshSpells()
+        ran = true
+        -- entering the world: the procs are built again whether the groups changed or not
+        if world and CD.ProcState.on then
+            CD.ProcsRebuild()
+        end
     end
+    -- Blizzard's lists are read out of combat: at once (once only, when the spell book was not asked already), else
+    -- after combat
+    if lists then
+        if C.inCombat() then
+            E.AfterCombat(KEY_BLIZZ, refreshSpells)
+        elseif not ran then
+            refreshSpells()
+            ran = true
+        end
+    end
+    -- the full refresh asks the watch again already
+    if viewer and not ran then
+        refreshViewer()
+    end
+end
+
+local function request(what)
+    due[what] = true
+    E.NextFrame(KEY_REFRESH, refreshDue)
+end
+
+-- Blizzard's lists may have changed (data loaded, hotfix, the settings window of the manager closed): read them again,
+-- bundled per frame and run out of combat.
+local function onBlizzLists()
+    request("lists")
+end
+
+local function onSpells()
+    request("spells")
 end
 
 local function onWorld()
     -- cooldowns may have been reset by the zone change: nothing running before counts
     state.worldAt = GetTime()
     CD.AlertsReset()
-    E.NextFrame(KEY_WORLD, refreshWorld)
+    request("world")
 end
 
 -- A talent or specialisation change may have shortened cooldowns: the learned durations go, the abilities stay. The
@@ -156,16 +191,9 @@ local function onSettingChanged(_, path)
     end
 end
 
--- The client's cooldown manager has its data (static, class and specialisation).
-local function refreshViewer()
-    if state.active then
-        CD.Watch.Refresh()
-    end
-end
-
 local function onViewer()
-    E.NextFrame(KEY_VIEWER, refreshViewer)
-    onBlizzLists()
+    request("viewer")
+    request("lists")
 end
 
 -- The settings window of the manager closed (EventRegistry; OnDataChanged is not used: it fires while the player edits).

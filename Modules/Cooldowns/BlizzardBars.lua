@@ -6,7 +6,8 @@ local ipairs, type = ipairs, type
 
 -- Hides Blizzard's own cooldown bars (the viewers Essential and Utility; not the CVar) while the
 -- setting modules.cooldowns.hideBlizzard is on and the module runs. The buff viewers (BuffIconCooldownViewer,
--- BuffBarCooldownViewer) go with it only while the matching element of ours (CD.TrackedEl) is on; they are not part of
+-- BuffBarCooldownViewer) go with it only while the matching element of ours (CD.TrackedEl) is on and shows every one of
+-- its entries (TE.Covers: set up in its container; a failed setup leaves Blizzard's viewer in place); they are not part of
 -- State and Pending, which answer for Essential and Utility alone. The veil (ns.Blizz.Veil) leaves the frames running, so
 -- they keep their data; only alpha and mouse change. Applied out of combat only; the module's OnDisable gives the bars back.
 local BB = {}
@@ -82,7 +83,7 @@ local function apply()
     for _, extra in ipairs(EXTRA) do
         local frame = _G[extra[1]]
         if type(frame) == "table" then
-            if want and elements and elements.On(extra[2]) then
+            if want and elements and elements.Covers(extra[2]) then
                 ns.Blizz.Veil(frame, KEY_GUARD)
                 veiled[frame] = true
             elseif veiled[frame] then

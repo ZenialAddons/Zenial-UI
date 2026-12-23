@@ -21,7 +21,10 @@ local floor, max = math.floor, math.max
 --               static, dimmed symbol (an empty dimmed bar for bars) of ours; the client draws the active effect over it.
 --   Lifecycle   the container is made and changed out of combat only; groups and slots cannot be removed, so an entry that
 --               goes is switched off. A failure is logged (three times per key) and never switches the module off.
---   Hint row    what an element shows leaves the alert row (TE.Shown, asked by Tracked.lua).
+--   Hint row    what an element shows leaves the alert row (TE.Shown, asked by Tracked.lua); Blizzard's viewer of the kind
+--               goes only while the element shows every entry (TE.Covers, asked by BlizzardBars.lua). "Shows" means set
+--               up: the group or slot of the entry is switched on in a running container. An entry that failed (or a
+--               missing container) stays with the alert row and Blizzard's viewer until a later setup succeeds.
 
 local TE = {}
 CD.TrackedEl = TE
@@ -52,9 +55,9 @@ local ANCHOR = { RIGHT = "TOPLEFT", LEFT = "TOPRIGHT", DOWN = "TOPLEFT", UP = "B
 -- state per element
 local S = {}
 for kind, def in pairs(KINDS) do
-    S[kind] = { kind = kind, def = def, on = false, preview = false, entries = {}, shown = {}, shownSig = "",
-        buttons = setmetatable({}, { __mode = "k" }), groups = {}, slots = {}, slotPart = {}, slotPlace = {},
-        dim = {}, dirty = false, w = 0, h = 0 }
+    S[kind] = { kind = kind, def = def, on = false, preview = false, entries = {}, shown = {}, shownSig = "0:",
+        covers = false, live = false, buttons = setmetatable({}, { __mode = "k" }), groups = {}, slots = {},
+        slotPart = {}, slotPlace = {}, dim = {}, dirty = false, w = 0, h = 0 }
 end
 TE.State = S
 
@@ -138,14 +141,6 @@ end
 
 -- Entries --------------------------------------------------------------------------------------------------------------------
 
-local function entrySig(list)
-    local parts = {}
-    for i = 1, #list do
-        parts[i] = list[i].spellID .. ":" .. table.concat(list[i].ids, ",")
-    end
-    return table.concat(parts, ";")
-end
-
 -- The entries the element shows: the player's arrangement or the own list.
 local function resolve(kind)
     local out = {}
@@ -176,7 +171,7 @@ local function resolve(kind)
     return out
 end
 
--- True while an enabled element shows the effect of this entry (asked by the alert row).
+-- True while an enabled element shows the effect of this entry (set up in its container; asked by the alert row).
 function TE.Shown(spellID)
     for _, s in pairs(S) do
         if s.on and s.shown[spellID] then
@@ -189,6 +184,11 @@ end
 -- True while the element of this kind is running.
 function TE.On(kind)
     return S[kind] ~= nil and S[kind].on == true
+end
+
+-- True while the running element of this kind shows every one of its entries (Blizzard's viewer of the kind may go).
+function TE.Covers(kind)
+    return S[kind] ~= nil and S[kind].covers == true
 end
 
 -- Buttons ------------------------------------------------------------------------------------------------------------------------
@@ -614,6 +614,7 @@ local function create(s)
         s.container, s.failed = nil, true
         return false
     end
+    s.live = true
     D.register(frame, function() restyleAll(s) end)
     return true
 end
@@ -659,6 +660,16 @@ local function hasGroup(frame, key)
     return ok and has == true
 end
 
+-- Switches a group or slot of the container on or off; the record follows only when the call went through.
+local function switch(frame, method, key, rec, on)
+    if try(KEY, function()
+        frame[method](frame, key, on)
+        return true
+    end) == true then
+        rec.enabled = on
+    end
+end
+
 -- One entry as a group of the container (display "active"): made once, then filtered, ordered and switched on.
 local function ensureGroup(s, cfg, index, entry)
     local frame, key = s.container, "a" .. entry.spellID
@@ -680,7 +691,7 @@ local function ensureGroup(s, cfg, index, entry)
         if made ~= true and not hasGroup(frame, key) then
             return
         end
-        s.groups[key] = { sig = sig, lsig = lsig, enabled = true }
+        s.groups[key] = { sig = sig, lsig = lsig, enabled = true, spellID = entry.spellID }
         return key
     end
     if rec.sig ~= sig then
@@ -692,8 +703,7 @@ local function ensureGroup(s, cfg, index, entry)
         rec.lsig = lsig
     end
     if not rec.enabled then
-        try(KEY, frame.SetAuraGroupEnabled, frame, key, true)
-        rec.enabled = true
+        switch(frame, "SetAuraGroupEnabled", key, rec, true)
     end
     return key
 end
@@ -718,7 +728,7 @@ local function ensureSlot(s, cfg, index, entry)
         if made == nil then
             return
         end
-        s.slots[key] = { sig = sig, psig = point .. x .. "," .. y, enabled = true }
+        s.slots[key] = { sig = sig, psig = point .. x .. "," .. y, enabled = true, spellID = entry.spellID }
         return key
     end
     if rec.sig ~= sig then
@@ -739,8 +749,7 @@ local function ensureSlot(s, cfg, index, entry)
         end
     end
     if not rec.enabled then
-        try(KEY, frame.SetAuraSlotEnabled, frame, key, true)
-        rec.enabled = true
+        switch(frame, "SetAuraSlotEnabled", key, rec, true)
     end
     return key
 end
@@ -748,6 +757,21 @@ end
 local function look(s, cfg)
     return table.concat({ cfg.size or 0, cfg.width or 0, cfg.height or 0, cfg.content or "", tostring(cfg.showSwipe),
         tostring(cfg.showCountdown), cfg.spacing }, "|")
+end
+
+-- Switches the container on or off when it is not so already (an unchanged container is left alone); s.live follows only
+-- when the call went through.
+local function setLive(s, on)
+    if s.live == on then
+        return
+    end
+    local frame = s.container
+    if try(KEY, function()
+        frame:SetEnabled(on)
+        return true
+    end) == true then
+        s.live = on
+    end
 end
 
 -- Brings the container in line with the entries and the settings. Out of combat only.
@@ -764,10 +788,10 @@ local function apply(s)
     end
     local frame = s.container
     if not want then
-        try(KEY, frame.SetEnabled, frame, false)
+        setLive(s, false)
         return
     end
-    try(KEY, frame.SetEnabled, frame, true)
+    setLive(s, true)
     flow(s, cfg)
     local mode = CD.TrackedDisplay(s.kind)
     local wantGroup, wantSlot = {}, {}
@@ -787,14 +811,12 @@ local function apply(s)
     end
     for key, rec in pairs(s.groups) do
         if rec.enabled and not wantGroup[key] then
-            try(KEY, frame.SetAuraGroupEnabled, frame, key, false)
-            rec.enabled = false
+            switch(frame, "SetAuraGroupEnabled", key, rec, false)
         end
     end
     for key, rec in pairs(s.slots) do
         if rec.enabled and not wantSlot[key] then
-            try(KEY, frame.SetAuraSlotEnabled, frame, key, false)
-            rec.enabled = false
+            switch(frame, "SetAuraSlotEnabled", key, rec, false)
         end
     end
     local now = look(s, cfg)
@@ -806,9 +828,48 @@ local function apply(s)
     end
 end
 
+-- What the element really shows: the entries whose group or slot is switched on in its running container. Only these
+-- leave the alert row; Blizzard's viewer of the kind may go only while every entry of the list is among them (an empty
+-- list counts as shown). The alert row and the viewer are asked again when this changes.
+local function claim(s)
+    local shown, list = {}, {}
+    if s.on and s.live then
+        for _, recs in ipairs({ s.groups, s.slots }) do
+            for _, rec in pairs(recs) do
+                if rec.enabled and rec.spellID and not shown[rec.spellID] then
+                    shown[rec.spellID] = true
+                    list[#list + 1] = rec.spellID
+                end
+            end
+        end
+    end
+    local covers = s.on
+    for i = 1, #s.entries do
+        if not shown[s.entries[i].spellID] then
+            covers = false
+            break
+        end
+    end
+    table.sort(list)
+    local sig = (covers and "1:" or "0:") .. table.concat(list, ",")
+    s.shown, s.covers = shown, covers
+    if sig == s.shownSig then
+        return
+    end
+    s.shownSig = sig
+    -- the alert row shows what the elements do not (asked again; it follows one frame later)
+    if CD.Tracked and CD.Tracked.Resync then
+        CD.Tracked.Resync()
+    end
+    if CD.BlizzBars and CD.BlizzBars.Sync then
+        CD.BlizzBars.Sync()
+    end
+end
+
 local function requestApply(s)
     E.AfterCombat(KEY_APPLY .. s.kind, function()
         apply(s)
+        claim(s)
     end)
 end
 
@@ -818,14 +879,8 @@ local function refresh(s)
     local cfg = CD.TrackedCfg(s.kind)
     local module = ns.Cooldowns
     local state = module and module.State and module.State()
-    local wasOn, wasShown = s.on, s.shownSig
     s.on = cfg ~= nil and cfg.enabled == true and state ~= nil and state.active == true
     s.entries = s.on and resolve(s.kind) or {}
-    local shown = {}
-    for i = 1, #s.entries do
-        shown[s.entries[i].spellID] = true
-    end
-    s.shown, s.shownSig = shown, s.on and entrySig(s.entries) or ""
     if s.on then
         ensureHolder(s, cfg)
         s.content:Show()
@@ -837,15 +892,8 @@ local function refresh(s)
         syncDim(s, cfg)
     end
     requestApply(s)
-    if s.shownSig ~= wasShown or s.on ~= wasOn then
-        -- the alert row shows what the elements do not (asked again; it follows one frame later)
-        if CD.Tracked and CD.Tracked.Resync then
-            CD.Tracked.Resync()
-        end
-        if CD.BlizzBars and CD.BlizzBars.Sync then
-            CD.BlizzBars.Sync()
-        end
-    end
+    -- in combat the container waits; what it shows now is what counts (an element switched off shows nothing at once)
+    claim(s)
 end
 
 -- Everything may have changed (settings, the lists, the spell book, the module started).
