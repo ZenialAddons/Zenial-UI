@@ -12,7 +12,12 @@ DB.hiddenProfile = HIDDEN_PROFILE
 local MAX_RUNS = 6
 local ROLES = { TANK = true, HEALER = true, DAMAGER = true }
 local RUN_FIELDS = { label = "string", time = "number", seconds = "number", fpsAvg = "number", fpsMin = "number",
-    cpuMsPerSec = "number", memStart = "number", memEnd = "number", clientMs = "number" }
+    cpuMsPerSec = "number", memStart = "number", memEnd = "number", clientMs = "number",
+    -- since issue #41 (older runs lack them and stay as history): module state, profiler throughout, comparison id,
+    -- situation, the player's profile and the addon version of the run
+    mode = "string", complete = "boolean", pair = "string", situation = "string", profile = "string", version = "string" }
+local RUN_MODES = { with = true, without = true }
+local MAX_RUN_TEXT = 96
 
 -- Table helpers ---------------------------------------------------------------------
 
@@ -276,9 +281,13 @@ local function cleanRuns(list)
         if type(list[i]) == "table" and #out < MAX_RUNS then
             local run = {}
             for field, kind in pairs(RUN_FIELDS) do
-                if type(list[i][field]) == kind then
-                    run[field] = list[i][field]
+                local value = list[i][field]
+                if type(value) == kind and (kind ~= "string" or field == "label" or #value <= MAX_RUN_TEXT) then
+                    run[field] = value
                 end
+            end
+            if run.mode and not RUN_MODES[run.mode] then
+                run.mode = nil
             end
             out[#out + 1] = run
         end

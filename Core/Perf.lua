@@ -81,6 +81,29 @@ end
 -- Profiler -------------------------------------------------------------------------
 
 local statsSince = 0
+local run -- the running recording (Recorder below)
+
+local function statsTotal()
+    local total = 0
+    for _, s in pairs(E.stats) do
+        total = total + s.total
+    end
+    return total
+end
+
+-- A recording keeps its own sum: what the shared counters gained since `run.base`. Resetting the profiler table moves
+-- that gain into `run.cpuMs` first; switching the profiler off stops the measuring itself, so the run is incomplete.
+local function takeRunGain()
+    if run and run.base then
+        local gain = statsTotal() - run.base
+        if gain < 0 then
+            run.incomplete = true -- the counters were cleared behind the recorder's back
+        else
+            run.cpuMs = run.cpuMs + gain
+        end
+        run.base = nil
+    end
+end
 
 function Perf.IsProfiling()
     return Perf.profiling == true
@@ -91,6 +114,10 @@ function Perf.SetProfiling(on)
     if on == (Perf.profiling == true) then
         return
     end
+    if not on and run and not run.finishing then
+        takeRunGain()
+        run.incomplete = true
+    end
     Perf.profiling = on
     if on then
         Perf.ResetStats()
@@ -99,8 +126,12 @@ function Perf.SetProfiling(on)
 end
 
 function Perf.ResetStats()
+    takeRunGain()
     E.ResetStats()
     statsSince = GetTime()
+    if run and Perf.profiling then
+        run.base = 0
+    end
 end
 
 -- One row per owner, busiest first.
@@ -137,7 +168,82 @@ end
 -- Recorder ---------------------------------------------------------------------------
 
 local SAMPLE_SECONDS = 0.5
-local run
+local MODE_WITH, MODE_WITHOUT = "with", "without"
+
+-- Comparison ids: "<character>#<server time>", shared by the runs with and without modules that belong together. A
+-- new run joins the id of this character's newest stored run (pairFor), so the run before "measure without modules"
+-- and the run after the reload carry the same id; the stored runs survive the reload, nothing else has to.
+local function pairPrefix()
+    return tostring(ns.DB.charKey or "?") .. "#"
+end
+
+-- true when `r` is a run of this character that carries a comparison id
+function Perf.OwnRun(r)
+    local prefix = pairPrefix()
+    return type(r) == "table" and type(r.pair) == "string" and r.pair:sub(1, #prefix) == prefix
+end
+
+local function newestOwnRun()
+    local runs = ns.DB.global.perfRuns
+    for i = #runs, 1, -1 do
+        if Perf.OwnRun(runs[i]) then
+            return runs[i]
+        end
+    end
+end
+
+local function newPairId()
+    local base = pairPrefix() .. tostring(GetServerTime and GetServerTime() or time())
+    local taken = {}
+    for _, r in ipairs(ns.DB.global.perfRuns) do
+        if type(r.pair) == "string" then
+            taken[r.pair] = true
+        end
+    end
+    local id, n = base, 1
+    while taken[id] do
+        n = n + 1
+        id = base .. "-" .. n
+    end
+    return id
+end
+
+-- The comparison a new run of `mode` joins: the one of this character's newest run when that run has the other mode
+-- or already a partner (a repeated run replaces the older one of its mode), else a new one.
+local function pairFor(mode)
+    local last = newestOwnRun()
+    if last then
+        if last.mode ~= mode then
+            return last.pair
+        end
+        for _, r in ipairs(ns.DB.global.perfRuns) do
+            if r.pair == last.pair and r.mode ~= mode then
+                return last.pair
+            end
+        end
+    end
+    return newPairId()
+end
+
+-- "with" while at least one module is running, from the modules themselves (not from any label).
+local function moduleMode()
+    for _, m in ipairs(ns.Modules.List()) do
+        if ns.Modules.IsActive(m.id) then
+            return MODE_WITH
+        end
+    end
+    return MODE_WITHOUT
+end
+
+-- The profile the run stands for: in the hidden measuring profile the player's own profile.
+local function baseProfile()
+    local DB = ns.DB
+    local rec = Perf.WithoutRecord and Perf.WithoutRecord()
+    if rec and type(rec.profile) == "string" then
+        return rec.profile
+    end
+    return DB.profileName
+end
 
 local function clientMetric()
     if not C.has.profiler then
@@ -150,21 +256,29 @@ end
 local function finishRun()
     E.Cancel("ZUI_perfRecord")
     local seconds = math.max(GetTime() - run.startTime, 0.001)
-    local totalMs = 0
-    for _, s in pairs(E.stats) do
-        totalMs = totalMs + s.total
-    end
+    takeRunGain()
     local result = {
         label = run.label,
         time = GetServerTime and GetServerTime() or 0,
         seconds = seconds,
         fpsAvg = run.samples > 0 and run.fpsSum / run.samples or 0,
         fpsMin = run.fpsMin or 0,
-        cpuMsPerSec = totalMs / seconds,
+        cpuMsPerSec = run.cpuMs / seconds,
         memStart = run.memStart,
         memEnd = Perf.Memory(),
         clientMs = clientMetric(),
+        -- what the comparison needs (PagePerformance): the module state, whether the profiler ran throughout, and
+        -- the context the other run must share
+        mode = run.mode,
+        complete = not run.incomplete,
+        pair = pairFor(run.mode),
+        -- a run that saw two situations matches none
+        situation = run.situation and run.situation == (ns.Situation and ns.Situation.current) and run.situation
+            or "mixed",
+        profile = run.profile,
+        version = run.version,
     }
+    run.finishing = true
     if not run.wasProfiling then
         Perf.SetProfiling(false)
     end
@@ -193,13 +307,23 @@ local function sample()
     end
 end
 
--- Returns false while another recording is running.
+-- nil without a recording; false once the profiler was switched off during it (the run will be stored as incomplete).
+function Perf.RecordingComplete()
+    return run and not run.incomplete
+end
+
+-- Returns false while another recording is running. `label` is kept as given; without one the run is named after the
+-- module state at its start ("with" / "without").
 function Perf.Record(seconds, label, onDone)
     if run then
         return false
     end
-    run = { seconds = seconds or 30, label = label or "", startTime = GetTime(), samples = 0, fpsSum = 0,
-        memStart = Perf.Memory(), wasProfiling = Perf.profiling == true, onDone = onDone }
+    local mode = moduleMode()
+    local situation = ns.Situation and ns.Situation.current
+    run = { seconds = seconds or 30, label = label or mode, startTime = GetTime(), samples = 0, fpsSum = 0,
+        memStart = Perf.Memory(), wasProfiling = Perf.profiling == true, onDone = onDone, cpuMs = 0, mode = mode,
+        situation = type(situation) == "string" and situation or nil, profile = baseProfile(),
+        version = type(ns.version) == "string" and ns.version or nil }
     Perf.recording = true
     if not run.wasProfiling then
         Perf.SetProfiling(true)

@@ -54,19 +54,54 @@ local function settingValues(path)
     return def and def.values or {}
 end
 
-local function latestRun(label)
-    local runs = DB.global and DB.global.perfRuns or {}
-    for i = #runs, 1, -1 do
-        if runs[i].label == label then
-            return runs[i]
-        end
+-- Why two runs of one comparison do not give a reliable number (nil when they do).
+local function mismatch(with, without)
+    if with.complete ~= true or without.complete ~= true then
+        return L("Kein Vergleichswert: Eine der beiden Messungen wurde unterbrochen, weil der Profiler aus war.",
+            "No comparison value: one of the two measurements was interrupted because the profiler was off.")
+    elseif with.situation ~= without.situation or with.situation == "mixed" then
+        return L("Kein Vergleichswert: Die beiden Messungen fanden in verschiedenen Situationen statt.",
+            "No comparison value: the two measurements were taken in different situations.")
+    elseif with.profile ~= without.profile then
+        return L("Kein Vergleichswert: Die beiden Messungen gehören zu verschiedenen Profilen.",
+            "No comparison value: the two measurements belong to different profiles.")
+    elseif with.version ~= without.version then
+        return L("Kein Vergleichswert: Die beiden Messungen stammen aus verschiedenen Versionen von ZENIAL UI.",
+            "No comparison value: the two measurements come from different versions of ZENIAL UI.")
     end
 end
 
--- Percentage of the average frame rate that the modules cost; nil without both runs.
+-- The comparison of this character's newest runs that belong together (same comparison id, Core/Perf.lua): the newest
+-- run with and without modules of that id. nil without both; `problem` instead of a percentage when they do not match.
+-- Runs stored before the id existed are history only.
 local function comparison()
-    local with, without = latestRun(LABEL_WITH), latestRun(LABEL_WITHOUT)
-    if not (with and without and with.fpsAvg and without.fpsAvg and without.fpsAvg > 0) then
+    local runs = DB.global and DB.global.perfRuns or {}
+    local pair
+    for i = #runs, 1, -1 do
+        if Perf.OwnRun(runs[i]) then
+            pair = runs[i].pair
+            break
+        end
+    end
+    local with, without
+    for i = #runs, 1, -1 do
+        local r = runs[i]
+        if pair and r.pair == pair then
+            if r.mode == LABEL_WITH then
+                with = with or r
+            elseif r.mode == LABEL_WITHOUT then
+                without = without or r
+            end
+        end
+    end
+    if not (with and without) then
+        return nil
+    end
+    local problem = mismatch(with, without)
+    if problem then
+        return { with = with, without = without, problem = problem }
+    end
+    if not (with.fpsAvg and without.fpsAvg and without.fpsAvg > 0) then
         return nil
     end
     return { with = with, without = without,
@@ -120,7 +155,6 @@ local function build(content)
     local profilerBar = Kit.Bar(child)
     local ownerTable = Kit.Table(child, { {}, { width = 90 }, { width = 90 }, { width = 90 } })
     local targetTable = Kit.Table(child, { {}, { width = 190, align = "LEFT" }, { width = 110 }, { width = 80 } })
-    local recordRow = Kit.Setting(child)
     local recordBar = Kit.Bar(child)
     local withoutBar = Kit.Bar(child)
     local runTable = Kit.Table(child, { {}, { width = 78 }, { width = 52 }, { width = 52 }, { width = 62 },
@@ -129,7 +163,6 @@ local function build(content)
     local stressBar = Kit.Bar(child)
     local stressTable = Kit.Table(child, { {}, { width = 64 }, { width = 70 }, { width = 70 }, { width = 78 },
         { width = 92 } })
-    S.label = LABEL_WITH
     S.rate = "combat"
 
     local function header(text)
@@ -172,7 +205,8 @@ local function build(content)
     end
 
     local function startRecording()
-        if Perf.Record(RECORD_SECONDS, S.label) then
+        -- the run is named after the module state at its start (Core/Perf.lua), not after a choice on this page
+        if Perf.Record(RECORD_SECONDS) then
             S.recording, S.recordStart, S.recordDone = true, GetTime(), false
         end
         page:Refresh()
@@ -275,7 +309,8 @@ local function build(content)
             mark(inside(S.growth, LIMITS.growth)) }
         rows[5] = { L("FPS-Verlust durch Module", "FPS loss caused by modules"),
             L("höchstens 2 % gegenüber ohne Module", "at most 2 % compared with no modules"),
-            compare and (Kit.Num(compare.loss, 1) .. " %") or "–", mark(compare and inside(compare.loss, LIMITS.fpsLoss)) }
+            compare and compare.loss and (Kit.Num(compare.loss, 1) .. " %") or "–",
+            mark(compare and compare.loss and inside(compare.loss, LIMITS.fpsLoss)) }
         local height = targetTable:Set({ L("Größe", "Measure"), L("Ziel", "Target"), L("Messwert", "Reading"),
             L("Stand", "Status") }, rows)
         flow:Row(targetTable.frame, height)
@@ -289,15 +324,6 @@ local function build(content)
         note(L("„Ohne Module messen“ wechselt zu einem versteckten Profil ohne Module und lädt die Oberfläche neu. Deine Einstellungen bleiben unberührt. Die Messung startet danach von selbst.",
             "\"Measure without modules\" switches to a hidden profile without modules and reloads the interface. Your settings stay untouched. The measurement starts by itself afterwards."),
             "muted")
-        recordRow:Set({ title = L("Beschriftung der Messung", "Label of the measurement"),
-            sub = L("Ordnet den Lauf der Vergleichstabelle zu.", "Assigns the run to the comparison."),
-            select = { values = { { LABEL_WITH, labelName(LABEL_WITH) }, { LABEL_WITHOUT, labelName(LABEL_WITHOUT) } },
-                current = S.label, onPick = function(value)
-                    S.label = value
-                    page:Refresh()
-                end } })
-        flow:Row(recordRow.frame, Kit.ROW_H)
-        flow:Gap(8)
         if S.recording and not Perf.recording then
             S.recording, S.recordDone = false, true
         end
@@ -311,9 +337,7 @@ local function build(content)
         withoutBar:Set({
             { label = L("Ohne Module messen", "Measure without modules"), enabled = not rec and not inCombat and not busy,
                 run = function()
-                    if Perf.StartWithout() then
-                        S.label = LABEL_WITHOUT
-                    end
+                    Perf.StartWithout()
                     page:Refresh()
                 end },
             { label = L("Zurück zu meinem Profil", "Back to my profile"), enabled = rec ~= nil and not inCombat,
@@ -342,6 +366,10 @@ local function build(content)
                     "You are using the measuring profile without modules. \"Back to my profile\" restores your profile."), "warning")
             end
         end
+        if Perf.RecordingComplete() == false then
+            note(L("Der Profiler war während der Messung aus. Sie wird als unvollständig gespeichert und nicht verglichen.",
+                "The profiler was off during the measurement. It is stored as incomplete and not compared."), "warning")
+        end
         if Perf.recording then
             local elapsed = S.recordStart and math.min(RECORD_SECONDS, math.floor(GetTime() - S.recordStart)) or nil
             note(elapsed and string.format(L("Messung läuft: %d von %d Sekunden. Bleib an derselben Stelle.",
@@ -356,7 +384,11 @@ local function build(content)
         for i = #runs, 1, -1 do
             local r = runs[i]
             local mem = r.memStart and r.memEnd and Kit.Num(r.memEnd - r.memStart, 0, true) .. " KB" or "–"
-            cells[#cells + 1] = { labelName(r.label), timeText(r.time), Kit.Num(r.fpsAvg or 0, 1), Kit.Num(r.fpsMin or 0, 1),
+            local name = labelName(r.mode or r.label)
+            if r.complete == false then
+                name = name .. L(" (unvollständig)", " (incomplete)")
+            end
+            cells[#cells + 1] = { name, timeText(r.time), Kit.Num(r.fpsAvg or 0, 1), Kit.Num(r.fpsMin or 0, 1),
                 Kit.Num(r.cpuMsPerSec or 0, 2), r.clientMs and Kit.Num(r.clientMs, 2) or "–", mem }
         end
         if #cells > 0 then
@@ -369,7 +401,9 @@ local function build(content)
             runTable.frame:Hide()
             note(L("Noch keine Messung gespeichert.", "No measurement stored yet."), "muted")
         end
-        if compare then
+        if compare and compare.problem then
+            note(compare.problem, "warning")
+        elseif compare then
             note(string.format(L("FPS im Mittel: mit Modulen %s, ohne Module %s, Unterschied %s (%s %%).",
                 "Average FPS: with modules %s, without modules %s, difference %s (%s %%)."),
                 Kit.Num(compare.with.fpsAvg, 1), Kit.Num(compare.without.fpsAvg, 1), Kit.Num(compare.fps, 1, true),
@@ -523,9 +557,6 @@ local function build(content)
 
     page.onShow = function(p)
         S.baseMem, S.baseTime = Perf.Memory(), GetTime()
-        if Perf.WithoutRecord() then
-            S.label = LABEL_WITHOUT
-        end
         read()
         E.Every(TICK_KEY, 1, tick)
         p:Listen({ "ZUI_SETTING_CHANGED" }, onSetting)
@@ -537,7 +568,7 @@ local function build(content)
         S.baseMem = nil
     end
     page.ui = { settings = settings, headers = headers, cards = cards, notes = notes, profilerBar = profilerBar, ownerTable = ownerTable,
-        targetTable = targetTable, recordRow = recordRow, recordBar = recordBar, withoutBar = withoutBar, runTable = runTable,
+        targetTable = targetTable, recordBar = recordBar, withoutBar = withoutBar, runTable = runTable,
         stressRow = stressRow, stressBar = stressBar, stressTable = stressTable, state = S }
     return page
 end
