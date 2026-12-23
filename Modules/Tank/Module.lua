@@ -37,9 +37,9 @@ local fightAt = -math.huge -- GetTime() of the last start of a fight
 local lastLoose = 0
 local removed -- the plate token that is going away (the client still answers for it during the event)
 
--- Per run: the members that hold enemies, in the order of the group, and how many each holds.
+-- Per run: the members that hold enemies, in the order of the group, how many each holds and whether it is a companion ("pet").
 local holders, holdersN = {}, 0
-local counts, order = {}, {}
+local counts, order, kinds = {}, {}, {}
 
 DB.Adjust.Deny("modules.tank.width")
 DB.Adjust.Deny("modules.tank.height")
@@ -100,7 +100,13 @@ end
 
 -- Counting -----------------------------------------------------------------------------------------------------------------
 
+-- Players before companions (a player who holds enemies is in danger, a companion usually holds them on purpose), then the most
+-- enemies first.
 local function byCount(a, b)
+    local pa, pb = kinds[a] == "pet", kinds[b] == "pet"
+    if pa ~= pb then
+        return pb
+    end
     local ca, cb = counts[a], counts[b]
     if ca ~= cb then
         return ca > cb
@@ -121,6 +127,7 @@ end
 local function resetCounts()
     for i = 1, holdersN do
         counts[holders[i]] = nil
+        kinds[holders[i]] = nil
         holders[i] = nil
     end
     holdersN = 0
@@ -147,6 +154,7 @@ local function count()
                     counts[token] = counts[token] + 1
                 else
                     counts[token] = 1
+                    kinds[token] = kind
                     holdersN = holdersN + 1
                     holders[holdersN] = token
                 end
@@ -187,7 +195,7 @@ end
 local function evaluate(cfg)
     local mine, loose = count()
     if mine + loose > 0 then
-        View.Show(view, mine, loose, holders, holdersN, counts)
+        View.Show(view, mine, loose, holders, holdersN, counts, kinds)
         View.SetWanted(view, true)
     else
         View.SetWanted(view, false)

@@ -1,10 +1,18 @@
 local ADDON, ns = ...
 
-local C, D, ST = ns.C, ns.D, ns.ST
+local C, D, E, L, ST = ns.C, ns.D, ns.E, ns.L, ns.ST
 
 -- The rows of the swing timer: one bar per hand, made when the first swing of that hand arrives. The client fills the bar
 -- (a duration object in StatusBar:SetTimerDuration) and writes the remaining time (a duration text binding); there is no
 -- Lua per frame. The only timer is one C_Timer.After per swing that empties the row when no new swing followed.
+-- Every row names its hand (a short word, a letter on a narrow element) at its left end and shows its time at the right end, so
+-- the hands differ by name, place and colour. In one shared row the off hand has its name and its own time at the left end, the
+-- main hand its name and time at the right end.
+-- Visual design family (made in the layout, never per swing): a row of at least PLATE_MIN px wears the compact plate of the
+-- family; a thinner row has no room for the corners of a plate (8 px each) and the inner line would lie on the fill, so it gets
+-- a 1 px contour in the line colour of the family instead (reduced). The end of the family closes the bar on the right: the cut
+-- end piece of a family that has one (params.castEnd, as on the cast bar), else a 2 px end strip in the line colour; Modern and
+-- Minimal have none, nor the performance profile. Without a design (legacy) the rows stay as they were: no outline, no end.
 
 local Swing = {}
 ns.Swing = Swing
@@ -15,6 +23,17 @@ local SHOW = { main = "showMain", off = "showOff", ranged = "showRanged" }
 local COLOR = { main = "colorMain", off = "colorOff", ranged = "colorRanged" }
 local REST_GAP = 0.15 -- seconds after the end of a swing before the row empties (a following swing comes before)
 local THIN = 0.35     -- height of the off hand fill in a shared row, as a share of the row
+local PLATE_MIN = 16  -- a row this high takes the compact plate (two corners of 8 px)
+local LABEL_MIN = 8   -- lower rows carry no name of the hand
+local WORDS_MIN = 140 -- narrower elements name the hand with a letter
+local SHARED_MIN = 90 -- narrower shared rows leave out the name and time of the off hand
+local TIME_W = 30     -- fixed width of a time text that another text is anchored to (no wobble while it counts)
+local NAME = {
+    main = { L("Haupt", "Main"), L("H", "M") },
+    off = { L("Neben", "Off"), L("N", "O") },
+    ranged = { L("Fern", "Ranged"), L("F", "R") },
+}
+local EXAMPLE_TIME = { main = 1.3, off = 0.8, ranged = 2.1 }
 
 local KEY_TIMER, KEY_TIME = "swing.timer", "swing.time"
 
@@ -50,22 +69,36 @@ local function fill(bar, duration)
     return true
 end
 
-local function bindTime(row, duration)
-    local binding = row.binding
+local function bindTo(row, field, fs, duration)
+    local binding = row[field]
     if not binding then
         binding = C_DurationUtil.CreateDurationTextBinding()
-        binding:SetFontString(row.time)
+        binding:SetFontString(fs)
         binding:SetFormatter(getFormatter())
         binding:SetUpdateInterval(0.1)
-        row.binding = binding
+        row[field] = binding
     end
     binding:SetDuration(duration)
     binding:SetEnabled(true)
     return true
 end
 
+local function bindTime(row, duration)
+    return bindTo(row, "binding", row.time, duration)
+end
+
+-- the time of the off hand in the shared row (its own text in the main row)
+local function bindOffTime(row, duration)
+    return bindTo(row, "offBinding", row.offTime, duration)
+end
+
 local function unbindTime(row)
     row.binding:SetEnabled(false)
+    return true
+end
+
+local function unbindOffTime(row)
+    row.offBinding:SetEnabled(false)
     return true
 end
 
@@ -77,12 +110,15 @@ end
 
 -- View -------------------------------------------------------------------------------------------------------------------
 
+local views = setmetatable({}, { __mode = "k" }) -- every view (the module's and the one of the settings page) follows the design
+
 -- parent: the layout holder. The view owns one root frame inside it that the rows hang on.
 function Swing.Create(parent, cfg)
     local view = { cfg = cfg, rows = {}, inCombat = false, editor = false, hidden = false }
     view.root = CreateFrame("Frame", nil, parent)
     view.root:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
     view.root:SetSize(cfg.width, Swing.Height(cfg))
+    views[view] = true
     return view
 end
 
@@ -102,16 +138,30 @@ local function rowFor(view, key)
     row.time:SetWordWrap(false)
     row.time:Hide()
     row.frame.zuiTime = row.time
+    row.label = D.text(row.over, "body", "tiny", "theme")
+    row.label:SetWordWrap(false)
+    row.label:Hide()
+    -- the frame of the family (no fill: the background of the bar stays), drawn by familyRow
+    row.panel = D.panel(row.over, { surface = "bg", shadow = false, alpha = 0 })
+    row.panel:SetBodyShown(false)
     row.frame:Hide()
     view.rows[key] = row
     return row
 end
 
+-- The thin off hand bar in the main row and the name and time of the off hand that go with it (made once).
 local function thinBar(row)
     if not row.thin then
         row.thin = D.bar(row.frame, {})
         row.thin:SetFrameLevel(row.bar:GetFrameLevel() + 2)
         row.thin:Hide()
+        row.offLabel = D.text(row.over, "body", "tiny", "theme")
+        row.offLabel:SetWordWrap(false)
+        row.offLabel:Hide()
+        row.offTime = D.text(row.over, "number", "small", "theme")
+        row.offTime:SetWordWrap(false)
+        row.offTime:SetJustifyH("LEFT")
+        row.offTime:Hide()
     end
     return row.thin
 end
@@ -168,22 +218,138 @@ local function offThinWanted(view)
     return shared(cfg, "off") and cfg.showOff == true and (view.editor or (off ~= nil and off.seen))
 end
 
+-- The name of a hand for the element: a short word, a letter on a narrow element.
+local function handName(cfg, key)
+    return NAME[key][(cfg.width or 0) >= WORDS_MIN and 1 or 2]
+end
+
+local function labelsOn(cfg)
+    return (cfg.height or 0) >= LABEL_MIN
+end
+
+-- The end of the family on the right of a row (see the head of the file); hidden when there is none.
+local function familyEnd(row, view, spec, h)
+    local cap = row.cap
+    local params = view and view.params
+    local cut = params and params.castEnd
+    local wanted = spec ~= nil and not spec.reduced and view.family ~= "modern" and view.family ~= "minimal"
+    if not wanted then
+        if cap then
+            cap:Hide()
+        end
+        return
+    end
+    if not cap then
+        cap = row.over:CreateTexture(nil, "OVERLAY", nil, 1)
+        row.cap = cap
+    end
+    cap:ClearAllPoints()
+    if cut and type(cut.texture) == "string" then
+        -- the cut end of the family outside the bar, as wide as ratio x height so the angle stays (Modules/Castbars/Cast.lua)
+        cap:SetTexture(cut.texture)
+        cap:SetTexCoord(0, 1, 0, 1)
+        cap:SetVertexColor(1, 1, 1, D.surfaceAlpha(ns.Theme.borderAlpha))
+        cap:SetPoint("TOPLEFT", row.frame, "TOPRIGHT", 0, 0)
+        cap:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMRIGHT", 0, 0)
+        cap:SetWidth(math.max(1, math.floor(h * (cut.ratio or 0.5) + 0.5)))
+    else
+        local e = spec.edge
+        if not e then
+            cap:Hide()
+            return
+        end
+        cap:SetColorTexture(e[1], e[2], e[3], e[4] or 1)
+        cap:SetPoint("TOPRIGHT", row.frame, "TOPRIGHT", 0, 0)
+        cap:SetPoint("BOTTOMRIGHT", row.frame, "BOTTOMRIGHT", 0, 0)
+        cap:SetWidth(ns.Pixel.px(2))
+    end
+    cap:Show()
+end
+
+-- The frame of the family on one row: plate, reduced contour or nothing (legacy). Cheap when nothing changed.
+local function familyRow(view, row)
+    local VD = ns.VisualDesigns
+    local fam = VD and VD.ViewFor({ preview = view.preview == true }) or nil
+    local h = view.cfg.height or 0
+    local reduced = ns.Perf and ns.Perf.profile == "performance" or false
+    if row.famView == (fam or false) and row.famH == h and row.famReduced == reduced and row.famAlpha == ns.Theme.borderAlpha then
+        return
+    end
+    row.famView, row.famH, row.famReduced, row.famAlpha = fam or false, h, reduced, ns.Theme.borderAlpha
+    local panel = row.panel
+    if not fam then
+        if panel.plate ~= nil then
+            panel:SetFamilyPlate(nil)
+        end
+        panel:SetFamilyEdge(nil)
+        panel:SetBorderColor(nil)
+        panel:SetBodyShown(false)
+        familyEnd(row, nil, nil, h)
+        return
+    end
+    local spec = VD.Style(fam, "borderCompact", "normal")
+    panel:SetBodyShown(true)
+    panel:SetFamilyEdge(nil)
+    if spec and not spec.native and h >= PLATE_MIN and type(spec.plate) == "table" then
+        panel:SetBorderColor(nil)
+        panel:SetFamilyPlate(spec, {})
+        panel:SetFamilyLineColor(nil)
+    else
+        if panel.plate ~= nil then
+            panel:SetFamilyPlate(nil)
+        end
+        local e = spec and spec.edge
+        if e then
+            panel:SetBorderColor(e[1], e[2], e[3], e[4] or 1)
+        else
+            panel:SetBorderColor(nil) -- Modern: the plain outline of the panel
+        end
+    end
+    familyEnd(row, fam, spec, h)
+end
+
 local function styleRow(view, row)
     local cfg = view.cfg
     row.frame:SetSize(cfg.width, cfg.height)
     D.barColor(row.bar, rgb(cfg, row.key))
+    local sharedRow = row.key == "main" and offThinWanted(view)
     row.time:ClearAllPoints()
     row.time:SetPoint("RIGHT", row.frame, "RIGHT", -4, 0)
     if cfg.showTime ~= true then
         row.time:Hide()
     end
+    row.label:ClearAllPoints()
+    if sharedRow then
+        -- shared row: the main hand names itself right before its time
+        row.label:SetPoint("RIGHT", row.frame, "RIGHT", -(4 + (cfg.showTime == true and TIME_W + 3 or 0)), 0)
+    else
+        row.label:SetPoint("LEFT", row.frame, "LEFT", 4, 0)
+    end
+    row.label:SetText(handName(cfg, row.key))
+    row.label:SetTextColor(D.color("text"))
+    row.label:SetShown(labelsOn(cfg))
     if row.thin then
         row.thin:ClearAllPoints()
         row.thin:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMLEFT", 0, 0)
         row.thin:SetPoint("BOTTOMRIGHT", row.frame, "BOTTOMRIGHT", 0, 0)
         row.thin:SetHeight(math.max(2, math.floor(cfg.height * THIN + 0.5)))
         D.barColor(row.thin, rgb(cfg, "off"))
+        -- name and time of the off hand at the left end of the shared row
+        local offShown = sharedRow and labelsOn(cfg) and cfg.width >= SHARED_MIN
+        row.offLabel:ClearAllPoints()
+        row.offLabel:SetPoint("LEFT", row.frame, "LEFT", 4, 0)
+        row.offLabel:SetText(handName(cfg, "off"))
+        row.offLabel:SetTextColor(D.color("text"))
+        row.offLabel:SetShown(offShown)
+        row.offTime:ClearAllPoints()
+        row.offTime:SetPoint("LEFT", row.offLabel, "RIGHT", 3, 0)
+        row.offTime:SetWidth(TIME_W)
+        row.offShown = offShown
+        if not offShown or cfg.showTime ~= true then
+            row.offTime:Hide()
+        end
     end
+    familyRow(view, row)
 end
 
 -- Places the wanted rows below each other in the order main hand, off hand, ranged.
@@ -220,11 +386,24 @@ function Swing.Layout(view)
     end
 end
 
+-- The off hand of a shared row rests: its fill empties, its time goes.
+local function restOff(owner)
+    if owner.thin then
+        C.guard(KEY_TIMER, setValue, owner.thin, 0)
+    end
+    if owner.offBinding then
+        C.guard(KEY_TIME, unbindOffTime, owner)
+    end
+    if owner.offTime then
+        owner.offTime:Hide()
+    end
+end
+
 local function rest(row)
     row.active = false
     C.guard(KEY_TIMER, setValue, row.bar, 0)
     if row.thin then
-        C.guard(KEY_TIMER, setValue, row.thin, 0)
+        restOff(row)
     end
     if row.binding then
         C.guard(KEY_TIME, unbindTime, row)
@@ -265,6 +444,10 @@ function Swing.Start(view, key, duration)
         else
             row.time:Hide()
         end
+    elseif cfg.showTime == true and owner.offShown and C.guard(KEY_TIME, bindOffTime, owner, object) == true then
+        owner.offTime:Show() -- the off hand's own time in the shared row
+    elseif owner.offTime then
+        owner.offTime:Hide()
     end
     row.active = true
     row.gen = row.gen + 1
@@ -285,13 +468,14 @@ function Swing.Start(view, key, duration)
                 rest(row)
             else
                 row.active = false
-                C.guard(KEY_TIMER, setValue, row.dueTarget[kind], 0)
+                restOff(row.dueOwner)
             end
         end
         row.restFn[kind] = fn
     end
     row.dueTarget = row.dueTarget or {}
     row.dueTarget[kind] = target
+    row.dueOwner = owner
     C_Timer.After(duration + REST_GAP, fn)
     return true
 end
@@ -321,13 +505,19 @@ function Swing.SetEditor(view, open)
         end
     end
     Swing.Layout(view)
+    local times = view.editor and cfg.showTime == true
     for _, key in ipairs(ST.HANDS) do
         local row = view.rows[key]
         if row and not row.active then
             local example = view.editor and 0.5 or 0
             C.guard(KEY_TIMER, setValue, row.bar, example)
+            -- an example time where the time of the hand stands (the binding writes the real one in the game)
+            row.time:SetFormattedText("%.1f", EXAMPLE_TIME[key])
+            row.time:SetShown(times)
             if row.thin then
                 C.guard(KEY_TIMER, setValue, row.thin, example)
+                row.offTime:SetFormattedText("%.1f", EXAMPLE_TIME.off)
+                row.offTime:SetShown(times and row.offShown == true)
             end
         end
     end
@@ -349,3 +539,13 @@ function Swing.SetHidden(view, hidden)
     view.hidden = hidden == true
     view.root:SetShown(rootShown(view))
 end
+
+-- A new design, style or performance profile: every view takes the frame of the family again (the rows of the module also
+-- through Swing.Style; nothing is drawn twice).
+E.On("ZUI_THEME_CHANGED", function()
+    for view in pairs(views) do
+        for _, row in pairs(view.rows) do
+            familyRow(view, row)
+        end
+    end
+end, "swing.family")

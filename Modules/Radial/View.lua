@@ -5,6 +5,11 @@ local ADDON, ns = ...
 -- moves the highlight (same maths as the snippet: RX.Pick) and BAG_UPDATE_DELAYED / SPELL_UPDATE_COOLDOWN refresh the icons;
 -- hidden, neither runs. Cooldowns follow Modules/ActionBars/Cooldown.lua: duration objects, isActive is never secret,
 -- no value is compared or computed.
+-- Three states that never share a means: the chosen slot has a 2 px contour in the accent colour outside its frame and full
+-- brightness while the others are dimmed; a slot on cooldown has the dark sweep of the cooldown over its icon; a locked slot (not
+-- known, none in the bags, not collected) is grey and carries a lock sign on its top left corner. Nothing lies on the middle of an
+-- icon, and the decoration takes no mouse: the choice is the angle of the cursor (RX.Pick), the area of a slot does not change.
+-- Visual design family: the edge of the family on the panel of every slot (D.FamilyIconFrame), taken again when the design changes.
 
 local C, E, D = ns.C, ns.E, ns.D
 local RS, RA, RX = ns.RadialStore, ns.RadialActions, ns.RadialSecure
@@ -14,6 +19,8 @@ ns.RadialView = RV
 
 local RADIUS, ICON = 70, 40
 local DIM = 0.6
+local RING_GAP, RING_W = 1, 2 -- the contour of the chosen slot: 1 px outside the frame, 2 px wide
+local LOCK = 14               -- size of the lock sign; its centre sits on the corner of the frame
 local NAME = "ZenialUIRadialRing"
 local KEY_CD = "radial.cooldown"
 local KEY_ITEM_CD = "radial.cooldown.item"
@@ -102,9 +109,60 @@ local function entryFrame(ring, i)
         if f.cd.SetDrawBling then f.cd:SetDrawBling(false) end
         f.count = D.text(f, "strong", "tiny")
         f.count:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
+        -- the contour of the choice, outside the frame (never on the icon); four strips, hidden until chosen
+        local deco = CreateFrame("Frame", nil, f)
+        deco:SetAllPoints(f)
+        deco:SetFrameLevel(f.cd:GetFrameLevel() + 2) -- above the cooldown sweep
+        deco:EnableMouse(false)
+        f.deco = deco
+        f.sel = {}
+        local o, w = RING_GAP + RING_W, RING_W
+        local sides = {
+            { "TOPLEFT", -o, o, "TOPRIGHT", o, o - w },
+            { "BOTTOMLEFT", -o, -o + w, "BOTTOMRIGHT", o, -o },
+            { "TOPLEFT", -o, o - w, "BOTTOMLEFT", -o + w, -o + w },
+            { "TOPRIGHT", o - w, o - w, "BOTTOMRIGHT", o, -o + w },
+        }
+        for k = 1, 4 do
+            local side = sides[k]
+            local t = deco:CreateTexture(nil, "OVERLAY")
+            t:SetPoint("TOPLEFT", f, side[1], side[2], side[3])
+            t:SetPoint("BOTTOMRIGHT", f, side[4], side[5], side[6])
+            t:Hide()
+            f.sel[k] = t
+        end
+        f.lock = deco:CreateTexture(nil, "OVERLAY", nil, 1)
+        D.setIcon(f.lock, "lock")
+        f.lock:SetSize(LOCK, LOCK)
+        f.lock:SetPoint("CENTER", f, "TOPLEFT", 2, -2)
+        f.lock:Hide()
+        f.zuiFam = nil
         ring.entries[i] = f
     end
     return f
+end
+
+-- The contour of the choice on one slot (accent colour of the moment).
+local function setChosen(f, on)
+    local r, g, b = D.color("accent")
+    for k = 1, 4 do
+        local t = f.sel[k]
+        if on then
+            t:SetColorTexture(r, g, b, 1)
+        end
+        t:SetShown(on)
+    end
+end
+
+-- The edge of the visual design family on the panel of a slot, again only when the design (its cached view) changed.
+local function familyFrame(f)
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor() or false
+    if f.zuiFam == view then
+        return
+    end
+    f.zuiFam = view
+    D.FamilyIconFrame(f)
 end
 
 -- Free inner space between the icons on the left and right (icon edges at RADIUS - ICON / 2), minus a small margin.
@@ -186,14 +244,13 @@ local function highlight(ring, idx)
         return
     end
     ring.selected = idx
-    local r, g, b = D.color("accent")
     for i = 1, ring.slots do
         local f = ring.entries[i]
         if i == idx then
-            f.panel:SetBorderColor(r, g, b, 1)
+            setChosen(f, true)
             f:SetAlpha(1)
         else
-            f.panel:SetBorderColor(nil)
+            setChosen(f, false)
             f:SetAlpha(DIM)
         end
     end
@@ -206,8 +263,11 @@ local function onUpdate(ring)
 end
 
 -- `live` is the ring of the screen (named, on top, follows the cursor); the settings page builds the same ring without it.
+local rings = setmetatable({}, { __mode = "k" }) -- the ring of the screen and those of the settings page
+
 local function buildRing(parent, name, live)
     local ring = CreateFrame("Frame", name, parent)
+    rings[ring] = true
     if live then
         ring:SetFrameStrata("FULLSCREEN_DIALOG")
     end
@@ -236,6 +296,7 @@ local function paint(ring, i)
     local entry = ring.list[i]
     if not entry then
         ring.infos[i] = nil
+        f.lock:Hide()
         f:Hide()
         return
     end
@@ -247,7 +308,9 @@ local function paint(ring, i)
     else
         f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     end
-    f.tex:SetDesaturated(info.missing == true or info.usable == false)
+    local locked = info.missing == true or info.usable == false
+    f.tex:SetDesaturated(locked)
+    f.lock:SetShown(locked)
     f.count:SetText(entry.kind == "item" and info.count or "")
     updateCooldown(f, entry)
     f:Show()
@@ -271,6 +334,7 @@ local function layout(ring, slots, entries)
     ring.slots = slots
     for i = 1, slots do
         local f = entryFrame(ring, i)
+        familyFrame(f)
         local angle = rad((i - 1) * 360 / slots)
         f:ClearAllPoints()
         f:SetPoint("CENTER", ring, "CENTER", RADIUS * sin(angle), RADIUS * cos(angle))
@@ -299,6 +363,7 @@ function RV.PreviewPaint(ring, slots, entries, slot)
         if not entries[i] then
             f.tex:SetTexture(nil)
             f.count:SetText("")
+            f.lock:Hide()
             f:SetAlpha(0.35)
             f:Show()
         end
@@ -351,3 +416,14 @@ end
 RX.onPress = function(n) RV.Show(n) end
 RX.onRelease = function(n) if n == state.n then RV.Hide() end end
 RX.onCancel = function(n) if n == state.n then RV.Hide() end end
+
+-- A new design or style: the slots that exist take the edge of the family and the accent of the choice again (open or not).
+E.On("ZUI_THEME_CHANGED", function()
+    for ring in pairs(rings) do
+        for i = 1, #ring.entries do
+            local f = ring.entries[i]
+            familyFrame(f)
+            setChosen(f, ring.selected ~= nil and ring.selected ~= false and ring.selected == i)
+        end
+    end
+end, "radial.family")
