@@ -4,7 +4,7 @@
 ## Notes: Settings window, setup wizard and layout editor of ZENIAL UI
 ## Notes-deDE: Einstellungsfenster, Einrichtungsassistent und Layout-Editor von ZENIAL UI
 ## Author: ZENIAL
-## Version: 2.4.0-alpha.2
+## Version: 2.4.0-alpha.3
 ## Dependencies: ZenialUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\ZenialUI_Options\Media\Icon.tga
