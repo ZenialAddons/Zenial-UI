@@ -215,10 +215,10 @@ end
 -- Windows engine of the areas that restyle whole windows (trade, social, misc) -------------------------------------------------
 -- SK.Windows(area, windows, opts) registers the area and returns S, the set of tools its window styles use. `windows` is a list
 -- of { name = <global name of the window>, style = function(S, frame) }. The engine installs one OnShow post-hook per window, styles
--- a window of a load-on-demand addon when the client has loaded it, defers every step that needs a new frame to the end of combat
--- (only alpha, texture and font calls happen in combat), and remembers everything it changed, so that restore takes all of it back
--- (art, fonts, symbol crops, own frames). Blizzard's frames are never moved, resized, re-parented, shown or hidden.
--- opts.install(S) sets further hooks (once), opts.restore(S) takes back what the area made on its own.
+-- a window of a load-on-demand addon when the client has loaded it or opens it the first time, defers every step that needs a new
+-- frame to the end of combat (only alpha, texture and font calls happen in combat), and remembers everything it changed, so that
+-- restore takes all of it back (art, fonts, symbol crops, own frames). Blizzard's frames are never moved, resized, re-parented,
+-- shown or hidden. opts.install(S) sets further hooks (once), opts.restore(S) takes back what the area made on its own.
 local CROP = { 0.08, 0.92, 0.08, 0.92 }                  -- the crop of ZenialUI's action buttons
 local TAB_ART = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "RightActive", "ActiveLeft", "ActiveMiddle",
     "ActiveRight", "LeftHighlight", "MiddleHighlight", "RightHighlight", "LeftDisabled", "MiddleDisabled", "RightDisabled" }
@@ -597,8 +597,10 @@ function SK.Windows(area, windows, opts)
         return false
     end
 
-    -- A window of a load-on-demand addon: styled when the client has loaded that addon.
-    local function onAddonLoaded()
+    -- A window of a load-on-demand addon: styled as soon as one signal finds it made and not yet hooked. The signals are
+    -- ADDON_LOADED, the client opening the window as a panel (below) and the area's own ones (S.discover, e.g. INSPECT_READY).
+    -- ADDON_LOADED alone is not enough: a window made after it stayed Blizzard's until some other addon loaded (WS-INSPECT-01).
+    function S.discover()
         if not SK.Active(area) then
             return
         end
@@ -608,6 +610,35 @@ function SK.Windows(area, windows, opts)
                 return SK.Refresh(area)
             end
         end
+    end
+
+    local function onAddonLoaded()
+        S.discover()
+    end
+
+    -- ShowUIPanel tells EventRegistry about every window it opened (also through the secure panel manager), the frame comes
+    -- after the owner. Only a window of this area that is not hooked yet starts a search; the callback is registered once.
+    local function onPanelShown(_, frame)
+        if type(frame) ~= "table" or shownHooked(frame) then
+            return
+        end
+        for _, def in ipairs(windows) do
+            if S.frame(def.name) == frame then
+                return S.discover()
+            end
+        end
+    end
+
+    local panelsWatched = false
+    local function watchPanels()
+        local registry = _G.EventRegistry
+        if panelsWatched or type(registry) ~= "table" or type(registry.RegisterCallback) ~= "function" then
+            return
+        end
+        panelsWatched = C.guard(SK.Key(area) .. ".panels", function()
+            registry:RegisterCallback("UIParentPanelManager.ShowUIPanel", onPanelShown, S.owner)
+            return true
+        end) == true
     end
 
     local function install()
@@ -630,6 +661,7 @@ function SK.Windows(area, windows, opts)
         if missing() and not listening then
             listening = true
             E.On("ADDON_LOADED", onAddonLoaded, "skins")
+            watchPanels()
         end
     end
 

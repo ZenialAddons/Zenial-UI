@@ -138,8 +138,14 @@ local function onItemData()
     end
 end
 
+-- The client shows the inspection when its data is there (INSPECT_READY): a window made after its ADDON_LOADED is found here at
+-- the latest (the engine's other signals: ADDON_LOADED, the opening as a panel).
 local function onInspectReady()
-    if SK.Active(AREA) and shownWindow() then
+    if not SK.Active(AREA) then
+        return
+    end
+    S.discover()
+    if shownWindow() then
         SK.Run(AREA, repaintSlots)
     end
 end
