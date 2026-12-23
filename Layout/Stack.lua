@@ -447,6 +447,9 @@ end
 local lane = { n = 0, w = 0, h = 0, head = 0 }
 local pairOn = false -- the pair is part of the plan being made: its two bars are no obstacles then
 local wideAt = nil -- the index of the pair while it spans the whole column under the left lane and the bars, else nil
+-- true for the pass in which the bars one under the other start at the top of the screen and the minimap stands in the left
+-- lane (they did not find room under the minimap)
+local laneTop = false
 local laneIds, laneSts, laneEws, laneOcc, inLane = {}, {}, {}, {}, {}
 
 -- The rectangles the column keeps clear of: enabled bars of the group actionbars, not hidden in the layout, with another
@@ -920,7 +923,7 @@ end
 local function arrange(ids, env, ov, gap)
     local n = #ids
     local withLane = lane.n > 0
-    lane.head = (withLane and ids[1] == "minimap") and 1 or 0
+    lane.head = (withLane and not laneTop and ids[1] == "minimap") and 1 or 0
     local t
     -- with the lane the pair closes the column under the left lane and the bars, as wide as the minimap; with the bars one
     -- under the other they reach far down, so the pair stays in the left lane
@@ -999,10 +1002,24 @@ end
 
 local function buildLanes(ids, env, ov, gap)
     setLane(env, gap)
+    laneTop = false
     if lane.n > 0 then
         if arrange(ids, env, ov, gap) then
             plan.lane = true
             return true
+        end
+        if lane.stacked and ids[1] == "minimap" then
+            -- one under the other the bars are too high for the room under the minimap: they start at the top of the screen
+            -- and the minimap heads the left lane
+            wipe(plan.states)
+            plan.shift, plan.fallback = 0, "none"
+            laneTop = true
+            local ok = arrange(ids, env, ov, gap)
+            laneTop = false
+            if ok then
+                plan.lane = true
+                return true
+            end
         end
         -- no room with the lane: the bars are obstacles as before
         lane.n = 0
