@@ -279,7 +279,7 @@ end
 
 function M:OnEnable()
     if not self:On("UNIT_THREAT_LIST_UPDATE", onChange) then
-        error(L("Dem Spiel fehlt das Ereignis für die Bedrohungsliste.", "The game lacks the threat list event."))
+        error(L("Dem Spiel fehlt das Ereignis für die Bedrohungsliste.", "The game lacks the threat list event."), 0)
     end
     create()
     on = true

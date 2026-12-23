@@ -151,7 +151,7 @@ function M:OnEnable()
     create()
     Swing.SetHidden(view, false)
     if not self:On("PLAYER_SWING", onSwing) then
-        error(L("Dem Spiel fehlt das Ereignis für Schläge.", "The game lacks the swing event."))
+        error(L("Dem Spiel fehlt das Ereignis für Schläge.", "The game lacks the swing event."), 0)
     end
     self:On("PLAYER_REGEN_DISABLED", onCombat)
     self:On("PLAYER_REGEN_ENABLED", onCombat)
