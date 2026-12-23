@@ -20,6 +20,14 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 --   Identity.Pattern(bar, kind[, w, h]) / Segments / Crest
 -- A box is { l, t, w, h, shown } in frame units relative to the TOPLEFT of the frame (t downwards). The strip boxes (plate,
 -- plateFlat, zone) also carry cl and cr, the end caps on the screen in frame units (near and far end, as in the recipe).
+-- The variant without a portrait (setting none): a unit art with a portrait describes it in `bare` (ref px of the recipe):
+--   shift    every element not bound to the portrait moves its near edge this far towards the portrait end, never past the frame
+--            edge; a stretched element (ax S) keeps its far edge and grows, a near one (ax L) moves; far (R) and centred (C) stay
+--   grow     optional: a near name zone and name text of fixed width (ax L) also grow this far at their far end
+--   zoneCap  optional: { near, far } caps in texels, so the grown zone is drawn as a strip (its ends keep their shape)
+--   orn      optional: closing pieces at the near end in the place of the variant ({ name, file, rect, atlas, ax, flip }; flip
+--            draws a piece of the far end mirrored); drawn like the ornaments, boxes out.bareOrn / out.nBareOrn
+-- Place(..., bare = true) gives out.bare = true when the art has such a variant.
 local Identity = {}
 ns.Identity = Identity
 
@@ -194,6 +202,8 @@ end
 -- The state of the running Place call. Module locals instead of closures: nothing is allocated.
 local pW, pSY, pSX, pRW, pMirror, pTopFree = 0, 1, 1, 1, false, true
 local pShift, pCX, pPY, pK = false, 0, 0, 1
+local pBare = 0 -- ref px the content moves towards the portrait end when the portrait is off (art.bare.shift), 0 = with portrait
+local pGrow = 0 -- ref px a near-anchored name zone and name text grow at their far end without a portrait (art.bare.grow)
 
 -- Box of a rect in frame units: l, t, w, h; nil when the element is dropped (top = "drop" without room above).
 -- Horizontal measures take pSX, vertical ones pSY (pSX < pSY: a unit frame taller than its width allows, the extra height goes to the
@@ -202,6 +212,20 @@ local function place(rect, ax, portrait, top, fixed)
     local x, y, w, h = rect[1], rect[2], rect[3], rect[4]
     if portrait and pShift then
         x, y, w, h = pCX + (x - pCX) * pK, (y - pPY) * pK, w * pK, h * pK
+    end
+    -- without a portrait (art.bare): the near edge of every element that is not bound to the portrait moves by the shift towards
+    -- the portrait end, never past the frame edge; a stretched element keeps its far edge (it grows), a near one keeps its width
+    if pBare > 0 and not portrait and (ax == "L" or ax == "S") then
+        local nx = x - pBare
+        if nx < 0 then
+            nx = 0
+        end
+        if ax == "S" then
+            w = w + x - nx
+        else
+            w = w + pGrow
+        end
+        x = nx
     end
     if not pTopFree and y < 0 then
         if top == "drop" then
@@ -294,9 +318,13 @@ end
 --   mirror:   the portrait is on the right (target, target of target)
 --   topFree:  the frame may draw above its top edge (Identity.TopFree)
 --   power:    the resource height of the settings in px, 0 = the resource is hidden (spec 2.4)
-function Identity.Place(art, W, H, mirror, topFree, power, out)
+--   bare:     the portrait is off: the variant of the recipe without a portrait (art.bare, see the head of this file), else as with one
+function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
     local ref = art.ref
     pW, pSY, pRW, pMirror, pTopFree = W, H / ref[2], ref[1], mirror and true or false, topFree and true or false
+    local spec = bare and art.portrait and art.bare
+    pBare = spec and spec.shift or 0
+    out.bare = pBare > 0
     -- unit arts (P, C): the width of the parts follows the width of the frame, so a taller frame gives its height to the bar
     pSX = pSY
     if art.zuiLetter == "P" or art.zuiLetter == "C" then
@@ -368,9 +396,12 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
         boxOf(out, "model").shown = false
     end
     local name = art.name
+    pGrow = spec and spec.grow or 0
     put(out, "name", name and name.text, name and name.ax)
     local zone = name and name.zone
     local zbox = put(out, "zone", zone and zone.rect, zone and zone.ax)
+    pGrow = 0
+    zbox.cl, zbox.cr = nil, nil -- a near zone has no screen caps (the box table is shared with the designs before)
     out.zoneCapL, out.zoneCapR = 0, 0
     if zone and zone.ax == "S" then
         out.zoneCapL, out.zoneCapR = rnd((zone.capL or 0) * pSX), rnd((zone.capR or 0) * pSX)
@@ -408,6 +439,9 @@ function Identity.Place(art, W, H, mirror, topFree, power, out)
     putList(out, "orn", "nOrn", art.orn, true)
     putList(out, "elite", "nElite", art.elite, true)
     putList(out, "lines", "nLines", art.lines)
+    -- the ornaments of the variant without a portrait (a closing piece at the near end): their rects are already in its place
+    pBare = 0
+    putList(out, "bareOrn", "nBareOrn", spec and spec.orn, true)
     return out
 end
 

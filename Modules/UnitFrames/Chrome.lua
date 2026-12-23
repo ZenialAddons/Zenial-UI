@@ -167,8 +167,10 @@ local function placeIdentity(frame)
     end
     local topFree = Identity.TopFree(frame)
     frame.zuiTopFree = topFree -- what this layout used: the aura module compares it with the current value (Auras restyleTargetFrame)
-    Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, topFree, want, box)
-    if UF.PortraitStyle(frame) == "none" then
+    local bare = UF.PortraitStyle(frame) == "none"
+    -- no portrait: the variant of the recipe without one (art.bare), name and bars take the room of the portrait
+    Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, topFree, want, box, bare)
+    if bare then
         UF.Family.DropPortraitBound(frame, geo.identity, box) -- spec 5.4: no portrait, no portrait ornaments
     elseif frame.zuiIdLevelFb then
         frame.zuiIdLevelFb, frame.zuiLevelRGB = nil, nil -- the portrait is back: the level is on its coin again

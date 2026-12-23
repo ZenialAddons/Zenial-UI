@@ -12,6 +12,27 @@ IDENTITY.classic = {
         minW = 160,
         minH = 36,
         power0 = 10,
+        bare = {
+            shift = 48,
+            orn = {
+                {
+                    name = "CornerTopNear",
+                    file = "ClassicPOrnCornerTop",
+                    rect = { 0, 18, 11, 11 },
+                    atlas = { 16, 16 },
+                    ax = "L",
+                    flip = true,
+                },
+                {
+                    name = "CornerBottomNear",
+                    file = "ClassicPOrnCornerBottom",
+                    rect = { 0, 41, 11, 11 },
+                    atlas = { 16, 16 },
+                    ax = "L",
+                    flip = true,
+                },
+            },
+        },
         plate = {
             rect = { 48, 18, 192, 34 },
             atlas = { 256, 64 },
@@ -94,6 +115,7 @@ IDENTITY.classic = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 18 },
         plate = {
             rect = { 18, 6, 102, 22 },
             atlas = { 128, 32 },
@@ -172,6 +194,7 @@ IDENTITY.suess = {
         minW = 160,
         minH = 36,
         power0 = 10,
+        bare = { shift = 48, grow = 48, zoneCap = { 16, 16 } },
         plate = {
             rect = { 30, 0, 210, 52 },
             atlas = { 256, 64 },
@@ -256,6 +279,7 @@ IDENTITY.suess = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 14 },
         plate = {
             rect = { 14, 2, 106, 26 },
             atlas = { 128, 32 },
@@ -343,6 +367,7 @@ IDENTITY.comic = {
         minW = 160,
         minH = 36,
         power0 = 10,
+        bare = { shift = 36, grow = 36, zoneCap = { 22, 10 } },
         plate = {
             rect = { 36, 14, 203, 38 },
             atlas = { 256, 64 },
@@ -414,6 +439,7 @@ IDENTITY.comic = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 22 },
         plate = {
             rect = { 22, 1, 98, 27 },
             atlas = { 128, 32 },
@@ -502,6 +528,7 @@ IDENTITY.tactical = {
         minW = 160,
         minH = 36,
         power0 = 10,
+        bare = { shift = 44 },
         plate = {
             rect = { 0, 0, 240, 52 },
             atlas = { 256, 64 },
@@ -548,6 +575,7 @@ IDENTITY.tactical = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 24 },
         plate = {
             rect = { 0, 0, 120, 28 },
             atlas = { 128, 32 },
@@ -614,6 +642,27 @@ IDENTITY.alliance = {
         minW = 160,
         minH = 36,
         power0 = 10,
+        bare = {
+            shift = 44,
+            orn = {
+                {
+                    name = "CornerTopNear",
+                    file = "AlliancePOrnCornerTop",
+                    rect = { 0, 18, 12, 12 },
+                    atlas = { 16, 16 },
+                    ax = "L",
+                    flip = true,
+                },
+                {
+                    name = "CornerBottomNear",
+                    file = "AlliancePOrnCornerBottom",
+                    rect = { 0, 40, 12, 12 },
+                    atlas = { 16, 16 },
+                    ax = "L",
+                    flip = true,
+                },
+            },
+        },
         plate = {
             rect = { 44, 18, 194, 34 },
             atlas = { 256, 64 },
@@ -675,6 +724,7 @@ IDENTITY.alliance = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 16 },
         plate = {
             rect = { 16, 4, 104, 24 },
             atlas = { 128, 32 },
@@ -754,6 +804,7 @@ IDENTITY.horde = {
         minW = 170,
         minH = 36,
         power0 = 10,
+        bare = { shift = 58 },
         plate = {
             rect = { 58, -7, 182, 59 },
             atlas = { 256, 64 },
@@ -826,6 +877,7 @@ IDENTITY.horde = {
         minW = 80,
         minH = 16,
         power0 = 4,
+        bare = { shift = 24 },
         plate = {
             rect = { 24, 4, 96, 24 },
             atlas = { 128, 32 },

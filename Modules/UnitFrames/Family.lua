@@ -921,8 +921,12 @@ function Family.LayoutIdentity(frame, view)
     if zone and frame.zuiNameOn and box.zone.shown then
         local light = cfg.name.color == "white" or not zone.parts.Dark
         local file = Identity.File(art, "Name", light and "Light" or "Dark")
-        if zone.ax == "S" then
-            deco:Strip("Zone", file, zone.rect, zone.atlas, zone.capL or 0, zone.capR or 0, box.zone, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+        -- a zone of fixed width that grows without a portrait (art.bare.zoneCap) keeps its ends and stretches only its middle
+        local caps = box.bare and art.bare.zoneCap
+        if zone.ax == "S" or caps then
+            deco:Strip("Zone", file, zone.rect, zone.atlas, zone.capL or (caps and caps[1]) or 0,
+                zone.capR or (caps and caps[2]) or 0, box.zone, mirror, "ARTWORK", 0,
+                1, 1, 1, rim)
         else
             deco:Single("Zone", file, zone.rect, zone.atlas, box.zone, mirror, "ARTWORK", 0, 1, 1, 1, rim)
         end
@@ -944,6 +948,15 @@ function Family.LayoutIdentity(frame, view)
             needTop = true
         elseif box.orn[i].shown and deco:Single(numbered("Orn", i), it.file, it.rect, it.atlas, box.orn[i], mirror, "ARTWORK", 1, 1, 1, 1, rim) then
             ornTex[i] = deco.tex[numbered("Orn", i)]
+        end
+    end
+    -- the closing pieces of the variant without a portrait (art.bare.orn): `flip` draws a piece of the far end mirrored at the near end
+    local bare = box.bare and art.bare
+    for i = 1, (not perf) and bare and box.nBareOrn or 0 do
+        local it = bare.orn[i]
+        if box.bareOrn[i].shown then
+            deco:Single(numbered("BareOrn", i), it.file, it.rect, it.atlas, box.bareOrn[i], mirror ~= (it.flip == true), "ARTWORK", 1,
+                1, 1, 1, rim)
         end
     end
     -- the level ground (not in the head of a plain frame: only with a level on)
