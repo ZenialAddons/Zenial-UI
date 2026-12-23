@@ -227,7 +227,7 @@ local function screenStep(parent)
             row.label:SetText(member.label)
             row.reason:SetText(reason or "")
         end
-        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, STAGE_H, false)
+        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, STAGE_H, true)
         self.preview = self.stage.blocks
     end
     return step

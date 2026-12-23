@@ -63,7 +63,7 @@ function Gallery.Geometry(view)
     local o = { role = view.role, situation = g[1], bracket = g[2], base = "profile" }
     if Gallery.compare then
         local _, layout = currentLayout(view)
-        if not (layout and Presets.Parse(layout.base)) then
+        if not (layout and (Presets.Parse(layout.base) or layout.base == "default")) then
             return nil
         end
         o.items = layout.items

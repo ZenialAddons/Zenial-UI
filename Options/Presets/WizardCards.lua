@@ -45,7 +45,8 @@ end
 
 -- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style; `style`: arrangement and look of a style; `design`: the look of a visual design), icon (a design icon name), onClick(card), id,
 -- compact (narrow card: small side margin, a small title that may wrap to two lines, no description), mark (the chosen card
--- shows a check mark and an edge bar), tile (one line: the title only, centred in the height, room for the mark on the right).
+-- shows a check mark and an edge bar), tile (one line: the title only, centred in the height, room for the mark on the right;
+-- with `swatch` = a height the title moves to the top and a swatch of the design of `id` fills the foot).
 function Cards.New(parent, def)
     local card = setmetatable({ id = def.id, enabled = true, selected = false, onClick = def.onClick }, Card)
     local f = CreateFrame("Button", nil, parent)
@@ -76,9 +77,17 @@ function Cards.New(parent, def)
     local pad = def.compact and 6 or 12
     if def.tile then
         card.title = Kit.Text(f, "strong", "small", "text")
-        card.title:SetPoint("LEFT", f, "LEFT", 10, 0)
-        card.title:SetPoint("RIGHT", f, "RIGHT", -24, 0)
         card.title:SetWordWrap(false)
+        if def.swatch then
+            -- the title on top, a swatch of the design below it (SetupPreview.NewSwatch; the step draws it)
+            card.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -7)
+            card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -24, -7)
+            card.swatch = ns.SetupPreview.NewSwatch(f, def.w - 20, def.swatch)
+            card.swatch.frame:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 7)
+        else
+            card.title:SetPoint("LEFT", f, "LEFT", 10, 0)
+            card.title:SetPoint("RIGHT", f, "RIGHT", -24, 0)
+        end
         card.desc = Kit.Text(f, "body", "small", "muted")
         card.desc:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         card.desc:SetSize(1, 1)
@@ -88,7 +97,11 @@ function Cards.New(parent, def)
         card.tag:SetText("")
         addMark(card, f, 12)
         card.mark:ClearAllPoints()
-        card.mark:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+        if def.swatch then
+            card.mark:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -7)
+        else
+            card.mark:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+        end
         f:SetScript("OnEnter", function()
             card.hot = true
             paint(card)

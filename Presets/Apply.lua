@@ -446,12 +446,18 @@ local function freeName(taken, name)
 end
 Presets.FreeLayoutName = freeName
 
--- The name a new profile gets: the style title, numbered when taken ("ZENIAL Modern 2"). With a design (choice.visualDesign)
--- the profile is named after it ("ZENIAL Horde"); the previous look and no design name it after the style.
+-- The name a new profile gets, from what the wizard shows the player: the design that was chosen ("ZENIAL Horde",
+-- "ZENIAL Signature"), with the previous look (or no design) the arrangement ("ZENIAL Standard", "ZENIAL Freie Sicht").
+-- "ZENIAL" stands in front once; numbered when taken ("ZENIAL Standard 2").
 function Presets.NewProfileName(style, design)
     local VD = ns.VisualDesigns
     local def = design and design ~= "legacy" and VD and VD.Get(design)
-    local title = def and ("ZENIAL " .. def.title) or ns.Themes.presets[style].title
+    local base = def and def.title or (STYLE_NAMES[style] and Presets.StyleName(style))
+    if not base then
+        local preset = ns.Themes.presets[style]
+        base = preset and preset.title or tostring(style)
+    end
+    local title = string.find(base, "^ZENIAL") and base or ("ZENIAL " .. base)
     local name, n = title, 1
     local taken = {}
     for _, existing in ipairs(DB.Profiles()) do

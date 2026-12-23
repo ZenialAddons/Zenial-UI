@@ -76,7 +76,9 @@ local STAGE_W = math.floor(STAGE_H * 16 / 9) -- the large preview: most of the s
 local SIDE_X = STAGE_W + 24 -- the column of the choices
 local SIDE_W = CW - SIDE_X
 local ARRANGE_H, ARRANGE_GAP = 56, 6
-local TILE_H, TILE_GAP = 28, 6
+local TILE_H, TILE_GAP = 42, 6
+local SWATCH_H = 12 -- the swatch of the design in its tile (title above it); a tile shrunk below SWATCH_MIN_TILE shows the title only
+local SWATCH_MIN_TILE = 36
 
 function Setup.ViewNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), dungeon = L("Dungeon", "Dungeon"),
@@ -211,7 +213,8 @@ local function styleStep(parent)
     local room = Setup.CONTENT_H - (designTop + 28)
     local tileH = math.min(TILE_H, math.floor((room + TILE_GAP) / math.max(rows, 1)) - TILE_GAP)
     for i, def in ipairs(step.designs) do
-        local card = Cards.New(parent, { id = def.id, w = tileW, h = tileH, tile = true, onClick = pick("visualDesign", def.id) })
+        local card = Cards.New(parent, { id = def.id, w = tileW, h = tileH, tile = true,
+            swatch = tileH >= SWATCH_MIN_TILE and SWATCH_H or nil, onClick = pick("visualDesign", def.id) })
         local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X + col * (tileW + TILE_GAP),
             -(designTop + 28) - row * (tileH + TILE_GAP))
@@ -250,6 +253,9 @@ local function styleStep(parent)
             local card = self.cards[def.id]
             card:SetText(def.title)
             card:SetSelected(shown == def.id)
+            if card.swatch then
+                card.swatch:Set(def.id)
+            end
         end
         self.look:Configure({ label = L("Design ansehen", "View design"), run = function()
             Setup.OpenDesignView()
@@ -488,7 +494,9 @@ function Setup.SummaryRows(c, plan)
             end
         end
         if #titles > 0 then
-            rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 44)
+            -- the whole list; the step shortens it to "…, X und 3 weitere" where it does not fit (Setup.FitChanged)
+            rows[#rows + 1] = string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", "))
+            rows.changed = { index = #rows, titles = titles }
         end
     end
     return rows
@@ -504,26 +512,9 @@ function Setup.PreviewCaption(c, plan)
         Setup.ViewNames()[view.situation] or "-", on, Setup.SmartText(c.smart)), 80)
 end
 
--- The names of the elements in the warnings of the room check.
-local ITEM_NAMES = {
-    player = L("Spieler", "Player"), target = L("Ziel", "Target"), targettarget = L("Ziel des Ziels", "Target of target"),
-    pet = L("Begleiter", "Pet"), focus = L("Fokus", "Focus"), focustarget = L("Ziel des Fokus", "Focus target"),
-    boss = L("Bossframes", "Boss frames"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"),
-    castbar_player = L("Zauberleiste", "Cast bar"), castbar_target = L("Zauberleiste des Ziels", "Target cast bar"),
-    castbar_focus = L("Zauberleiste des Fokus", "Focus cast bar"), castbar_pet = L("Zauberleiste des Begleiters", "Pet cast bar"),
-    focus_auras = L("Auren des Fokus", "Focus auras"), target_auras = L("Auren des Ziels", "Target auras"),
-    classbar = L("Klassenleiste", "Class bar"), minimap = L("Minimap", "Minimap"), tracker = L("Questtracker", "Quest tracker"),
-    damagemeter = L("Schadensmesser", "Damage meter"), buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"),
-}
-
+-- The names of the elements in the warnings of the room check: the names of the layout editor (Preview.ItemName).
 local function itemName(id)
-    if ITEM_NAMES[id] then
-        return ITEM_NAMES[id]
-    end
-    if string.find(id, "^actionbar") or id == "petbar" or id == "stancebar" or id == "totembar" then
-        return L("Aktionsleiste", "Action bar")
-    end
-    return L("Ein Element", "An element")
+    return Preview.ItemName(id) or L("Ein Element", "An element")
 end
 
 -- The warnings of the room check (plan.problems, they do not stop the setup) as short sentences for the player, one per pair
@@ -558,6 +549,28 @@ function Setup.ProblemLines(plan, limit)
         out[#out + 1] = string.format(L("… und %d weitere Stellen.", "… and %d more places."), rest)
     end
     return out
+end
+
+-- The line of the changed modules within `width`: as many names as fit, then "und N weitere". Returns the text and whether
+-- names were left out (the full list is then the tooltip of the line).
+function Setup.FitChanged(fs, titles, width)
+    local prefix = L("Geändert: %s", "Changed: %s")
+    for k = #titles, 1, -1 do
+        local shown = {}
+        for i = 1, k do
+            shown[i] = titles[i]
+        end
+        local text = table.concat(shown, ", ")
+        if k < #titles then
+            text = string.format(L("%s und %d weitere", "%s and %d more"), text, #titles - k)
+        end
+        text = string.format(prefix, text)
+        fs:SetText(text)
+        if fs:GetStringWidth() <= width or k == 1 then
+            return text, k < #titles
+        end
+    end
+    return fs:GetText(), false
 end
 
 local LINES = 14 -- the settings of the owner, design, arrangement, density, role, layout, exceptions, Smart Layout, modules, size, font, portrait, performance level, HUD width, changed modules
@@ -639,6 +652,22 @@ local function summaryStep(parent)
             "body", "body", "text")
         step.lines[i]:SetWordWrap(false)
     end
+    step.lineW = colW - 8
+    -- the line of the changed modules shows the full list on the mouse when names were left out
+    local hit = CreateFrame("Frame", nil, parent)
+    hit:EnableMouse(true)
+    hit:SetScript("OnEnter", function(self)
+        if self.full and ns.Controls and ns.Controls.TipOn then
+            ns.Controls.TipOn(self, self.full)
+        end
+    end)
+    hit:SetScript("OnLeave", function()
+        if ns.Controls and ns.Controls.TipOff then
+            ns.Controls.TipOff()
+        end
+    end)
+    hit:Hide()
+    step.changedHit = hit
     function step:Refresh()
         local c = choice()
         local plan = Setup.Plan()
@@ -647,6 +676,20 @@ local function summaryStep(parent)
         self.summary = rows
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")
+        end
+        local hit = self.changedHit
+        hit.full = nil
+        hit:Hide()
+        local changed = rows.changed
+        if changed and self.lines[changed.index] then
+            local fs = self.lines[changed.index]
+            local _, cut = Setup.FitChanged(fs, changed.titles, self.lineW)
+            if cut then
+                hit.full = rows[changed.index]
+                hit:ClearAllPoints()
+                hit:SetAllPoints(fs)
+                hit:Show()
+            end
         end
         self.cards.current:SetText(string.format(L("Aktuelles Profil „%s“", "Current profile “%s”"), ns.DB.profileName),
             Setup.ProfileState(), Setup.ProfileHasChanges() and "" or L("empfohlen", "recommended"))
@@ -702,7 +745,7 @@ local function summaryStep(parent)
             line:SetText(problems[i] or "")
             line:SetShown(problems[i] ~= nil)
         end
-        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, SUM_STAGE_H, false)
+        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, SUM_STAGE_H, true)
         self.preview = self.stage.blocks
         self.caption:SetText(plan.ok and Setup.PreviewCaption(c, plan) or "")
     end

@@ -376,6 +376,7 @@ function Object:Set(geo, o)
     self.blockOpts = blockOpts
     blockOpts.labels, blockOpts.design, blockOpts.smart, blockOpts.modules, blockOpts.skip = o.labels, o.design, o.smart,
         o.modules, ids
+    blockOpts.quiet = true -- the blocks stay quieter than the real frames
     self.blocks:SetGeometry(geo, blockOpts)
     local W, H = geo.screen.W, geo.screen.H
     local k = self.blocks.drawW / W

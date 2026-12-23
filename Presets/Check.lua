@@ -670,13 +670,18 @@ local function planColumn(geo, entries, views, rectOf, env, o, opts, role)
     end
 end
 
+-- key "default" (the fallback base of a layout without a template, Layout.SetBase): no template, the items the modules have
+-- registered stand at their own default places (and at the layout's own values in opts.items), as the layout shows them.
+local NO_TEMPLATE = {}
+
 function Presets.Geometry(key, opts)
     opts = opts or {}
     local style, situation, role, density = Presets.Parse(key)
-    if not style then
+    local fallback = key == "default"
+    if not style and not fallback then
         return nil
     end
-    local o = optionsOf(key)
+    local o = fallback and {} or optionsOf(key)
     local width, height, step, aspect = screenOf(opts)
     local env = envOf(width, height, step, aspect)
     local Situation = ns.Situation
@@ -696,7 +701,7 @@ function Presets.Geometry(key, opts)
         bracket = ({ small = 1, medium = 2, large = 3 })[GF and GF.bracket] or 1
     end
     return withPlanned(o, opts, function()
-        local preset = opts.preset or templateOf(key, width, height, aspect, step)
+        local preset = opts.preset or (fallback and NO_TEMPLATE) or templateOf(key, width, height, aspect, step)
         local geo = { key = key, style = style, situation = situation, role = role, density = density,
             view = { role = viewRole, situation = viewSituation, bracket = bracket },
             screen = { width = width, height = height, sizeStep = step, hudAspect = aspect, W = env.W, H = env.H,
@@ -708,7 +713,8 @@ function Presets.Geometry(key, opts)
         local size, cache = sizeFunction(o, opts, true)
         local entries, views = {}, {}
         for _, id in ipairs(Presets.ORDER) do
-            if not moduleOff(opts, id) then
+            -- without a template only what a module registered is on the screen
+            if not moduleOff(opts, id) and not (fallback and not (ns.Layout and ns.Layout.Item(id))) then
                 local e, own = {}, opts.items and opts.items[id]
                 local t = preset[id]
                 for _, f in ipairs(FIELDS) do
@@ -776,9 +782,11 @@ function Presets.Geometry(key, opts)
         end
         planColumn(geo, entries, views, rectOf, env, o, opts, viewRole)
         -- the problems with the same plan (missing values from the same base as the rectangles)
-        local checkOpts = setmetatable({ base = opts.base or "profile" }, { __index = opts })
-        local _, problems = checkWith(key, style, situation, role, o, width, height, aspect, step, preset, checkOpts)
-        geo.problems = problems
+        if not fallback then
+            local checkOpts = setmetatable({ base = opts.base or "profile" }, { __index = opts })
+            local _, problems = checkWith(key, style, situation, role, o, width, height, aspect, step, preset, checkOpts)
+            geo.problems = problems
+        end
         geo.shared = shared
         return geo
     end)

@@ -30,7 +30,6 @@ Preview.MAX_ARRANGEMENT, Preview.MAX_SAMPLE, Preview.MAX_DESIGN = MAX_ARRANGEMEN
 Preview.MAX_STYLE_ARRANGEMENT = MAX_STYLE_ARRANGEMENT
 
 local MIN_SIDE = 3 -- an item is never drawn smaller than this in one direction (screen units of the drawing)
-local LABELED = 5
 
 local floor, max, min, abs, log = math.floor, math.max, math.min, math.abs, math.log
 
@@ -313,7 +312,7 @@ local UNIT = {
     pet = {}, targettarget = {}, focustarget = {}, boss = {},
 }
 local BAR_COUNT = { actionbar1 = 12, actionbar2 = 12, actionbar3 = 12, actionbar4 = 12, actionbar5 = 12,
-    petbar = 10, stancebar = 5 }
+    petbar = 10, stancebar = 5, micromenu = 12, bagbar = 6, totembar = 4 }
 local BAR_HIGH = { actionbar1 = true }
 local PIPS = { classbar = 5, procs = 4, cooldowns1 = 6, cooldowns2 = 6, buffs = 6, debuffs = 6 }
 local CAST = { castbar_player = true, castbar_target = true, castbar_focus = true, castbar_pet = true }
@@ -322,6 +321,72 @@ local KEY_MIN_W, KEY_MIN_H = 12, 8 -- the own frame and the target are the most 
 local HAIRLINE_MIN = 2
 
 local SMART_MEMBER = { minimap = "minimap", tracker = "tracker", damagemeter = "damagemeter" }
+local QUIET = 0.6 -- the blocks beside the real frames of the setup stage (o.quiet): the real frames stay what the eye finds first
+
+-- The minimap: its cluster, the zone line on top, the map itself round or square (the shape of the minimap setting) and the
+-- arrow of the player in the middle.
+local function mapItem(list, x, y, w, h, frame, round)
+    add(list, x, y, w, h, frame)
+    if w < 16 or h < 16 then
+        return
+    end
+    local zone = max(2, floor(h * 0.06 + 0.5))
+    add(list, x + 3, y + 2, w - 6, zone, stepHigh())
+    local s = min(w - 6, h - zone - 8)
+    local mx, my = x + (w - s) / 2, y + zone + 4 + (h - zone - 6 - s) / 2
+    local ground = mix(col("success"), "panel", 0.8, 1) -- a hint of land, still within the grey palette of the blocks
+    local shape = round and D.tex.Circle or nil
+    list[#list + 1] = { mx, my, s, s, col("muted", 0.7), shape }
+    list[#list + 1] = { mx + 1, my + 1, s - 2, s - 2, ground, shape }
+    local d = max(2, floor(s * 0.07 + 0.5))
+    add(list, mx + (s - d) / 2, my + (s - d) / 2, d, d, col("text", 0.8))
+end
+
+-- The quest tracker: a heading, then quests of a title line and two shorter objective lines below it, as many as fit.
+local function trackerItem(list, x, y, w, h, frame)
+    add(list, x, y, w, h, frame)
+    if w < 24 or h < 20 then
+        return
+    end
+    local pad = max(2, floor(w * 0.06 + 0.5))
+    local pitch = max(4, min(9, floor(h / 14)))
+    local line = max(1, floor(pitch * 0.3 + 0.5))
+    add(list, x + pad, y + pad, (w - 2 * pad) * 0.45, line + 1, col("text", 0.55))
+    local cy, n = y + pad + pitch * 1.6, 0
+    while cy + line <= y + h - pad and n < 15 do
+        local kind = n % 3
+        if kind == 0 then
+            add(list, x + pad, cy, (w - 2 * pad) * 0.7, line, stepHigh())
+        else
+            add(list, x + pad + 4, cy, (w - 2 * pad - 4) * (kind == 1 and 0.5 or 0.38), line, col("muted", 0.4))
+        end
+        n = n + 1
+        cy = cy + pitch * (kind == 2 and 1.6 or 1)
+    end
+end
+
+-- The damage meter: a title strip and bars that get shorter (grey like every block: colour is for the own frame, the target,
+-- the focus and the group).
+local METER = { 1, 0.8, 0.64, 0.5, 0.38 }
+local function meterItem(list, x, y, w, h, frame)
+    add(list, x, y, w, h, frame)
+    if w < 24 or h < 16 then
+        return
+    end
+    local pad = 2
+    local head = max(2, floor(h * 0.1 + 0.5))
+    add(list, x + pad, y + pad, w - 2 * pad, head, stepHigh())
+    local top = y + pad + head + 2
+    local pitch = max(3, min(10, floor((h - head - 2 * pad - 2) / #METER)))
+    for i, share in ipairs(METER) do
+        local by = top + (i - 1) * pitch
+        if by + pitch - 1 > y + h - pad then
+            break
+        end
+        add(list, x + pad, by, (w - 2 * pad) * share, pitch - 1, col("muted", 0.85 - i * 0.08))
+    end
+end
+local DRAWN = { minimap = mapItem, tracker = trackerItem, damagemeter = meterItem }
 
 -- ctx (optional): { look = Preview.Look(id), smart = { enabled, members } }
 local function planItem(item, dw, dh, ctx)
@@ -373,11 +438,19 @@ local function planItem(item, dw, dh, ctx)
             add(list, x, y, w, h, stepLow())
             add(list, x, y, w * 0.5, h, stepHigh())
         end
-    elseif SMART_MEMBER[id] and ctx and ctx.smart and ctx.smart.enabled ~= false
-        and (ctx.smart.members or {})[SMART_MEMBER[id]] == true and w >= 4 and h >= 4 then
-        -- a member of the Smart Layout column: an accent edge round the block
-        add(list, x, y, w, h, col("accent", 0.9))
-        add(list, x + 1, y + 1, w - 2, h - 2, stepLow())
+    elseif DRAWN[id] then
+        -- minimap, quest tracker and damage meter are drawn so that they can be told apart; a member of the Smart Layout
+        -- column gets an accent edge round it
+        local member = SMART_MEMBER[id] and ctx and ctx.smart and ctx.smart.enabled ~= false
+            and (ctx.smart.members or {})[SMART_MEMBER[id]] == true and w >= 4 and h >= 4
+        if member then
+            add(list, x, y, w, h, col("accent", 0.9))
+            x, y, w, h = x + 1, y + 1, w - 2, h - 2
+        end
+        DRAWN[id](list, x, y, w, h, stepLow(), ctx and ctx.minimapRound)
+        if member then
+            x, y, w, h = x - 1, y - 1, w + 2, h + 2
+        end
     elseif PIPS[id] then
         squares(list, x, y, w, h, PIPS[id], stepLow())
     elseif HAIRLINE[id] then
@@ -393,12 +466,47 @@ function Preview.Plan(item, dw, dh)
     return (planItem(item, dw, dh))
 end
 
--- Items that carry a text label in the drawing.
-local LABEL = {
-    player = L("Spieler", "Player"), target = L("Ziel", "Target"), party = L("Gruppe", "Party"),
-    raid = L("Raid", "Raid"), actionbar1 = L("Leisten", "Bars"),
+-- The names of the items as the layout editor shows them (the titles the modules register; this list holds the same words
+-- for items whose module is not loaded). Preview.ItemName(id) prefers the registered title.
+local ITEM_NAMES = {
+    player = L("Spieler", "Player"), target = L("Ziel", "Target"), targettarget = L("Ziel des Ziels", "Target of target"),
+    pet = L("Begleiter", "Pet"), focus = L("Fokus", "Focus"), focustarget = L("Fokusziel", "Focus target"),
+    boss = L("Bosse", "Bosses"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"),
+    castbar_player = L("Zauberleiste", "Cast bar"), castbar_target = L("Zauberleiste des Ziels", "Target cast bar"),
+    castbar_focus = L("Zauberleiste des Fokus", "Focus cast bar"), castbar_pet = L("Zauberleiste des Begleiters", "Pet cast bar"),
+    focus_auras = L("Auren des Fokus", "Focus auras"), target_auras = L("Auren des Ziels", "Target auras"),
+    classbar = L("Klassenleiste", "Class bar"), minimap = L("Minimap", "Minimap"), tracker = L("Questtracker", "Quest tracker"),
+    damagemeter = L("Schadensmesser", "Damage meter"), buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"),
+    micromenu = L("Mikromenü", "Micro menu"), bagbar = L("Taschenleiste", "Bag bar"), totembar = L("Totemleiste", "Totem bar"),
+    petbar = L("Begleiterleiste", "Pet bar"), stancebar = L("Haltungsleiste", "Stance bar"),
+    procs = L("Hinweisreihe", "Alert row"), xpbar = L("Erfahrungsleiste", "Experience bar"),
+    repbar = L("Rufleiste", "Reputation bar"), petxpbar = L("Begleiter-Erfahrungsleiste", "Pet experience bar"),
+    tooltip = L("Tooltip", "Tooltip"),
 }
-local LABEL_ORDER = { "player", "target", "party", "raid", "actionbar1" }
+Preview.ITEM_NAMES = ITEM_NAMES
+
+function Preview.ItemName(id)
+    local item = ns.Layout and ns.Layout.Item and ns.Layout.Item(id)
+    local title = item and item.spec and item.spec.title
+    if type(title) == "string" and title ~= "" then
+        return title
+    end
+    if ITEM_NAMES[id] then
+        return ITEM_NAMES[id]
+    end
+    local bar = string.match(id, "^actionbar(%d+)$")
+    if bar then
+        return string.format(L("Aktionsleiste %d", "Action bar %d"), tonumber(bar))
+    end
+    local group = string.match(id, "^cooldowns(%d+)$")
+    if group then
+        return string.format(L("Cooldown-Gruppe %d", "Cooldown group %d"), tonumber(group))
+    end
+    return nil
+end
+
+local LABEL_MIN_H = 11 -- a block lower than this (screen units of the drawing) carries no text
+local LABEL_PAD = 4
 
 local function labelFont(fs)
     D.font(fs, "strong", "tiny", "thin")
@@ -424,12 +532,6 @@ function Preview.New(parent, w, h, fill, limit)
     self.canvasTex = screen:CreateTexture(nil, "BACKGROUND", nil, 1)
     self.canvas = newCanvas(screen, limit or MAX_ARRANGEMENT)
     self.rects = self.canvas.pool
-    for i = 1, LABELED do
-        local fs = screen:CreateFontString(nil, "OVERLAY")
-        labelFont(fs)
-        fs:Hide()
-        self.labels[i] = fs
-    end
     return self
 end
 
@@ -491,7 +593,8 @@ function Object:Draw(rects, aspect, canvasL, canvasR, o)
     local canvas = self.canvas
     canvas.n = 0
     local placed = {}
-    local ctx = { look = o.design and Preview.Look(o.design) or nil, smart = o.smart }
+    local ctx = { look = o.design and Preview.Look(o.design) or nil, smart = o.smart,
+        minimapRound = ns.DB and ns.DB.Get and ns.DB.Get("modules.minimap.shape") == "round" }
     local catalogue = Presets.ITEMS or {}
     -- the own frame and the target are drawn last, on top of everything
     for pass = 1, 2 do
@@ -506,9 +609,18 @@ function Object:Draw(rects, aspect, canvasL, canvasR, o)
                 elseif canvas.n + #list > canvas.limit then
                     list = { { x, y, w, h, stepLow() } }
                 end
+                local quiet = o.quiet and not (UNIT[id] and UNIT[id].key)
                 for j = 1, #list do
                     local p = list[j]
-                    canvas:rect(p[1], p[2], p[3], p[4], p[5])
+                    local c = p[5]
+                    if quiet then
+                        c = { c[1], c[2], c[3], (c[4] or 1) * QUIET }
+                    end
+                    if p[6] then
+                        canvas:bar(p[1], p[2], p[3], p[4], p[6], c)
+                    else
+                        canvas:rect(p[1], p[2], p[3], p[4], c)
+                    end
                 end
                 placed[id] = { x, y, w, h }
             end
@@ -518,28 +630,94 @@ function Object:Draw(rects, aspect, canvasL, canvasR, o)
     self.used = canvas.used
     self.placed = placed
 
-    -- labels on the main items
+    -- names on every block that is large enough for its name, larger blocks first; a name that would run into another one
+    -- is left out (the font strings are made once and reused)
     local shown = 0
-    for _, id in ipairs(LABEL_ORDER) do
-        local p = placed[id]
-        if p then
-            shown = shown + 1
-            local label = self.labels[shown]
-            if o.labels and p[3] >= 34 and p[4] >= 6 and not (o.skip and o.skip[id]) then
-                label:ClearAllPoints()
-                label:SetPoint("CENTER", self.screen, "TOPLEFT", p[1] + p[3] / 2, -(p[2] + p[4] / 2))
-                label:SetText(LABEL[id])
-                label:Show()
-            else
-                label:SetText("")
-                label:Hide()
+    if o.labels then
+        local order = self.labelOrder or {}
+        self.labelOrder = order
+        local n = 0
+        for i = 1, #rects do
+            local id = rects[i].id
+            local p = placed[id]
+            if p and not (o.skip and o.skip[id]) and p[4] >= LABEL_MIN_H then
+                n = n + 1
+                order[n] = id
+            end
+        end
+        for i = n + 1, #order do
+            order[i] = nil
+        end
+        table.sort(order, function(a, b)
+            local pa, pb = placed[a], placed[b]
+            local sa, sb = pa[3] * pa[4], pb[3] * pb[4]
+            if sa ~= sb then
+                return sa > sb
+            end
+            return a < b
+        end)
+        local boxes = self.labelBoxes or {}
+        self.labelBoxes = boxes
+        -- the real frames another drawing puts over the skipped items get no name over them either
+        local real = 0
+        for id in pairs(o.skip or {}) do
+            local p = placed[id]
+            if p then
+                real = real + 1
+                local q = boxes[real] or {}
+                boxes[real] = q
+                q[1], q[2], q[3], q[4] = p[1], p[2], p[1] + p[3], p[2] + p[4]
+            end
+        end
+        for i = 1, n do
+            local id = order[i]
+            local p = placed[id]
+            local name = Preview.ItemName(id)
+            if name then
+                local label = self.labels[shown + 1]
+                if not label then
+                    label = self.screen:CreateFontString(nil, "OVERLAY")
+                    labelFont(label)
+                    self.labels[shown + 1] = label
+                end
+                label:SetText(name)
+                local tw = label:GetStringWidth()
+                -- the minimap keeps its name below the map, the rest in the middle
+                local cx, cy = p[1] + p[3] / 2, id == "minimap" and p[2] + p[4] - 7 or p[2] + p[4] / 2
+                local l, t, r, btm = cx - tw / 2 - 2, cy - 6, cx + tw / 2 + 2, cy + 6
+                local free = tw <= p[3] - LABEL_PAD
+                for k = 1, real + shown do
+                    local q = boxes[k]
+                    if free and l < q[3] and q[1] < r and t < q[4] and q[2] < btm then
+                        free = false
+                    end
+                end
+                if free then
+                    shown = shown + 1
+                    local q = boxes[real + shown] or {}
+                    boxes[real + shown] = q
+                    q[1], q[2], q[3], q[4] = l, t, r, btm
+                    label:ClearAllPoints()
+                    label:SetPoint("CENTER", self.screen, "TOPLEFT", cx, -cy)
+                    label:Show()
+                end
             end
         end
     end
-    for i = shown + 1, LABELED do
+    for i = shown + 1, #self.labels do
         self.labels[i]:SetText("")
         self.labels[i]:Hide()
     end
+    self.labelCount = shown
+end
+
+-- The names shown on the blocks: { [text] = true } (for tests).
+function Object:LabelTexts()
+    local out = {}
+    for i = 1, self.labelCount or 0 do
+        out[self.labels[i]:GetText()] = true
+    end
+    return out
 end
 
 -- The rectangles drawn: { { id, x, y, w, h } } in 0..1 of the screen (for tests).
@@ -818,4 +996,61 @@ end
 
 function Design:Rects()
     return {}
+end
+
+-- Swatch of a design: one short health bar in the frame of the design (edge, body, header, segments, marks, shadow, the
+-- accent of a native frame), as the design tiles of the setup show it. Built once per tile, drawn again on :Set.
+local Swatch = {}
+Swatch.__index = Swatch
+local MAX_SWATCH = 24
+
+function Preview.NewSwatch(parent, w, h)
+    local self = setmetatable({ w = w, h = h, used = 0 }, Swatch)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(w, h)
+    self.frame = box
+    self.canvas = newCanvas(box, MAX_SWATCH)
+    return self
+end
+
+function Swatch:Set(id)
+    self.key = id
+    local look = Preview.Look(id)
+    local cv, w, h = self.canvas, self.w, self.h
+    cv.n = 0
+    local ew = look.edgeWidth
+    local bw, bh = w - (look.shadow and 2 or 0), h - (look.shadow and 2 or 0)
+    if look.shadow then
+        cv:rect(2, 2, bw, bh, look.shadow)
+    end
+    cv:rect(0, 0, bw, bh, look.edge)
+    cv:rect(ew, ew, bw - 2 * ew, bh - 2 * ew, look.body)
+    local top = ew
+    if look.header then
+        cv:rect(ew, ew, bw - 2 * ew, 2, look.header)
+        top = ew + 2
+    end
+    local inner, innerW = ew + 1, bw - 2 * ew - 2
+    local mana = bh >= 10 and 2 or 0
+    local fillH = max(bh - top - ew - 2 - (mana > 0 and mana + 1 or 0), 2)
+    cv:rect(inner, top + 1, innerW, fillH, scaled(col("success"), 0.3))
+    cv:rect(inner, top + 1, innerW * 0.68, fillH, col("success"))
+    if look.segments then
+        local mark = look.edge
+        for _, f in ipairs(look.segments) do
+            cv:rect(inner + floor(innerW * f), top + 1, 1, fillH, { mark[1], mark[2], mark[3], 0.8 })
+        end
+    end
+    if mana > 0 then
+        cv:rect(inner, top + 1 + fillH + 1, innerW * 0.85, mana, col("MANA"))
+    end
+    if look.native then
+        cv:rect(0, 0, 2, bh, look.accent)
+    end
+    if look.mark then
+        cv:rect(1, 1, 2, 2, look.mark)
+        cv:rect(bw - 3, 1, 2, 2, look.mark)
+    end
+    cv:finish()
+    self.used = cv.n
 end
