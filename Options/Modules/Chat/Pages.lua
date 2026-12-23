@@ -51,7 +51,7 @@ Schema.Add("chat", {
     { type = "header", label = L("Schrift", "Text") },
     { type = "slider", path = "modules.chat.fontSize", min = 8, max = 18, step = 1,
         label = L("Schriftgröße", "Font size"),
-        desc = L("Ersetzt die Größe aus dem Fenstermenü.", "Replaces the size from the window menu.") },
+        desc = L("Gilt für alle Chatfenster.", "Applies to all chat windows.") },
     { type = "select", path = "modules.chat.fontOutline", values = CH.OUTLINES,
         label = L("Schriftkontur", "Font outline") },
     { type = "header", label = L("Schaltflächen", "Buttons") },
