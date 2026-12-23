@@ -4,15 +4,22 @@ local C, E, D, DB, L, Presets = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Presets
 local Kit = ns.Config.Kit
 
 -- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The steps register
--- themselves with Setup.RegisterStep (WizardSteps.lua: style and density, role and play, done; further files add more).
--- Nothing is created before the first Begin; until "Fertig" no setting or layout is written and nothing of the Blizzard
--- interface is replaced.
+-- themselves with Setup.RegisterStep (WizardSteps.lua: the look and the arrangement, the details, done; further files add
+-- more). The way through it:
+--   1. "Aussehen und Anordnung": the large preview of the plan (WizardStage.lua) and the choice of the layout template and the
+--      design. "So verwenden" goes straight to the last step, "Anpassen" through the steps of the details (Setup.detail).
+--   2. (details) "Anzeige und Bildschirm" and "Module", shown only after "Anpassen".
+--   3. "Prüfen und fertig": target profile, what changes, what is created, and "Fertig".
+-- The situation and the role the preview shows (Setup.view) are only the example: they never change the choice. Nothing is
+-- created before the first Begin; until "Fertig" no setting or layout is written and nothing of the Blizzard interface is
+-- replaced. Every step reads the same plan (Setup.Plan(), Presets.Plan of the pending choice, made once per refresh).
 
-local Setup = { choice = nil, step = 1 }
+local Setup = { choice = nil, step = 1, detail = false }
 ns.Setup = Setup
 
-local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 860, 668, 64, 60, 24
-Setup.WIDTH, Setup.HEIGHT = WIDTH, HEIGHT
+local WIDTH, HEIGHT, HEADER_H, FOOTER_H, PAD = 1440, 860, 64, 60, 24
+Setup.WIDTH, Setup.HEIGHT, Setup.PAD = WIDTH, HEIGHT, PAD
+Setup.CONTENT_W, Setup.CONTENT_H = WIDTH - 2 * PAD, HEIGHT - HEADER_H - 12 - FOOTER_H - 8
 
 local ui -- the frames, nil before the first Begin
 
@@ -116,6 +123,128 @@ end
 -- (Presets.OwnerStart) never replace them. For the modules each switch the player turned is remembered on its own.
 local PICKED = { visualDesign = true, density = true, smart = true, style = true }
 
+-- The plan of the pending choice (Presets.Plan), made once per refresh; every step, the preview and "Fertig" read it.
+function Setup.Plan()
+    local c = Setup.choice
+    if not c then
+        return nil
+    end
+    if Setup.planFor ~= c or not Setup.plan then
+        Setup.plan, Setup.planFor = Presets.Plan(c), c
+    end
+    return Setup.plan
+end
+
+local function dropPlan()
+    Setup.plan, Setup.planFor = nil, nil
+end
+
+-- The example the preview shows: a situation of VIEW_SITUATIONS and a role. Only the view; the choice stays as it is.
+Setup.VIEW_SITUATIONS = { "solo", "party", "dungeon", "raid25", "raid40", "pvp" }
+local VIEW_GEO = { solo = { "solo", 1 }, party = { "party", 1 }, dungeon = { "dungeon", 1 }, raid25 = { "raid", 2 },
+    raid40 = { "raid", 3 }, pvp = { "pvp", 1 } }
+Setup.VIEW_GEO = VIEW_GEO
+
+function Setup.SetView(field, value)
+    Setup.view = Setup.view or {}
+    if field == "situation" and VIEW_GEO[value] or field == "role" and Presets.isRole[value] then
+        Setup.view[field] = value
+        Setup.Refresh()
+    end
+end
+
+-- The situation of the game as a situation of the view (a raid shows 25 players).
+local function viewSituation(current)
+    if current == "raid" then
+        return "raid25"
+    end
+    return VIEW_GEO[current] and current or "solo"
+end
+
+-- An own layout for healers, made only with "Fertig" (choice.exceptions, Presets.MakeException): on or off for the pending
+-- choice.
+function Setup.SetHealerLayout(on)
+    local c = Setup.choice
+    if not c then
+        return
+    end
+    local ex = {}
+    for role, v in pairs(c.exceptions or {}) do
+        ex[role] = v
+    end
+    ex.HEALER = on == true or nil
+    c.exceptions = next(ex) and ex or nil
+    Setup.Refresh()
+end
+
+-- The geometry of the plan for the view (Presets.Geometry): the template the plan writes (the variant of the role when it gets
+-- an own layout), with the planned settings, the modules that end up off and Smart Layout of the choice. Reads only.
+function Setup.Geometry(plan, view)
+    local c = Setup.choice
+    plan = plan or Setup.Plan()
+    view = view or Setup.view or {}
+    if not (c and plan and plan.ok) then
+        return nil
+    end
+    local role = view.role or c.role
+    local key = plan.key
+    for _, e in ipairs(plan.exceptions or {}) do
+        if e.role == role then
+            key = e.base
+        end
+    end
+    local settings = {}
+    for _, op in ipairs(plan.ops or {}) do
+        if op.kind == "set" then
+            settings[op.path] = op.value
+        end
+    end
+    for _, op in ipairs(plan.ops or {}) do
+        if op.kind == "adjust" and op.role == role and op.value ~= nil then
+            settings[op.path] = op.value
+        end
+    end
+    local off = {}
+    for id, value in pairs(plan.modules and plan.modules.values or {}) do
+        if value == false then
+            off[id] = false
+        end
+    end
+    local g = VIEW_GEO[view.situation] or VIEW_GEO.solo
+    return Presets.Geometry(key, { width = c.width, height = c.height, hudAspect = c.hudAspect, sizeStep = c.sizeStep,
+        role = role, situation = g[1], bracket = g[2], base = plan.mode == "layout" and "profile" or "template",
+        settings = settings, modules = off, smart = c.smart or false })
+end
+
+-- The one large preview of the wizard (WizardStage.lua), made on first use and moved into the step that shows it.
+function Setup.Stage()
+    if not Setup.stage then
+        Setup.stage = ns.SetupStage.New(ui.frame, 100, 100)
+    end
+    return Setup.stage
+end
+
+-- Shows the preview of the plan in `parent` at x, y (from the top left) in a box of w x h.
+function Setup.ShowStage(parent, x, y, w, h, labels)
+    local stage = Setup.Stage()
+    local frame = stage.frame
+    if frame:GetParent() ~= parent then
+        frame:SetParent(parent)
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    stage:Resize(w, h)
+    local geo = Setup.Geometry()
+    if geo then
+        local plan = Setup.Plan()
+        stage:Set(geo, { design = Setup.choice.visualDesign, labels = labels, smart = Setup.choice.smart,
+            modules = plan.modules and plan.modules.values })
+    else
+        stage:Release()
+    end
+    return stage
+end
+
 -- A step changes only the pending choice, never the database.
 function Setup.Choose(field, value)
     local c = Setup.choice
@@ -198,12 +327,28 @@ local function newChoice(keepTarget, owner)
         Setup.base[field] = c[field]
     end
     Setup.moreOpen, Setup.previewMode = false, c.mode
+    Setup.view = { situation = viewSituation(ns.Situation and ns.Situation.current), role = c.role }
+    dropPlan()
     if owner then
         Presets.OwnerStart(c, true, Setup.base)
     end
 end
 
 -- Window ------------------------------------------------------------------------------------------------------------
+
+-- The window never reaches past the screen: a small root (a large interface size) scales it down.
+local function fitScale(frame)
+    local root = ns.Root
+    local rw, rh = root and root:GetWidth() or 0, root and root:GetHeight() or 0
+    local scale = 1
+    if rw > 0 and rh > 0 then
+        scale = math.min(1, (rw - 24) / WIDTH, (rh - 24) / HEIGHT)
+    end
+    if frame:GetScale() ~= scale then
+        frame:SetScale(scale)
+    end
+end
+Setup.FitScale = fitScale
 
 local function build()
     local frame = CreateFrame("Frame", "ZenialUISetup", ns.Root)
@@ -259,17 +404,24 @@ local function build()
     local fline = D.line(frame)
     fline:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, FOOTER_H)
     fline:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, FOOTER_H)
-    ui.note = Kit.Text(footer, "body", "small", "warning")
-    ui.note:SetPoint("LEFT", footer, "LEFT", PAD + 200, 0)
-    ui.note:SetPoint("RIGHT", footer, "RIGHT", -PAD - 260, 0)
+    -- the middle of the footer: the draft in one line (every step shows what is chosen) and the note of the combat
+    ui.draft = Kit.Text(footer, "body", "small", "muted", "CENTER")
+    ui.draft:SetPoint("LEFT", footer, "LEFT", PAD + 200, 8)
+    ui.draft:SetPoint("RIGHT", footer, "RIGHT", -PAD - 300, 8)
+    ui.draft:SetWordWrap(false)
+    ui.draft:SetText("")
+    ui.note = Kit.Text(footer, "body", "small", "warning", "CENTER")
+    ui.note:SetPoint("LEFT", footer, "LEFT", PAD + 200, -10)
+    ui.note:SetPoint("RIGHT", footer, "RIGHT", -PAD - 300, -10)
+    ui.note:SetWordWrap(false)
     ui.note:SetText("")
     local b = ui.buttons
     b.back = Kit.Button(footer)
-    b.take = Kit.Button(footer)
+    b.custom = Kit.Button(footer)
     b.later = Kit.Button(footer)
     b.next = Kit.Button(footer)
     b.back.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
-    b.take.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
+    b.custom.frame:SetPoint("LEFT", footer, "LEFT", PAD, 0)
     b.next.frame:SetPoint("RIGHT", footer, "RIGHT", -PAD, 0)
     b.later.frame:SetPoint("RIGHT", b.next.frame, "LEFT", -10, 0)
 
@@ -283,7 +435,11 @@ local function build()
             end
         elseif key == "ENTER" or key == "NUMPADENTER" then
             handled = true
-            Setup.Next()
+            Setup.Enter()
+        elseif (key == "LEFT" or key == "RIGHT") and Setup.step == 1 and not Setup.onStart then
+            -- the arrangements one by one, like the gallery
+            handled = true
+            Setup.StepStyle(key == "LEFT" and -1 or 1)
         end
         if self.SetPropagateKeyboardInput then
             C.call(self.SetPropagateKeyboardInput, self, not handled)
@@ -291,6 +447,12 @@ local function build()
     end)
     frame:SetScript("OnHide", function()
         E.OffAll("setup")
+        if Setup.stage then
+            Setup.stage:Release()
+        end
+        if Setup.CloseDesignView then
+            Setup.CloseDesignView()
+        end
     end)
 end
 
@@ -320,6 +482,8 @@ function Setup.Refresh()
     if not ui or not Setup.choice then
         return
     end
+    dropPlan()
+    fitScale(ui.frame)
     local start = Setup.onStart == true
     local defs = Setup.VisibleSteps()
     local count = #defs
@@ -338,8 +502,11 @@ function Setup.Refresh()
         local pill = ui.pills[i]
         if not pill and i <= count then
             pill = ui.header:CreateTexture(nil, "ARTWORK")
-            pill:SetSize(52, 4)
             ui.pills[i] = pill
+        end
+        if pill then
+            -- the step that is shown is taller: the place is clear without the colour
+            pill:SetSize(52, (not start and i == pos) and 6 or 4)
         end
         if pill then
             pill:SetShown(i <= count)
@@ -363,6 +530,7 @@ function Setup.Refresh()
     end
     ui.containers[id]:Show()
     ui.profile:SetText(start and "" or Setup.ProfileLine(Setup.choice))
+    ui.draft:SetText(start and "" or Setup.DraftLine(Setup.choice))
     local arrived = ui.shownId ~= id -- the step is shown again (not only refreshed): it may start from its top
     ui.shownId = id
     if arrived and ui.objects[id].OnShow then
@@ -376,25 +544,115 @@ function Setup.Refresh()
     b.back:Configure({ label = L("Zurück", "Back"), run = function()
         Setup.Back()
     end })
-    b.take:Configure({ label = L("Vorschlag übernehmen", "Take the suggestion"), run = function()
-        Setup.TakeSuggestion()
+    b.custom:Configure({ label = L("Anpassen", "Customise"), run = function()
+        Setup.Customize()
     end })
     b.later:Configure({ label = L("Später", "Later"), run = function()
         Setup.Later()
     end })
     b.back.frame:SetShown(not start and pos > 1)
-    b.take.frame:SetShown(not start and pos == 1)
+    b.custom.frame:SetShown(not start and pos == 1)
     if start then
         -- the first profile row is the primary action here
         b.next:Configure({ label = L("Neu einrichten", "Set up new"), run = function()
             Setup.Go(1)
         end })
+    elseif pos == 1 and count > 1 then
+        -- the quick way: straight to the check before saving
+        b.next:Configure({ label = L("So verwenden", "Use this"), primary = true, enabled = Setup.Plan().ok, run = function()
+            Setup.UseNow()
+        end })
+    elseif pos == count then
+        -- an adjusted profile is written into only after a second, deliberate click
+        local confirm = Setup.NeedsConfirm() and L("Wirklich überschreiben?", "Really overwrite?") or nil
+        b.next:Configure({ label = L("Fertig", "Finish"), primary = true, enabled = Setup.Plan().ok, confirm = confirm,
+            run = function()
+                Setup.Finish()
+            end })
     else
-        b.next:Configure({ label = pos == count and L("Fertig", "Finish") or L("Weiter", "Next"), primary = true, run = function()
+        b.next:Configure({ label = L("Weiter", "Next"), primary = true, run = function()
             Setup.Next()
         end })
     end
     Setup.RefreshNote()
+end
+
+-- Enter: the primary button of the footer, with its confirmation (an adjusted profile needs the second press as well).
+-- On the start page it does nothing: a profile must not start by accident.
+function Setup.Enter()
+    if not ui or Setup.onStart or not Setup.choice then
+        return
+    end
+    local f = ui.buttons.next.frame
+    local click = f:GetScript("OnClick")
+    if click then
+        click(f, "LeftButton")
+    end
+end
+
+-- The next or the previous arrangement (Presets.STYLES) for the pending choice.
+function Setup.StepStyle(delta)
+    local c = Setup.choice
+    if not c then
+        return
+    end
+    local list = Presets.STYLES
+    local at = 1
+    for i, id in ipairs(list) do
+        if id == c.style then
+            at = i
+        end
+    end
+    Setup.Choose("style", list[(at - 1 + delta) % #list + 1])
+end
+
+-- The draft in one line: arrangement, design, density and what comes with it.
+function Setup.DraftLine(c)
+    c = c or Setup.choice
+    if not c then
+        return ""
+    end
+    local density = c.density
+    for _, def in ipairs(Presets.DENSITIES) do
+        if def.key == density then
+            density = def.title
+        end
+    end
+    local parts = { Presets.StyleName(c.style), c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-",
+        density or "-" }
+    if c.exceptions and c.exceptions.HEALER then
+        parts[#parts + 1] = L("eigenes Heilerlayout", "own healer layout")
+    end
+    if c.owner == true then
+        parts[#parts + 1] = L("KennoBes Einstellungen", "KennoBe's settings")
+    end
+    return string.format(L("Entwurf: %s", "Draft: %s"), table.concat(parts, " · "))
+end
+
+-- True when "Fertig" writes into the current profile and that profile already holds changes of the player: the click needs a
+-- second one to confirm.
+function Setup.NeedsConfirm()
+    local c = Setup.choice
+    return c ~= nil and c.target ~= "newProfile" and Setup.ProfileHasChanges()
+end
+
+-- "So verwenden": the check before saving, without the steps of the details (they keep what was chosen there).
+function Setup.UseNow()
+    if not Setup.choice then
+        return false
+    end
+    Setup.Go(Setup.StepCount())
+    return true
+end
+
+-- "Anpassen": the steps of the details are shown from now on; the first of them opens.
+function Setup.Customize()
+    if not Setup.choice then
+        return false
+    end
+    Setup.detail = true
+    Setup.Go(2)
+    return true
 end
 
 -- The combat note of the last step; follows PLAYER_REGEN_DISABLED / PLAYER_REGEN_ENABLED while the window is open.
@@ -447,6 +705,7 @@ function Setup.Begin()
     end
     if not Setup.choice then
         newChoice()
+        Setup.detail = false
     end
     Setup.step = 1
     -- a character that is not set up offers the profiles of the characters that are
@@ -454,10 +713,25 @@ function Setup.Begin()
     ui.shownId = nil
     ui.frame:Show()
     E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
-    E.On("PLAYER_REGEN_ENABLED", Setup.RefreshNote, "setup")
+    -- after the combat the preview can make its real frames
+    E.On("PLAYER_REGEN_ENABLED", Setup.Refresh, "setup")
     E.On("ZUI_SETUP_DONE", Setup.Started, "setup")
+    E.On("ZUI_PROFILE_CHANGED", Setup.ProfileChanged, "setup")
     Setup.Refresh()
     return true
+end
+
+-- Another profile became active while the window is open: the choice stays, the target follows the new profile unless the
+-- player chose it, and everything is shown for the new profile. Nothing is written.
+function Setup.ProfileChanged()
+    local c = Setup.choice
+    if not c then
+        return
+    end
+    if not Setup.targetChosen then
+        c.target = Setup.ProfileHasChanges() and "newProfile" or "current"
+    end
+    Setup.Refresh()
 end
 
 -- The interface was activated another way (/zui start, the dashboard): nothing is left to set up here.
@@ -480,6 +754,7 @@ function Setup.Finish()
         return false
     end
     local report = Presets.Apply(choice)
+    dropPlan()
     if not report.ok then
         Setup.report = report
         ns.Print(L("Die Einrichtung konnte nicht angewendet werden.", "The setup could not be applied."))
@@ -528,6 +803,10 @@ function Setup.Finish()
     if report.verified == false then
         ns.Print(string.format(L("%d Einstellungen haben nicht den geplanten Wert.", "%d settings do not have the planned value."),
             #report.mismatches))
+    end
+    for _, e in ipairs(report.exceptions or {}) do
+        ns.Print(string.format(L("%s verwenden jetzt das Layout „%s“.", "%s now use the layout “%s”."),
+            ns.Names.Role(e.role), e.name))
     end
     if combat then
         Setup.CombatHint()

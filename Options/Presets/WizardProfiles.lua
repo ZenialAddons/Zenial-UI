@@ -7,8 +7,7 @@ local Kit, Cards = ns.Config.Kit, ns.SetupCards
 -- profiles and start the interface in one click. Nothing of Presets.Apply runs; the profile brings its own settings.
 
 local TOP, GAP = 64, 6
--- the rows that fit below the heading (the content area is HEIGHT - 64 - 60 - 20 high); a longer list shows a note in the last row instead
-local MAX_ROWS = math.floor((Setup.HEIGHT - 144 - TOP) / (Kit.ROW_H + GAP))
+local NOTE_H = 28 -- the room of the note under the rows
 
 -- Uses the profile for this character, marks the setup done and starts the modules (they wait for the end of combat
 -- themselves).
@@ -42,38 +41,59 @@ function Setup.StartPage(parent)
     note:SetText(L("Weitere Profile wählst du nach der Einrichtung auf der Seite „Profile“.",
         "You can pick further profiles on the Profiles page after setup."))
     note:Hide()
+    -- the rows stand at their own height (Kit.ListRow: a long sub line or a narrow window makes a row taller); as many as
+    -- fit below the heading, and when not every profile fits, the note says where the others are
     function page:Refresh()
         local names = DB.SetUpProfiles()
-        -- more profiles than rows: the last row makes room for the note, so no profile is silently missing
-        local shown = #names > MAX_ROWS and MAX_ROWS - 1 or MAX_ROWS
-        if #names > shown then
-            note:ClearAllPoints()
-            note:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(TOP + shown * (Kit.ROW_H + GAP) + 8))
-            note:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -(TOP + shown * (Kit.ROW_H + GAP) + 8))
-            note:Show()
-        else
-            note:Hide()
-        end
+        local width = math.max(1, parent:GetWidth() > 0 and parent:GetWidth() or Setup.CONTENT_W)
+        local room = Setup.CONTENT_H - TOP
+        local y = TOP
+        local shown = 0
         for i = 1, math.max(#names, #self.rows) do
             local row = self.rows[i]
-            local name = i <= shown and names[i]
+            local name = names[i]
+            local placed = false
             if name then
                 if not row then
                     row = Kit.ListRow(parent)
-                    row.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(TOP + (i - 1) * (Kit.ROW_H + GAP)))
-                    row.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -(TOP + (i - 1) * (Kit.ROW_H + GAP)))
-                    row.frame:SetHeight(Kit.ROW_H)
                     self.rows[i] = row
                 end
-                row.frame:Show()
-                row:Set({ title = name,
+                local h = row:Set({ title = name,
                     sub = string.format(L("Wird von %d Charakter(en) verwendet.", "Used by %d character(s)."), DB.UsedBy(name)),
                     buttons = { { label = L("Verwenden und starten", "Use and start"), primary = i == 1, run = function()
                         Setup.UseProfile(name)
-                    end } } })
-            elseif row then
+                    end } } }, width) or row.height or Kit.ROW_H
+                local reserve = i < #names and NOTE_H or 0
+                if y - TOP + h + reserve <= room then
+                    row.frame:ClearAllPoints()
+                    row.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y)
+                    row.frame:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -y)
+                    row.frame:SetHeight(h)
+                    row.frame:Show()
+                    y = y + h + GAP
+                    shown = shown + 1
+                    placed = true
+                end
+            end
+            if row and not placed then
                 row.frame:Hide()
             end
+            if name and not placed then
+                -- the rows after one that did not fit stay hidden too: the list keeps its order
+                for j = i + 1, #self.rows do
+                    self.rows[j].frame:Hide()
+                end
+                break
+            end
+        end
+        self.shown = shown
+        if shown < #names then
+            note:ClearAllPoints()
+            note:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(y + 2))
+            note:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, -(y + 2))
+            note:Show()
+        else
+            note:Hide()
         end
     end
     return page

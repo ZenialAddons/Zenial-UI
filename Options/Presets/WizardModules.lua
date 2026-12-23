@@ -3,13 +3,31 @@ local ADDON, ns = ...
 local L, Setup = ns.L, ns.Setup
 local Kit, Cards = ns.Config.Kit, ns.SetupCards
 
--- Step "Module" of the setup wizard: one card per registered module with a switch, grouped into "Combat" (modules of
--- the group "combat") and "Interface" (every other group). The cards come from Modules.List(), so a module added
--- later appears on its own. The cards sit in a scroll area (the existing one of the settings window), so the window keeps
--- its size however many modules there are. A click on a card or its switch changes only Setup.choice.modules, never
--- the database.
+-- Step "Module" of the setup wizard (after "Anpassen"): one card per registered module with a switch, grouped by task
+-- (TASKS; a module of no task goes to "Kampfhilfen" for the group "combat", else to "Oberfläche"), each heading with the
+-- number of modules that are on. The cards come from Modules.List(), so a module added later appears on its own. The cards
+-- sit in a scroll area (the existing one of the settings window), so the window keeps its size however many modules there
+-- are. A click on a card or its switch changes only Setup.choice.modules, never the database.
 
-local COLUMNS, CARD_W, CARD_H, GAP_X, GAP_Y = 3, 256, 76, 12, 10
+local COLUMNS, CARD_W, CARD_H, GAP_X, GAP_Y = 5, 268, 86, 12, 10
+
+local TASKS = {
+    { key = "units", title = L("Einheiten und Gruppe", "Units and group"),
+        ids = { "unitframes", "groupframes", "castbars", "classbar", "auras", "nameplates" } },
+    { key = "combat", title = L("Kampfhilfen", "Combat aids"),
+        ids = { "cooldowns", "procfx", "dots", "dotbars", "swingtimer", "threat", "tank", "damagetext", "killstreak",
+            "damagemeter" } },
+    { key = "bars", title = L("Aktionsleisten und Bedienung", "Action bars and controls"), ids = { "actionbars", "radial" } },
+    { key = "interface", title = L("Oberfläche", "Interface"),
+        ids = { "databars", "minimap", "tooltip", "chat", "skins", "bags", "lootroll" } },
+}
+local TASK_OF = {}
+for _, task in ipairs(TASKS) do
+    for _, id in ipairs(task.ids) do
+        TASK_OF[id] = task.key
+    end
+end
+Setup.MODULE_TASKS = TASKS
 local HEADING_H = 26
 local TOP = 58 -- below the heading of the step
 
@@ -39,7 +57,7 @@ local function toggle(m)
 end
 
 local function groupOf(m)
-    return m.group == "combat" and "combat" or "interface"
+    return TASK_OF[m.id] or (m.group == "combat" and "combat" or "interface")
 end
 
 local function modulesStep(parent)
@@ -52,10 +70,9 @@ local function modulesStep(parent)
     scroll.frame:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
     step.scroll = scroll
     local child = scroll.child
-    step.headings.combat = Cards.Line(child, 0, 0, 400, "strong", "label", "text")
-    step.headings.combat:SetText(L("Kampf", "Combat"))
-    step.headings.interface = Cards.Line(child, 0, 0, 400, "strong", "label", "text")
-    step.headings.interface:SetText(L("Oberfläche", "Interface"))
+    for _, task in ipairs(TASKS) do
+        step.headings[task.key] = Cards.Line(child, 0, 0, 600, "strong", "label", "text")
+    end
 
     local function addCard(m)
         local card = Cards.New(child, { id = m.id, w = CARD_W, h = CARD_H, onClick = function()
@@ -75,7 +92,10 @@ local function modulesStep(parent)
 
     -- places headings and cards from Modules.List(); runs again when modules were registered since
     local function arrange()
-        local groups = { combat = {}, interface = {} }
+        local groups = {}
+        for _, task in ipairs(TASKS) do
+            groups[task.key] = {}
+        end
         for _, m in ipairs(ns.Modules.List()) do
             if not step.cards[m.id] then
                 addCard(m)
@@ -85,14 +105,16 @@ local function modulesStep(parent)
         end
         local y = 0
         step.layout = {}
-        for _, key in ipairs({ "combat", "interface" }) do
+        step.groups = groups
+        for _, task in ipairs(TASKS) do
+            local key = task.key
             local list = groups[key]
             local heading = step.headings[key]
             heading:SetShown(#list > 0)
             if #list > 0 then
                 heading:ClearAllPoints()
                 heading:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-                step.layout[key] = { x = 0, y = y, w = 400, h = HEADING_H - 8 }
+                step.layout[key] = { x = 0, y = y, w = 600, h = HEADING_H - 8 }
                 y = y + HEADING_H
                 for i, m in ipairs(list) do
                     local col, row = (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS)
@@ -129,9 +151,20 @@ local function modulesStep(parent)
                 toggle(m)
             end })
         end
+        -- the headings count what is on in their task
+        for _, task in ipairs(TASKS) do
+            local list = self.groups and self.groups[task.key] or {}
+            local n = 0
+            for _, m in ipairs(list) do
+                if isOn(m) then
+                    n = n + 1
+                end
+            end
+            self.headings[task.key]:SetText(string.format(L("%s · %d von %d an", "%s · %d of %d on"), task.title, n, #list))
+        end
     end
     return step
 end
 
-Setup.RegisterStep({ id = "modules", order = 40, build = modulesStep,
+Setup.RegisterStep({ id = "modules", order = 40, build = modulesStep, visible = function() return Setup.detail == true end,
     title = function() return L("Module", "Modules") end })

@@ -92,9 +92,12 @@ Modules\DamageMeter\Pages.lua
 Notify\Preview.lua
 Notify\Pages.lua
 Presets\WizardPreview.lua
+Presets\WizardStage.lua
 Presets\WizardCards.lua
 Presets\Wizard.lua
 Presets\WizardSteps.lua
 Presets\WizardScreen.lua
 Presets\WizardModules.lua
 Presets\WizardProfiles.lua
+Presets\WizardDesignView.lua
+Presets\WizardGallery.lua

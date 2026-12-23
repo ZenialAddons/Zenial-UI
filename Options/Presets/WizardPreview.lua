@@ -438,6 +438,40 @@ end
 -- of a module that is off are left out), smart ({ enabled, members }: the members of the column get an accent edge).
 function Object:Set(key, o)
     local rects, aspect, canvasL, canvasR = Presets.Schematic(key, o.width, o.height, o.hudAspect, o.sizeStep)
+    self.key = key
+    self:Draw(rects, aspect, canvasL, canvasR, o)
+end
+
+-- The arrangement of a plan (Presets.Geometry): the items that are shown in the situation of the view, at their planned
+-- places (also the Smart Layout column). o: as Object:Set (labels, design, modules, smart) and `skip` = { [id] = true }:
+-- items another drawing shows (the setup stage puts real frames there); they are left out here but still reported by
+-- :Placed().
+function Object:SetGeometry(geo, o)
+    local rects = self.geoRects or {}
+    self.geoRects = rects
+    local n = 0
+    local W, H = geo.screen.W, geo.screen.H
+    for _, id in ipairs(geo.order or {}) do
+        local it = geo.items[id]
+        if it and it.state == "shown" and it.w and it.w > 0 and it.h and it.h > 0 then
+            n = n + 1
+            local r = rects[n]
+            if not r then
+                r = {}
+                rects[n] = r
+            end
+            r.id, r.x, r.y, r.w, r.h = id, it.l / W, 1 - (it.b + it.h) / H, it.w / W, it.h / H
+        end
+    end
+    for i = n + 1, #rects do
+        rects[i] = nil
+    end
+    self.key = geo.key
+    self:Draw(rects, W / H, (W - geo.screen.CW) / 2 / W, (W + geo.screen.CW) / 2 / W, o)
+end
+
+-- Draws rectangles { { id, x, y, w, h } } (0..1 of a screen of `aspect`) with the HUD canvas between canvasL and canvasR.
+function Object:Draw(rects, aspect, canvasL, canvasR, o)
     local dw, dh = self.w, self.w / aspect
     if self.fill then
         dh = self.h
@@ -446,7 +480,6 @@ function Object:Set(key, o)
     end
     self.drawW, self.drawH = dw, dh
     self.screen:SetSize(dw, dh)
-    self.key = key
     local r, g, b = D.color("panel")
     self.canvasTex:ClearAllPoints()
     self.canvasTex:SetPoint("TOPLEFT", self.screen, "TOPLEFT", canvasL * dw, 0)
@@ -468,7 +501,9 @@ function Object:Set(key, o)
             local off = o.modules and module and o.modules[module] == false
             if not off and (UNIT[id] and UNIT[id].key and true or false) == (pass == 2) then
                 local list, x, y, w, h = planItem(rects[i], dw, dh, ctx)
-                if canvas.n + #list > canvas.limit then
+                if o.skip and o.skip[id] then
+                    list = {}
+                elseif canvas.n + #list > canvas.limit then
                     list = { { x, y, w, h, stepLow() } }
                 end
                 for j = 1, #list do
@@ -490,7 +525,7 @@ function Object:Set(key, o)
         if p then
             shown = shown + 1
             local label = self.labels[shown]
-            if o.labels and p[3] >= 34 and p[4] >= 6 then
+            if o.labels and p[3] >= 34 and p[4] >= 6 and not (o.skip and o.skip[id]) then
                 label:ClearAllPoints()
                 label:SetPoint("CENTER", self.screen, "TOPLEFT", p[1] + p[3] / 2, -(p[2] + p[4] / 2))
                 label:SetText(LABEL[id])

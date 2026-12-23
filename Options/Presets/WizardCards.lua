@@ -21,11 +21,31 @@ local function paint(card)
     else
         panel:SetBorderColor(nil)
     end
+    -- the chosen card is marked without the colour as well: a check mark and a bar on the left edge
+    if card.mark then
+        card.mark:SetShown(card.selected)
+        card.mark:SetVertexColor(D.color("accent"))
+        card.edge:SetShown(card.selected)
+        card.edge:SetColorTexture(D.color("accent"))
+    end
     card.frame:SetAlpha(card.enabled and 1 or 0.45)
 end
 
+-- The check mark and the edge bar of a card that marks its choice (def.mark).
+local function addMark(card, f, size)
+    card.mark = f:CreateTexture(nil, "OVERLAY")
+    D.setIcon(card.mark, "check")
+    card.mark:SetSize(size, size)
+    card.mark:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+    card.edge = f:CreateTexture(nil, "OVERLAY")
+    card.edge:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    card.edge:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+    card.edge:SetWidth(3)
+end
+
 -- def: w, h, preview = { w, h, fill, sample } (a schematic; `fill`: it takes the whole w x h; `sample`: the look of a style; `style`: arrangement and look of a style; `design`: the look of a visual design), icon (a design icon name), onClick(card), id,
--- compact (narrow card: small side margin, a small title that may wrap to two lines, no description).
+-- compact (narrow card: small side margin, a small title that may wrap to two lines, no description), mark (the chosen card
+-- shows a check mark and an edge bar), tile (one line: the title only, centred in the height, room for the mark on the right).
 function Cards.New(parent, def)
     local card = setmetatable({ id = def.id, enabled = true, selected = false, onClick = def.onClick }, Card)
     local f = CreateFrame("Button", nil, parent)
@@ -54,6 +74,40 @@ function Cards.New(parent, def)
         y = y - 40
     end
     local pad = def.compact and 6 or 12
+    if def.tile then
+        card.title = Kit.Text(f, "strong", "small", "text")
+        card.title:SetPoint("LEFT", f, "LEFT", 10, 0)
+        card.title:SetPoint("RIGHT", f, "RIGHT", -24, 0)
+        card.title:SetWordWrap(false)
+        card.desc = Kit.Text(f, "body", "small", "muted")
+        card.desc:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        card.desc:SetSize(1, 1)
+        card.desc:Hide()
+        card.tag = Kit.Text(f, "strong", "tiny", "accent", "RIGHT")
+        card.tag:SetPoint("RIGHT", f, "RIGHT", -24, 0)
+        card.tag:SetText("")
+        addMark(card, f, 12)
+        card.mark:ClearAllPoints()
+        card.mark:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+        f:SetScript("OnEnter", function()
+            card.hot = true
+            paint(card)
+        end)
+        f:SetScript("OnLeave", function()
+            card.hot = false
+            paint(card)
+        end)
+        f:SetScript("OnClick", function()
+            if card.enabled and card.onClick then
+                card.onClick(card)
+            end
+        end)
+        paint(card)
+        return card
+    end
+    if def.mark then
+        addMark(card, f, 14)
+    end
     if def.compact then
         card.title = Kit.Text(f, "strong", "tiny", "text", "CENTER")
         card.title:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y)
@@ -64,7 +118,7 @@ function Cards.New(parent, def)
     else
         card.title = Kit.Text(f, "strong", "label", "text")
         card.title:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y)
-        card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, y)
+        card.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(def.mark and 26 or pad), y)
         card.title:SetWordWrap(false)
     end
     card.desc = Kit.Text(f, "body", "small", "muted")
@@ -75,7 +129,7 @@ function Cards.New(parent, def)
         card.desc:SetHeight(1) -- no description on a narrow card
     end
     card.tag = Kit.Text(f, "strong", "tiny", "accent", "RIGHT")
-    card.tag:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(def.compact and 4 or 10), -(def.compact and 4 or 10))
+    card.tag:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(def.compact and 4 or (def.mark and 30 or 10)), -(def.compact and 4 or 10)) -- left of the mark
     card.tag:SetText("")
     f:SetScript("OnEnter", function()
         card.hot = true

@@ -3,8 +3,8 @@ local ADDON, ns = ...
 local D, L, Presets, Setup = ns.D, ns.L, ns.Presets, ns.Setup
 local Kit, Cards, Preview = ns.Config.Kit, ns.SetupCards, ns.SetupPreview
 
--- The steps of the setup wizard: style and density, role and play (with the folded "More options": the size), done.
--- The screen step (WizardScreen.lua) and the module step (WizardModules.lua) register themselves between them.
+-- The steps of the setup wizard: the look and the arrangement (with the large preview), the check before saving. The
+-- steps of the details (WizardScreen.lua, WizardModules.lua) register themselves between them and show after "Anpassen".
 -- Every step is built on its first visit and returns { frame, Refresh }. A step reads and changes only Setup.choice
 -- (through Setup.Choose); nothing here writes the database.
 
@@ -44,17 +44,20 @@ end
 -- 1. Design, arrangement and density --------------------------------------------------------------------------------------
 
 -- The arrangement is the layout template (Presets.STYLES); the look is the visual design. Raid is a situation as well,
--- the "raid" arrangement is the template that puts the raid frames at the centre.
+-- the "raid" arrangement is the template that puts the raid frames at the centre. One sentence each: what it is good for.
 local STYLE_TEXT = {
-    modern = L("Der Standard für alle Rollen.", "The default for every role."),
+    modern = L("Ausgewogen für jede Rolle: alles Wichtige nah an der Mitte.",
+        "Balanced for every role: everything important near the centre."),
     minimal = L("Wenige, kleine Elemente und viel Platz für die Spielwelt.",
         "Few, small elements and plenty of room for the world."),
     tactical = L("Fürs PvP: große Gegner-Castbars und hoher Kontrast.",
         "For PvP: large enemy cast bars and high contrast."),
-    raid = L("Kompakt und dicht: Die Raidframes stehen im Mittelpunkt.",
-        "Compact and dense: the raid frames take centre stage."),
-    classic = L("Nah am Original, mit Verbesserungen.", "Close to the original, with improvements."),
+    raid = L("Für Heiler und Raids: die Raidframes stehen im Mittelpunkt.",
+        "For healers and raids: the raid frames take centre stage."),
+    classic = L("Nah an der bekannten Blizzard-Anordnung, mit Verbesserungen.",
+        "Close to the familiar Blizzard arrangement, with improvements."),
 }
+Setup.STYLE_TEXT = STYLE_TEXT
 local ARRANGE_NAME = {}
 for _, id in ipairs(Presets.STYLES) do
     ARRANGE_NAME[id] = Presets.StyleName(id)
@@ -67,101 +70,190 @@ function Setup.DesignTitle(id)
     return def and def.title or "-"
 end
 
-local DESIGN_W, DESIGN_GAP = 84, 7
-local COLUMN_X = 492 -- the right column of the step: the preview
-local TOP = 62 -- the strip with the two ways ("KennoBes Einstellungen" or set up yourself) above the rest of step 1
+local CW = Setup.CONTENT_W -- 1132
+local STAGE_H, STAGE_Y = 548, 88
+local STAGE_W = math.floor(STAGE_H * 16 / 9) -- the large preview: most of the step
+local SIDE_X = STAGE_W + 24 -- the column of the choices
+local SIDE_W = CW - SIDE_X
+local ARRANGE_H, ARRANGE_GAP = 56, 6
+local TILE_H, TILE_GAP = 28, 6
+
+function Setup.ViewNames()
+    return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), dungeon = L("Dungeon", "Dungeon"),
+        raid25 = L("Raid 25", "Raid 25"), raid40 = L("Raid 40", "Raid 40"), pvp = L("PvP", "PvP") }
+end
 
 local function situationNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"), pvp = L("PvP", "PvP") }
 end
 
-local function styleStep(parent)
-    Cards.Heading(parent, L("Design, Anordnung und Dichte", "Design, arrangement and density"),
-        L("Das Design bestimmt das Aussehen, die Anordnung die Plätze, die Dichte wie viel zu sehen ist.",
-            "The design sets the look, the arrangement the places, the density how much is shown."))
-    local step = { frame = parent, cards = {}, arrangement = {}, designs = ns.VisualDesigns.List() }
-    -- the two ways, first of all: the settings of the owner (written on top of the choice) or the steps below as before
-    step.ways = {}
-    for i, id in ipairs({ "owner", "self" }) do
-        local way = Cards.New(parent, { id = id, w = 402, h = 52, onClick = function()
-            Setup.SetOwner(id == "owner")
+-- The buttons above a preview: the situations and the roles of the example. Returns { situations, roles } (Kit buttons).
+function Setup.ViewButtons(parent)
+    local out = { situations = {}, roles = {} }
+    for i = 1, #Setup.VIEW_SITUATIONS do
+        out.situations[i] = Kit.Button(parent)
+    end
+    for i = 1, #Presets.ROLES do
+        out.roles[i] = Kit.Button(parent)
+    end
+    return out
+end
+
+-- Places and labels the buttons of Setup.ViewButtons in one row from (x, y), the roles ending at `right`. `set(field, value)`
+-- changes the view; `view` = { situation, role }.
+function Setup.ConfigureView(buttons, parent, x, y, right, view, set)
+    local names = Setup.ViewNames()
+    local at = x
+    for i, id in ipairs(Setup.VIEW_SITUATIONS) do
+        local b = buttons.situations[i]
+        b:Configure({ label = names[id], primary = view.situation == id, run = function()
+            set("situation", id)
         end })
-        way.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 410, -58)
-        step.ways[id] = way
+        b.frame:ClearAllPoints()
+        b.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", at, y)
+        at = at + b.frame:GetWidth() + 4
     end
-    step.designTitle = Cards.Line(parent, 0, -58 - TOP, 400, "strong", "label", "text")
-    step.designTitle:SetText(L("Design", "Design"))
-    local n = #step.designs
-    local pitch = n > 1 and math.min(DESIGN_W + DESIGN_GAP, math.floor((812 - DESIGN_W) / (n - 1))) or 0
-    for i, def in ipairs(step.designs) do
-        local card = Cards.New(parent, { id = def.id, w = DESIGN_W, h = 116, compact = true,
-            preview = { w = 72, h = 64, design = true }, onClick = pick("visualDesign", def.id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * pitch, -80 - TOP)
-        step.cards[def.id] = card
+    local roleRight = right
+    for i = #Presets.ROLES, 1, -1 do
+        local role = Presets.ROLES[i]
+        local b = buttons.roles[i]
+        b:Configure({ label = ns.Names.Role(role), primary = view.role == role, run = function()
+            set("role", role)
+        end })
+        b.frame:ClearAllPoints()
+        b.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", roleRight, y)
+        roleRight = roleRight - b.frame:GetWidth() - 4
     end
-    step.arrangeTitle = Cards.Line(parent, 0, -208 - TOP, 400, "strong", "label", "text")
+end
+
+-- The sentence under the preview: which layout the example uses and why.
+function Setup.ViewHint(c, plan, view)
+    local role = view.role or c.role
+    for _, e in ipairs(plan.exceptions or {}) do
+        if e.role == role then
+            return string.format(L("%s verwenden ein eigenes Layout „%s“. Es entsteht mit „Fertig“ aus deinem Standard.",
+                "%s use an own layout “%s”. It is made from your default with “Finish”."), ns.Names.Role(role), e.name)
+        end
+    end
+    -- an exception of the profile that keeps applying
+    if not plan.fresh and plan.mode == "default" and ns.Layout and ns.Layout.Effective then
+        local g = Setup.VIEW_GEO[view.situation] or Setup.VIEW_GEO.solo
+        local name, reason = ns.Layout.Effective(g[1], role)
+        if reason and reason.kind ~= "default" and reason.kind ~= "fallback" and name ~= plan.layout.name then
+            return string.format(L("Hier gilt weiter dein Layout „%s“. Alles andere verwendet dein Standardlayout.",
+                "Your layout “%s” keeps applying here. Everything else uses your default layout."), name)
+        end
+    end
+    if plan.mode == "layout" then
+        return string.format(L("Wird als eigenes Layout „%s“ gespeichert. Dein Standard bleibt.",
+            "Saved as an own layout “%s”. Your default stays."), plan.layout.name)
+    end
+    return L("Verwendet dein Standardlayout: ein Layout für jede Situation und Rolle.",
+        "Uses your default layout: one layout for every situation and role.")
+end
+
+-- What "KennoBes Einstellungen" takes over, in one sentence.
+function Setup.OwnerText()
+    local n = 0
+    for _ in pairs(Presets.OwnerModules and Presets.OwnerModules() or {}) do
+        n = n + 1
+    end
+    return string.format(L("Übernimmt Design „%s“, Schrift, Farben, Frames, Namensplaketten und %d Modulschalter. Was du selbst wählst, bleibt.",
+        "Takes the design “%s”, font, colours, frames, nameplates and %d module switches. What you choose yourself stays."),
+        Setup.DesignTitle(Presets.OWNER_DESIGN), n)
+end
+
+local function styleStep(parent)
+    Cards.Heading(parent, L("Aussehen und Anordnung", "Look and arrangement"),
+        L("Wähle eine Anordnung und ein Design. Die Vorschau zeigt deinen Charakter.",
+            "Pick an arrangement and a design. The preview shows your character."))
+    local step = { frame = parent, cards = {}, arrangement = {}, designs = ns.VisualDesigns.List() }
+    step.view = Setup.ViewButtons(parent)
+    step.hint = Cards.Line(parent, 0, -(STAGE_Y + STAGE_H + 8), STAGE_W, "body", "small", "muted")
+    -- the own layout for healers: offered while the example shows a healer (or once it is on)
+    -- one row under the preview: the settings of the owner (start values, marked with what they take) on the left, the own
+    -- layout for healers on the right (offered while the example shows a healer, or once it is on)
+    local rowY = STAGE_Y + STAGE_H + 30
+    local half = math.floor(STAGE_W / 2)
+    step.owner = Kit.Switch(parent)
+    step.owner.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -rowY)
+    step.ownerLabel = Cards.Line(parent, 40, -(rowY + 2), half - 60, "strong", "body", "text")
+    step.ownerLabel:SetText(L("KennoBes Einstellungen", "KennoBe's settings"))
+    step.ownerDesc = Cards.Line(parent, 40, -(rowY + 20), half - 60, "body", "small", "muted")
+    step.healer = Kit.Switch(parent)
+    step.healer.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", half, -rowY)
+    step.healerLabel = Cards.Line(parent, half + 40, -(rowY + 2), half - 40, "strong", "body", "text")
+    step.healerLabel:SetText(L("Eigenes Layout für Heiler", "Own layout for healers"))
+
+    -- the column of the choices: the arrangement (the layout template) and, apart from it, the design
+    step.arrangeTitle = Cards.Line(parent, SIDE_X, -58, SIDE_W, "strong", "label", "text")
     step.arrangeTitle:SetText(L("Anordnung", "Arrangement"))
     for i, id in ipairs(Presets.STYLES) do
-        local button = Kit.Button(parent)
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 98, -230 - TOP)
-        step.arrangement[id] = button
+        local card = Cards.New(parent, { id = id, w = SIDE_W, h = ARRANGE_H, mark = true, onClick = pick("style", id) })
+        card.title:ClearAllPoints()
+        card.title:SetPoint("TOPLEFT", card.frame, "TOPLEFT", 12, -7)
+        card.title:SetPoint("TOPRIGHT", card.frame, "TOPRIGHT", -26, -7)
+        card.desc:ClearAllPoints()
+        card.desc:SetPoint("TOPLEFT", card.frame, "TOPLEFT", 12, -25)
+        card.desc:SetPoint("TOPRIGHT", card.frame, "TOPRIGHT", -12, -25)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X, -80 - (i - 1) * (ARRANGE_H + ARRANGE_GAP))
+        step.arrangement[id] = card
     end
-    step.arrangeDesc = Cards.Line(parent, 0, -266 - TOP, 480, "body", "small", "muted")
-    step.densityTitle = Cards.Line(parent, 0, -306 - TOP, 300, "strong", "label", "text")
-    step.densityTitle:SetText(L("Dichte", "Density"))
-    step.density = buttonRow(parent, 3)
-    for i, button in ipairs(step.density) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -328 - TOP)
+    local designTop = 80 + #Presets.STYLES * (ARRANGE_H + ARRANGE_GAP) + 10
+    step.designTitle = Cards.Line(parent, SIDE_X, -designTop - 4, 140, "strong", "label", "text")
+    step.designTitle:SetText(L("Design", "Design"))
+    step.look = Kit.Button(parent)
+    step.look.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", CW, -designTop + 2)
+    local n = #step.designs
+    local tileW = math.floor((SIDE_W - TILE_GAP) / 2)
+    local rows = math.ceil(n / 2)
+    -- ten or eleven designs fit; more shrink the tiles so the column never reaches past the step
+    local room = Setup.CONTENT_H - (designTop + 28)
+    local tileH = math.min(TILE_H, math.floor((room + TILE_GAP) / math.max(rows, 1)) - TILE_GAP)
+    for i, def in ipairs(step.designs) do
+        local card = Cards.New(parent, { id = def.id, w = tileW, h = tileH, tile = true, onClick = pick("visualDesign", def.id) })
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X + col * (tileW + TILE_GAP),
+            -(designTop + 28) - row * (tileH + TILE_GAP))
+        step.cards[def.id] = card
     end
-    step.densityDesc = Cards.Line(parent, 0, -364 - TOP, 480, "body", "small", "muted")
-    step.densityCustom = Cards.Line(parent, 0, -410 - TOP, 480, "body", "small", "warning")
-    step.previewTitle = Cards.Line(parent, COLUMN_X, -208 - TOP, 320, "strong", "label", "text")
-    step.previewTitle:SetText(L("Vorschau", "Preview"))
-    step.modes = buttonRow(parent, 4)
-    for i, button in ipairs(step.modes) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X + (i - 1) * 80, -424 - TOP)
-    end
-    step.preview = Preview.New(parent, 320, 180)
-    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", COLUMN_X, -234 - TOP)
+    step.tileH = tileH
+
     function step:Refresh()
         local c = choice()
-        local names = situationNames()
-        self.ways.owner:SetText(L("KennoBes Einstellungen", "KennoBe's settings"),
-            L("Aussehen, Frames, Plaketten und Module, wie KennoBe sie spielt.",
-                "Look, frames, plates and modules, as KennoBe plays them."))
-        self.ways.self:SetText(L("Selbst einrichten", "Set up yourself"),
-            L("Design, Anordnung und Dichte selbst wählen.", "Choose design, arrangement and density yourself."))
-        self.ways.owner:SetSelected(c.owner == true)
-        self.ways.self:SetSelected(c.owner ~= true)
+        local plan = Setup.Plan()
+        local view = Setup.view
+        Setup.ConfigureView(self.view, parent, 0, -56, STAGE_W, view, Setup.SetView)
+        self.stage = Setup.ShowStage(parent, 0, -STAGE_Y, STAGE_W, STAGE_H, true)
+        self.preview = self.stage.blocks
+        self.hint:SetText(plan.ok and Setup.ViewHint(c, plan, view) or Setup.PlanProblem(plan))
+        Kit.SetColor(self.hint, plan.ok and "muted" or "warning")
+        local healerOn = c.exceptions ~= nil and c.exceptions.HEALER ~= nil
+        local offerHealer = view.role == "HEALER" or healerOn
+        self.healer.frame:SetShown(offerHealer)
+        self.healerLabel:SetShown(offerHealer)
+        self.healer:Configure({ on = healerOn, enabled = c.apply ~= "layout", onChange = function(value)
+            Setup.SetHealerLayout(value)
+        end })
+        self.owner:Configure({ on = c.owner == true, onChange = function(value)
+            Setup.SetOwner(value)
+        end })
+        self.ownerDesc:SetText(Setup.OwnerText())
+        for _, id in ipairs(Presets.STYLES) do
+            local card = self.arrangement[id]
+            card:SetText(ARRANGE_NAME[id], STYLE_TEXT[id])
+            card:SetSelected(c.style == id)
+        end
         -- the faction design is shown as the design it resolves to
         local shown = ns.VisualDesigns.Resolved(c.visualDesign)
         for _, def in ipairs(self.designs) do
             local card = self.cards[def.id]
             card:SetText(def.title)
             card:SetSelected(shown == def.id)
-            card.preview:Set(def.id)
         end
-        for _, id in ipairs(Presets.STYLES) do
-            self.arrangement[id]:Configure({ label = ARRANGE_NAME[id], width = 94, primary = c.style == id,
-                run = pick("style", id) })
-        end
-        self.arrangeDesc:SetText(STYLE_TEXT[c.style] or "")
-        for i, def in ipairs(Presets.DENSITIES) do
-            self.density[i]:Configure({ label = def.title, width = 100, primary = c.density == def.key,
-                run = pick("density", def.key) })
-            if c.density == def.key then
-                self.densityDesc:SetText(def.desc)
-            end
-        end
-        self.densityCustom:SetText(c.densityCustom and L("Deine eigene Auswahl wird ersetzt.",
-            "Your own selection will be replaced.") or "")
-        for i, id in ipairs(Presets.SITUATIONS) do
-            self.modes[i]:Configure({ label = names[id], width = 76, primary = Setup.previewMode == id,
-                run = function()
-                    Setup.SetPreviewMode(id)
-                end })
-        end
-        self.preview:Set(key(c), options(c, { labels = true, design = c.visualDesign }))
+        self.look:Configure({ label = L("Design ansehen", "View design"), run = function()
+            Setup.OpenDesignView()
+        end })
     end
     return step
 end
@@ -214,85 +306,6 @@ local HUD_IDS = { "16:9", "21:9", "full" }
 
 -- the texts of the choices that moved to the screen step (WizardScreen.lua) and the summary: one place
 Setup.SIZE_TEXT, Setup.PERF, Setup.PERF_TEXT, Setup.HUD_TEXT, Setup.HUD_IDS = SIZE_TEXT, PERF, PERF_TEXT, HUD_TEXT, HUD_IDS
-
--- The sentence under the closed "More options": the size that applies then.
-local function moreSentence(c)
-    return string.format(L("Größe %s.", "Size %s."), SIZE_TEXT[c.sizeStep][1])
-end
-
-local function roleStep(parent)
-    Cards.Heading(parent, L("Rolle und Spielweise", "Role and play"),
-        L("Rolle und Situation bestimmen, welches Layout zuerst aktiv ist.",
-            "Role and situation decide which layout is active first."))
-    local step = { frame = parent, cards = {}, modes = {}, extra = 0 } -- the open part fits the window: no growth
-    for i, id in ipairs(Presets.ROLES) do
-        local card = Cards.New(parent, { id = id, w = 260, h = 140, icon = ROLE_TEXT[id][2], iconColor = id,
-            onClick = pick("role", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 276, -64)
-        step.cards[id] = card
-    end
-    step.hint = Cards.Line(parent, 0, -210, 812, "body", "small", "muted")
-    step.switch = Kit.Switch(parent)
-    step.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -242)
-    step.switchTitle = Cards.Line(parent, 28, -242, 700, "strong", "label", "text")
-    step.switchTitle:SetText(L("Automatisch umstellen", "Switch automatically"))
-    step.switchDesc = Cards.Line(parent, 28, -264, 780, "body", "small", "muted")
-    step.switchDesc:SetText(L("Layout und Anpassungen wechseln mit Rolle und Situation, nach dem Kampf.",
-        "Layout and adjustments change with role and situation, after combat."))
-    step.modeTitle = Cards.Line(parent, 0, -294, 700, "strong", "label", "text")
-    step.modeTitle:SetText(L("Situation, für die jetzt eingerichtet wird", "Situation to set up now"))
-    for i, id in ipairs(Presets.SITUATIONS) do
-        local card = Cards.New(parent, { id = id, w = 191, h = 76, onClick = pick("mode", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 207, -318)
-        step.modes[id] = card
-    end
-    step.more = Kit.Button(parent)
-    step.more.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -410)
-    step.moreSentence = Cards.Line(parent, 150, -416, 660, "body", "small", "muted")
-    -- the folded part: the size
-    local open = {}
-    step.open = open
-    open.sizeTitle = Cards.Line(parent, 0, -450, 400, "strong", "label", "text")
-    open.sizeTitle:SetText(L("Größe der Oberfläche", "Size of the interface"))
-    open.sizes = buttonRow(parent, 4)
-    for i, button in ipairs(open.sizes) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 102, -472)
-    end
-    function step:Refresh()
-        local c = choice()
-        for _, id in ipairs(Presets.ROLES) do
-            local card = self.cards[id]
-            card:SetText(ROLE_TEXT[id][1], ROLE_TEXT[id][3], c.detectedRole == id and L("erkannt", "detected") or "")
-            card:SetSelected(c.role == id)
-        end
-        self.hint:SetText(string.format(L("Erkannt: %s (%s). Du kannst die Rolle später in den Einstellungen festlegen.",
-            "Detected: %s (%s). You can pin the role later in the settings."), ROLE_TEXT[c.detectedRole][1],
-            Kit.RoleSource()))
-        self.switch:Configure({ on = c.autoSwitch == true, onChange = function(value)
-            Setup.Choose("autoSwitch", value)
-        end })
-        for _, id in ipairs(Presets.SITUATIONS) do
-            self.modes[id]:SetText(MODE_TEXT[id][1], MODE_TEXT[id][3])
-            self.modes[id]:SetSelected(c.mode == id)
-        end
-        local isOpen = Setup.moreOpen == true
-        self.more:Configure({ label = isOpen and L("Weniger Optionen", "Fewer options") or L("Mehr Optionen", "More options"),
-            run = function()
-                Setup.SetMore(not Setup.moreOpen)
-            end })
-        self.moreSentence:SetShown(not isOpen)
-        self.moreSentence:SetText(moreSentence(c))
-        open.sizeTitle:SetShown(isOpen)
-        for i = 1, 4 do
-            open.sizes[i].frame:SetShown(isOpen)
-            if isOpen then
-                open.sizes[i]:Configure({ label = SIZE_TEXT[i][1], width = 98, primary = c.sizeStep == i,
-                    enabled = Presets.CheckChoice(c, i), run = pick("sizeStep", i) })
-            end
-        end
-    end
-    return step
-end
 
 -- 3. Done --------------------------------------------------------------------------------------------------------------------------
 
@@ -430,7 +443,6 @@ function Setup.SummaryRows(c, plan)
         string.format(L("Anordnung: %s", "Arrangement: %s"), ARRANGE_NAME[c.style] or "-"),
         string.format(L("Dichte: %s", "Density: %s"), density or "-"),
         string.format(L("Rolle: %s", "Role: %s"), ROLE_TEXT[c.role][1]),
-        string.format(L("Situation: %s", "Situation: %s"), MODE_TEXT[c.mode] and MODE_TEXT[c.mode][1] or "-"),
     }
     -- the layout: one for every situation and role (or an own one the default does not use)
     local lay = plan.layout
@@ -439,8 +451,11 @@ function Setup.SummaryRows(c, plan)
     elseif lay then
         rows[#rows + 1] = string.format(L("Layout: „%s“ für alles", "Layout: “%s” for everything"), lay.name)
     end
+    for _, e in ipairs(plan.exceptions or {}) do
+        rows[#rows + 1] = string.format(L("%s: eigenes Layout „%s“", "%s: own layout “%s”"), ns.Names.Role(e.role), e.name)
+    end
     if c.owner == true then
-        table.insert(rows, 1, L("KennoBes Einstellungen: an", "KennoBe's settings: on"))
+        table.insert(rows, 1, L("KennoBes Einstellungen: als Startwerte", "KennoBe's settings: as start values"))
     end
     if c.smart then
         rows[#rows + 1] = string.format(L("Smart Layout: %s", "Smart Layout: %s"), Setup.SmartText(c.smart))
@@ -473,69 +488,168 @@ function Setup.SummaryRows(c, plan)
             end
         end
         if #titles > 0 then
-            rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 52)
+            rows[#rows + 1] = Kit.Short(string.format(L("Geändert: %s", "Changed: %s"), table.concat(titles, ", ")), 44)
         end
     end
     return rows
 end
 
--- The caption under the HUD preview: design, role, situation, modules (of the plan) and Smart Layout of the choice.
+-- The caption under the HUD preview: design, the role and situation of the example, modules (of the plan) and Smart Layout.
 function Setup.PreviewCaption(c, plan)
     plan = plan or Presets.Plan(c)
+    local view = Setup.view or {}
     local on = plan.modules and plan.modules.on or 0
     return Kit.Short(string.format(L("%s · %s · %s · %d Module · Smart Layout %s", "%s · %s · %s · %d modules · Smart Layout %s"),
-        c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-", ROLE_TEXT[c.role][1], situationNames()[c.mode] or "-", on,
-        Setup.SmartText(c.smart)), 70)
+        c.visualDesign and Setup.DesignTitle(c.visualDesign) or "-", ns.Names.Role(view.role or c.role),
+        Setup.ViewNames()[view.situation] or "-", on, Setup.SmartText(c.smart)), 80)
 end
 
-local LINES = 14 -- the settings of the owner, design, arrangement, density, role, situation, layout, Smart Layout, modules, size, font or portrait, performance level, HUD width, changed modules
+-- The names of the elements in the warnings of the room check.
+local ITEM_NAMES = {
+    player = L("Spieler", "Player"), target = L("Ziel", "Target"), targettarget = L("Ziel des Ziels", "Target of target"),
+    pet = L("Begleiter", "Pet"), focus = L("Fokus", "Focus"), focustarget = L("Ziel des Fokus", "Focus target"),
+    boss = L("Bossframes", "Boss frames"), party = L("Gruppe", "Party"), raid = L("Raid", "Raid"),
+    castbar_player = L("Zauberleiste", "Cast bar"), castbar_target = L("Zauberleiste des Ziels", "Target cast bar"),
+    castbar_focus = L("Zauberleiste des Fokus", "Focus cast bar"), castbar_pet = L("Zauberleiste des Begleiters", "Pet cast bar"),
+    focus_auras = L("Auren des Fokus", "Focus auras"), target_auras = L("Auren des Ziels", "Target auras"),
+    classbar = L("Klassenleiste", "Class bar"), minimap = L("Minimap", "Minimap"), tracker = L("Questtracker", "Quest tracker"),
+    damagemeter = L("Schadensmesser", "Damage meter"), buffs = L("Buffs", "Buffs"), debuffs = L("Debuffs", "Debuffs"),
+}
+
+local function itemName(id)
+    if ITEM_NAMES[id] then
+        return ITEM_NAMES[id]
+    end
+    if string.find(id, "^actionbar") or id == "petbar" or id == "stancebar" or id == "totembar" then
+        return L("Aktionsleiste", "Action bar")
+    end
+    return L("Ein Element", "An element")
+end
+
+-- The warnings of the room check (plan.problems, they do not stop the setup) as short sentences for the player, one per pair
+-- of elements, at most `limit` (a last line counts the rest).
+function Setup.ProblemLines(plan, limit)
+    limit = limit or 3
+    local out, seen, rest = {}, {}, 0
+    for _, code in ipairs(plan.problems or {}) do
+        local kind, a, b = string.match(code, "^(%a+):([%w_]+)/?([%w_]*)")
+        if kind then
+            local key = kind .. ":" .. itemName(a) .. "/" .. (b ~= "" and itemName(b) or "")
+            if not seen[key] then
+                seen[key] = true
+                local text
+                if kind == "overlap" and b ~= "" then
+                    text = string.format(L("%s und %s können sich überlagern.", "%s and %s may overlap."), itemName(a), itemName(b))
+                elseif kind == "outside" then
+                    text = string.format(L("%s ragt über den Bildschirmrand.", "%s reaches past the edge of the screen."),
+                        itemName(a))
+                else
+                    text = string.format(L("%s steht nicht an seinem freien Platz.", "%s is not at its free place."), itemName(a))
+                end
+                if #out < limit then
+                    out[#out + 1] = text
+                else
+                    rest = rest + 1
+                end
+            end
+        end
+    end
+    if rest > 0 then
+        out[#out + 1] = string.format(L("… und %d weitere Stellen.", "… and %d more places."), rest)
+    end
+    return out
+end
+
+local LINES = 14 -- the settings of the owner, design, arrangement, density, role, layout, exceptions, Smart Layout, modules, size, font, portrait, performance level, HUD width, changed modules
+local LINE_COLUMNS, LINE_H = 2, 19
 local ROWS = 8
 local CREATE_ROWS = 3
+local PROBLEM_ROWS = 4
 local ROW_H = 20
-local CARDS_Y = -62 - LINES * 19 - 5
+local LEFT_W = 540
+local RIGHT_X = LEFT_W + 24
+local RIGHT_W = CW - RIGHT_X
+local SUM_STAGE_H = 420
+
+-- The line of the target card of the current profile: who uses it and whether it holds own changes of the player.
+function Setup.ProfileState()
+    local name = ns.DB.profileName
+    local users = ns.DB.UsedBy(name)
+    local saved = ZenialUIDB and ZenialUIDB.profiles and ZenialUIDB.profiles[name]
+    local layouts = 0
+    for _ in pairs(type(saved) == "table" and type(saved.layouts) == "table" and saved.layouts or {}) do
+        layouts = layouts + 1
+    end
+    local text
+    if Setup.ProfileHasChanges() then
+        text = layouts > 0 and string.format(L("Hat eigene Anpassungen und %d Layout(s). Die Werte unten werden ersetzt.",
+            "Holds own changes and %d layout(s). The values listed are replaced."), layouts)
+            or L("Hat eigene Anpassungen. Die Werte unten werden ersetzt.", "Holds own changes. The values listed are replaced.")
+    else
+        text = L("Noch unverändert: Die Einrichtung schreibt hier hinein.", "Not changed yet: the setup writes into it.")
+    end
+    if users > 1 then
+        text = text .. string.format(L(" Gilt für %d Charaktere.", " Applies to %d characters."), users)
+    end
+    return text
+end
 
 local function summaryStep(parent)
-    Cards.Heading(parent, L("Fertig", "Done"),
-        L("Mit „Fertig“ wird alles angelegt.", "“Done” creates everything."))
-    local step = { frame = parent, lines = {}, cards = {}, rows = {}, createRows = {} }
-    for i = 1, LINES do
-        step.lines[i] = Cards.Line(parent, 0, -62 - (i - 1) * 19, 340, "body", "body", "text")
-    end
+    Cards.Heading(parent, L("Prüfen und fertig", "Check and finish"),
+        L("Mit „Fertig“ wird alles angelegt. Vorher wird nichts gespeichert.",
+            "“Finish” creates everything. Nothing is saved before."))
+    local step = { frame = parent, lines = {}, cards = {}, rows = {}, createRows = {}, problems = {} }
+    step.targetTitle = Cards.Line(parent, 0, -58, LEFT_W, "strong", "label", "text")
+    step.targetTitle:SetText(L("Zielprofil", "Target profile"))
     for i, id in ipairs({ "current", "newProfile" }) do
-        local card = Cards.New(parent, { id = id, w = 340, h = 76, onClick = pick("target", id) })
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, CARDS_Y - (i - 1) * 84)
+        local card = Cards.New(parent, { id = id, w = LEFT_W, h = 62, mark = true, onClick = pick("target", id) })
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -80 - (i - 1) * 68)
         step.cards[id] = card
     end
-    step.blockTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
+    local blockY = -80 - 2 * 68 - 10
+    step.blockTitle = Cards.Line(parent, 0, blockY, LEFT_W, "strong", "label", "text")
     step.blockTitle:SetText(L("Das wird überschrieben", "This will be overwritten"))
     for i = 1, ROWS do
-        step.rows[i] = Cards.Line(parent, 372, -88 - (i - 1) * ROW_H, 440, "body", "body", "text")
+        step.rows[i] = Cards.Line(parent, 12, blockY - 22 - (i - 1) * ROW_H, LEFT_W - 12, "body", "body", "text")
+        step.rows[i]:SetWordWrap(false)
     end
-    step.blockEnd = Cards.Line(parent, 372, -88 - ROWS * ROW_H - 6, 440, "body", "small", "muted")
+    step.blockEnd = Cards.Line(parent, 12, blockY - 22 - ROWS * ROW_H - 6, LEFT_W - 12, "body", "small", "muted")
     step.blockEnd:SetText(L("Vorhandene Layouts und Profile bleiben erhalten.", "Existing layouts and profiles stay."))
-    step.createTitle = Cards.Line(parent, 372, -62, 440, "strong", "label", "text")
+    step.createTitle = Cards.Line(parent, 0, blockY, LEFT_W, "strong", "label", "text")
     step.createTitle:SetText(L("Das wird angelegt", "This will be created"))
     for i = 1, CREATE_ROWS do
-        step.createRows[i] = Cards.Line(parent, 372, -62, 440, "body", "body", "text")
+        step.createRows[i] = Cards.Line(parent, 12, blockY, LEFT_W - 12, "body", "body", "text")
+        step.createRows[i]:SetWordWrap(false)
     end
-    step.problem = Cards.Line(parent, 0, CARDS_Y - 154, 340, "body", "small", "warning")
-    step.preview = Preview.New(parent, 440, 130)
-    step.preview.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, -366)
-    step.caption = Cards.Line(parent, 372, -500, 440, "body", "small", "muted")
+    step.problemTitle = Cards.Line(parent, 0, blockY, LEFT_W, "strong", "label", "warning")
+    step.problemTitle:SetText(L("Bitte beachten", "Please note"))
+    for i = 1, PROBLEM_ROWS do
+        step.problems[i] = Cards.Line(parent, 12, blockY, LEFT_W - 12, "body", "small", "warning")
+        step.problems[i]:SetWordWrap(false)
+    end
+    step.problem = Cards.Line(parent, 0, -(Setup.CONTENT_H - 18), LEFT_W, "body", "small", "warning")
+    -- the right side: the draft as it will look, and the lines of the choice
+    step.caption = Cards.Line(parent, RIGHT_X, -(58 + SUM_STAGE_H + 6), RIGHT_W, "body", "small", "muted")
+    step.caption:SetWordWrap(false)
+    local colW = math.floor(RIGHT_W / LINE_COLUMNS)
+    local perColumn = math.ceil(LINES / LINE_COLUMNS)
+    for i = 1, LINES do
+        local col, row = math.floor((i - 1) / perColumn), (i - 1) % perColumn
+        step.lines[i] = Cards.Line(parent, RIGHT_X + col * colW, -(58 + SUM_STAGE_H + 30) - row * LINE_H, colW - 8,
+            "body", "body", "text")
+        step.lines[i]:SetWordWrap(false)
+    end
     function step:Refresh()
         local c = choice()
-        local plan = Presets.Plan(c)
+        local plan = Setup.Plan()
         self.plan = plan
         local rows = Setup.SummaryRows(c, plan)
+        self.summary = rows
         for i = 1, #self.lines do
             self.lines[i]:SetText(rows[i] or "")
         end
-        local users = ns.DB.UsedBy(ns.DB.profileName)
-        local shared = users > 1 and string.format(L(" Gilt für %d Charaktere.", " Applies to %d characters."), users) or ""
         self.cards.current:SetText(string.format(L("Aktuelles Profil „%s“", "Current profile “%s”"), ns.DB.profileName),
-            L("Einstellungen und neue Layouts kommen in dieses Profil. Vorhandene Layouts bleiben unverändert.",
-                "Settings and new layouts go into this profile. Existing layouts stay as they are.") .. shared,
-            Setup.ProfileHasChanges() and "" or L("empfohlen", "recommended"))
+            Setup.ProfileState(), Setup.ProfileHasChanges() and "" or L("empfohlen", "recommended"))
         self.cards.newProfile:SetText(string.format(L("Neues Profil „%s“", "New profile “%s”"),
             Presets.NewProfileName(c.style, c.visualDesign)),
             L("Dein bisheriges Profil bleibt unberührt.", "Your current profile stays untouched."),
@@ -543,44 +657,59 @@ local function summaryStep(parent)
         self.cards.current:SetSelected(c.target ~= "newProfile")
         self.cards.newProfile:SetSelected(c.target == "newProfile")
         self.problem:SetText(Setup.PlanProblem(plan))
-        local block = Setup.OverwriteRows(c, plan)
+        local block = plan.ok and Setup.OverwriteRows(c, plan) or {}
         local fresh = c.target == "newProfile"
         self.overwrites = block
-        self.blockTitle:SetShown(not fresh)
-        self.blockEnd:SetShown(not fresh)
+        local shownBlock = not fresh and #block > 0
+        self.blockTitle:SetShown(shownBlock)
+        self.blockEnd:SetShown(shownBlock)
         for i = 1, #self.rows do
             self.rows[i]:SetText(block[i] and block[i].text or "")
-            self.rows[i]:SetShown(not fresh and block[i] ~= nil)
+            self.rows[i]:SetShown(shownBlock and block[i] ~= nil)
         end
-        -- the block of what is created follows the one above it
-        local y = fresh and -62 or -88 - #block * ROW_H - 6
-        if not fresh then
+        -- the blocks follow each other: overwritten, created, the warnings
+        local y = blockY
+        if shownBlock then
+            y = y - 22 - #block * ROW_H - 6
             self.blockEnd:ClearAllPoints()
-            self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y)
-            y = y - 28
+            self.blockEnd:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, y)
+            y = y - 26
         end
-        local create = Setup.CreateRows(c, plan)
+        local create = plan.ok and Setup.CreateRows(c, plan) or {}
         self.created = create
         self.createTitle:ClearAllPoints()
-        self.createTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y)
+        self.createTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
         self.createTitle:SetShown(#create > 0)
         for i = 1, #self.createRows do
             local line = self.createRows[i]
             line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", parent, "TOPLEFT", 372, y - 22 - (i - 1) * ROW_H)
+            line:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, y - 22 - (i - 1) * ROW_H)
             line:SetText(create[i] or "")
             line:SetShown(create[i] ~= nil)
         end
-        self.preview:Set(plan.key or key(c), options(c, { labels = true, design = c.visualDesign, modules = plan.modules
-            and plan.modules.values or c.modules, smart = c.smart }))
-        self.caption:SetText(Setup.PreviewCaption(c, plan))
+        if #create > 0 then
+            y = y - 22 - math.min(#create, CREATE_ROWS) * ROW_H - 8
+        end
+        local problems = plan.ok and Setup.ProblemLines(plan, PROBLEM_ROWS - 1) or {}
+        self.problemLines = problems
+        self.problemTitle:ClearAllPoints()
+        self.problemTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+        self.problemTitle:SetShown(#problems > 0)
+        for i = 1, PROBLEM_ROWS do
+            local line = self.problems[i]
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, y - 22 - (i - 1) * 17)
+            line:SetText(problems[i] or "")
+            line:SetShown(problems[i] ~= nil)
+        end
+        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, SUM_STAGE_H, false)
+        self.preview = self.stage.blocks
+        self.caption:SetText(plan.ok and Setup.PreviewCaption(c, plan) or "")
     end
     return step
 end
 
 Setup.RegisterStep({ id = "style", order = 10, build = styleStep,
-    title = function() return L("Design und Anordnung", "Design and arrangement") end })
-Setup.RegisterStep({ id = "role", order = 20, build = roleStep,
-    title = function() return L("Rolle und Spielweise", "Role and play") end })
+    title = function() return L("Aussehen und Anordnung", "Look and arrangement") end })
 Setup.RegisterStep({ id = "summary", order = 90, build = summaryStep,
-    title = function() return L("Fertig", "Done") end })
+    title = function() return L("Prüfen und fertig", "Check and finish") end })

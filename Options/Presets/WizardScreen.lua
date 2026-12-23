@@ -1,13 +1,12 @@
 local ADDON, ns = ...
 
-local L, Setup = ns.L, ns.Setup
+local L, Setup, Presets = ns.L, ns.Setup, ns.Presets
 local Kit, Cards = ns.Config.Kit, ns.SetupCards
 
--- Step "Bildschirm" of the setup wizard: Smart Layout (on or off, side, members), the HUD width on wide screens and the
--- performance level. The texts of HUD width and performance level come from WizardSteps.lua. Every change goes through
--- Setup.Choose with a copy of the pending value; the step never writes the database.
-
-local RIGHT_X = 440 -- the column of HUD width and performance level
+-- Step "Anzeige und Bildschirm" of the setup wizard (after "Anpassen"): density, size, role, performance level, the HUD
+-- width on wide screens, the PvP emphasis and Smart Layout (on or off, side, members; the members fold away while it is off),
+-- with the draft beside them. The texts of size, HUD width and performance level come from WizardSteps.lua. Every change goes
+-- through Setup.Choose with a copy of the pending value; the step never writes the database.
 
 -- The members of Smart Layout with the module each one needs (the labels and locks of Config/PageSmartLayout.lua).
 local MEMBERS = {
@@ -66,65 +65,137 @@ local function buttonRow(parent, count)
     return row
 end
 
+local CW = Setup.CONTENT_W
+local LEFT_W = 520
+local RIGHT_X = LEFT_W + 40
+local RIGHT_W = CW - RIGHT_X
+local STAGE_H = 420
+local BLOCK = 84 -- one block: title, buttons, up to two lines of text
+
+-- One block of the left column: a title, a row of buttons and a line under them, at the top `y`.
+local function block(parent, y, count, title)
+    local b = { title = Cards.Line(parent, 0, y, LEFT_W, "strong", "label", "text"), buttons = buttonRow(parent, count) }
+    b.title:SetText(title)
+    for i, button in ipairs(b.buttons) do
+        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 124, y - 22)
+    end
+    b.desc = Cards.Line(parent, 0, y - 52, LEFT_W, "body", "small", "muted")
+    return b
+end
+
+local function setRole(role)
+    if Setup.view then
+        Setup.view.role = role
+    end
+    Setup.Choose("role", role)
+end
+
 local function screenStep(parent)
-    Cards.Heading(parent, L("Bildschirm", "Screen"),
-        L("Anordnung der Oberfläche und Leistung. Das lässt sich später in den Einstellungen ändern.",
-            "How the interface is arranged and how much it may cost. You can change this later in the settings."))
+    Cards.Heading(parent, L("Anzeige und Bildschirm", "Display and screen"),
+        L("Alles lässt sich später in den Einstellungen ändern.", "You can change all of it later in the settings."))
     local step = { frame = parent, members = {}, extra = 0 }
 
-    -- Smart Layout
-    step.smartTitle = Cards.Line(parent, 0, -62, 400, "strong", "label", "text")
+    -- the left column: density, size, role, performance level and the HUD width of wide screens
+    step.density = block(parent, -58, #Presets.DENSITIES, L("Dichte", "Density"))
+    step.size = block(parent, -58 - BLOCK, 4, L("Größe der Oberfläche", "Size of the interface"))
+    step.role = block(parent, -58 - 2 * BLOCK, #Presets.ROLES, L("Rolle", "Role"))
+    step.perf = block(parent, -58 - 3 * BLOCK, #Setup.PERF, L("Leistungsstufe", "Performance level"))
+    step.hud = block(parent, -58 - 4 * BLOCK, #Setup.HUD_IDS, L("HUD-Breite", "HUD width"))
+    local pvpY = -58 - 5 * BLOCK
+    step.pvp = Kit.Switch(parent)
+    step.pvp.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, pvpY)
+    step.pvpLabel = Cards.Line(parent, 40, pvpY - 2, LEFT_W - 40, "strong", "body", "text")
+    step.pvpLabel:SetText(L("PvP-Hervorhebungen", "PvP emphasis"))
+    step.pvpDesc = Cards.Line(parent, 40, pvpY - 20, LEFT_W - 40, "body", "small", "muted")
+    step.pvpDesc:SetWordWrap(false)
+
+    -- the right column: the draft and Smart Layout under it
+    local smartY = -(58 + STAGE_H + 16)
+    step.smartTitle = Cards.Line(parent, RIGHT_X, smartY, 300, "strong", "label", "text")
     step.smartTitle:SetText(L("Smart Layout", "Smart Layout"))
     step.enabled = Kit.Switch(parent)
-    step.enabled.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -88)
-    step.enabledLabel = Cards.Line(parent, 36, -90, 360, "strong", "body", "text")
+    step.enabled.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", RIGHT_X, smartY - 24)
+    step.enabledLabel = Cards.Line(parent, RIGHT_X + 40, smartY - 26, 300, "strong", "body", "text")
     step.enabledLabel:SetText(L("Automatisch anordnen", "Arrange automatically"))
-    step.enabledDesc = Cards.Line(parent, 0, -116, 400, "body", "small", "muted")
+    step.enabledDesc = Cards.Line(parent, RIGHT_X + 40, smartY - 44, RIGHT_W - 40, "body", "small", "muted")
     step.enabledDesc:SetText(L("Minimap, Questtracker und Schadensmesser als eine Spalte.",
         "Minimap, quest tracker and damage meter as one column."))
-    step.sideTitle = Cards.Line(parent, 0, -144, 400, "strong", "label", "text")
-    step.sideTitle:SetText(L("Position", "Position"))
     step.side = buttonRow(parent, 2)
     for i, button in ipairs(step.side) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", (i - 1) * 106, -166)
+        button.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", CW - (2 - i) * 106, smartY + 4)
     end
+    -- the members, in two columns; folded away while Smart Layout is off
+    local memberW = math.floor(RIGHT_W / 2)
     for i, member in ipairs(MEMBERS) do
-        local y = -212 - (i - 1) * 40
-        local row = { switch = Kit.Switch(parent) }
-        row.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
-        row.label = Cards.Line(parent, 36, y - 2, 360, "body", "body", "text")
-        row.label:SetText(member.label)
-        row.reason = Cards.Line(parent, 36, y - 20, 360, "body", "small", "warning")
-        step.members[member.key] = row
-    end
-
-    -- HUD width (wide screens only) and performance level
-    step.hudTitle = Cards.Line(parent, RIGHT_X, -62, 370, "strong", "label", "text")
-    step.hudTitle:SetText(L("HUD-Breite", "HUD width"))
-    step.huds = buttonRow(parent, 3)
-    for i, button in ipairs(step.huds) do
-        button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", RIGHT_X + (i - 1) * 124, -84)
-    end
-    step.hudDesc = Cards.Line(parent, RIGHT_X, -120, 370, "body", "small", "muted")
-    step.perfTitle = Cards.Line(parent, RIGHT_X, -62, 370, "strong", "label", "text")
-    step.perfTitle:SetText(L("Leistungsstufe", "Performance level"))
-    step.perf = buttonRow(parent, 3)
-    step.perfDesc = Cards.Line(parent, RIGHT_X, -62, 370, "body", "small", "muted")
-
-    -- the performance block sits under the HUD width, or at the top when there is no HUD width to choose
-    local function placePerf(top)
-        step.perfTitle:ClearAllPoints()
-        step.perfTitle:SetPoint("TOPLEFT", parent, "TOPLEFT", RIGHT_X, top)
-        for i, button in ipairs(step.perf) do
-            button.frame:ClearAllPoints()
-            button.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", RIGHT_X + (i - 1) * 124, top - 22)
-        end
-        step.perfDesc:ClearAllPoints()
-        step.perfDesc:SetPoint("TOPLEFT", parent, "TOPLEFT", RIGHT_X, top - 58)
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        local x, y = RIGHT_X + col * memberW, smartY - 72 - row * 40
+        local r = { switch = Kit.Switch(parent) }
+        r.switch.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+        r.label = Cards.Line(parent, x + 40, y - 2, memberW - 48, "body", "body", "text")
+        r.label:SetText(member.label)
+        r.label:SetWordWrap(false)
+        r.reason = Cards.Line(parent, x + 40, y - 20, memberW - 48, "body", "small", "warning")
+        r.reason:SetWordWrap(false)
+        step.members[member.key] = r
     end
 
     function step:Refresh()
         local c = choice()
+        -- density
+        for i, def in ipairs(Presets.DENSITIES) do
+            self.density.buttons[i]:Configure({ label = def.title, width = 118, primary = c.density == def.key,
+                run = pick("density", def.key) })
+            if c.density == def.key then
+                self.density.desc:SetText(c.densityCustom and L("Deine eigene Auswahl wird ersetzt.",
+                    "Your own selection will be replaced.") or def.desc)
+            end
+        end
+        -- size: a size the screen has no room for cannot be picked
+        for i = 1, 4 do
+            self.size.buttons[i]:Configure({ label = Setup.SIZE_TEXT[i][1], width = 118, primary = c.sizeStep == i,
+                enabled = Presets.CheckChoice(c, i), run = pick("sizeStep", i) })
+        end
+        self.size.desc:SetText(Setup.SIZE_TEXT[c.sizeStep][2])
+        -- role: the settings of the role; the layout stays the one for every role
+        for i, role in ipairs(Presets.ROLES) do
+            self.role.buttons[i]:Configure({ label = ns.Names.Role(role), width = 118, primary = c.role == role,
+                run = function()
+                    setRole(role)
+                end })
+        end
+        self.role.desc:SetText(string.format(L("Erkannt: %s (%s).", "Detected: %s (%s)."), ns.Names.Role(c.detectedRole),
+            Kit.RoleSource()))
+        for i, id in ipairs(Setup.PERF) do
+            self.perf.buttons[i]:Configure({ label = Setup.PERF_TEXT[id][1], width = 118, primary = c.perfProfile == id,
+                run = pick("perfProfile", id) })
+        end
+        self.perf.desc:SetText(Setup.PERF_TEXT[c.perfProfile][2])
+        local wide = Setup.IsWide(c.width, c.height)
+        self.hud.title:SetShown(wide)
+        self.hud.desc:SetShown(wide)
+        for i, id in ipairs(Setup.HUD_IDS) do
+            self.hud.buttons[i].frame:SetShown(wide)
+            if wide then
+                self.hud.buttons[i]:Configure({ label = Setup.HUD_TEXT[id][1], width = 118, primary = c.hudAspect == id,
+                    run = pick("hudAspect", id) })
+            end
+        end
+        self.hud.desc:SetText(wide and Setup.HUD_TEXT[c.hudAspect][2] or "")
+        -- PvP emphasis: part of the PvP arrangement; for the others a choice of its own
+        local pvpY = wide and -58 - 5 * BLOCK or -58 - 4 * BLOCK
+        self.pvp.frame:ClearAllPoints()
+        self.pvp.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, pvpY)
+        self.pvpLabel:ClearAllPoints()
+        self.pvpLabel:SetPoint("TOPLEFT", parent, "TOPLEFT", 40, pvpY - 2)
+        self.pvpDesc:ClearAllPoints()
+        self.pvpDesc:SetPoint("TOPLEFT", parent, "TOPLEFT", 40, pvpY - 20)
+        local tactical = c.style == "tactical"
+        self.pvp:Configure({ on = tactical or c.mode == "pvp", enabled = not tactical, onChange = function(value)
+            Setup.Choose("mode", value and "pvp" or "solo")
+        end })
+        self.pvpDesc:SetText(tactical and L("Gehört zur Anordnung „PvP-Fokus“.", "Part of the “PvP focus” arrangement.")
+            or L("Gegner-Castbars, Auren und Namensplaketten deutlicher.", "Clearer enemy cast bars, auras and nameplates."))
+        -- Smart Layout
         local smart = c.smart or { enabled = true, side = "right", members = {} }
         local on = smart.enabled ~= false
         self.enabled:Configure({ on = on, onChange = function(value)
@@ -133,6 +204,7 @@ local function screenStep(parent)
             end)
         end })
         for i, id in ipairs({ "right", "free" }) do
+            self.side[i].frame:SetShown(on)
             self.side[i]:Configure({ label = id == "right" and L("Rechts", "Right") or L("Frei", "Free"), width = 100,
                 primary = smart.side == id, enabled = on, run = function()
                     changeSmart(function(s)
@@ -143,8 +215,10 @@ local function screenStep(parent)
         for _, member in ipairs(MEMBERS) do
             local row = self.members[member.key]
             local reason = lockReason(member)
-            local locked = not on or reason ~= nil
-            row.switch:Configure({ on = (smart.members or {})[member.key] == true, enabled = not locked,
+            row.switch.frame:SetShown(on)
+            row.label:SetShown(on)
+            row.reason:SetShown(on)
+            row.switch:Configure({ on = (smart.members or {})[member.key] == true, enabled = reason == nil,
                 onChange = function(value)
                     changeSmart(function(s)
                         s.members[member.key] = value
@@ -153,26 +227,12 @@ local function screenStep(parent)
             row.label:SetText(member.label)
             row.reason:SetText(reason or "")
         end
-        local wide = Setup.IsWide(c.width, c.height)
-        self.hudTitle:SetShown(wide)
-        self.hudDesc:SetShown(wide)
-        for i, id in ipairs(Setup.HUD_IDS) do
-            self.huds[i].frame:SetShown(wide)
-            if wide then
-                self.huds[i]:Configure({ label = Setup.HUD_TEXT[id][1], width = 118, primary = c.hudAspect == id,
-                    run = pick("hudAspect", id) })
-            end
-        end
-        self.hudDesc:SetText(wide and Setup.HUD_TEXT[c.hudAspect][2] or "")
-        placePerf(wide and -170 or -62)
-        for i, id in ipairs(Setup.PERF) do
-            self.perf[i]:Configure({ label = Setup.PERF_TEXT[id][1], width = 118, primary = c.perfProfile == id,
-                run = pick("perfProfile", id) })
-        end
-        self.perfDesc:SetText(Setup.PERF_TEXT[c.perfProfile][2])
+        self.stage = Setup.ShowStage(parent, RIGHT_X, -58, RIGHT_W, STAGE_H, false)
+        self.preview = self.stage.blocks
     end
     return step
 end
 
-Setup.RegisterStep({ id = "screen", order = 30, build = screenStep,
-    title = function() return L("Bildschirm", "Screen") end })
+-- Shown after "Anpassen" only: the quick way ("So verwenden") goes from the first step to the check.
+Setup.RegisterStep({ id = "screen", order = 30, build = screenStep, visible = function() return Setup.detail == true end,
+    title = function() return L("Anzeige und Bildschirm", "Display and screen") end })
