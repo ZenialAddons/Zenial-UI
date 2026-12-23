@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, D, UF = ns.C, ns.D, ns.UF
+local C, D, E, UF = ns.C, ns.D, ns.E, ns.UF
 local GF = ns.GroupFrames
 local Text = UF.Text
 
@@ -179,10 +179,44 @@ end
 -- The three words are fixed: measured with the layout, never on an update. Returns the shift of the word.
 local WORD_LIST = { Text.WORD_OFFLINE, Text.WORD_DEAD, Text.WORD_GHOST }
 local WORD_MIN = 6
+-- The widest of the three words per font (file -> flags -> size): every frame of a raid has the same font, so the words are
+-- measured once per font and not on every layout of every frame. A width that could not be measured (nil or 0, a font the client has
+-- not loaded yet) is not kept. Emptied when the theme or the scale changes (the fonts change with them).
+local widestOf = {}
+local function forgetWidths()
+    widestOf = {}
+end
+E.On("ZUI_THEME_CHANGED", forgetWidths, "groupframes.words")
+E.On("ZUI_SCALE_CHANGED", forgetWidths, "groupframes.words")
+
 local function widestWord(word)
-    local widest = 0
+    local file, size, flags = word:GetFont()
+    flags = flags or ""
+    local byFlags = file and widestOf[file]
+    local bySize = byFlags and byFlags[flags]
+    local known = bySize and size and bySize[size]
+    if known then
+        return known
+    end
+    local widest, whole = 0, true
     for i = 1, #WORD_LIST do
-        widest = math.max(widest, UF.TextWidth(word, WORD_LIST[i]) or 0)
+        local w = UF.TextWidth(word, WORD_LIST[i])
+        if w and w > 0 then
+            widest = math.max(widest, w)
+        else
+            whole = false
+        end
+    end
+    if whole and file and type(size) == "number" then
+        if not byFlags then
+            byFlags = {}
+            widestOf[file] = byFlags
+        end
+        if not bySize then
+            bySize = {}
+            byFlags[flags] = bySize
+        end
+        bySize[size] = widest
     end
     return widest
 end

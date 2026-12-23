@@ -175,11 +175,42 @@ local function fillGroups(d)
     return true
 end
 
--- While auras are restricted the rows are hidden and the getters are not called (they raise for addon code, P-03);
--- the refresh after the restriction ends (PLAYER_REGEN_ENABLED, ADDON_RESTRICTION_STATE_CHANGED) fills them again. A
--- guard trip hides everything and keeps it hidden until a refresh outside the restrictions succeeds; nothing stale is
--- ever shown and nothing is remembered between refreshes.
+-- While auras are restricted the rows are hidden and the getters are not called (they raise for addon code, P-03). The
+-- display is remembered (`waiting`) and refreshed once when the restriction ends: at PLAYER_REGEN_ENABLED or
+-- ADDON_RESTRICTION_STATE_CHANGED, whichever finds the auras readable first (both in one frame are one update, Refresh
+-- coalesces, also with the refresh the auras module runs for its own displays at these events). The group frames and the
+-- nameplates have no refresh of their own at the end of a restriction: without this their rows would wait for the next UNIT_AURA.
+-- A restriction outside combat (an encounter, a challenge mode) is waited for with a slow check, as the container does,
+-- since its end may reach no event in time; in combat the end of combat is the event, nothing polls. A guard trip hides
+-- everything and keeps it hidden until a refresh outside the restrictions succeeds; nothing stale is ever shown and no aura
+-- is remembered between refreshes.
 local sawRestriction = false
+local waiting = setmetatable({}, { __mode = "k" })
+local CHECK = "zui_aura_display_restricted"
+local checking = false
+
+local function afterRestriction()
+    local pending = next(waiting) ~= nil
+    local still = pending and restricted()
+    local tick = still and not C.inCombat()
+    if tick ~= checking then
+        checking = tick
+        if tick then
+            E.Every(CHECK, 0.5, afterRestriction)
+        else
+            E.Cancel(CHECK)
+        end
+    end
+    if not pending or still then
+        return
+    end
+    for d in pairs(waiting) do
+        waiting[d] = nil
+        d:Refresh()
+    end
+end
+E.On("PLAYER_REGEN_ENABLED", afterRestriction, UNIT_OWNER)
+E.On("ADDON_RESTRICTION_STATE_CHANGED", afterRestriction, UNIT_OWNER)
 
 local function updateIcons(d)
     if not UnitExists(d.unit) then
@@ -189,6 +220,10 @@ local function updateIcons(d)
     if restricted() then
         sawRestriction = true
         clearAll(d)
+        waiting[d] = true
+        if not checking and not C.inCombat() then
+            afterRestriction()
+        end
         return
     end
     if sawRestriction then
