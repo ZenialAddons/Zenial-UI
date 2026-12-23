@@ -16,6 +16,7 @@ local selection = {} -- the chosen items, in the order they were chosen
 local selected = nil -- the id when exactly one item is chosen
 local attaching = nil -- the item that waits for the item it should follow
 local drag = nil
+local press = nil -- { x, y, moved } while a second plain click on the chosen item is held (see Editor.PickBelow)
 Editor.snap = true
 
 local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
@@ -565,6 +566,9 @@ local function endDrag(commit)
         return
     end
     stopDrag()
+    if press and d.moved then
+        press.moved = true -- the click moved the item: it picks nothing below
+    end
     local ok = true
     if commit and d.moved then
         local env = Geo.env()
@@ -778,7 +782,33 @@ end
 
 -- Scripts of the overlays, handles and the stage (called from EditorView) -----------------------------------------------
 
+-- Picking the item below: a second click without moving on the same spot of the single chosen item chooses the next
+-- item under the mouse (round through all of them). The spot of the last plain click and the click in progress.
+local PICK_NEAR = 3
+local lastX, lastY
+
+local function near(x1, y1, x2, y2)
+    return x1 ~= nil and math.abs(x1 - x2) <= PICK_NEAR and math.abs(y1 - y2) <= PICK_NEAR
+end
+
+-- Chooses the item after the chosen one among the items under the point (root units); false when there is only one.
+function Editor.PickBelow(x, y)
+    local hits = View.HitsAt(x, y)
+    if #hits < 2 then
+        return false
+    end
+    local index = 0
+    for i = 1, #hits do
+        if hits[i] == selected then
+            index = i
+        end
+    end
+    Editor.Select(hits[index % #hits + 1])
+    return true
+end
+
 function Editor.OnOverlayDown(id)
+    press = nil
     if attaching then
         local follower = attaching
         if id ~= follower then
@@ -793,6 +823,11 @@ function Editor.OnOverlayDown(id)
         return
     end
     local group = Editor.IsSelected(id) and #selection > 1
+    local cx, cy = cursor()
+    if not group and selected == id and near(lastX, lastY, cx, cy) then
+        press = { x = cx, y = cy, moved = false }
+    end
+    lastX, lastY = cx, cy
     if not group then
         Editor.Select(id)
     end
@@ -823,13 +858,22 @@ function Editor.OnEmptyClick()
 end
 
 function Editor.OnHandleDown(kind)
+    press = nil
     if selected then
         beginDrag(selected, kind)
     end
 end
 
 function Editor.OnMouseUp()
+    local p = press
+    press = nil
     endDrag(true)
+    if p and not p.moved and open then
+        local cx, cy = cursor()
+        if near(p.x, p.y, cx, cy) then
+            Editor.PickBelow(cx, cy)
+        end
+    end
 end
 
 function Editor.OnEye(id)

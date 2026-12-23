@@ -14,10 +14,11 @@ local View = { gridOn = false, spacing = 8, selected = nil, selectedSet = {}, ba
 View.BAGS = { bags = true, bank = true }
 Editor.View = View
 
-local LEVEL = { overlay = 10, selected = 40, handle = 60, guide = 80, toolbar = 100 }
+local LEVEL = { overlay = 10, selected = 40, handle = 60, guide = 80, toolbar = 100, info = 130 }
 View.LEVEL = LEVEL
 
 local stage, dim, gridFrame, guideFrame, catcher
+local info, hovered -- the one info sign and the item under the mouse
 local overlays = {}
 local links, linksShown = {}, 0
 local gridLines, guideX, guideY = {}, {}, {}
@@ -176,6 +177,70 @@ end
 
 -- Overlays ---------------------------------------------------------------------------------------------------------------------
 
+-- Labels on a tile: the title, below it the size, below that "Automatic". Each stands only where it fits whole in the
+-- current font; a tile too small for its title shows its outline and a small mark, the info sign tells the rest.
+local INSET_X, INSET_Y, LINE_GAP, MARK, MARK_INSET = 5, 4, 1, 6, 3
+
+local function textWidth(fs)
+    return fs:GetStringWidth() or 0
+end
+
+-- The height of one line: the font size (root units), else what the client measures.
+local function lineHeight(fs)
+    local _, size = fs:GetFont()
+    if type(size) == "number" and size > 0 then
+        return size
+    end
+    return fs:GetStringHeight() or 0
+end
+
+-- Measures only when a text, the tile size or a font changed (build, resize, theme or font change), not per frame.
+local function fitLabels(o)
+    local rect = o.zuiRect
+    if not rect then
+        return
+    end
+    local title, size, auto = o.zuiTitle, o.zuiSize, o.zuiAuto
+    local ew, eh = rect.r - rect.l, rect.t - rect.b
+    local tFile, tSize = title:GetFont()
+    local sFile, sSize = size:GetFont()
+    local aFile, aSize = auto:GetFont()
+    local f = o.zuiFit
+    if f.w == ew and f.h == eh and f.title == title:GetText() and f.size == size:GetText() and f.auto == o.zuiAutoOn
+        and f.tFile == tFile and f.tSize == tSize and f.sFile == sFile and f.sSize == sSize and f.aFile == aFile
+        and f.aSize == aSize then
+        return
+    end
+    f.w, f.h, f.title, f.size, f.auto = ew, eh, title:GetText(), size:GetText(), o.zuiAutoOn
+    f.tFile, f.tSize, f.sFile, f.sSize, f.aFile, f.aSize = tFile, tSize, sFile, sSize, aFile, aSize
+    local room = ew - 2 * INSET_X
+    local bottom = INSET_Y + lineHeight(title)
+    local showTitle = textWidth(title) <= room and bottom <= eh
+    local showSize, showAuto = false, false
+    if showTitle then
+        bottom = bottom + LINE_GAP + lineHeight(size)
+        showSize = textWidth(size) <= room and bottom <= eh
+        if showSize and o.zuiAutoOn then
+            bottom = bottom + LINE_GAP + lineHeight(auto)
+            showAuto = textWidth(auto) <= room and bottom <= eh
+        end
+    end
+    title:SetShown(showTitle)
+    size:SetShown(showSize)
+    auto:SetShown(showAuto)
+    local mark = o.zuiMark
+    if showTitle then
+        mark:Hide()
+    else
+        local m = math.max(2, math.min(MARK, ew - 2 * MARK_INSET, eh - 2 * MARK_INSET))
+        local inset = math.max(0, math.min(MARK_INSET, (ew - m) / 2, (eh - m) / 2))
+        mark:SetSize(m, m)
+        mark:ClearAllPoints()
+        mark:SetPoint("TOPLEFT", o, "TOPLEFT", inset, -inset)
+        mark:Show()
+    end
+end
+
 local function styleOverlay(o)
     local selected = View.selectedSet[o.zuiId] == true
     local panel = o.zuiPanel
@@ -185,7 +250,147 @@ local function styleOverlay(o)
     o:SetAlpha(o.zuiHidden and 0.6 or 1)
     o:SetFrameLevel(stage:GetFrameLevel() + (selected and LEVEL.selected or LEVEL.overlay))
     o.zuiTitle:SetTextColor(D.color(selected and "accent" or "text"))
+    o.zuiMark:SetColorTexture(D.color(selected and "accent" or "muted"))
     o.zuiEye:SetShown(o.zuiHidden == true)
+end
+
+-- Info sign --------------------------------------------------------------------------------------------------------------------
+-- One sign for the whole editor, outside the tile under the mouse (else the single chosen one): full name, size and what
+-- places the element. It takes no mouse and changes no tile.
+
+local INFO_PAD_X, INFO_PAD_Y, INFO_GAP, INFO_LINE = 8, 6, 6, 2
+local infoKey = {}
+
+local function overlapsOther(o)
+    local a = o.zuiRect
+    for id, other in pairs(overlays) do
+        local b = other.zuiRect
+        if id ~= o.zuiId and b and other:IsShown() and a.l < b.r and b.l < a.r and a.b < b.t and b.b < a.t then
+            return true
+        end
+    end
+    return false
+end
+
+local function ownerText(o)
+    if o.zuiAutoOn then
+        if o.zuiAutoBy == "menublock" then
+            return L("Automatisch · über der Taschenleiste", "Automatic · above the bag bar")
+        end
+        return L("Automatisch · Smart Layout", "Automatic · Smart Layout")
+    end
+    local follow = Layout.Attached(o.zuiId)
+    local ref = follow and Layout.Item(follow.id)
+    if ref then
+        return format(L("Angeheftet an %s", "Attached to %s"), ref.spec.title or follow.id)
+    end
+    return ""
+end
+
+-- Where the sign goes: above the tile, else below, else beside it; always inside the screen.
+local function infoPlace(rect, bw, bh)
+    local env = Geo.env()
+    local W, H = env.W, env.H
+    local x = math.max(0, math.min(rect.l, W - bw))
+    if rect.t + INFO_GAP + bh <= H then
+        return x, rect.t + INFO_GAP
+    end
+    if rect.b - INFO_GAP - bh >= 0 then
+        return x, rect.b - INFO_GAP - bh
+    end
+    local y = math.max(0, math.min(rect.t - bh, H - bh))
+    if rect.r + INFO_GAP + bw <= W then
+        return rect.r + INFO_GAP, y
+    end
+    if rect.l - INFO_GAP - bw >= 0 then
+        return rect.l - INFO_GAP - bw, y
+    end
+    return x, math.max(0, H - bh)
+end
+
+-- Puts a line of the sign below the ones before it (`y` from the top); an empty line is left out.
+local function infoLine(fs, w, y)
+    local text = fs:GetText()
+    if not text or text == "" then
+        fs:Hide()
+        return w, y
+    end
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", info, "TOPLEFT", INFO_PAD_X, -(y + INFO_LINE))
+    fs:Show()
+    return math.max(w, textWidth(fs)), y + INFO_LINE + lineHeight(fs)
+end
+
+local function infoTarget()
+    local id = hovered or View.selected
+    local o = id and overlays[id]
+    if o and o:IsShown() and o.zuiRect and Layout.Item(id) then
+        return o
+    end
+end
+
+local function updateInfo()
+    if not info then
+        return
+    end
+    local o = infoTarget()
+    if not o then
+        info.zuiFor = nil
+        info:Hide()
+        return
+    end
+    local name, size, owner, hint = info.zuiName, info.zuiSizeText, info.zuiOwner, info.zuiHint
+    name:SetText(o.zuiTitle:GetText() or o.zuiId)
+    size:SetText(o.zuiSize:GetText() or "")
+    owner:SetText(ownerText(o))
+    hint:SetText(overlapsOther(o) and L("Erneut klicken wählt das Element darunter", "Click again to pick the element below")
+        or "")
+    local nFile, nSize = name:GetFont()
+    local k = infoKey
+    if k.name ~= name:GetText() or k.size ~= size:GetText() or k.owner ~= owner:GetText() or k.hint ~= hint:GetText()
+        or k.nFile ~= nFile or k.nSize ~= nSize or not k.w then
+        k.name, k.size, k.owner, k.hint, k.nFile, k.nSize = name:GetText(), size:GetText(), owner:GetText(), hint:GetText(),
+            nFile, nSize
+        local w, y = textWidth(name), INFO_PAD_Y + lineHeight(name)
+        w, y = infoLine(size, w, y)
+        w, y = infoLine(owner, w, y)
+        w, y = infoLine(hint, w, y)
+        k.w, k.h = Pixel.snap(w + 2 * INFO_PAD_X), Pixel.snap(y + INFO_PAD_Y)
+        info:SetSize(k.w, k.h)
+    end
+    local x, y = infoPlace(o.zuiRect, k.w, k.h)
+    info:ClearAllPoints()
+    info:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", Pixel.snap(x), Pixel.snap(y))
+    info.zuiFor = o.zuiId
+    info:Show()
+end
+
+-- The item under the mouse (nil when the mouse left it); the sign follows it.
+function View.SetHover(id)
+    hovered = id
+    updateInfo()
+end
+
+function View.Hovered()
+    return hovered
+end
+
+function View.Info()
+    return info
+end
+
+-- Ids of the shown tiles that contain the point (root units), in the order of Layout.Items.
+function View.HitsAt(x, y)
+    local out = {}
+    local items = Layout.Items()
+    for i = 1, #items do
+        local o = overlays[items[i].id]
+        local r = o and o.zuiRect
+        if r and o:IsShown() and x >= r.l and x <= r.r and y >= r.b and y <= r.t then
+            out[#out + 1] = o.zuiId
+        end
+    end
+    return out
 end
 
 local function createOverlay(item)
@@ -199,9 +404,13 @@ local function createOverlay(item)
     o.zuiTitle = D.text(o, "strong", "small")
     o.zuiTitle:SetJustifyH("LEFT")
     o.zuiTitle:SetWordWrap(false)
-    o.zuiTitle:SetPoint("TOPLEFT", o, "TOPLEFT", 5, -4)
-    o.zuiTitle:SetPoint("TOPRIGHT", o, "TOPRIGHT", -5, -4)
+    -- one point only: the string keeps its whole width, and fitLabels shows it only where it fits
+    o.zuiTitle:SetPoint("TOPLEFT", o, "TOPLEFT", INSET_X, -INSET_Y)
     o.zuiTitle:SetText(item.spec.title or id)
+    o.zuiFit = {}
+    -- the mark of a tile too small for its title
+    o.zuiMark = o:CreateTexture(nil, "OVERLAY")
+    o.zuiMark:Hide()
     o.zuiSize = D.text(o, "number", "tiny")
     o.zuiSize:SetJustifyH("LEFT")
     o.zuiSize:SetTextColor(D.color("muted"))
@@ -224,6 +433,17 @@ local function createOverlay(item)
     o.zuiEye:SetScript("OnClick", function()
         Editor.OnEye(id)
     end)
+    o.zuiEye:SetScript("OnEnter", function()
+        View.SetHover(id)
+    end)
+    o:SetScript("OnEnter", function()
+        View.SetHover(id)
+    end)
+    o:SetScript("OnLeave", function()
+        if hovered == id then
+            View.SetHover(nil)
+        end
+    end)
     o:SetScript("OnMouseDown", function(_, button)
         if button == "LeftButton" then
             Editor.OnOverlayDown(id)
@@ -237,7 +457,13 @@ local function createOverlay(item)
     o:SetScript("OnMouseWheel", function(_, delta)
         Editor.OnWheel(id, delta)
     end)
-    D.register(o, styleOverlay)
+    D.register(o, function(self)
+        styleOverlay(self)
+        fitLabels(self) -- the fonts are restyled before the widgets: a new font or font size is measured here
+        if info and info.zuiFor == self.zuiId then
+            updateInfo()
+        end
+    end)
     overlays[id] = o
     return o
 end
@@ -262,10 +488,14 @@ function View.Place(item, st)
     rect.l, rect.b, rect.r, rect.t = l, b, l + ew, b + eh
     o.zuiSize:SetText(format("%d × %d", floor(w + 0.5), floor(h + 0.5)))
     o.zuiHidden = st.hidden == true
-    o.zuiAuto:SetShown(st.auto == true)
+    o.zuiAutoOn, o.zuiAutoBy = st.auto == true, st.auto and st.autoBy or nil
     o.zuiParked = View.bagsOff and View.BAGS[item.id] == true
     o:SetShown(not o.zuiParked)
+    fitLabels(o)
     styleOverlay(o)
+    if info and (info.zuiFor == item.id or hovered == item.id or View.selected == item.id) then
+        updateInfo()
+    end
     return o
 end
 
@@ -353,6 +583,7 @@ function View.SetSelection(ids)
     placeHandles()
     View.DrawLinks()
     View.SetCatcher(#ids > 0)
+    updateInfo()
 end
 
 function View.SetSelected(id)
@@ -467,8 +698,39 @@ function View.Build()
         Editor.OnEmptyClick()
     end)
     createHandles()
+    -- the info sign: one frame, above the tiles and the toolbar, without mouse
+    info = CreateFrame("Frame", "ZenialUIEditorInfo", stage)
+    info:SetFrameLevel(stage:GetFrameLevel() + LEVEL.info)
+    info:EnableMouse(false)
+    D.panel(info, { surface = "raised", shadow = false })
+    info.zuiName = D.text(info, "strong", "small")
+    info.zuiName:SetWordWrap(false)
+    info.zuiName:SetPoint("TOPLEFT", info, "TOPLEFT", INFO_PAD_X, -INFO_PAD_Y)
+    info.zuiSizeText = D.text(info, "number", "tiny")
+    info.zuiOwner = D.text(info, "body", "tiny")
+    info.zuiHint = D.text(info, "body", "tiny")
+    for _, fs in ipairs({ info.zuiSizeText, info.zuiOwner, info.zuiHint }) do
+        fs:SetWordWrap(false)
+        fs:SetTextColor(D.color("muted"))
+    end
+    info:Hide()
+    D.register(info, function(self)
+        for _, fs in ipairs({ self.zuiSizeText, self.zuiOwner, self.zuiHint }) do
+            fs:SetTextColor(D.color("muted"))
+        end
+        infoKey.w = nil -- a new font measures anew
+        if self:IsShown() then
+            updateInfo()
+        end
+    end)
     stage:SetScript("OnKeyDown", function(self, key)
         Editor.OnKey(self, key)
+    end)
+    -- closed: nothing is under the mouse any more
+    stage:SetScript("OnHide", function()
+        hovered = nil
+        info.zuiFor = nil
+        info:Hide()
     end)
     return stage
 end
@@ -484,7 +746,7 @@ local function shownState(id, env)
     end
     placed.point, placed.anchor, placed.x, placed.y = auto.point, auto.anchor, auto.x, auto.y
     placed.w, placed.h, placed.scale, placed.hidden = auto.w, auto.h, auto.scale, st.hidden
-    placed.auto = st.auto
+    placed.auto, placed.autoBy = st.auto, st.autoBy
     return placed
 end
 
@@ -509,6 +771,7 @@ local function refreshNow()
     drawCanvas()
     placeHandles()
     View.DrawLinks()
+    updateInfo()
 end
 
 function View.Refresh()
