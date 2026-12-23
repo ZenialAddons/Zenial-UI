@@ -79,6 +79,8 @@ local plan = { states = {}, shift = 0, fallback = "none", lane = false, pair = f
 local pool = {} -- id -> state table, reused
 local list, peers = {}, {}
 local computing = false -- Layout.Rect asks for the state of an item while the plan is being made
+-- Stack.PlanWith: the source of a planned column (nil in the game: the column reads the live layout and profile)
+local planning = nil
 
 -- Plan cache (UI-D-05). The plan has more inputs than can be listed with certainty (the profile, the measured rows of the
 -- menu block, Blizzard's bars), so it is kept only inside a pass (Stack.Batch: an apply pass, the editor's refresh) and
@@ -92,6 +94,9 @@ local KEY_FIELDS = { "W", "H", "CW", "pixel", "snap", "round" }
 
 -- The menu block of the action bars (micro menu and bag bar), nil while the module is not loaded.
 local function block()
+    if planning then
+        return planning.block
+    end
     local AB = ns.AB
     return type(AB) == "table" and AB.MenuBlock or nil
 end
@@ -463,7 +468,9 @@ local function collectObstacles(env, ov)
                 end
             end
         end
-        readBlizzard()
+        if not planning then
+            readBlizzard()
+        end
     end
     for i = #obstacles, obstacleN + 1, -1 do
         obstacles[i] = nil
@@ -1153,6 +1160,39 @@ function Stack.Plan(env, ov)
         storeKey(env, combat)
     end
     return plan
+end
+
+-- A planned column (#34, Presets.Geometry): the same computation as Stack.Plan, but on planned inputs instead of the live
+-- layout and profile, so a preview, the space check and the applied layout get the same rectangles. `src`:
+--   layout   a stand-in for ns.Layout with Get, Item, Items, Extent, IsHidden and Rect (as Layout.Rect with `plain`) of the
+--            planned layout; Resolve, ClampSize and Env may be the real ones
+--   db       a stand-in for ns.DB: { profile = { smart = <planned smart settings>, modules = { actionbars = <planned> } } }
+--   block    the menu block (AB.MenuBlock) or nil (then the pair is not part of the column)
+-- Blizzard's own bars are no obstacles of a planned column. Nothing is cached, stored, applied or announced; the live plan
+-- (and its cache) stays as it was. Returns a fresh table { states = { [id] = { point, anchor, x, y, w, h, scale,
+-- companion } }, shift, fallback, lane, pair }, or nil while a plan is being made.
+function Stack.PlanWith(src, env)
+    if computing or planning then
+        return nil
+    end
+    local liveLayout, liveDB = Layout, DB
+    local livePlan, livePool, livePair, liveMicro, liveBags = plan, pool, pairState, pairMicro, pairBags
+    plan = { states = {}, shift = 0, fallback = "none", lane = false, pair = false, pairTarget = nil }
+    pool, pairState, pairMicro, pairBags = {}, {}, {}, {}
+    Layout, DB, planning, computing = src.layout, src.db, src, true
+    local ok, err = pcall(build, env)
+    local result = plan
+    Layout, DB, planning, computing = liveLayout, liveDB, nil, false
+    plan, pool, pairState, pairMicro, pairBags = livePlan, livePool, livePair, liveMicro, liveBags
+    if not ok then
+        error(err, 0)
+    end
+    local out = { states = {}, shift = result.shift, fallback = result.fallback, lane = result.lane, pair = result.pair }
+    for id, st in pairs(result.states) do
+        out.states[id] = { point = st.point, anchor = st.anchor, x = st.x, y = st.y, w = st.w, h = st.h, scale = st.scale,
+            companion = st.companion }
+    end
+    return out
 end
 
 -- Something the plan reads has changed: the cached plan is not used again.

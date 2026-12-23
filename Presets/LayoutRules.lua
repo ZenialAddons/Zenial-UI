@@ -119,6 +119,34 @@ local SITUATION = {
     end,
 }
 
+-- The shared template (#47, situation "all"): one layout for solo, group, dungeon, raid and PvP. The party place of the
+-- party situation and the raid place of the raid situation are both reserved (they never show together and may lie on
+-- each other); the pet keeps its place (the raid template hides it), the cast bars of target and focus keep their normal
+-- height (the PvP template makes them higher). Without a role it is neutral: the arrangement of the damage dealer, its
+-- room for the group frames as large as the largest role style (ANY_ROLE); the party stands as a column for every role.
+-- A role variant (an exception for one role) takes the role delta on top: the tank its larger frames, the healer the
+-- raid frames centred above the bars as in the raid template, with the party row in the same place. The classic style
+-- keeps player and target at the top left; its raid frames take the place of the party below them (the raid template
+-- turns classic off because its raid frames stand at the top left), except for the healer variant (raid in the centre,
+-- like the classic raid template of the healer).
+local function shared(o)
+    o.shared = true
+    o.partyHide, o.raidHide = false, false
+    if o.partyMode == "row" then
+        o.raidMode = "centre"
+        o.classic = false
+        o.raidScale = math.min(o.raidScale, 0.8)
+    elseif o.classic then
+        o.raidMode = "classic"
+        -- under player and target the raid frames start at the left edge of the HUD: at their widest bracket they stay
+        -- clear of the area around the character at the narrowest HUD (half 664, the area 150, 4 apart, 16 from the edge)
+        local w = Presets.Size("raid", o.sizeRole, Presets.BRACKETS)
+        o.raidScale = math.min(o.raidScale, math.floor((664 - Presets.RESERVE.w / 2 - 4 - 16) / w * 20) / 20)
+    else
+        o.raidMode = "left"
+    end
+end
+
 -- Version 2 (a density given): the three constructions of the interfaces in common use, and the density. The deltas come
 -- after the style, the role and the situation. Version 1 (no density) is untouched.
 --   modern   high: the class bar hangs under the player frame (follow), the cast bar stands at 29 % of the height
@@ -152,20 +180,30 @@ local function density2(o, density)
     o.cd2 = density == "extended"
 end
 
+-- `role` is nil for the neutral shared template ("all" without a role). `o.sizeRole` is the role whose group frame sizes
+-- the arrangement keeps room for (ANY_ROLE for the neutral one).
 function Presets.Options(style, situation, role, density)
     local o = copy(BASE)
     for k, v in pairs(STYLE[style]) do
         o[k] = v
     end
     o.style, o.situation, o.role = style, situation, role
-    ROLE[role](o)
-    SITUATION[situation](o)
+    o.sizeRole = role or Presets.ANY_ROLE
+    if role then
+        ROLE[role](o)
+    end
+    if situation == Presets.SHARED then
+        shared(o)
+    else
+        SITUATION[situation](o)
+    end
     o.tw, o.th = math.floor(o.tw + 0.5), math.floor(o.th + 0.5)
     o.pw, o.ph = math.floor(o.pw + 0.5), math.floor(o.ph + 0.5)
     if density then
         density2(o, density)
-        -- the class bar under the player frame is not for the raid healer (the cast bar stands there)
-        if o.situation == "raid" and o.role == "HEALER" then
+        -- the class bar under the player frame is not for the raid healer (the cast bar stands there; raidMode "centre" is
+        -- the raid template of the healer and the healer variant of the shared one)
+        if o.raidMode == "centre" then
             o.classUnder = nil
         end
     end

@@ -19,6 +19,20 @@ local function set(list)
 end
 Presets.isStyle, Presets.isSituation, Presets.isRole = set(Presets.STYLES), set(Presets.SITUATIONS), set(Presets.ROLES)
 
+-- The shared template (#47): ONE layout for every situation and role, key "<style>:all[:<density>]"; a role variant
+-- "<style>:all:<ROLE>[:<density>]" (an exception of one role) differs from it only where the role needs another place.
+-- "all" is no entry of SITUATIONS (the wizard and the apply step walk that list per situation). The situations a layout
+-- is seen in (Situation.Base maps the dungeon to the party; the templates of version 1 and 2 have no dungeon of their own)
+-- and what of the group frames shows in each: the party place and the raid place are reserved together and never show
+-- at the same time, so they may lie on each other.
+Presets.SHARED = "all"
+Presets.VIEW_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
+Presets.GROUPS_SHOWN = {
+    solo = {}, party = { party = true }, dungeon = { party = true }, raid = { raid = true }, pvp = { party = true, raid = true },
+}
+-- The role that stands for every role in the sizes of the group frames: the largest of the three role styles.
+Presets.ANY_ROLE = "ANY"
+
 -- Version 2 of the templates: a fourth key part, the density (how many action bars and cooldown groups the template
 -- plans room for). Version 1 keys have three parts and keep their places.
 Presets.DENSITY_KEYS = { "compact", "standard", "extended" }
@@ -94,17 +108,41 @@ local SPACING = 3
 Presets.BRACKETS = 3
 
 -- The sizes come from the group frames module (GroupFrames/Roles.lua) when it is loaded; GROUP is the fallback.
-function Presets.GroupSizes(role)
+-- ANY_ROLE: the largest width and height of the three role styles (the shared template keeps room for every role).
+local anySizes = { party = { 0, 0 }, raid = { { 0, 0 }, { 0, 0 }, { 0, 0 } } }
+
+local function roleSizes(role)
     local GF = ns.GroupFrames
     local sizes = GF and GF.RoleSizes and (GF.RoleSizes(role) or GF.RoleSizes("DAMAGER"))
     return sizes or GROUP[role] or GROUP.DAMAGER
 end
 
+function Presets.GroupSizes(role)
+    if role ~= Presets.ANY_ROLE then
+        return roleSizes(role)
+    end
+    local party, raid = anySizes.party, anySizes.raid
+    party[1], party[2] = 0, 0
+    for b = 1, 3 do
+        raid[b][1], raid[b][2] = 0, 0
+    end
+    for _, r in ipairs(Presets.ROLES) do
+        local s = roleSizes(r)
+        party[1], party[2] = math.max(party[1], s.party[1]), math.max(party[2], s.party[2])
+        for b = 1, 3 do
+            raid[b][1], raid[b][2] = math.max(raid[b][1], s.raid[b][1]), math.max(raid[b][2], s.raid[b][2])
+        end
+    end
+    return anySizes
+end
+
 -- Unscaled holder size of an item: party and raid depend on the role style (and the raid on the bracket 1..3).
-function Presets.Size(id, role, bracket)
+-- `partyMode` "row" | "column" says how the template arranges the party (LayoutRules.lua); without it the healer has the
+-- row, as the templates of version 1 and 2 plan it (Apply sets the growth direction).
+function Presets.Size(id, role, bracket, partyMode)
     if id == "party" then
         local p = Presets.GroupSizes(role).party
-        if role == "HEALER" then -- healers get the party frames in a row (Apply sets the growth direction)
+        if partyMode == "row" or (partyMode == nil and role == "HEALER") then
             return 5 * p[1] + 4 * SPACING, p[2]
         end
         return p[1], 5 * p[2] + 4 * SPACING
