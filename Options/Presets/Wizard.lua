@@ -514,10 +514,21 @@ function Setup.ProfileLine(c)
 end
 
 -- Shows the container of the current step, building it on first use, and updates header and footer.
+-- The end of a combat while the window is open: drawn again only when something was drawn during the combat (Setup.stale: the
+-- preview stood with places instead of real frames, the profile list was locked); else only the combat note goes.
+function Setup.AfterCombat()
+    if Setup.stale then
+        Setup.Refresh()
+    else
+        Setup.RefreshNote()
+    end
+end
+
 function Setup.Refresh()
     if not ui or not Setup.choice then
         return
     end
+    Setup.stale = C.inCombat() or nil
     dropPlan()
     fitScale(ui.frame)
     local start = Setup.onStart == true
@@ -804,7 +815,7 @@ function Setup.Begin()
     ui.frame:Show()
     E.On("PLAYER_REGEN_DISABLED", Setup.RefreshNote, "setup")
     -- after the combat the preview can make its real frames
-    E.On("PLAYER_REGEN_ENABLED", Setup.Refresh, "setup")
+    E.On("PLAYER_REGEN_ENABLED", Setup.AfterCombat, "setup")
     E.On("ZUI_SETUP_DONE", Setup.Started, "setup")
     E.On("ZUI_PROFILE_CHANGED", Setup.ProfileChanged, "setup")
     Setup.Refresh()

@@ -580,6 +580,10 @@ function Object:Set(geo, o)
     end
     self.drawn = geo
     local combat = C.inCombat()
+    if combat then
+        -- drawn with places only: the setup window draws again after the combat (Setup.AfterCombat)
+        if ns.Setup then ns.Setup.stale = true end
+    end
     if not self.armed and not combat and canDrawReal() then
         arm(self)
     end
@@ -732,6 +736,8 @@ function Sample:Set(design, it, maxW, maxH)
         if not self.armed or C.inCombat() then
             if not C.inCombat() then
                 armSample(self)
+            else
+                if ns.Setup then ns.Setup.stale = true end
             end
             showFallback(self, true)
             return false
