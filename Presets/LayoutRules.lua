@@ -76,7 +76,7 @@ local BASE = {
     partyHide = false, raidHide = true,
     partyX = 16,         -- distance of the party column from the HUD edge
     classic = false,     -- player and target at the top left (like the original interface)
-    buffsX = -Presets.MINIMAP_W, buffsY = -24, debuffsY = -92, -- left of the minimap, buffs on top (60 high), debuffs below
+    buffsX = -Presets.MINIMAP_W, buffsY = -24, debuffsY = -124, -- left of the minimap, buffs on top (92 high), debuffs 8 below
     noMiddle = false,    -- nothing between a third and two thirds of the height (minimal)
 }
 

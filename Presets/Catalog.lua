@@ -71,7 +71,7 @@ local ITEMS = {
     micromenu = { "actionbars", 383, 40 }, bagbar = { "actionbars", 315, 61 }, totembar = { "actionbars", 230, 38 },
     castbar_player = { "castbars", 260, 22, true }, castbar_target = { "castbars", 240, 16, true },
     castbar_focus = { "castbars", 180, 16, true }, castbar_pet = { "castbars", 120, 10, true },
-    buffs = { "auras", 316, 60 }, debuffs = { "auras", 316, 76 },
+    buffs = { "auras", 334, 92 }, debuffs = { "auras", 330, 76 }, -- the buffs with both rows and the time under the icons
     classbar = { "classbar", 180, 60 },
     cooldowns1 = { "cooldowns", 316, 76 }, cooldowns2 = { "cooldowns", 316, 76 }, procs = { "cooldowns", 194, 44 },
     xpbar = { "databars", 960, 8, true }, repbar = { "databars", 960, 8, true },

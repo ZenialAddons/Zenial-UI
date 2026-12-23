@@ -714,7 +714,7 @@ local function place(o)
     -- the right-hand bars (81 units from the edge) make room: the tracker column and the boss frames stand left of them
     local sideW = o.sideBars and 81 + 8 or 0
     -- the boss frames stay below the minimap, or (left of the minimap's column) below the buff and debuff rows
-    local bossTop = sideW > 0 and (76 - o.debuffsY + 4) or Presets.MINIMAP_H
+    local bossTop = sideW > 0 and (Presets.ITEMS.debuffs[3] - o.debuffsY + 4) or Presets.MINIMAP_H
     -- left of the quest tracker column (260 wide, at the screen edge), so the boss frames stay readable. Like the
     -- player frames they are anchored to the middle of the screen (the bottom of the frames moves with it).
     -- and clear of the reserved area beside the character at the narrowest HUD (half 664, the area 150 and 4 more)
