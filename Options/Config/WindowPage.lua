@@ -596,7 +596,8 @@ function Config.LayoutHeadModule()
     local switchW = Controls.Switch.W
     local text = W.headStateFull or ""
     local full = textWidth(W.headState)
-    local titleFull = textWidth(W.title)
+    -- 3 % in reserve: the drawn width of a font differs a little from the measured one, and a title cut by a pixel reads "Gruppe und R…"
+    local titleFull = math.ceil(textWidth(W.title) * 1.03)
     -- the title keeps its whole text (up to the maximum) as long as there is room for it and the switch
     local titleW = math.max(0, math.min(titleFull, HEAD_MAX_TITLE, avail - HEAD_GAP - switchW))
     -- the state beside the switch when it fits there whole, else under the title
