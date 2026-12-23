@@ -200,6 +200,22 @@ local PARAMS = {
             crest = CREST_HORDE, ends = 1, side = "left", fallbackWidth = 3 },
     },
 }
+-- ZENIAL Signature (issue #48): matte blue-grey metal; the far end of player and target is cut at the angle of the ZENIAL mark, the cut
+-- face of lighter metal carries a short orange-gold edge. The same cut ends the cast bar, slants the class bar segments and marks the
+-- active action slot; small frames keep only a short slanted end cap.
+PARAMS.signature = {
+    joinGap = 2, compactHeight = 36, edge = { 0.36, 0.4, 0.46, 1 }, join = { 0.36, 0.4, 0.46, 1 },
+    material = { texture = MEDIA .. "EdgeSignature.tga", band = 4, width = 2, compactWidth = 1, tint = WHITE, round = { 0.3, 0.34, 0.4, 1 } },
+    header = { color = { 0.95, 0.64, 0.23, 1 }, height = 2 },
+    body = { color = { 0.102, 0.122, 0.153, 1 }, cut = 2 },
+    divider = { width = 2, color = { 0.29, 0.33, 0.38, 1 }, color2 = { 0.03, 0.035, 0.05, 1 } },
+    headerRow = { height = 14, compactHeight = 12 },
+    cap = { ends = 2, fallbackWidth = 3 },
+    castEnd = { texture = MEDIA .. "CastEndSignature.tga", ratio = 0.5 }, -- the cut end of the cast bar (Modules/Castbars/Cast.lua)
+    classLine = false, -- the classification shows only as the double cut (elite gold, rare silver), never as a gold line round the plate
+    classBar = "slant", -- the segment bar of the class bar as parallelograms at the same angle (Modules/ClassBar/Combo.lua)
+    activeNotch = MEDIA .. "NotchSignature.tga", -- the gold corner notch of the active / pressed action slot (Modules/ActionBars/Display.lua)
+}
 -- the frame plates, lines and the compact variants per family (see plateArt)
 merge(PARAMS.classic, plateArt("Classic", { line = { 0.42, 0.322, 0.192, 1 }, start = 3, lineWidth = 2, compactLine = { 0.227, 0.165, 0.086, 1 },
     compactStart = 2, compactLineWidth = 1 }))
@@ -212,8 +228,9 @@ merge(PARAMS.minimal, plateArt("Minimal", { line = { 0.361, 0.396, 0.431, 0.8 },
 merge(PARAMS.tactical, plateArt("Tactical", { line = { 0.055, 0.165, 0.133, 1 }, start = 1, lineWidth = 1, round = true }))
 merge(PARAMS.alliance, plateArt("Alliance", { line = { 0.357, 0.502, 0.667, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
 merge(PARAMS.horde, plateArt("Horde", { line = { 0.576, 0.345, 0.31, 1 }, show = false, start = 2, lineWidth = 2, compactShow = false }))
--- the identity recipes of the seven families (Design/IdentityRecipes.lua, read by Design/Identity.lua); modern has none
-for _, family in ipairs({ "classic", "suess", "comic", "tactical", "alliance", "horde", "minimal" }) do
+merge(PARAMS.signature, plateArt("Signature", { line = { 0.95, 0.64, 0.23, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
+-- the identity recipes of the families (Design/IdentityRecipes.lua, read by Design/Identity.lua); modern has none
+for _, family in ipairs({ "classic", "suess", "comic", "tactical", "alliance", "horde", "minimal", "signature" }) do
     PARAMS[family].identity = ns.IdentityRecipes and ns.IdentityRecipes[family] or nil
 end
 -- Variants of the plate art for one use (comic and sweet only; Media made by _dev/tools/make_zui_family_media.py). A module that finds
@@ -231,6 +248,7 @@ PARAMS.comic.variants = {
         line = art("LineCompactComic", 32, 8, "LineComicCompactEnd", 8) },
     tile = { plate = art("PlateComicInkCompact", 32, 8) },
 }
+PARAMS.signature.variants = { tile = { plate = art("PlateSignatureTile", 32, 8) } }
 PARAMS.suess.variants = {
     group = { plate = art("PlateSuessPillCompact", 32, 12), line = merge(art("LineSuessPillCompact", 32, 12), { start = 3, width = 1 }),
         sideInset = 5 },
@@ -261,6 +279,8 @@ end
 
 -- legacy has no roles: the renderer keeps today's drawing.
 register(LEGACY, L("Bisherige Darstellung", "Previous look"), LEGACY, {}, false)
+-- ZENIAL Signature: the own look of ZENIAL, offered right after the previous look
+register("v1.signature", L("ZENIAL Signature", "ZENIAL Signature"), "signature", family("cut"), true)
 -- Modern keeps the existing obsidian surfaces and ends portrait and bar in one seam; classic sets portrait and bars in one metal piece.
 register("v1.modern", L("Modern", "Modern"), "modern", {
     body = "obsidian", joinLeft = "seam", joinRight = "seam", border = "accentEdge", borderCompact = "accentEdge",

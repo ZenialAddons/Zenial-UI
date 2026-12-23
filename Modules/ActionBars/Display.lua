@@ -100,6 +100,36 @@ end
 
 -- Border priority: proc (without glow), current action, equipped item. A proc with the glow knob shows the
 -- glow instead and leaves the border to the other states. An ability that pays off now (Ready.lua) looks like a proc.
+-- The gold corner notch of the active slot in a design that has one (params.activeNotch: ZENIAL Signature): one texture on the overlay
+-- of the state border (above the accent edge, it pulses with it), made on the first active state and then only shown, hidden or
+-- given another file. The accent edge stays as it is.
+local function paintNotch(b, on)
+    local tex = b.zuiNotch
+    local file
+    if on then
+        local VD = ns.VisualDesigns
+        local view = VD and VD.ViewFor()
+        file = view and view.params and view.params.activeNotch or nil
+    end
+    if not file then
+        if tex then
+            tex:Hide()
+        end
+        return
+    end
+    if not tex then
+        tex = b.zuiBf:CreateTexture(nil, "OVERLAY", nil, 6)
+        tex:SetPoint("TOPLEFT", b, "CENTER", 0, 0) -- the bottom right quarter: the wedge sits in its corner
+        tex:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+        b.zuiNotch = tex
+    end
+    if tex.zuiFile ~= file then
+        tex.zuiFile = file
+        tex:SetTexture(file)
+    end
+    tex:Show()
+end
+
 function AB.PaintState(b)
     local bf = b.zuiBf
     local proc = b.zuiProc == true or b.zuiReady == true
@@ -117,6 +147,9 @@ function AB.PaintState(b)
     end
     -- the colour revision makes a theme change repaint an unchanged state
     setBorder(bf, kind and (kind + AB.colorRev * 10) or false, r, g, bl, a)
+    if b.zuiCurrent or b.zuiNotch then
+        paintNotch(b, b.zuiCurrent == true)
+    end
     Anim.pulse(bf, kind == 1 and b.zuiFlash == true)
     if glowOn or b.zuiGlow then
         setGlow(b, glowOn)

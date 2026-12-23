@@ -84,12 +84,54 @@ local function familyView(bar)
     return view
 end
 
+-- The slanted end of a family that has one (params.castEnd { texture, ratio }: ZENIAL Signature A): one texture outside the body at
+-- its far end (the left end when the icon sits on the right), as wide as ratio x height so the angle of the cut stays. Made once per
+-- bar on the first family with an end, then only shown, hidden or resized when design, height or icon side change.
+local function familyEnd(bar, view)
+    local spec = view and view.params and view.params.castEnd
+    local body = bar.zuiBody
+    local tex = bar.zuiFamEnd
+    if not spec or not body then
+        if tex and bar.zuiFamEndKey ~= false then
+            tex:Hide()
+            bar.zuiFamEndKey = false
+        end
+        return
+    end
+    local h = bar.zuiH or 20
+    local left = bar.zuiCfg and bar.zuiCfg.icon == "right"
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
+    local key = spec.texture .. (left and "L" or "R") .. h .. "|" .. alpha
+    if bar.zuiFamEndKey == key then
+        return
+    end
+    bar.zuiFamEndKey = key
+    if not tex then
+        tex = body:CreateTexture(nil, "BORDER", nil, 2)
+        bar.zuiFamEnd = tex
+    end
+    tex:SetTexture(spec.texture)
+    tex:SetTexCoord(left and 1 or 0, left and 0 or 1, 0, 1)
+    tex:ClearAllPoints()
+    if left then
+        tex:SetPoint("TOPRIGHT", body, "TOPLEFT", 0, 0)
+        tex:SetPoint("BOTTOMRIGHT", body, "BOTTOMLEFT", 0, 0)
+    else
+        tex:SetPoint("TOPLEFT", body, "TOPRIGHT", 0, 0)
+        tex:SetPoint("BOTTOMLEFT", body, "BOTTOMRIGHT", 0, 0)
+    end
+    tex:SetWidth(math.max(1, math.floor(h * (spec.ratio or 0.5) + 0.5)))
+    tex:SetVertexColor(1, 1, 1, alpha)
+    tex:Show()
+end
+
 -- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
 -- The family is the compact plate of the body panel (Panel:SetFamilyPlate: edge, inner line and body in the material; the body
 -- follows the user's background transparency); the left accent edge of the bar stays above it. A family without a plate keeps
 -- the material edge. The interrupted state colours the inner line (warn), never a surface.
 function Cast.FamilyRefresh(bar)
     local view = familyView(bar)
+    familyEnd(bar, view)
     -- nothing changed since the last drawing (same view, same state, same size class): nothing to do on the cast path
     local compactNow = view and (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT) or false
     local warnNow = view ~= nil and bar.zuiFamilyWarn == true -- without a family the state is of no interest

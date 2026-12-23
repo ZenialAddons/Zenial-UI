@@ -564,7 +564,8 @@ function Family.EliteMode(kind)
 end
 
 -- The colour of the line of the plate: a threat, else the classification, else the class colour with the accent edge on (the same decision as
--- the older family look), else the line colour of the family (when it shows); alpha 0 = no line.
+-- the older family look), else the line colour of the family (when it shows); alpha 0 = no line. A family whose elite ornament alone shows
+-- the classification (params.classLine = false: signature, the gold cut stays the only gold) keeps the line for threat and class colour.
 local function lineColor(frame, view)
     local r, g, b
     -- a threat colours the line at full opacity: it is information, not a decoration
@@ -573,7 +574,7 @@ local function lineColor(frame, view)
         r, g, b = UF.ThreatColor(threat)
         return r, g, b, 1
     end
-    if frame.zuiClassKind then
+    if frame.zuiClassKind and view.params.classLine ~= false then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
     elseif ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
         r, g, b = classColor(frame)
@@ -717,7 +718,8 @@ function Family.DropPortraitBound(frame, art, box)
         if level.portrait or (sprite and sprite.portrait) then
             box.levelSprite.shown = false
         end
-        if level.portrait then
+        -- a level with a place of its own without a portrait (level.bare) keeps the box Identity.Place gave it
+        if level.portrait and not level.bare then
             local cfg, nb = frame.zuiCfg, box.name
             local zone = art.name and art.name.zone
             local text = level.text

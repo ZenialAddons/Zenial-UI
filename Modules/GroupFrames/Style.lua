@@ -556,7 +556,8 @@ end
 
 -- The outline of the target and of a threat on a family with an identity: the strip PlateOutline of the plate (inside the plate edge,
 -- Design/IdentityRecipes.lua parts.Outline) in a painter of the outline box. True: it is drawn, the four edges stay away. False: the
--- outline box draws its four edges as before (no identity, or the recipe has no outline part).
+-- outline box draws its four edges as before (no identity, or the recipe has no outline part). The threat (normal 30) takes the part
+-- OutlineWarn where the recipe has one (ZENIAL Signature: a double ring), so target and threat also differ in form.
 local OUTLINE_TEX = { "Outline1", "Outline2", "Outline3" }
 function Family.PlateOutline(frame, box, r, g, b, normal)
     local base = frame:GetFrameLevel()
@@ -577,7 +578,8 @@ function Family.PlateOutline(frame, box, r, g, b, normal)
         local painter = Identity.Painter(box, "Outline", 0)
         painter.frame:SetFrameLevel(level)
         painter:Begin()
-        if painter:Strip("Outline", Identity.File(art, element, "Outline"), shape.rect, shape.atlas, art.plate.capL or 0,
+        local part = (normal == 30 and shape.parts.OutlineWarn) and "OutlineWarn" or "Outline"
+        if painter:Strip("Outline", Identity.File(art, element, part), shape.rect, shape.atlas, art.plate.capL or 0,
             art.plate.capR or 0, pbox, false, "OVERLAY", 0, r, g, b, 1) then
             return true
         end

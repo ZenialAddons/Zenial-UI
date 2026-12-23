@@ -25,6 +25,10 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 --            edge; a stretched element (ax S) keeps its far edge and grows, a near one (ax L) moves; far (R) and centred (C) stay
 --   grow     optional: a near name zone and name text of fixed width (ax L) also grow this far at their far end
 --   zoneCap  optional: { near, far } caps in texels, so the grown zone is drawn as a strip (its ends keep their shape)
+--   (level.bare: a level that sits on the portrait names its place without one, a rect at the far end (ax R); without it such a level
+--   falls back into the name zone or is dropped, Family.DropPortraitBound)
+--   (health.plain: the rect of a masked health bar in the performance profile, which draws no masks: the bar ends straight before a
+--   cut instead of running into it)
 --   orn      optional: closing pieces at the near end in the place of the variant ({ name, file, rect, atlas, ax, flip }; flip
 --            draws a piece of the far end mirrored); drawn like the ornaments, boxes out.bareOrn / out.nBareOrn
 -- Place(..., bare = true) gives out.bare = true when the art has such a variant.
@@ -79,7 +83,7 @@ end
 -- Every art of every family knows its family and its letter (set once while loading), for the names of its media.
 local FAMILIES = {
     classic = "Classic", suess = "Suess", comic = "Comic", tactical = "Tactical", alliance = "Alliance", horde = "Horde",
-    minimal = "Minimal",
+    minimal = "Minimal", signature = "Signature",
 }
 local LETTERS = { "P", "C", "G", "R" }
 do
@@ -360,7 +364,11 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
 
     -- health and power (spec 2.4)
     local hs, ps = art.health, art.power
-    local hl, ht, hw = place(hs.rect, hs.ax)
+    local hrect = hs.rect
+    if hs.plain and ns.Perf and ns.Perf.profile == "performance" then
+        hrect = hs.plain -- no masks in this profile (Family.LayoutIdentity): the straight end before the cut
+    end
+    local hl, ht, hw = place(hrect, hs.ax)
     local pl, pt, pw, phs = place(ps.rect, ps.ax)
     local bottom = pt + phs
     local ph = 0
@@ -410,7 +418,12 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
     local level = art.level
     -- a level that follows the name (minimal) has no box of its own: the layout anchors it to the name
     local follows = level and level.after
-    put(out, "level", level and not follows and level.text, level and level.ax, level and level.portrait, level and level.top)
+    if spec and level and level.bare then
+        -- a level on the portrait with a place of its own without one (level.bare: a rect at the far end)
+        put(out, "level", level.bare, "R")
+    else
+        put(out, "level", level and not follows and level.text, level and level.ax, level and level.portrait, level and level.top)
+    end
     local sprite = level and level.sprite
     put(out, "levelSprite", sprite and sprite.rect, sprite and sprite.ax, sprite and (sprite.portrait or level.portrait),
         sprite and sprite.top, true)

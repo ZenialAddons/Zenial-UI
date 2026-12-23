@@ -94,9 +94,18 @@ local function paint()
     comp.view:Pulse(cfg.pulseFull)
 end
 
+-- The visual design may slant the segment bar (params.classBar = "slant": ZENIAL Signature); read on every restyle, which a design
+-- change brings (M:OnTheme).
+local function slanted()
+    local VD = ns.VisualDesigns
+    local view = VD and VD.ViewFor()
+    return view ~= nil and view.params ~= nil and view.params.classBar == "slant"
+end
+
 local function setMax(max)
     local cfg = CBar.Cfg("combo")
     comp.max = max
+    comp.view:Slant(slanted())
     comp.view:Style(cfg.style)
     comp.view:Layout(cfg.width, cfg.height, CBar.Gap(), max)
 end

@@ -22,7 +22,9 @@ local C, D, Pixel, Anim, L = ns.C, ns.D, ns.Pixel, ns.Anim, ns.L
 --                                             decides and it works for a secret count too (the digit needs a readable one)
 --   view:Pulse(on)                            at full points a light over the fill pulses (the digit pulses itself)
 --   view:FilledOnly(on)                       no empty places: only the points that are there (a row on another enemy)
--- The class bar keeps its own look: no edge of a visual design family is drawn on the holder or the segments.
+--   view:Slant(on)                            the segment bar as parallelograms at the angle of the ZENIAL mark (the class bar under
+--                                             ZENIAL Signature): one point per segment, full points with an engraved inner contour
+-- Apart from the slanted segments the class bar keeps its own look: no edge of a visual design family is drawn on the holder or the segments.
 local ComboStyle = {}
 ns.ComboStyle = ComboStyle
 
@@ -62,6 +64,23 @@ local SHAPE = {
 }
 local GLOSS = MEDIA .. "OrbGloss.tga"
 local FLAT = "Interface\\Buttons\\WHITE8X8"
+-- The slanted segments (Media/Families/SlantSignature<NN>[Full].tga, _dev/tools/make_zui_family_media.py): NN is the share of the cut in
+-- the width of a segment in hundredths; the nearest file keeps the angle of the mark (the cut runs half the height).
+local SLANT_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\SlantSignature"
+local SLANT_SHARES = { 6, 9, 13, 18, 25, 35, 50 }
+local SLANT = 0.5 -- horizontal run of the cut per pixel of height
+
+local function slantFile(share)
+    local best, diff = SLANT_SHARES[1], math.huge
+    for i = 1, #SLANT_SHARES do
+        local d = math.abs(SLANT_SHARES[i] - share * 100)
+        if d < diff then
+            best, diff = SLANT_SHARES[i], d
+        end
+    end
+    local name = SLANT_MEDIA .. (best < 10 and ("0" .. best) or tostring(best))
+    return name .. ".tga", name .. "Full.tga"
+end
 
 function ComboStyle.Valid(style)
     return KNOWN[style] == true
@@ -224,9 +243,12 @@ end
 
 local function placePoints(view)
     local style, count, w, h, gap = view.style, view.count, view.w, view.h, view.gap
-    local cell = max((w - gap * (count - 1)) / count, 1)
-    local strokes = style == "bars"
-    local pw = strokes and cell or min(cell, h)
+    local slant = style == "slant"
+    -- slanted segments: the parallelograms overlap their neighbours by the run of the cut, so the gaps between them are slanted too
+    local over = slant and h * SLANT or 0
+    local cell = max((w - over - gap * (count - 1)) / count, 1)
+    local strokes = style == "bars" or slant
+    local pw = strokes and (cell + over) or min(cell, h)
     local ph = strokes and h or min(cell, h)
     -- round and diamond points sit together in the middle of the holder, the strokes fill its width
     local x0 = 0
@@ -237,6 +259,12 @@ local function placePoints(view)
     local shape = shapeOf(style)
     local fillTexture = shape and shape.fill or FLAT
     local edgeTexture = shape and shape.edge or FLAT
+    local fullTexture = fillTexture
+    if slant then
+        fillTexture, fullTexture = slantFile(over / max(pw, 1))
+        edgeTexture = fillTexture
+    end
+    view.fillTexture = fillTexture -- (the light of the pulse takes the same shape)
     -- the dark edge: a pixel wide, two from about 14 pixels on (never more than a quarter of the point)
     local ins = min(Pixel.px(strokes and 1 or max(1, floor(pw / 9 + 0.5))), pw / 4)
     local gloss = style == "orbs"
@@ -253,8 +281,13 @@ local function placePoints(view)
             point.edge:Show()
             point.bg:Show()
             point.bar:SetStatusBarTexture(fillTexture)
-            point.full:SetStatusBarTexture(fillTexture)
+            point.full:SetStatusBarTexture(fullTexture)
             point.full:SetMinMaxValues(count - 1, count)
+            if slant then
+                -- the fill textures of the slanted shape exist from the start (the client makes them on demand)
+                point.bar:GetStatusBarTexture()
+                point.full:GetStatusBarTexture()
+            end
             point.bar:ClearAllPoints()
             point.bar:SetPoint("TOPLEFT", point, "TOPLEFT", ins, -ins)
             point.bar:SetPoint("BOTTOMRIGHT", point, "BOTTOMRIGHT", -ins, ins)
@@ -338,7 +371,7 @@ local function placeFlash(view)
         end
         if bar then
             if on then
-                bar:SetStatusBarTexture(shape and shape.fill or FLAT)
+                bar:SetStatusBarTexture(style == "slant" and view.fillTexture or (shape and shape.fill or FLAT))
                 bar:SetStatusBarColor(1, 1, 1, FLASH_ALPHA)
                 bar:SetMinMaxValues(count - 1, count)
             end
@@ -514,6 +547,10 @@ end
 
 function View:Style(style, default)
     style = ComboStyle.Normalize(style, default)
+    self.wanted = style
+    if self.slant and style == "segments" then
+        style = "slant" -- (internal: not a choice of the settings)
+    end
     if style == self.style then
         return
     end
@@ -563,6 +600,14 @@ function View:Pulse(on)
         if not on then
             runPulse(self, 0)
         end
+    end
+end
+
+function View:Slant(on)
+    on = on == true
+    if on ~= (self.slant == true) then
+        self.slant = on
+        self:Style(self.wanted or self.style)
     end
 end
 
