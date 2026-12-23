@@ -812,6 +812,16 @@ local function scan()
     end
 end
 
+-- Settings of other modules that the plates read (Widgets/Core.lua): the emphasis of enemy casts and the switch of the castbars
+-- module that holds it. The plates restyle at once, as on a setting of their own.
+local FOREIGN = { ["modules.castbars.emphasizeEnemy"] = true, ["modules.castbars.enabled"] = true }
+
+local function onForeignSetting(_, path)
+    if FOREIGN[path] then
+        restyleAll()
+    end
+end
+
 -- Module ---------------------------------------------------------------------------------------------------------------------
 
 function M:OnEnable()
@@ -832,6 +842,7 @@ function M:OnEnable()
     self:On("ZUI_SCALE_CHANGED", onScale)
     self:On("ZUI_ROLE_CHANGED", onRole)
     self:On("QUEST_LOG_UPDATE", onQuest)
+    self:On("ZUI_SETTING_CHANGED", onForeignSetting)
     -- the DoT forecast (Dots.lua) is optional: without the service nothing here does anything
     local Dots = ns.Dots
     if Dots and Dots.Widget and NP.DotResolve then

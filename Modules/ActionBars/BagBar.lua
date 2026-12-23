@@ -451,9 +451,12 @@ local function flush()
     E.AfterCombat("zui_ab_bag_layout", relayout)
 end
 
--- OnShow and OnHide of a button, a new world: one arrangement per frame, after combat.
+-- OnShow and OnHide of a button, a new world: one arrangement per frame, after combat. The forms follow the shown buttons at
+-- once, also in combat (AB.ShapeOn only shows or hides an own texture there; a form that needs new anchors waits for the
+-- arrangement).
 local function changed()
     if el.active then
+        refreshShapes()
         E.NextFrame("zui_ab_bag", flush)
     end
 end

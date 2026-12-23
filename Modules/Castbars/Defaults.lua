@@ -28,7 +28,8 @@ local function bar(over)
 end
 
 CB.defaults = {
-    -- target and focus of a hostile unit: a taller bar, the interruptible state by form (Cast.SetEnemy); nameplates follow it
+    -- target and focus of a hostile unit: a taller bar, the interruptible state by form (Cast.SetEnemy); nameplates follow it while
+    -- the module is on (its switch is on the general page of the module, Options/Modules/Castbars/Pages.lua)
     emphasizeEnemy = true,
     -- extras of Extras.lua, all off: rank for player and pet, latency and ticks for the player only
     player = bar({ art = "auto", showRank = false, showLatency = false, showTicks = false }),

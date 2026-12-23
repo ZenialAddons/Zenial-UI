@@ -558,8 +558,8 @@ end
 local function pulseEnemy(bar)
     local alert = bar.zuiAlert
     local pulse = alert and alert.pulse
-    if not pulse then
-        return
+    if not pulse or alert.markOnly then
+        return -- an art bar has no ring (layoutAlert)
     end
     local k = ns.Perf and ns.Perf.k
     if pulse:IsPlaying() then
@@ -730,6 +730,7 @@ local function finish(bar, how)
         bar.zuiName:SetText(how == "failed" and WORD_FAILED or WORD_INTERRUPT)
         beginEnd(bar, HOLD)
     else
+        alertOff(bar) -- the contour and the mark go with the cast, not with the fade
         beginEnd(bar, 0)
     end
 end
@@ -991,11 +992,20 @@ end
 
 -- The enemy parts at the size of the bar: the contour 2 px on the inside of the drawn bar (icon and body, with what it grew: the
 -- emphasis reaches no further than the growth), the ring of the pulse 2 px outside, the mark as tall as the fill plus 2 px on each
--- side and a diamond at its top.
-local function layoutAlert(bar, h, grow)
+-- side and a diamond at its top. A bar in an art theme keeps its geometry (growOf: 0, the fill does not step back) and its art
+-- frame is its edge: a contour would lie on the fill and on the end pieces, the ring in the glow, so it shows the mark only.
+local function layoutAlert(bar, h, grow, themed)
     local alert = bar.zuiAlert
     if not alert then
         return
+    end
+    alert.markOnly = themed
+    for i = 1, 4 do
+        alert.lines[i]:SetShown(not themed)
+        alert.ring.lines[i]:SetShown(not themed)
+    end
+    if themed and alert.pulse:IsPlaying() then
+        alert.pulse:Stop()
     end
     local t = px(2)
     alert:ClearAllPoints()
@@ -1182,7 +1192,7 @@ local function layout(bar)
         if not bar.zuiAlert then
             makeAlert(bar)
         end
-        layoutAlert(bar, h, grow)
+        layoutAlert(bar, h, grow, grow == 0) -- an enemy bar grows nothing only in an art theme (growOf)
     elseif bar.zuiAlert then
         bar.zuiAlert:SetAlpha(ALPHA_OFF)
     end

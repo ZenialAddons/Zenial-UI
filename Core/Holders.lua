@@ -51,6 +51,23 @@ local function invalidate()
     membersAt, candidatesAt = -math.huge, -math.huge
 end
 
+-- A new target or focus is another enemy behind the same token: only that token's kept answer is dropped. The frames update
+-- in the next frame (UF.Queue), so they read the new enemy whatever order the handlers of the event run in.
+local function forget(token)
+    local entry = results[token]
+    if entry then
+        entry.at = -math.huge
+    end
+end
+
+local function onTargetChanged()
+    forget("target")
+end
+
+local function onFocusChanged()
+    forget("focus")
+end
+
 -- The events that drop the kept answers are registered with the first read, not at load.
 local function ensure()
     if registered then
@@ -60,6 +77,8 @@ local function ensure()
     for i = 1, #EVENTS do
         E.On(EVENTS[i], invalidate, "holders")
     end
+    E.On("PLAYER_TARGET_CHANGED", onTargetChanged, "holders")
+    E.On("PLAYER_FOCUS_CHANGED", onFocusChanged, "holders")
 end
 
 local function exists(unit)
@@ -217,7 +236,7 @@ end
 --   "tank" / "other" / "pet"   another member holds it (`unit` is its token); "tank" has the tank role or main tank assignment
 --   "none"                     everything needed was readable and no member holds it
 --   nil                        not to be told: something needed was secret or unreadable, or the unit does not exist
--- The answer for one token is kept for 0.25 s and until the group changes.
+-- The answer for one token is kept for 0.25 s, until the group changes and, for "target" and "focus", until that unit changes.
 function H.Of(mob)
     if type(mob) ~= "string" then
         return nil

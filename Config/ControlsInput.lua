@@ -203,9 +203,11 @@ local function commitSlider(c)
         return
     end
     local text = string.gsub(c.edit:GetText(), ",", ".")
-    local n = tonumber((string.match(text, "^%s*(-?%d*%.?%d+)")))
+    local typed = string.match(text, "^%s*(-?%d*%.?%d+)")
+    local n = tonumber(typed)
     if n then
-        if def.percent then
+        -- a percentage slider takes percent ("80" is 80 %); a decimal number up to 1 is the share itself ("0,8" is 80 %)
+        if def.percent and not (string.find(typed, ".", 1, true) and n <= 1) then
             n = n / 100
         end
         local v = snap(def, n)

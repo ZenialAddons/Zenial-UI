@@ -122,11 +122,12 @@ local function styleMark(frame)
         c.hBack:SetVertexColor(0, 0, 0, 0.85)
         c.vBack:SetVertexColor(0, 0, 0, 0.85)
     end
-    -- the chip follows the health text (its drawn extent, or its box); none under a readout box or without the text
+    -- the chip follows the health text (its drawn extent, or its box); none under a readout box or without the text (also when
+    -- the health element hides it because it does not fit, zuiHealthTextFits)
     local chip, fs = frame.zuiLowChip, frame.zuiHealthText
     chip:ClearAllPoints()
     local edges = chip.edges
-    local on = fs ~= nil and frame.zuiHealthShowText == true and not frame.zuiHealthReadout
+    local on = fs ~= nil and frame.zuiHealthShowText == true and frame.zuiHealthTextFits ~= false and not frame.zuiHealthReadout
     if on then
         local w = frame.zuiHealthSized and UF.HealthTextWidth and UF.HealthTextWidth(frame) or 0
         if frame.zuiHealthSized and w > 0 then

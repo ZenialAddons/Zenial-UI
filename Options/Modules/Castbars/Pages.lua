@@ -11,8 +11,14 @@ Schema.Page({ id = "castbars", order = 150, icon = "castbar", module = "castbars
         "For player, target, focus, pet and bosses.") })
 
 Schema.Add("castbars", {
+    { type = "header", label = L("Gegner", "Enemies") },
+    { type = "toggle", path = "modules.castbars.emphasizeEnemy",
+        label = L("Gegnerische Zauber hervorheben", "Emphasise enemy casts"),
+        desc = L("Höhere Leiste, bei unterbrechbaren Zaubern mit Rahmen und Marke; an Ziel, Fokus und Namensplaketten.",
+            "Taller bar, with a border and a mark on interruptible casts; on target, focus and nameplates.") },
     { type = "header", label = L("PvP", "PvP") },
-    Schema.LinkRow(L("Gegnerische Zauber folgen „Kontrolleffekte hervorheben“", "Enemy casts follow \"Emphasise control effects\""), "auras"),
+    Schema.LinkRow(L("Stärkerer Rahmen und größerer Zaubername folgen „Kontrolleffekte hervorheben“",
+        "Stronger border and larger spell name follow \"Emphasise control effects\""), "auras"),
 })
 
 local TITLE = {

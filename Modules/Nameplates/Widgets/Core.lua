@@ -485,8 +485,11 @@ Widgets.Register("castbar", {
         Cast.Style(cast, cfg)
         Cast.SetSize(cast, inst.width, cfg.height)
         Cast.SetEmphasis(cast, P.hostile and (emphasisOn or inst.options.large))
-        -- enemy casts: taller, interruptible by form (the setting of the castbars module, Cast.SetEnemy)
-        Cast.SetEnemy(cast, P.hostile == true and ns.DB.Get("modules.castbars.emphasizeEnemy") == true)
+        -- enemy casts: taller, interruptible by form (the setting of the castbars module, Cast.SetEnemy). Its switch lives on the page
+        -- of that module, which shows no settings while the module is off: off with the module.
+        local DB = ns.DB
+        Cast.SetEnemy(cast, P.hostile == true and DB.Get("modules.castbars.enabled") == true
+            and DB.Get("modules.castbars.emphasizeEnemy") == true)
         return cast
     end,
     Apply = function(P, cast, inst, rect, env)
