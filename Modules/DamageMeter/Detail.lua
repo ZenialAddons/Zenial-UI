@@ -112,32 +112,21 @@ local function build()
     D.panel(f)
     ns.Kit.FamilyTrack(f, {})
     f.rows = {}
-    local head = CreateFrame("Frame", nil, f)
-    head:EnableMouse(false)
-    head:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4)
-    head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
-    head:SetHeight(32)
+    -- the head of every window (Kit.WindowHead: band, title, close symbol on the corner square), with the spec icon before the name
+    local close = ns.Config.IconButton(f, "close", 22)
+    f.closeButton = close
+    close:SetScript("OnClick", function() Detail.Close() end)
+    local head = ns.Kit.WindowHead(f, { pad = PAD, close = close, track = false,
+        reset = function() if f.nameColor then f.name:SetTextColor(f.nameColor[1], f.nameColor[2], f.nameColor[3]) end end,
+        after = function(_, ink) f.headInk = ink end })
     f.specIcon = head:CreateTexture(nil, "ARTWORK")
     f.specIcon:SetSize(20, 20)
-    f.specIcon:SetPoint("LEFT", head, "LEFT", PAD - 4, 0)
-    f.name = D.text(head, "strong", "label")
+    f.specIcon:SetPoint("LEFT", head, "LEFT", PAD, 0)
+    f.name = head.Text
+    f.name:ClearAllPoints()
     f.name:SetPoint("LEFT", f.specIcon, "RIGHT", 6, 0)
     f.name:SetJustifyH("LEFT")
-    head.Text = f.name
-    ns.Kit.FamilyHeadTrack(head, { text = f.name, lift = 0, clearRight = 28,
-        reset = function() if f.nameColor then f.name:SetTextColor(f.nameColor[1], f.nameColor[2], f.nameColor[3]) end end,
-        after = function(_, ink)
-            f.headInk = ink
-            if f.closeButton then
-                f.closeButton.ink = ink
-                f.closeButton.paint(false)
-            end
-        end })
-    local close = ns.Config.IconButton(f, "close", 22)
-    f.closeButton, close.ink = close, f.headInk
-    close.paint(false)
-    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
-    close:SetScript("OnClick", function() Detail.Close() end)
+    head.Track()
     if type(_G.UISpecialFrames) == "table" then _G.UISpecialFrames[#_G.UISpecialFrames + 1] = NAME end
 
     -- only the window's own hide (close, ESC) drops the state; a hidden parent (Alt-Z) keeps it

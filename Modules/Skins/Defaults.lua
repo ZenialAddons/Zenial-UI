@@ -751,7 +751,7 @@ do
         "PortraitFrame", "TitleBg", "TopTileStreaks", "TitleBgFrame" }
     local CLOSE_KEYS = { "CloseButton", "ClosePanelButton" }
     local STATE_GETTERS = { "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }
-    local TITLE_H = 28
+    local TITLE_H = Kit.HEAD.height -- the head measure every window shares (Kit.HEAD, issue #62)
     local TEXEL = { 0, 0.001, 0, 0.001 }
 
     local weak = { __mode = "k" }
@@ -1055,7 +1055,7 @@ do
 
     -- The close symbol sits in a fixed square at the corner of the title bar (equal distance to the top and right edge), whatever
     -- size or offset the client's button has: the symbol and the hover plate never leave the window.
-    local CLOSE_SQUARE, CLOSE_INSET, CLOSE_ICON = 20, 4, 14
+    local CLOSE_SQUARE, CLOSE_INSET, CLOSE_ICON = Kit.HEAD.plate, Kit.HEAD.inset, Kit.HEAD.symbol
 
     -- At rest only the symbol shows, muted; hovered: bright and a plate of exactly the square. `c.ink` is the dark ink of a light
     -- head material (the title's colour), nil: the theme colours.
@@ -1145,6 +1145,8 @@ do
             local over = CreateFrame("Frame", nil, button)
             over:EnableMouse(false)
             over:SetFrameLevel(button:GetFrameLevel() + 1)
+            -- in the units of the root, as the own windows' close symbol (the client's button lives in the scale of the interface)
+            Kit.Follow(over, button)
             over:SetSize(CLOSE_SQUARE, CLOSE_SQUARE)
             own = { frame = over }
             own.bg = over:CreateTexture(nil, "BACKGROUND")
@@ -1326,7 +1328,9 @@ do
         -- at least TITLE_H (or the window's own height), lower when a control of the title row reaches further down
         r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, opts.noReach and 0 or titleReach(frame)))
         r.own.bar.host:Show()
-        font(r, title, "strong")
+        -- every window title in the one size of the heads (Kit.HEAD.title in the units of the root, as the own windows' titles),
+        -- whatever font object the client gave it
+        font(r, title, "strong", Kit.HEAD.title * (isFrame(title) and Kit.Scale(frame) or 1))
         -- titleInBar: the title hangs on a plaque of the client that sits on the window's edge, not on the bar. It is centred in the
         -- bar (our anchor only, Restore gives the client's back; in combat after it) so band and title are one unit.
         local seated = opts.titleInBar == true and isFrame(title)
@@ -1357,7 +1361,7 @@ do
             if type(title) == "table" and type(title.GetTextColor) == "function" then
                 tr, tg, tb = title:GetTextColor()
             end
-            Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = 2 * CLOSE_INSET + CLOSE_SQUARE, lift = seated and 0 or nil, seated = seated,
+            Kit.FamilyHeadTrack(bar.host, { text = title, clearRight = Kit.HEAD.clear, lift = seated and 0 or nil, seated = seated,
                 reset = function(text)
                     if type(tr) == "number" and type(tg) == "number" and type(tb) == "number" then
                         text:SetTextColor(tr, tg, tb)

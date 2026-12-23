@@ -29,8 +29,10 @@ Bar.SEP = 13       -- room for the line between the views and the filters
 Bar.SORT_W = 84
 Bar.VIEWS = { "all", "groups", "bags" }
 
--- The head above the bar: padding, title row, gap, search row, gap (Window.HEADER).
-Window.HEADER = Window.PAD + Bar.ROW + Bar.GAP + Bar.SEARCH + Bar.GAP
+-- The head above the bar: the head band of every window (Kit.HEAD: title row with title, free slots, "Sortieren" and the close
+-- symbol), gap, search row, gap (Window.HEADER).
+Bar.HEAD = ns.Kit and ns.Kit.HEAD and ns.Kit.HEAD.height or 28 -- the skin kit loads before the bags (TOC); 28 without it
+Window.HEADER = Bar.HEAD + Bar.GAP + Bar.SEARCH + Bar.GAP
 
 local function viewTitle(win, key)
     if key == "all" then
@@ -150,6 +152,7 @@ function Bar.Build(win)
     sort.enabled = true
     sort.input:SetSize(Bar.SORT_W, Bar.ROW)
     sort.input:SetPoint("RIGHT", win.close, "LEFT", -6, 0)
+    sort.input:SetFrameLevel(win.head:GetFrameLevel() + 2) -- above the band of the head
     Controls.Button.Paint(sort)
     win.sort = sort
 
@@ -158,7 +161,7 @@ function Bar.Build(win)
     free:SetTextColor(D.color("muted"))
     win.freeText = free
 
-    local y = PAD + Bar.ROW + Bar.GAP
+    local y = Bar.HEAD + Bar.GAP
     local money = D.text(frame, "body", "body")
     money:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD, -(y + Bar.SEARCH / 2))
     win.money = money

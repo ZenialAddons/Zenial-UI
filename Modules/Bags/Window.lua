@@ -50,8 +50,6 @@ local max, min, floor, pairs = math.max, math.min, math.floor, pairs
 
 Window.GAP = 4
 Window.PAD = 10
-local HEAD_INSET, HEAD_TOP, HEAD_H = 4, 5, 30 -- the head band of the visual design family: frame of the title row
-local HEAD_TITLE_LIFT = -1                    -- the title row is 22 high from PAD down: its centre is 1 below the centre of the band
 Window.HEADER = 70    -- the head above the bar (Bar.lua sets it from its rows)
 Window.BAR_GAP = 8    -- between the bar and the buttons
 Window.HEAD = 20      -- a section header
@@ -180,23 +178,25 @@ function Window.New(kind)
     frame:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
     frame:Hide()
     D.panel(frame)
-    -- visual design family: plate, inner line and body of the family on the window, the head material of the family behind the
-    -- title (the title is a child of the head frame: a frame draws above the regions of its parent). Drawn here and on a design change.
+    -- visual design family: plate, inner line and body of the family on the window. The head is the one of every window (Kit.WindowHead:
+    -- the band of the title bars with the head material of the family, the title, the close symbol on the corner square; the title
+    -- row of the bar hangs on it). Drawn here and on a design change.
     Kit.FamilyTrack(frame, {})
-    local head = CreateFrame("Frame", nil, frame)
-    head:EnableMouse(false)
-    head:SetPoint("TOPLEFT", frame, "TOPLEFT", HEAD_INSET, -HEAD_TOP)
-    head:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -HEAD_INSET, -HEAD_TOP)
-    head:SetHeight(HEAD_H)
-    local title = D.text(head, "strong")
-    title:SetPoint("LEFT", head, "LEFT", Window.PAD - HEAD_INSET, HEAD_TITLE_LIFT)
-    title:SetText(TITLES[kind])
-    head.Text = title
     local close = ns.Config.IconButton(frame, "close", 22)
-    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
     close:SetScript("OnClick", function()
         win:Close()
     end)
+    local head = Kit.WindowHead(frame, { title = TITLES[kind], pad = Window.PAD, close = close, track = false,
+        after = function(_, ink)
+            if ink then
+                win.freeText:SetTextColor(ink[1], ink[2], ink[3])
+                win.note:SetTextColor(ink[1], ink[2], ink[3])
+            else
+                win.freeText:SetTextColor(D.color("muted"))
+                win.note:SetTextColor(D.color("warning"))
+            end
+        end })
+    local title = head.Text
     local scroll = Config.NewScroll(frame)
     win.frame, win.title, win.close, win.scroll, win.content = frame, title, close, scroll, scroll.child
     win.head = head -- the texts of the title row hang on it (a head material of the family would cover those of the window frame)
@@ -209,22 +209,8 @@ function Window.New(kind)
         end
     end)
     Bags.Bar.Build(win)
-    -- the head material of the family; the other texts of the title row take the dark ink of a light material as well
-    Kit.FamilyHeadTrack(head, { text = title, lift = HEAD_TITLE_LIFT, clearRight = 28,
-        reset = function(text)
-            text:SetTextColor(D.color("text"))
-        end,
-        after = function(_, ink)
-            close.ink = ink
-            close.paint(false)
-            if ink then
-                win.freeText:SetTextColor(ink[1], ink[2], ink[3])
-                win.note:SetTextColor(ink[1], ink[2], ink[3])
-            else
-                win.freeText:SetTextColor(D.color("muted"))
-                win.note:SetTextColor(D.color("warning"))
-            end
-        end })
+    -- the head follows the design now that the texts of its row exist (they take the dark ink of a light material as well)
+    head.Track()
     return win
 end
 
@@ -622,7 +608,7 @@ function Proto:Pass()
                 local button = byBag[slot]
                 if button and button:IsShown() then
                     soft("bags.button", Buttons.Update, button)
-                    Buttons.Dim(button, needle ~= nil and not Buttons.Matches(button, needle))
+                    Buttons.Search(button, needle)
                 end
                 -- a slot whose item changed: its record again (same table), and whether its group changed
                 local rec = base and slots and slots[base + slot]
@@ -669,13 +655,13 @@ function Proto:UpdateSlot(bag, slot)
     end
 end
 
--- Dims every button the search does not match; no search: every button at full alpha.
+-- Dims every button the search does not match and frames every hit; no search: every button at full alpha, no frame.
 function Proto:ApplySearch()
     local needle = self.needle
     local buttons = self.buttons
     for i = 1, #buttons do
         local button = buttons[i]
-        Buttons.Dim(button, needle ~= nil and not Buttons.Matches(button, needle))
+        Buttons.Search(button, needle)
     end
 end
 

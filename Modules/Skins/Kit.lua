@@ -576,6 +576,74 @@ function Kit.HasFamilyHead(header)
     return famHeaders[header] ~= nil
 end
 
+-- Window heads (issue #62) -----------------------------------------------------------------------------------------------------
+-- One measure for the head of every window: the title bar the window engine puts on a Blizzard window (SK.Window.Shell) and the
+-- head of an own window (Kit.WindowHead: bags, bank, the damage meter's detail window) have the same height, the same title font
+-- and the same close symbol at the same place. height: the head band from the top edge of the window; title: the size of the
+-- title (strong font); plate: the square of the close symbol (its hover plate), inset: its gap to the top and the right edge,
+-- symbol: the glyph in it; clear: the room the close symbol takes at the right end of the head (an ornament of a material keeps
+-- out of it). A Blizzard window whose controls reach lower than the head keeps a taller bar (the client's title row).
+Kit.HEAD = { height = 28, title = D.type.label, plate = 20, inset = 4, symbol = 14 }
+Kit.HEAD.clear = 2 * Kit.HEAD.inset + Kit.HEAD.plate
+
+-- Puts a close button (Config.IconButton "close", any size of at least the plate) with its centre on the corner square of the head.
+function Kit.PlaceClose(button, frame)
+    local K = Kit.HEAD
+    local half = K.inset + K.plate / 2
+    button:ClearAllPoints()
+    button:SetPoint("CENTER", frame, "TOPRIGHT", -half, -half)
+end
+
+-- The head of an own window (out of combat, once per window): a band over the full width at the top of `frame` with the raised
+-- surface of the title bars (it gives way to the head material of the visual design family, as on SK.Window.Shell), the title in
+-- the strong font, and the close button on the corner square above the band. The title and the close button take the dark ink of
+-- a light material. opts: title (text), pad (left inset of the title, default 10), close (a Config.IconButton of `frame`),
+-- reset(text) (the title's colour without a material), after(kind, ink), track = false (the caller starts following the design
+-- with head.Track() once the rest of its head exists). Returns the head frame (head.Text is the title).
+function Kit.WindowHead(frame, opts)
+    opts = opts or {}
+    local K = Kit.HEAD
+    local head = CreateFrame("Frame", nil, frame)
+    head:EnableMouse(false)
+    head:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    head:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    head:SetHeight(K.height)
+    head.panel = D.panel(head, { surface = "raised", border = false, shadow = false })
+    local title = D.text(head, "strong", "label")
+    title:SetWordWrap(false)
+    title:SetPoint("LEFT", head, "LEFT", opts.pad or 10, 0)
+    if opts.title then
+        title:SetText(opts.title)
+    end
+    head.Text = title
+    local close = opts.close
+    if close then
+        Kit.PlaceClose(close, frame)
+        close:SetFrameLevel(head:GetFrameLevel() + 2)
+    end
+    local spec = { text = title, lift = 0, clearRight = K.clear,
+        reset = opts.reset or function(text)
+            text:SetTextColor(D.color("text"))
+        end,
+        after = function(kind, ink)
+            head.panel:SetBodyShown(kind ~= "material")
+            if close then
+                close.ink = ink
+                close.paint(false)
+            end
+            if opts.after then
+                opts.after(kind, ink)
+            end
+        end }
+    function head.Track()
+        Kit.FamilyHeadTrack(head, spec)
+    end
+    if opts.track ~= false then
+        head.Track()
+    end
+    return head
+end
+
 
 -- A child of `parent` without a mouse that lies over it (`opts.level` frame levels above, default 1) and takes the pixel size of the
 -- root whatever scale the parent has. For decoration on a frame whose text sits on the frame itself (a tooltip).
@@ -610,6 +678,12 @@ function Kit.Host(parent, opts)
         Kit.Family(host, familyHosts[host])
     end
     return host, panel
+end
+
+-- An own frame on `parent` that keeps the pixel size of the root (as Kit.Host and Kit.Overlay; Kit.Rescale follows it).
+function Kit.Follow(frame, parent)
+    hosts[frame] = parent
+    frame:SetScale(Kit.Scale(parent))
 end
 
 -- Scale of every own frame again (the root scale changed, or an Edit Mode scale).
