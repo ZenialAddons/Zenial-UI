@@ -186,6 +186,14 @@ local PARAMS = {
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
             crest = CREST_ALLIANCE, ends = 1, side = "left", fallbackWidth = 3 },
+        -- issue #49: the point of a shield ends every bar: unit frames, group and raid cells (Design/IdentityRecipes.lua), the cast bar
+        -- (Modules/Castbars/Cast.lua), the class bar segments (Modules/ClassBar/ComboStyle.lua) and the mark of the active action slot
+        -- (Modules/ActionBars/Display.lua). The line of the plate shows only a threat (the classification shows as the second point
+        -- beyond the far end), so a threat reads by a whole contour.
+        classLine = false,
+        castEnd = { texture = MEDIA .. "CastEndAlliance.tga", ratio = 0.45 },
+        classBar = "point",
+        activeNotch = { texture = MEDIA .. "ActiveAlliance.tga", area = "right" },
     },
     horde = {
         joinGap = 2, compactHeight = 36, edge = { 0.72, 0.46, 0.26, 1 }, join = { 0.5, 0.22, 0.16, 1 }, rust = { 0.5, 0.22, 0.16, 1 },
@@ -198,6 +206,12 @@ local PARAMS = {
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
             crest = CREST_HORDE, ends = 1, side = "left", fallbackWidth = 3 },
+        -- issue #49: a notch ends every bar (the same places as the point of the alliance). The line of the plate shows only a threat
+        -- (the classification shows as the gold tooth in the notch), so a threat reads by a whole contour.
+        classLine = false,
+        castEnd = { texture = MEDIA .. "CastEndHorde.tga", ratio = 0.45 },
+        classBar = "notch",
+        activeNotch = { texture = MEDIA .. "ActiveHorde.tga", area = "right" },
     },
 }
 -- ZENIAL Signature (issue #48): matte blue-grey metal; the far end of player and target is cut at the angle of the ZENIAL mark, the cut

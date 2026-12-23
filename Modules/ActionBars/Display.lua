@@ -100,16 +100,23 @@ end
 
 -- Border priority: proc (without glow), current action, equipped item. A proc with the glow knob shows the
 -- glow instead and leaves the border to the other states. An ability that pays off now (Ready.lua) looks like a proc.
--- The gold corner notch of the active slot in a design that has one (params.activeNotch: ZENIAL Signature): one texture on the overlay
--- of the state border (above the accent edge, it pulses with it), made on the first active state and then only shown, hidden or
--- given another file. The accent edge stays as it is.
+-- The mark of the active slot in a design that has one (params.activeNotch): one texture on the overlay of the state border (above
+-- the accent edge, it pulses with it), made on the first active state and then only shown, hidden, given another file or another
+-- place. The accent edge stays as it is. A file name lies on the bottom right quarter (ZENIAL Signature: the gold corner notch); a
+-- table { texture, area = "right" } on the right half (Horde, Alliance: the mark at the middle of the right edge, clear of the key
+-- binding at the top and the count at the bottom).
 local function paintNotch(b, on)
     local tex = b.zuiNotch
-    local file
+    local file, right
     if on then
         local VD = ns.VisualDesigns
         local view = VD and VD.ViewFor()
-        file = view and view.params and view.params.activeNotch or nil
+        local spec = view and view.params and view.params.activeNotch or nil
+        if type(spec) == "table" then
+            file, right = spec.texture, spec.area == "right"
+        else
+            file, right = spec, false
+        end
     end
     if not file then
         if tex then
@@ -119,9 +126,13 @@ local function paintNotch(b, on)
     end
     if not tex then
         tex = b.zuiBf:CreateTexture(nil, "OVERLAY", nil, 6)
-        tex:SetPoint("TOPLEFT", b, "CENTER", 0, 0) -- the bottom right quarter: the wedge sits in its corner
-        tex:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
         b.zuiNotch = tex
+    end
+    if tex.zuiRight ~= right then
+        tex.zuiRight = right
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", b, right and "TOP" or "CENTER", 0, 0) -- the right half, or the bottom right quarter
+        tex:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
     end
     if tex.zuiFile ~= file then
         tex.zuiFile = file
