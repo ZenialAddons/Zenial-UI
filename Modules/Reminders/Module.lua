@@ -167,12 +167,9 @@ local function expiry(slot, t)
 end
 
 local function learn(key)
-    local used = RM.Used()
-    if used[key] then
-        return
+    if RM.MarkUsed(key) then
+        E.Fire("ZUI_REMINDERS_USED")
     end
-    used[key] = true
-    E.Fire("ZUI_REMINDERS_USED")
 end
 
 -- Which hand got it: the one whose enchant is new or lasts longer than before the cast.

@@ -14,7 +14,8 @@ local type, pairs, ipairs, next = type, pairs, ipairs, next
 --   any further one bar 1), the places ext_utility_<id> of the layouts, and per character what was used once.
 --   The module switch of Utility (modBuffs, off by default there) is not taken: the reminders replace the reminder ZENIAL UI
 --   always had, so they stay on until the player switches them off here.
--- Marks: DB.global.remindersAdopted[<profile>] = { ui = true, utility = true } and DB.Char().reminders.adopted.utility = true.
+-- Marks: DB.global.remindersAdopted[<profile>] = { ui = true, utility = true } and DB.Char().reminders.adopted.utility = true. A mark
+-- is written only for a source that had something to look at, and goes with its profile (a deleted one, a setup rolled back).
 local Adopt = {}
 RM.Adopt = Adopt
 
@@ -25,20 +26,41 @@ local GROWTH = { RIGHT = true, LEFT = true, UP = true, DOWN = true }
 
 -- Marks ------------------------------------------------------------------------------------------------------------------------
 
-local function profileMarks(name)
+local function marked(name, source)
+    local all = DB.global.remindersAdopted
+    local marks = type(all) == "table" and all[name]
+    return type(marks) == "table" and marks[source] == true
+end
+
+local function mark(name, source)
     local g = DB.global
-    if type(g) ~= "table" then
-        return nil
-    end
     if type(g.remindersAdopted) ~= "table" then
         g.remindersAdopted = {}
     end
-    local marks = g.remindersAdopted[name]
-    if type(marks) ~= "table" then
-        marks = {}
-        g.remindersAdopted[name] = marks
+    if type(g.remindersAdopted[name]) ~= "table" then
+        g.remindersAdopted[name] = {}
     end
-    return marks
+    g.remindersAdopted[name][source] = true
+end
+
+-- The marks of profiles that are gone: a later profile of the same name is adopted again.
+local function prune()
+    local all = DB.global.remindersAdopted
+    if type(all) ~= "table" then
+        return
+    end
+    local there = {}
+    for _, name in ipairs(DB.Profiles()) do
+        there[name] = true
+    end
+    for name in pairs(all) do
+        if not there[name] then
+            all[name] = nil
+        end
+    end
+    if next(all) == nil then
+        DB.global.remindersAdopted = nil
+    end
 end
 
 -- Helpers ----------------------------------------------------------------------------------------------------------------------
@@ -125,11 +147,13 @@ local function anyOff(spells, data)
     return false
 end
 
+-- Returns true when something was switched off there.
 local function adoptOldUI()
+    local found = false
     local notify = DB.profile and DB.profile.notify
     local all = type(notify) == "table" and notify.spells
     if type(all) ~= "table" then
-        return
+        return false
     end
     local imbues = type(DB.global) == "table" and type(DB.global.notify) == "table" and DB.global.notify.imbues or nil
     for class, spells in pairs(all) do
@@ -151,12 +175,14 @@ local function adoptOldUI()
                         off = anyOff(spells, data)
                     end
                     if off then
+                        found = true
                         mergeEntry(rec, false)
                     end
                 end
             end
         end
     end
+    return found
 end
 
 -- ZENIAL Utility ---------------------------------------------------------------------------------------------------------------
@@ -345,11 +371,10 @@ local function adoptUtilityChar(db, scope)
     if type(list) ~= "table" then
         return
     end
-    local used = RM.Used()
     local changed = false
     for key, v in pairs(list) do
-        if v == true and type(key) == "string" and used[key] == nil then
-            used[key], changed = true, true
+        if v == true and type(key) == "string" and RM.MarkUsed(key) then
+            changed = true
         end
     end
     if changed then
@@ -364,21 +389,20 @@ function Adopt.Run()
     if type(name) ~= "string" or name == DB.hiddenProfile or not DB.profile then
         return
     end
-    local marks = profileMarks(name)
-    if not marks then
+    if type(DB.global) ~= "table" then
         return
     end
-    if not marks.ui then
-        marks.ui = true
-        adoptOldUI()
+    prune()
+    if not marked(name, "ui") and adoptOldUI() then
+        mark(name, "ui")
     end
     local db = utilityDB()
     if not db then
         return
     end
     local scope = utilityScope(db)
-    if not marks.utility then
-        marks.utility = true
+    if not marked(name, "utility") then
+        mark(name, "utility")
         adoptUtilityProfile(db, scope)
     end
     local adopted = RM.CharStore().adopted
