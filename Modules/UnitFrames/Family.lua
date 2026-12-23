@@ -4,7 +4,7 @@ local D, UF = ns.D, ns.UF
 local px = ns.Pixel.px
 local Identity = ns.Identity
 
--- The visual design families (Design/VisualDesigns.lua) on player, target and target of target. UF.Geometry asks for the view
+-- The visual design families (Design/VisualDesigns.lua) on every frame of the unit frames module. UF.Geometry asks for the view
 -- (UF.Family.View) and keeps it in geo.design, UF.LayoutBars calls Layout. A family is a frame plate (Panel:SetFamilyPlate): the
 -- edge, the inner line and the body of the family sit in one 9-slice on the chrome panel, 1 texel = 1 screen pixel. The content
 -- area lies inside the edge (Family.Inset), above it a head row (name left, level right, the user's font and colours; both off:
@@ -20,7 +20,12 @@ local Identity = ns.Identity
 local Family = {}
 UF.Family = Family
 
-local UNITS = { player = true, target = true, targettarget = true }
+-- every frame of the module wears its family: player and target the full art, the others (target of target, focus, focus target,
+-- pet, the boss frames) the compact one (Identity.Recipe); a frame too small for it the family plate of before (Family.Geometry)
+local UNITS = { player = true, target = true, targettarget = true, focus = true, focustarget = true, pet = true }
+for i = 1, 8 do
+    UNITS["boss" .. i] = true
+end
 local PREVIEW_OWNER = "unitframes.preview"
 local OVERLAP = 6 -- px of the bars that lie under a round portrait
 Family.OVERLAP = OVERLAP
@@ -673,7 +678,7 @@ function Family.ApplyIdentityMasks(frame)
         list[#list + 1] = hb and hb.zuiIdPattern
         Identity.ApplyMask(frame, "health", list)
     end
-    if art.power and art.power.mask then
+    if art.power and art.power.mask and frame.zuiIdMaskPower then
         list = fillList(frame)
         addTextures(list, pb)
         list[#list + 1] = frame.zuiPowerCost
@@ -700,7 +705,7 @@ function Family.HideIdentity(frame)
     if p then
         p:Hide()
     end
-    frame.zuiIdEliteN, frame.zuiIdLineSig, frame.zuiIdMaskOn, frame.zuiIdMaskArt = nil, nil, nil, nil
+    frame.zuiIdEliteN, frame.zuiIdLineSig, frame.zuiIdMaskOn, frame.zuiIdMaskArt, frame.zuiIdMaskPower = nil, nil, nil, nil, nil
     frame.zuiIdInk = nil
     Identity.ClearMasks(frame)
     local hb, pb = frame.zuiHealth, frame.zuiPower
@@ -899,9 +904,11 @@ function Family.LayoutIdentity(frame, view)
     local hs, ps = art.health, art.power
     Identity.Pattern(hb, (not perf) and hs.pattern or nil, box.health.w, box.health.h)
     local maskOn = (not perf) and Identity.Masks(frame) ~= false
-    if frame.zuiIdMaskArt ~= art or frame.zuiIdMaskOn ~= maskOn then
+    -- a resource mask that is a gap for the number (ps.gap, minimal) only while the number shows: else the line stays whole
+    local powerMask = ps.mask ~= nil and (not ps.gap or frame.zuiPowerShowText == true)
+    if frame.zuiIdMaskArt ~= art or frame.zuiIdMaskOn ~= maskOn or frame.zuiIdMaskPower ~= powerMask then
         Identity.ClearMasks(frame)
-        frame.zuiIdMaskArt, frame.zuiIdMaskOn = art, maskOn
+        frame.zuiIdMaskArt, frame.zuiIdMaskOn, frame.zuiIdMaskPower = art, maskOn, powerMask
         if UF.RefreshPortraitMask then
             UF.RefreshPortraitMask(frame) -- the portrait lost its mask with the others: it puts it on again
         end
@@ -910,7 +917,7 @@ function Family.LayoutIdentity(frame, view)
         if hs.mask then
             Identity.SetMask(frame, "health", mirror and Identity.Mirror(hs.mask.file) or hs.mask.file, box.health)
         end
-        if ps.mask then
+        if powerMask then
             Identity.SetMask(frame, "power", mirror and Identity.Mirror(ps.mask.file) or ps.mask.file, box.power)
         end
         if not frame.zuiIdHook then

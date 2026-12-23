@@ -29,6 +29,9 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 --   falls back into the name zone or is dropped, Family.DropPortraitBound)
 --   (health.plain: the rect of a masked health bar in the performance profile, which draws no masks: the bar ends straight before a
 --   cut instead of running into it)
+--   (an ornament or elite ornament with bareOnly shows in this variant alone; one with portrait = true goes with the portrait)
+--   (health.hold: the health bar keeps its rect when the resource is off or higher; power.gap: the resource mask is a gap for its
+--   number and is only set while the number shows, Family.LayoutIdentity)
 --   orn      optional: closing pieces at the near end in the place of the variant ({ name, file, rect, atlas, ax, flip }; flip
 --            draws a piece of the far end mirrored); drawn like the ornaments, boxes out.bareOrn / out.nBareOrn
 -- Place(..., bare = true) gives out.bare = true when the art has such a variant.
@@ -130,6 +133,12 @@ local function fits(art, W, H)
     return art ~= nil and W >= art.minW and H >= art.minH
 end
 
+-- the frames of the unit frames module that wear the compact art (R1)
+local SIDE = { targettarget = true, focus = true, focustarget = true, pet = true }
+for i = 1, 8 do
+    SIDE["boss" .. i] = true
+end
+
 function Identity.Recipe(view, scope, key, W, H, bracket)
     local params = view and view.params
     local identity = params and params.identity
@@ -153,7 +162,8 @@ function Identity.Recipe(view, scope, key, W, H, bracket)
             if fits(art, W, H) then
                 return art, "C"
             end
-        elseif key == "targettarget" then
+        elseif SIDE[key] then
+            -- target of target, focus, focus target, pet and the boss frames: the compact art of the family (it scales with the frame)
             art = unitC
             if fits(art, W, H) then
                 return art, "C"
@@ -376,7 +386,7 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
     if hs.plain and ns.Perf and ns.Perf.profile == "performance" then
         hrect = hs.plain -- no masks in this profile (Family.LayoutIdentity): the straight end before the cut
     end
-    local hl, ht, hw = place(hrect, hs.ax)
+    local hl, ht, hw, hh = place(hrect, hs.ax)
     local pl, pt, pw, phs = place(ps.rect, ps.ax)
     local bottom = pt + phs
     local ph = 0
@@ -396,7 +406,9 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
         out.gap = 0
     end
     local hbottom = bottom
-    if ph > 0 then
+    if hs.hold then
+        hbottom = ht + hh -- the health bar keeps its rect (a foot row under it holds the value; minimal): it never grows into the room
+    elseif ph > 0 then
         hbottom = bottom - ph - out.gap
     end
     local hbox = setBox(boxOf(out, "health"), hl, ht, hw, hbottom - ht)
@@ -459,6 +471,21 @@ function Identity.Place(art, W, H, mirror, topFree, power, out, bare)
 
     putList(out, "orn", "nOrn", art.orn, true)
     putList(out, "elite", "nElite", art.elite, true)
+    -- an ornament of the variant without a portrait alone (bareOnly: the larger motif that takes the place of a portrait motif)
+    if not spec then
+        local list, boxes = art.orn, out.orn
+        for i = 1, out.nOrn do
+            if list[i].bareOnly then
+                boxes[i].shown = false
+            end
+        end
+        list, boxes = art.elite, out.elite
+        for i = 1, out.nElite do
+            if list[i].bareOnly then
+                boxes[i].shown = false
+            end
+        end
+    end
     putList(out, "lines", "nLines", art.lines)
     -- the ornaments of the variant without a portrait (a closing piece at the near end): their rects are already in its place
     pBare = 0
