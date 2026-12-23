@@ -562,7 +562,16 @@ function Object:SetGeometry(geo, o)
                 r = {}
                 rects[n] = r
             end
-            r.id, r.x, r.y, r.w, r.h = id, it.l / W, 1 - (it.b + it.h) / H, it.w / W, it.h / H
+            local ib, ih = it.b, it.h
+            -- the tracker of the column is drawn at the example height the column was planned with: the damage meter
+            -- follows the content of the tracker, not the room its frame keeps below it
+            if id == "tracker" and it.source == "smart" then
+                local sample = geo.smart and geo.smart.samples and geo.smart.samples.tracker
+                if sample and type(sample.h) == "number" and sample.h > 0 and sample.h < ih then
+                    ib, ih = ib + ih - sample.h, sample.h
+                end
+            end
+            r.id, r.x, r.y, r.w, r.h = id, it.l / W, 1 - (ib + ih) / H, it.w / W, ih / H
         end
     end
     for i = n + 1, #rects do
