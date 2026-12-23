@@ -41,9 +41,11 @@ local function build(content)
     local exportArea = Kit.TextArea(child, { readOnly = true })
     local importArea = Kit.TextArea(child)
     local nameEdit = Kit.Edit(child, 320, L("Profilname (leer: Name aus dem Text)", "Profile name (empty: name from the text)"))
-    local overwriteRow = Kit.Setting(child)
     local importBar = Kit.Bar(child)
-    S.overwrite = false
+    local collisionBar = Kit.Bar(child)
+    -- S.collision: the import that would replace an existing profile, { text, name (as typed), target (resolved name),
+    -- active, users, copy }. Replacing is offered for exactly this text and target; any change, error or leaving the
+    -- page drops it.
 
     -- The export text and the count of changed settings are costly (serialising the profile, walking every page); they
     -- are kept until an action of this page, a changed setting or profile, or showing the page marks them stale. A
@@ -143,27 +145,90 @@ local function build(content)
         }
     end
 
+    local function importFields()
+        return trim(importArea:GetText()), trim(nameEdit:GetText())
+    end
+
+    local function finishImport(ok, result)
+        S.collision = nil
+        if ok then
+            S.importMessage = { string.format(L("Das Profil „%s“ wurde importiert.", "The profile \"%s\" was imported."), result),
+                "success" }
+            importArea:SetText("")
+            nameEdit:SetText("")
+        else
+            S.importMessage = { result, "danger" }
+        end
+        refresh()
+    end
+
+    -- the pending collision, if it still belongs to the text and name in the fields
+    local function currentCollision()
+        local c = S.collision
+        if not c then
+            return nil
+        end
+        local text, name = importFields()
+        if text ~= c.text or name ~= c.name then
+            S.collision = nil
+            return nil
+        end
+        return c
+    end
+
     local function doImport()
-        local text = trim(importArea:GetText())
+        S.collision = nil
+        local text, name = importFields()
         if text == "" then
             S.importMessage = { L("Füge zuerst den Exporttext eines Profils ein.", "Paste the export text of a profile first."),
                 "danger" }
             refresh()
             return
         end
-        local name = trim(nameEdit:GetText())
-        local ok, result = DB.Import(text, name ~= "" and name or nil, S.overwrite)
-        if ok then
-            S.importMessage = { string.format(L("Das Profil „%s“ wurde importiert.", "The profile \"%s\" was imported."), result),
-                "success" }
-            importArea:SetText("")
-            nameEdit:SetText("")
-            S.overwrite = false
-        else
-            S.importMessage = { result, "danger" }
+        local info, err = DB.ImportInfo(text, name ~= "" and name or nil)
+        if not info then
+            S.importMessage = { err, "danger" }
+            refresh()
+            return
         end
-        refresh()
+        if info.exists then
+            S.importMessage = nil
+            S.collision = { text = text, name = name, target = info.name, active = info.active, users = info.users,
+                copy = info.copy }
+            refresh()
+            return
+        end
+        finishImport(DB.Import(text, name ~= "" and name or nil))
     end
+
+    -- replaces only the profile that was shown; DB.Import checks that the text still resolves to it
+    local function overwriteImport()
+        local c = currentCollision()
+        if not c then
+            refresh()
+            return
+        end
+        finishImport(DB.Import(c.text, c.name ~= "" and c.name or nil, c.target))
+    end
+
+    local function copyImport()
+        local c = currentCollision()
+        if not c or not c.copy then
+            refresh()
+            return
+        end
+        finishImport(DB.Import(c.text, c.copy))
+    end
+
+    -- typing in either field ends a pending collision
+    local function dropCollision()
+        if S.collision then
+            S.collision = nil
+            refresh()
+        end
+    end
+    importArea.onChange = dropCollision
+    nameEdit.onChange = dropCollision
 
     page.build = function(p)
         local flow = p.flow
@@ -270,8 +335,8 @@ local function build(content)
         local text, err = cached.text, cached.err
         S.stale = false
         exportRow:Set({ title = L("Profil", "Profile"),
-            sub = L("Der Text enthält nur Einstellungen, keine Namen oder Chatinhalte.",
-                "The text holds settings only, no names or chat content."),
+            sub = string.format(L("Der Text enthält die Einstellungen und den Profilnamen „%s“, keine Chatinhalte.",
+                "The text holds the settings and the profile name \"%s\", no chat content."), chosen),
             select = { values = profileValues(), current = chosen, onPick = function(value)
                 S.exportName = value
                 refresh()
@@ -298,18 +363,34 @@ local function build(content)
         nameEdit.frame:ClearAllPoints()
         nameEdit.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
         flow.y = flow.y + 26 + 8
-        overwriteRow:Set({ title = L("Vorhandenes Profil überschreiben", "Overwrite an existing profile"),
-            sub = L("Ist ein Profil mit diesem Namen schon da, wird sein Inhalt ersetzt.",
-                "If a profile with this name already exists, its content is replaced."),
-            switch = { on = S.overwrite, onChange = function(value)
-                S.overwrite = value
-                refresh()
-            end } })
-        flow:Row(overwriteRow.frame, Kit.ROW_H)
-        flow:Gap(8)
-        importBar:Set({ { label = L("Importieren", "Import"), primary = true, run = doImport } })
+        local collision = currentCollision()
+        importBar:Set({ { label = L("Importieren", "Import"), primary = collision == nil, run = doImport } })
         flow:Row(importBar.frame, Kit.BUTTON_H)
         flow:Gap(4)
+        if collision then
+            -- the existing profile that would be replaced, before anything is written
+            note(string.format(collision.active
+                and L("Das Profil „%s“ gibt es schon und ist für diesen Charakter aktiv. Wird von %d Charakter(en) verwendet.",
+                    "The profile \"%s\" already exists and is active for this character. Used by %d character(s).")
+                or L("Das Profil „%s“ gibt es schon. Wird von %d Charakter(en) verwendet.",
+                    "The profile \"%s\" already exists. Used by %d character(s)."), collision.target, collision.users),
+                "warning")
+            collisionBar:Set({
+                { label = L("Überschreiben", "Overwrite"), danger = true,
+                    confirm = L("Wirklich überschreiben?", "Really overwrite?"), run = overwriteImport },
+                { label = L("Als Kopie importieren", "Import as a copy"), primary = true, enabled = collision.copy ~= nil,
+                    run = copyImport },
+                { label = L("Abbrechen", "Cancel"), run = function()
+                    S.collision = nil
+                    refresh()
+                end },
+            })
+            collisionBar.frame:Show()
+            flow:Row(collisionBar.frame, Kit.BUTTON_H)
+            flow:Gap(4)
+        else
+            collisionBar.frame:Hide()
+        end
         if S.importMessage then
             note(S.importMessage[1], S.importMessage[2])
         end
@@ -319,10 +400,10 @@ local function build(content)
         S.stale = true
     end
     page.onHide = function()
-        S.message, S.importMessage = nil, nil
+        S.message, S.importMessage, S.collision = nil, nil, nil
     end
     page.ui = { rows = rows, notes = notes, bar = bar, changesBar = changesBar, form = form, exportRow = exportRow, exportArea = exportArea,
-        importArea = importArea, nameEdit = nameEdit, overwriteRow = overwriteRow, importBar = importBar, state = S }
+        importArea = importArea, nameEdit = nameEdit, importBar = importBar, collisionBar = collisionBar, state = S }
     return page
 end
 

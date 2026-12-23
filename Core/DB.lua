@@ -1141,20 +1141,65 @@ function DB.Export(name)
     return ns.Serialize.Encode({ zui = EXPORT_TAG, name = name, profile = deepCopy(saved) })
 end
 
--- Never replaces an existing profile unless `overwrite` is true.
-function DB.Import(text, name, overwrite)
+-- The decoded export and the profile name it goes to (`name`, or the name stored in the text when `name` is nil).
+local function importTarget(text, name)
     local data, err = ns.Serialize.Decode(text)
     if not data then
-        return false, err
+        return nil, err
     end
     if data.zui ~= EXPORT_TAG or type(data.profile) ~= "table" then
-        return false, ns.L("Das ist kein ZENIAL-UI-Profil.", "This is not a ZENIAL UI profile.")
+        return nil, ns.L("Das ist kein ZENIAL-UI-Profil.", "This is not a ZENIAL UI profile.")
     end
     local clean, nameErr = userName(name or data.name)
     if not clean then
-        return false, nameErr
+        return nil, nameErr
     end
-    if ZenialUIDB.profiles[clean] and not overwrite then
+    return data, clean
+end
+
+-- `base` with the first free number appended ("Raid 2", "Raid 3", …), within the length limit of a profile name.
+local function freeCopyName(base)
+    for n = 2, 999 do
+        local suffix = " " .. n
+        local head = base:sub(1, MAX_NAME - #suffix)
+        -- a cut in the middle of a multi-byte character drops that character
+        local lead = head:find("[\192-\255][\128-\191]*$")
+        if lead then
+            local b = head:byte(lead)
+            local need = b >= 240 and 4 or b >= 224 and 3 or 2
+            if #head - lead + 1 < need then
+                head = head:sub(1, lead - 1)
+            end
+        end
+        local candidate = userName(head:gsub("%s+$", "") .. suffix)
+        if candidate and not ZenialUIDB.profiles[candidate] then
+            return candidate
+        end
+    end
+    return nil
+end
+
+-- What an import of `text` to `name` would do, without writing: nil and the error, or { name = the resolved profile
+-- name, exists, active (the profile of this character), users (DB.UsedBy), copy = a free numbered name for
+-- "import as a copy" }. The profile page shows it before anything is replaced.
+function DB.ImportInfo(text, name)
+    local data, clean = importTarget(text, name)
+    if not data then
+        return nil, clean
+    end
+    local exists = ZenialUIDB.profiles[clean] ~= nil
+    return { name = clean, exists = exists, active = exists and clean == DB.profileName, users = DB.UsedBy(clean),
+        copy = exists and freeCopyName(clean) or clean }
+end
+
+-- Never replaces an existing profile unless `overwrite` is the resolved profile name itself (DB.ImportInfo(text,
+-- name).name): a confirmation belongs to one target, not to a switch.
+function DB.Import(text, name, overwrite)
+    local data, clean = importTarget(text, name)
+    if not data then
+        return false, clean
+    end
+    if ZenialUIDB.profiles[clean] and overwrite ~= clean then
         return false, ns.L("Ein Profil mit diesem Namen existiert bereits.", "A profile with this name already exists.")
     end
     ZenialUIDB.profiles[clean] = cleanSparse(data.profile, DB.defaults, "") or {}
