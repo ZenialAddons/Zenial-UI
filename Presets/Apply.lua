@@ -470,14 +470,15 @@ function Presets.NewProfileName(style, design)
     return name
 end
 
--- True when design `id` has a portrait in its identity (not legacy, modern, raid or minimal) while the player frame shows none:
+-- True when design `id` needs a portrait for its shape (a portrait in its identity and not params.portraitOptional: not legacy,
+-- modern, raid or minimal) while the player frame shows none:
 -- the theme says "none" and the player frame follows the theme (or has no value of its own). Reads only; `get` reads a
 -- setting (default DB.Get; the plan passes its planned values).
 function Presets.PortraitMissing(id, get)
     get = get or DB.Get
     local design = ns.VisualDesigns.Get(id)
     local identity = design and design.params and design.params.identity
-    if not (identity and identity.P and identity.P.portrait) then
+    if not (identity and identity.P and identity.P.portrait) or design.params.portraitOptional then
         return false
     end
     local own = get("modules.unitframes.player.portrait")

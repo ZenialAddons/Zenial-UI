@@ -125,6 +125,41 @@ local function familyEnd(bar, view)
     tex:Show()
 end
 
+-- The rail of a family that has one (params.castRule { height }: Modern, issue #55): one strip of the user's accent along the foot of the
+-- whole bar (icon and body), the same rail as at the foot of player and target. On the frame over the bar (under the texts' frame level
+-- it would hide behind the fill), inside the bar: it covers the lowest pixels of the fill, never the name or the time. Made once per bar,
+-- then only shown, hidden or recoloured.
+local function familyRule(bar, view)
+    local spec = view and view.params and view.params.castRule
+    local tex = bar.zuiFamRule
+    if not spec or not bar.zuiOver then
+        if tex and bar.zuiFamRuleKey ~= false then
+            tex:Hide()
+            bar.zuiFamRuleKey = false
+        end
+        return
+    end
+    local r, g, b = D.color("accent")
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
+    local height = math.max(1, math.min(spec.height or 2, math.floor((bar.zuiH or 20) / 6)))
+    local key = r + g * 3 + b * 7 + alpha * 11 + height * 13
+    if bar.zuiFamRuleKey == key then
+        return
+    end
+    bar.zuiFamRuleKey = key
+    if not tex then
+        tex = bar.zuiOver:CreateTexture(nil, "OVERLAY", nil, -1)
+        tex:SetTexture(D.tex.white)
+        bar.zuiFamRule = tex
+    end
+    tex:ClearAllPoints()
+    tex:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    tex:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+    tex:SetHeight(Pixel.px(height))
+    tex:SetVertexColor(r, g, b, alpha)
+    tex:Show()
+end
+
 -- Draws (or takes away) the family on the bar. Cheap; called when the look, the size, the state or the design changes.
 -- The family is the compact plate of the body panel (Panel:SetFamilyPlate: edge, inner line and body in the material; the body
 -- follows the user's background transparency); the left accent edge of the bar stays above it. A family without a plate keeps
@@ -132,6 +167,7 @@ end
 function Cast.FamilyRefresh(bar)
     local view = familyView(bar)
     familyEnd(bar, view)
+    familyRule(bar, view)
     -- nothing changed since the last drawing (same view, same state, same size class): nothing to do on the cast path
     local compactNow = view and (bar.zuiH or 20) < (view.params.compactHeight or COMPACT_HEIGHT) or false
     local warnNow = view ~= nil and bar.zuiFamilyWarn == true -- without a family the state is of no interest

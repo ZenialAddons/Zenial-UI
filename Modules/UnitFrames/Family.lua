@@ -11,8 +11,9 @@ local Identity = ns.Identity
 -- no row), below it the health bar and the power bar. A square portrait is followed by a divider, a round one is a medallion of the
 -- height of the frame whose socket (Elements/Portrait.lua) stands over the plate that begins at its centre.
 -- Nothing here writes a setting, fills a surface or tints one; the decoration is children without a click area.
---   modern:   the geometry and the panel edge as before; portrait and bars end in one seam (accent colour), the socket ring of the
---             round portrait replaces its dark rim
+--   modern:   without a recipe (frames too small for one) the geometry and the panel edge as before; portrait and bars end in one
+--             seam (accent colour), the socket ring of the round portrait replaces its dark rim. With its recipe (issue #55) the
+--             identity path below: head row, value on the bar, one accent rail under the frame (the place of the class colour)
 --   classic / suess / comic / minimal / tactical / alliance / horde: plate, head row, divider or socket, ornaments of the family
 -- The classification (elite, rare, boss) and the class edge colour only the inner line (and the inner bevel of the socket); the
 -- accent colours the divider. Rounded frames (pill) keep their geometry and wear the plate on the pill panel.
@@ -49,11 +50,11 @@ function Family.Identity(frame)
     return Identity.Recipe(view, "unit", frame.zuiKey, frame.zuiW, frame.zuiH)
 end
 
--- A design with a plate of its own (every family except modern).
+-- A design with a plate of its own (every family except modern without an identity recipe; modern with its recipe has one too).
 function Family.Plated(frame)
     local geo = frame.zuiGeo
     local view = geo and geo.design
-    return view ~= nil and view.family ~= "modern"
+    return view ~= nil and (view.family ~= "modern" or geo.identity ~= nil)
 end
 
 local function isCompact(frame, view)
@@ -566,7 +567,7 @@ end
 -- The colour of the line of the plate: a threat, else the classification, else the class colour with the accent edge on (the same decision as
 -- the older family look), else the line colour of the family (when it shows); alpha 0 = no line. A family whose elite ornament alone shows
 -- the classification (params.classLine = false: signature, the gold cut stays the only gold) keeps the line for threat and class colour.
-local function lineColor(frame, view)
+local function lineColor(frame, view, rail)
     local r, g, b
     -- a threat colours the line at full opacity: it is information, not a decoration
     local threat = frame.zuiThreatStatus
@@ -576,7 +577,8 @@ local function lineColor(frame, view)
     end
     if frame.zuiClassKind and view.params.classLine ~= false then
         r, g, b = UF.Class.Colors(frame.zuiClassKind)
-    elseif ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
+    elseif not rail and view.params.classEdge ~= false and ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
+        -- (params.classEdge = false, minimal: the line is the thick form of a state alone, the class colour never takes it)
         r, g, b = classColor(frame)
     end
     local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))
@@ -591,13 +593,32 @@ local function lineColor(frame, view)
     return 1, 1, 1, 0
 end
 
+-- The colour of the rail (a recipe line of the colour "accent", modern): the class colour with the class edge on, else the accent. It is
+-- the place of the class colour on such a frame, so the line of the plate is left to a threat.
+local function railColor(frame, view)
+    local r, g, b
+    if ns.Themes.EdgeOn(ns.Theme) and ns.Theme.classColorEdge == true then
+        r, g, b = classColor(frame)
+    end
+    if not r then
+        r, g, b = D.color("accent")
+    end
+    return r, g, b, D.surfaceAlpha(clamp01(view.settings.borderAlpha))
+end
+
 function Family.PaintIdentityLine(frame)
     local tex, view = frame.zuiIdLineTex, frame.zuiGeo.design
     if not tex or not view then
         return
     end
-    local r, g, b, a = lineColor(frame, view)
+    local rail = frame.zuiIdRail
+    local r, g, b, a = lineColor(frame, view, rail)
     local sig = r + g * 3 + b * 7 + a * 11
+    local rr, rg, rb, ra = 0, 0, 0, 0
+    if rail then
+        rr, rg, rb, ra = railColor(frame, view)
+        sig = sig + rr * 13 + rg * 17 + rb * 19 + ra * 23
+    end
     if frame.zuiIdLineSig == sig then
         return
     end
@@ -606,6 +627,9 @@ function Family.PaintIdentityLine(frame)
         if tex[i] then
             tex[i]:SetVertexColor(r, g, b, a)
         end
+    end
+    if rail then
+        rail:SetVertexColor(rr, rg, rb, ra)
     end
 end
 
@@ -993,13 +1017,24 @@ function Family.LayoutIdentity(frame, view)
     if readout and box.readout.shown then
         deco:Single("Readout", readout.file, readout.rect, readout.atlas, box.readout, mirror, "ARTWORK", 4, 1, 1, 1, rim)
     end
-    -- the plain colour strokes
-    if not perf then
-        for i = 1, box.nLines do
-            local line = art.lines[i]
-            local c = line.color
+    -- the plain colour strokes; a stroke of the colour "accent" (the rail of modern) takes the user's accent
+    -- (the rail is the line the whole look stands on: it stays in the performance profile, one plain texture)
+    local rail = false
+    for i = 1, box.nLines do
+        local line = art.lines[i]
+        local c = line.color
+        if perf and c ~= "accent" then
+            -- (dropped in the performance profile; Begin has hidden it)
+        elseif c == "accent" then
+            -- coloured by PaintIdentityLine (the accent, or the class colour with the class edge on)
+            if deco:Solid(numbered("Line", i), box.lines[i], "ARTWORK", 5, 1, 1, 1, rim) then
+                rail = deco.tex[numbered("Line", i)]
+            end
+        else
             deco:Solid(numbered("Line", i), box.lines[i], "ARTWORK", 5, c[1], c[2], c[3], (c[4] or 1) * rim)
         end
+    end
+    if not perf then
         -- the segments of the bars
         if hs.seg and id.body then
             Identity.Segments(deco, "HealthSeg", box.health, hs.seg[1], hs.seg[2], id.body[1], id.body[2], id.body[3], 1)
@@ -1042,6 +1077,7 @@ function Family.LayoutIdentity(frame, view)
         end
     end
 
+    frame.zuiIdRail = rail
     frame.zuiIdLineSig = nil
     applyElite(frame, frame.zuiIdElite)
     Family.PaintIdentityLine(frame)

@@ -115,9 +115,16 @@ local function merge(into, from)
 end
 
 local PARAMS = {
+    -- issue #55: player, target and target of target wear the recipe of modern (Design/IdentityRecipes.lua, its own arts for the round
+    -- portrait): matte graphite, name and level on a head row of their own, the value in the bar, the resource as its own strip, a rail of
+    -- the accent at the foot. The cast bar stands on the same rail (castRule); the classification shows by the spine beyond the far end
+    -- (classLine = false: the line of the plate is a threat alone).
     modern = { joinGap = 1, seamAlpha = 0.9, compactHeight = 36, native = true,
         header = { color = { 0.07, 0.08, 0.1, 1 }, height = 2 },
-        socket = { texture = MEDIA .. "SocketModern.tga" }, divider = { width = 2, accent = true } },
+        socket = { texture = MEDIA .. "SocketModern.tga" }, divider = { width = 2, accent = true },
+        classLine = false, castRule = { height = 2 },
+        -- the recipe is complete without a portrait: the setup does not switch one on for it (Presets.PortraitMissing)
+        portraitOptional = true },
     classic = {
         joinGap = 2, compactHeight = 36, shineHeight = 1,
         metal = { 0.62, 0.54, 0.36, 1 }, shine = { 1, 0.949, 0.8, 0.35 }, join = { 0.62, 0.54, 0.36, 1 },
@@ -126,7 +133,8 @@ local PARAMS = {
         rivets = { texture = MEDIA .. "Rivet.tga", size = 8, color = WHITE, inset = 1 },
         header = { color = { 0.78, 0.7, 0.52, 1 }, height = 2 },
         cap = { texture = ASSET_DWARF, size = { 64, 64 }, ends = 2, flipRight = true, fallbackWidth = 3 },
-        body = { color = { 0.325, 0.259, 0.18, 1 }, gradient = 0.1, cut = 2 },
+        -- issue #55: a darker, quieter leather for the panels (tracker, cast bar plate) and no gloss lift: the warmth sits in the brass edges
+        body = { color = { 0.2, 0.161, 0.118, 1 }, cut = 2 },
         socket = { texture = MEDIA .. "SocketClassic.tga", line = MEDIA .. "SocketLineClassic.tga", lineColor = { 0.42, 0.322, 0.192, 1 } },
         divider = { width = 2, color = { 0.706, 0.58, 0.361, 1 }, color2 = { 0.165, 0.118, 0.063, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
@@ -162,6 +170,8 @@ local PARAMS = {
         socket = { texture = MEDIA .. "SocketMinimal.tga", line = MEDIA .. "SocketLineMinimal.tga", lineColor = { 0.788, 0.812, 0.839, 0.8 } },
         divider = { width = 1, color = { 0.361, 0.396, 0.431, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
+        -- issue #55: the baseline under the name thickens for a threat alone (elite and rare have the diamond, the class colour stays off it)
+        classLine = false, classEdge = false,
     },
     tactical = {
         joinGap = 2, compactHeight = 36, edge = { 0.66, 0.72, 0.78, 1 }, join = { 0.66, 0.72, 0.78, 1 },
@@ -243,8 +253,8 @@ merge(PARAMS.tactical, plateArt("Tactical", { line = { 0.055, 0.165, 0.133, 1 },
 merge(PARAMS.alliance, plateArt("Alliance", { line = { 0.357, 0.502, 0.667, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
 merge(PARAMS.horde, plateArt("Horde", { line = { 0.576, 0.345, 0.31, 1 }, show = false, start = 2, lineWidth = 2, compactShow = false }))
 merge(PARAMS.signature, plateArt("Signature", { line = { 0.95, 0.64, 0.23, 1 }, show = false, start = 2, lineWidth = 1, compactShow = false }))
--- the identity recipes of the families (Design/IdentityRecipes.lua, read by Design/Identity.lua); modern has none
-for _, family in ipairs({ "classic", "suess", "comic", "tactical", "alliance", "horde", "minimal", "signature" }) do
+-- the identity recipes of the families (Design/IdentityRecipes.lua, read by Design/Identity.lua)
+for _, family in ipairs({ "classic", "suess", "comic", "tactical", "alliance", "horde", "minimal", "signature", "modern" }) do
     PARAMS[family].identity = ns.IdentityRecipes and ns.IdentityRecipes[family] or nil
 end
 -- Variants of the plate art for one use (comic and sweet only; Media made by _dev/tools/make_zui_family_media.py). A module that finds
