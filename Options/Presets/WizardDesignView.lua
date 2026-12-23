@@ -18,11 +18,15 @@ local ui
 -- The sample screen of one side: root units of a small screen, the frames at sizes the game uses.
 local function sampleGeometry()
     local W, H = 620, 470
+    -- the player with the class bar and the cast bar under it, the target beside it, the party at the bottom left and a row of
+    -- action buttons beside the party
     local items = {
         player = { l = 20, b = H - 20 - 52, w = 240, h = 52, state = "shown" },
         target = { l = 300, b = H - 20 - 52, w = 290, h = 52, state = "shown" },
-        castbar_player = { l = 20, b = H - 96 - 22, w = 260, h = 22, state = "shown" },
+        classbar = { l = 20, b = H - 20 - 52 - 8 - 12, w = 240, h = 12, state = "shown" },
+        castbar_player = { l = 20, b = H - 20 - 52 - 8 - 12 - 10 - 22, w = 260, h = 22, state = "shown" },
         party = { l = 20, b = 20, w = 190, h = 5 * 50 - 6, state = "shown" },
+        actionbar1 = { l = 236, b = 20, w = 6 * 40 - 4, h = 2 * 40 - 4, state = "shown" },
     }
     local GF = ns.GroupFrames
     -- the party as the group frames place it: their settings with a column of five members of this size
@@ -34,7 +38,8 @@ local function sampleGeometry()
         spec = GF.Spec("party", sample, nil)
     end
     return { key = "design", screen = { W = W, H = H, CW = W }, items = items,
-        order = { "party", "player", "target", "castbar_player" }, groups = { party = spec }, view = { bracket = 1 } }
+        order = { "party", "actionbar1", "player", "classbar", "target", "castbar_player" }, groups = { party = spec },
+        view = { bracket = 1 } }
 end
 Setup.DesignSample = sampleGeometry
 
@@ -55,7 +60,7 @@ local function build()
     title:SetText(L("Design ansehen", "View design"))
     local sub = Kit.Text(frame, "body", "body", "muted")
     sub:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -44)
-    sub:SetText(L("Links dein jetziges Design, rechts die Auswahl.", "Left your design now, right the choice."))
+    sub:SetText(L("Gespeichert wird erst mit „Fertig“.", "Nothing is saved before “Finish”."))
     for i, key in ipairs({ "current", "chosen" }) do
         local x = PAD + (i - 1) * (SIDE_W + PAD)
         local side = {}
@@ -106,8 +111,8 @@ function Setup.RefreshDesignView()
     local geo = sampleGeometry()
     ui.sides.current.title:SetText(string.format(L("Jetzt: %s", "Now: %s"), now and Setup.DesignTitle(now) or "-"))
     ui.sides.chosen.title:SetText(string.format(L("Gewählt: %s", "Chosen: %s"), chosen and Setup.DesignTitle(chosen) or "-"))
-    ui.sides.current.stage:Set(geo, { design = now })
-    ui.sides.chosen.stage:Set(geo, { design = chosen })
+    ui.sides.current.stage:Set(geo, { design = now, anyClass = true })
+    ui.sides.chosen.stage:Set(geo, { design = chosen, anyClass = true })
     ui.note:SetText(C.inCombat() and L("Im Kampf zeigt die Vorschau nur die Plätze.", "In combat the preview shows the places only.")
         or "")
     ui.close:Configure({ label = L("Schließen", "Close"), primary = true, run = function()

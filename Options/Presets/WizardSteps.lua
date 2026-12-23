@@ -70,15 +70,25 @@ function Setup.DesignTitle(id)
     return def and def.title or "-"
 end
 
-local CW = Setup.CONTENT_W -- 1132
+local CW, CH = Setup.CONTENT_W, Setup.CONTENT_H -- 1392 x 716
+-- 1. the design: the large preview of the middle of the screen on the left, the tiles of the designs on the right
+local DESIGN_W = 548 -- two columns of tiles, each with the player frame of its design at the size of the game
+local DESIGN_X = CW - DESIGN_W
+local TILE_GAP = 8
+local TILE_W = math.floor((DESIGN_W - TILE_GAP) / 2)
+local TILE_H_MAX = 112
+local TILE_TOP = 86
+local TILE_TITLE = 26 -- the title row of a tile; the frame sits below it
+local ROLE_H = 90 -- the role: title, buttons and the detected role
+local QUICK_STAGE_W = DESIGN_X - 24
+local QUICK_STAGE_H = CH - 58 - 26
+-- 2. the arrangement: the large preview of the whole screen, the templates beside it
 local STAGE_H, STAGE_Y = 548, 88
-local STAGE_W = math.floor(STAGE_H * 16 / 9) -- the large preview: most of the step
-local SIDE_X = STAGE_W + 24 -- the column of the choices
+local STAGE_W = math.floor(STAGE_H * 16 / 9)
+local SIDE_X = STAGE_W + 24 -- the column of the templates
 local SIDE_W = CW - SIDE_X
 local ARRANGE_H, ARRANGE_GAP = 56, 6
-local TILE_H, TILE_GAP = 42, 6
-local SWATCH_H = 12 -- the swatch of the design in its tile (title above it); a tile shrunk below SWATCH_MIN_TILE shows the title only
-local SWATCH_MIN_TILE = 36
+local SWATCH_H = 12 -- the swatch of a design in its tile while the real frame is not there yet (in combat)
 
 function Setup.ViewNames()
     return { solo = L("Solo", "Solo"), party = L("Gruppe", "Party"), dungeon = L("Dungeon", "Dungeon"),
@@ -176,31 +186,199 @@ function Setup.OwnerText()
         Setup.DesignTitle(Presets.OWNER_DESIGN), n)
 end
 
-local function styleStep(parent)
-    Cards.Heading(parent, L("Aussehen und Anordnung", "Look and arrangement"),
-        L("Wähle eine Anordnung und ein Design. Die Vorschau zeigt deinen Charakter.",
-            "Pick an arrangement and a design. The preview shows your character."))
-    local step = { frame = parent, cards = {}, arrangement = {}, designs = ns.VisualDesigns.List() }
-    step.view = Setup.ViewButtons(parent)
-    step.hint = Cards.Line(parent, 0, -(STAGE_Y + STAGE_H + 8), STAGE_W, "body", "small", "muted")
-    -- the own layout for healers: offered while the example shows a healer (or once it is on)
-    -- one row under the preview: the settings of the owner (start values, marked with what they take) on the left, the own
-    -- layout for healers on the right (offered while the example shows a healer, or once it is on)
-    local rowY = STAGE_Y + STAGE_H + 30
-    local half = math.floor(STAGE_W / 2)
-    step.owner = Kit.Switch(parent)
-    step.owner.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -rowY)
-    step.ownerLabel = Cards.Line(parent, 40, -(rowY + 2), half - 60, "strong", "body", "text")
-    step.ownerLabel:SetText(L("KennoBes Einstellungen", "KennoBe's settings"))
-    step.ownerDesc = Cards.Line(parent, 40, -(rowY + 20), half - 60, "body", "small", "muted")
-    step.healer = Kit.Switch(parent)
-    step.healer.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", half, -rowY)
-    step.healerLabel = Cards.Line(parent, half + 40, -(rowY + 2), half - 40, "strong", "body", "text")
-    step.healerLabel:SetText(L("Eigenes Layout für Heiler", "Own layout for healers"))
+-- The roles the class of the choice can take (Situation.PossibleRoles), the chosen one always among them. The first step
+-- offers the role only when there is more than one.
+function Setup.ChoiceRoles(c)
+    local S = ns.Situation
+    local possible = S and S.PossibleRoles and S.PossibleRoles(c and c.class) or Presets.ROLES
+    local out, found = {}, false
+    for _, role in ipairs(possible) do
+        out[#out + 1] = role
+        found = found or (c ~= nil and role == c.role)
+    end
+    if c and not found and Presets.isRole[c.role] then
+        out[#out + 1] = c.role
+    end
+    return out
+end
 
-    -- the column of the choices: the arrangement (the layout template) and, apart from it, the design
+-- The role of the choice (one decision: the role settings, the role of every example of the preview).
+function Setup.ChooseRole(role)
+    if not (Setup.choice and Presets.isRole[role]) then
+        return
+    end
+    Setup.view = Setup.view or {}
+    Setup.view.role = role
+    Setup.Choose("role", role)
+end
+
+-- The view of the first step: the situation of the game, the role of the choice.
+function Setup.QuickView()
+    local c = Setup.choice
+    local view = Setup.view or {}
+    return { situation = view.situation or "solo", role = c and c.role or view.role }
+end
+
+-- The sentence under the preview of the middle of the screen: at game size or smaller, and where the whole arrangement is.
+function Setup.QuickHint(stage)
+    if stage and (stage.scale or 0) >= 0.99 then
+        return L("Die Bildmitte in Spielgröße. Die ganze Anordnung findest du unter „Anpassen“.",
+            "The middle of the screen at game size. The whole arrangement is under “Customise”.")
+    end
+    return L("Die Bildmitte, verkleinert. Die ganze Anordnung findest du unter „Anpassen“.",
+        "The middle of the screen, scaled down. The whole arrangement is under “Customise”.")
+end
+
+-- The player frame of the plan (Presets.Geometry): its size and scale, the size the tiles draw it at.
+local function playerItem(geo)
+    local it = geo and geo.items and geo.items.player
+    if it and (it.w or 0) > 0 and (it.h or 0) > 0 then
+        return it
+    end
+    local cfg = ns.UnitFrames and ns.UnitFrames.db and ns.UnitFrames.db.player
+    return { w = cfg and cfg.width or 240, h = cfg and cfg.height or 52, scale = 1 }
+end
+
+local function styleStep(parent)
+    Cards.Heading(parent, L("Dein Design", "Your design"),
+        L("Wähle, wie dein Interface aussieht. Alles andere ist eingestellt und lässt sich unter „Anpassen“ ändern.",
+            "Choose how your interface looks. Everything else is set and can be changed under “Customise”."))
+    local step = { frame = parent, cards = {}, designs = ns.VisualDesigns.List(), roleButtons = {} }
+    step.hint = Cards.Line(parent, 0, -(58 + QUICK_STAGE_H + 8), QUICK_STAGE_W, "body", "small", "muted")
+    step.hint:SetWordWrap(false)
+
+    -- the designs: a tile each with the player frame of the design at the size of the game
+    step.designTitle = Cards.Line(parent, DESIGN_X, -62, 200, "strong", "label", "text")
+    step.designTitle:SetText(L("Design", "Design"))
+    step.look = Kit.Button(parent)
+    step.look.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", CW, -54)
+    local roles = Setup.ChoiceRoles(choice())
+    step.roleShown = #roles > 1
+    local n = #step.designs
+    local rows = math.ceil(n / 2)
+    local room = CH - TILE_TOP - (step.roleShown and ROLE_H + 8 or 0)
+    local tileH = math.min(TILE_H_MAX, math.floor((room + TILE_GAP) / math.max(rows, 1)) - TILE_GAP)
+    step.tileH = tileH
+    step.frameRoom = { w = TILE_W - 20, h = tileH - TILE_TITLE - 8 }
+    for i, def in ipairs(step.designs) do
+        local card = Cards.New(parent, { id = def.id, w = TILE_W, h = tileH, tile = true, swatch = SWATCH_H,
+            onClick = pick("visualDesign", def.id) })
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", DESIGN_X + col * (TILE_W + TILE_GAP),
+            -TILE_TOP - row * (tileH + TILE_GAP))
+        card.title:ClearAllPoints()
+        card.title:SetPoint("TOPLEFT", card.frame, "TOPLEFT", 10, -8)
+        card.title:SetPoint("TOPRIGHT", card.frame, "TOPRIGHT", -26, -8)
+        card.mark:ClearAllPoints()
+        card.mark:SetPoint("TOPRIGHT", card.frame, "TOPRIGHT", -8, -8)
+        local holder = CreateFrame("Frame", nil, card.frame)
+        holder:SetPoint("TOPLEFT", card.frame, "TOPLEFT", 10, -TILE_TITLE)
+        holder:SetPoint("BOTTOMRIGHT", card.frame, "BOTTOMRIGHT", -10, 8)
+        holder:EnableMouse(false)
+        card.holder = holder
+        card.sample = ns.SetupStage.NewFrameSample(holder)
+        card.swatch.frame:ClearAllPoints()
+        card.swatch.frame:SetPoint("LEFT", holder, "LEFT", 0, 0)
+        step.cards[def.id] = card
+    end
+    -- the role: only for a class that can take more than one; the detected one is preselected
+    local roleY = TILE_TOP + rows * (tileH + TILE_GAP) + 4
+    step.roleTitle = Cards.Line(parent, DESIGN_X, -roleY, 200, "strong", "label", "text")
+    step.roleTitle:SetText(L("Rolle", "Role"))
+    for i = 1, #Presets.ROLES do
+        step.roleButtons[i] = Kit.Button(parent)
+    end
+    step.roleDesc = Cards.Line(parent, DESIGN_X, -(roleY + 56), DESIGN_W, "body", "small", "muted")
+    step.roleDesc:SetWordWrap(false)
+    step.roleY = roleY
+
+    function step:Refresh()
+        local c = choice()
+        local plan = Setup.Plan()
+        local view = Setup.QuickView()
+        self.stage = Setup.ShowStage(parent, 0, -58, QUICK_STAGE_W, QUICK_STAGE_H, true, view, true)
+        self.preview = self.stage.blocks
+        self.hint:SetText(plan.ok and Setup.QuickHint(self.stage) or Setup.PlanProblem(plan))
+        Kit.SetColor(self.hint, plan.ok and "muted" or "warning")
+        -- the faction design is shown as the design it resolves to
+        local shown = ns.VisualDesigns.Resolved(c.visualDesign)
+        local geo = self.stage.geo
+        local it = playerItem(geo)
+        for _, def in ipairs(self.designs) do
+            local card = self.cards[def.id]
+            card:SetText(def.title)
+            card:SetSelected(shown == def.id)
+            local drawn = card.sample:Set(def.id, it, self.frameRoom.w, self.frameRoom.h)
+            card.swatch.frame:SetShown(not drawn)
+            if not drawn then
+                card.swatch:Set(def.id)
+            end
+        end
+        self.look:Configure({ label = L("Design ansehen", "View design"), run = function()
+            Setup.OpenDesignView()
+        end })
+        -- the role
+        local roles = Setup.ChoiceRoles(c)
+        local showRole = self.roleShown and #roles > 1
+        self.roleTitle:SetShown(showRole)
+        self.roleDesc:SetShown(showRole)
+        local x = DESIGN_X
+        for i, b in ipairs(self.roleButtons) do
+            local role = roles[i]
+            b.frame:SetShown(showRole and role ~= nil)
+            if showRole and role then
+                b:Configure({ label = ns.Names.Role(role), width = 120, primary = c.role == role, run = function()
+                    Setup.ChooseRole(role)
+                end })
+                b.frame:ClearAllPoints()
+                b.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -(self.roleY + 22))
+                x = x + b.frame:GetWidth() + 6
+            end
+        end
+        self.roleDesc:SetText(showRole and string.format(L("Erkannt: %s (%s).", "Detected: %s (%s)."),
+            ns.Names.Role(c.detectedRole), Kit.RoleSource()) or "")
+    end
+
+    function step:Release()
+        for _, card in pairs(self.cards) do
+            card.sample:Release()
+        end
+    end
+    return step
+end
+
+-- 2. The arrangement (after "Anpassen") -----------------------------------------------------------------------------------------
+
+-- True when the own layout for healers is offered: the class can heal, the role is the healer, or it is on.
+local function healerOffered(c)
+    if c.exceptions and c.exceptions.HEALER ~= nil or c.role == "HEALER" then
+        return true
+    end
+    for _, role in ipairs(Setup.ChoiceRoles(c)) do
+        if role == "HEALER" then
+            return true
+        end
+    end
+    return false
+end
+Setup.HealerOffered = healerOffered
+
+local function arrangeStep(parent)
+    Cards.Heading(parent, L("Anordnung", "Arrangement"),
+        L("Wo die Elemente auf dem Bildschirm stehen. Ein Layout gilt für jede Situation und Rolle.",
+            "Where the elements sit on the screen. One layout applies to every situation and role."))
+    local step = { frame = parent, arrangement = {}, view = { situations = {} }, zoom = {} }
+    for i = 1, #Setup.VIEW_SITUATIONS do
+        step.view.situations[i] = Kit.Button(parent)
+    end
+    for i = 1, 2 do
+        step.zoom[i] = Kit.Button(parent)
+    end
+    step.hint = Cards.Line(parent, 0, -(STAGE_Y + STAGE_H + 8), STAGE_W, "body", "small", "muted")
+
+    -- the column of the templates, then the own layout for healers and the settings of the owner
     step.arrangeTitle = Cards.Line(parent, SIDE_X, -58, SIDE_W, "strong", "label", "text")
-    step.arrangeTitle:SetText(L("Anordnung", "Arrangement"))
+    step.arrangeTitle:SetText(L("Vorlage", "Template"))
     for i, id in ipairs(Presets.STYLES) do
         local card = Cards.New(parent, { id = id, w = SIDE_W, h = ARRANGE_H, mark = true, onClick = pick("style", id) })
         card.title:ClearAllPoints()
@@ -212,65 +390,77 @@ local function styleStep(parent)
         card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X, -80 - (i - 1) * (ARRANGE_H + ARRANGE_GAP))
         step.arrangement[id] = card
     end
-    local designTop = 80 + #Presets.STYLES * (ARRANGE_H + ARRANGE_GAP) + 10
-    step.designTitle = Cards.Line(parent, SIDE_X, -designTop - 4, 140, "strong", "label", "text")
-    step.designTitle:SetText(L("Design", "Design"))
-    step.look = Kit.Button(parent)
-    step.look.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", CW, -designTop + 2)
-    local n = #step.designs
-    local tileW = math.floor((SIDE_W - TILE_GAP) / 2)
-    local rows = math.ceil(n / 2)
-    -- ten or eleven designs fit; more shrink the tiles so the column never reaches past the step
-    local room = Setup.CONTENT_H - (designTop + 28)
-    local tileH = math.min(TILE_H, math.floor((room + TILE_GAP) / math.max(rows, 1)) - TILE_GAP)
-    for i, def in ipairs(step.designs) do
-        local card = Cards.New(parent, { id = def.id, w = tileW, h = tileH, tile = true,
-            swatch = tileH >= SWATCH_MIN_TILE and SWATCH_H or nil, onClick = pick("visualDesign", def.id) })
-        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-        card.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X + col * (tileW + TILE_GAP),
-            -(designTop + 28) - row * (tileH + TILE_GAP))
-        step.cards[def.id] = card
-    end
-    step.tileH = tileH
+    local switchY = 80 + #Presets.STYLES * (ARRANGE_H + ARRANGE_GAP) + 14
+    step.healer = Kit.Switch(parent)
+    step.healer.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X, -switchY)
+    step.healerLabel = Cards.Line(parent, SIDE_X + 40, -(switchY + 2), SIDE_W - 40, "strong", "body", "text")
+    step.healerLabel:SetText(L("Eigenes Layout für Heiler", "Own layout for healers"))
+    step.healerDesc = Cards.Line(parent, SIDE_X + 40, -(switchY + 20), SIDE_W - 40, "body", "small", "muted")
+    step.healerDesc:SetText(L("Entsteht mit „Fertig“ als Kopie deines Standards.", "Made from your default with “Finish”."))
+    step.healerY = switchY
+    step.owner = Kit.Switch(parent)
+    step.ownerLabel = Cards.Line(parent, SIDE_X + 40, 0, SIDE_W - 40, "strong", "body", "text")
+    step.ownerLabel:SetText(L("KennoBes Einstellungen", "KennoBe's settings"))
+    step.ownerDesc = Cards.Line(parent, SIDE_X + 40, 0, SIDE_W - 40, "body", "small", "muted")
+    step.ownerDesc:SetWordWrap(true)
 
     function step:Refresh()
         local c = choice()
         local plan = Setup.Plan()
         local view = Setup.view
-        Setup.ConfigureView(self.view, parent, 0, -56, STAGE_W, view, Setup.SetView)
-        self.stage = Setup.ShowStage(parent, 0, -STAGE_Y, STAGE_W, STAGE_H, true)
+        local names = Setup.ViewNames()
+        local at = 0
+        for i, id in ipairs(Setup.VIEW_SITUATIONS) do
+            local b = self.view.situations[i]
+            b:Configure({ label = names[id], primary = view.situation == id, run = function()
+                Setup.SetView("situation", id)
+            end })
+            b.frame:ClearAllPoints()
+            b.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", at, -56)
+            at = at + b.frame:GetWidth() + 4
+        end
+        local middle = view.zoom == "middle"
+        local right = STAGE_W
+        for i = 2, 1, -1 do
+            local id = i == 1 and "screen" or "middle"
+            local b = self.zoom[i]
+            b:Configure({ label = i == 1 and L("Ganzer Bildschirm", "Whole screen") or L("Bildmitte", "Middle"),
+                primary = (id == "middle") == middle, run = function()
+                    Setup.SetView("zoom", id)
+                end })
+            b.frame:ClearAllPoints()
+            b.frame:SetPoint("TOPRIGHT", parent, "TOPLEFT", right, -56)
+            right = right - b.frame:GetWidth() - 4
+        end
+        self.stage = Setup.ShowStage(parent, 0, -STAGE_Y, STAGE_W, STAGE_H, true, nil, middle)
         self.preview = self.stage.blocks
         self.hint:SetText(plan.ok and Setup.ViewHint(c, plan, view) or Setup.PlanProblem(plan))
         Kit.SetColor(self.hint, plan.ok and "muted" or "warning")
-        local healerOn = c.exceptions ~= nil and c.exceptions.HEALER ~= nil
-        local offerHealer = view.role == "HEALER" or healerOn
-        self.healer.frame:SetShown(offerHealer)
-        self.healerLabel:SetShown(offerHealer)
-        self.healer:Configure({ on = healerOn, enabled = c.apply ~= "layout", onChange = function(value)
-            Setup.SetHealerLayout(value)
-        end })
-        self.owner:Configure({ on = c.owner == true, onChange = function(value)
-            Setup.SetOwner(value)
-        end })
-        self.ownerDesc:SetText(Setup.OwnerText())
         for _, id in ipairs(Presets.STYLES) do
             local card = self.arrangement[id]
             card:SetText(ARRANGE_NAME[id], STYLE_TEXT[id])
             card:SetSelected(c.style == id)
         end
-        -- the faction design is shown as the design it resolves to
-        local shown = ns.VisualDesigns.Resolved(c.visualDesign)
-        for _, def in ipairs(self.designs) do
-            local card = self.cards[def.id]
-            card:SetText(def.title)
-            card:SetSelected(shown == def.id)
-            if card.swatch then
-                card.swatch:Set(def.id)
-            end
-        end
-        self.look:Configure({ label = L("Design ansehen", "View design"), run = function()
-            Setup.OpenDesignView()
+        -- the own layout for healers (a class that can heal), then the settings of the owner
+        local healerOn = c.exceptions ~= nil and c.exceptions.HEALER ~= nil
+        local offer = healerOffered(c)
+        self.healer.frame:SetShown(offer)
+        self.healerLabel:SetShown(offer)
+        self.healerDesc:SetShown(offer)
+        self.healer:Configure({ on = healerOn, enabled = c.apply ~= "layout", onChange = function(value)
+            Setup.SetHealerLayout(value)
         end })
+        local y = offer and self.healerY + 60 or self.healerY
+        self.owner.frame:ClearAllPoints()
+        self.owner.frame:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X, -y)
+        self.ownerLabel:ClearAllPoints()
+        self.ownerLabel:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X + 40, -(y + 2))
+        self.ownerDesc:ClearAllPoints()
+        self.ownerDesc:SetPoint("TOPLEFT", parent, "TOPLEFT", SIDE_X + 40, -(y + 20))
+        self.owner:Configure({ on = c.owner == true, onChange = function(value)
+            Setup.SetOwner(value)
+        end })
+        self.ownerDesc:SetText(Setup.OwnerText())
     end
     return step
 end
@@ -813,6 +1003,9 @@ local function summaryStep(parent)
 end
 
 Setup.RegisterStep({ id = "style", order = 10, build = styleStep,
-    title = function() return L("Aussehen und Anordnung", "Look and arrangement") end })
-Setup.RegisterStep({ id = "summary", order = 90, build = summaryStep,
+    title = function() return L("Design", "Design") end })
+-- the steps of the details (and the check) are shown after "Anpassen" only: "Fertig" on the first step takes the rest as it is
+Setup.RegisterStep({ id = "arrange", order = 20, build = arrangeStep, visible = function() return Setup.detail == true end,
+    title = function() return L("Anordnung", "Arrangement") end })
+Setup.RegisterStep({ id = "summary", order = 90, build = summaryStep, visible = function() return Setup.detail == true end,
     title = function() return L("Prüfen und fertig", "Check and finish") end })

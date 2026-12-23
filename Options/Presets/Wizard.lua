@@ -4,12 +4,14 @@ local C, E, D, DB, L, Presets = ns.C, ns.E, ns.D, ns.DB, ns.L, ns.Presets
 local Kit = ns.Config.Kit
 
 -- The setup wizard: window, header with the step indicator, footer, navigation and the final apply. The steps register
--- themselves with Setup.RegisterStep (WizardSteps.lua: the look and the arrangement, the details, done; further files add
--- more). The way through it:
---   1. "Aussehen und Anordnung": the large preview of the plan (WizardStage.lua) and the choice of the layout template and the
---      design. "So verwenden" goes straight to the last step, "Anpassen" through the steps of the details (Setup.detail).
---   2. (details) "Anzeige und Bildschirm" and "Module", shown only after "Anpassen".
---   3. "Prüfen und fertig": target profile, what changes, what is created, and "Fertig".
+-- themselves with Setup.RegisterStep (WizardSteps.lua: the design, the arrangement, the check; further files add more). The
+-- way through it:
+--   1. "Design": the large preview of the middle of the screen (WizardStage.lua) with the real frames of the plan, the tiles of
+--      the designs (each with its player frame) and, for a class with more than one role, the role. Everything else has a
+--      default. "Fertig" applies from here; "Anpassen" opens the steps of the details (Setup.detail).
+--   2. (details) "Anordnung" (the templates on the whole screen, the own layout for healers, KennoBes Einstellungen),
+--      "Anzeige und Bildschirm" and "Module".
+--   3. (details) "Prüfen und fertig": target profile, what changes, what is created, and "Fertig".
 -- The situation and the role the preview shows (Setup.view) are only the example: they never change the choice. Nothing is
 -- created before the first Begin; until "Fertig" no setting or layout is written and nothing of the Blizzard interface is
 -- replaced. Every step reads the same plan (Setup.Plan(), Presets.Plan of the pending choice, made once per refresh).
@@ -95,6 +97,11 @@ function Setup.IsLast()
     return Setup.onStart ~= true and Setup.step >= Setup.StepCount()
 end
 
+-- True on a step with "Fertig": the first one and the last one.
+function Setup.CanFinish()
+    return Setup.onStart ~= true and (Setup.step == 1 or Setup.step >= Setup.StepCount())
+end
+
 local function laterHint()
     ns.Print(L("Der Einrichtungsassistent bleibt zu. Starte ihn mit /zui setup oder auf der Startseite.",
         "The setup assistant stays closed. Start it with /zui setup or from the start page."))
@@ -147,7 +154,8 @@ Setup.VIEW_GEO = VIEW_GEO
 
 function Setup.SetView(field, value)
     Setup.view = Setup.view or {}
-    if field == "situation" and VIEW_GEO[value] or field == "role" and Presets.isRole[value] then
+    if field == "situation" and VIEW_GEO[value] or field == "role" and Presets.isRole[value]
+        or field == "zoom" and (value == "middle" or value == "screen") then
         Setup.view[field] = value
         Setup.Refresh()
     end
@@ -174,6 +182,9 @@ function Setup.SetHealerLayout(on)
     end
     ex.HEALER = on == true or nil
     c.exceptions = next(ex) and ex or nil
+    -- the example shows what was switched: the healer with the own layout, back to the own role when it is off
+    Setup.view = Setup.view or {}
+    Setup.view.role = on == true and "HEALER" or c.role
     Setup.Refresh()
 end
 
@@ -224,8 +235,9 @@ function Setup.Stage()
     return Setup.stage
 end
 
--- Shows the preview of the plan in `parent` at x, y (from the top left) in a box of w x h.
-function Setup.ShowStage(parent, x, y, w, h, labels)
+-- Shows the preview of the plan in `parent` at x, y (from the top left) in a box of w x h: the view `view` (default
+-- Setup.view), with `focus` the middle of the screen at up to the size of the game.
+function Setup.ShowStage(parent, x, y, w, h, labels, view, focus)
     local stage = Setup.Stage()
     local frame = stage.frame
     if frame:GetParent() ~= parent then
@@ -234,11 +246,11 @@ function Setup.ShowStage(parent, x, y, w, h, labels)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     stage:Resize(w, h)
-    local geo = Setup.Geometry()
+    local geo = Setup.Geometry(nil, view)
     if geo then
         local plan = Setup.Plan()
         stage:Set(geo, { design = Setup.choice.visualDesign, labels = labels, smart = Setup.choice.smart,
-            modules = plan.modules and plan.modules.values })
+            modules = plan.modules and plan.modules.values, focus = focus == true })
     else
         stage:Release()
     end
@@ -310,10 +322,23 @@ function Setup.SetMore(open)
     Setup.Refresh()
 end
 
+-- The design a fresh profile starts with: ZENIAL Signature. A profile that holds anything (a saved design, own values, a done
+-- setup) keeps its design as the preselection.
+Setup.FRESH_DESIGN = "v1.signature"
+
+-- True for a profile nothing was done with yet: no saved value and no setup on this character.
+function Setup.IsFreshProfile()
+    return not Setup.ProfileHasChanges() and DB.Char().setupDone ~= true
+end
+
 -- A fresh pending choice: the suggestion, "More options" folded, the miniature on the detected situation. A profile
 -- that already holds changes preselects the new profile; `keepTarget` carries a deliberate choice of the target over.
 local function newChoice(keepTarget, owner)
     local c = Presets.Suggest()
+    local VD = ns.VisualDesigns
+    if Setup.IsFreshProfile() and VD and VD.IsKnown(Setup.FRESH_DESIGN) and not c.visualDesignKeep then
+        c.visualDesign = Setup.FRESH_DESIGN
+    end
     if Setup.ProfileHasChanges() then
         c.target = "newProfile" -- the safer target, preselected in the summary
     end
@@ -434,12 +459,19 @@ local function build()
                 Setup.Later()
             end
         elseif key == "ENTER" or key == "NUMPADENTER" then
+            -- on the start page and on the first step Enter does nothing: a profile is set up only with a click
             handled = true
             Setup.Enter()
-        elseif (key == "LEFT" or key == "RIGHT") and Setup.step == 1 and not Setup.onStart then
-            -- the arrangements one by one, like the gallery
-            handled = true
-            Setup.StepStyle(key == "LEFT" and -1 or 1)
+        elseif (key == "LEFT" or key == "RIGHT") and not Setup.onStart and Setup.choice then
+            -- the designs one by one on the first step, the templates on the step of the arrangement
+            local id = Setup.StepId(Setup.step)
+            if id == "style" then
+                handled = true
+                Setup.StepDesign(key == "LEFT" and -1 or 1)
+            elseif id == "arrange" then
+                handled = true
+                Setup.StepStyle(key == "LEFT" and -1 or 1)
+            end
         end
         if self.SetPropagateKeyboardInput then
             C.call(self.SetPropagateKeyboardInput, self, not handled)
@@ -449,6 +481,10 @@ local function build()
         E.OffAll("setup")
         if Setup.stage then
             Setup.stage:Release()
+        end
+        local first = ui.objects.style
+        if first and first.Release then
+            first:Release()
         end
         if Setup.CloseDesignView then
             Setup.CloseDesignView()
@@ -490,12 +526,15 @@ function Setup.Refresh()
     Setup.step = math.max(1, math.min(count, Setup.step))
     local pos = Setup.step
     local id = start and "start" or defs[pos].id
+    -- one step only (the quick way): no count and no strip
+    local single = count < 2
     if start then
         ui.stepText:SetText(L("Einrichtung", "Setup"))
         ui.sub:SetText(L("Einrichtung", "Setup"))
     else
-        ui.stepText:SetText(titleOf(defs[pos]))
-        ui.sub:SetText(string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), pos, count))
+        ui.stepText:SetText(single and "" or titleOf(defs[pos]))
+        ui.sub:SetText(single and L("Einrichtung", "Setup")
+            or string.format(L("Einrichtung · Schritt %d von %d", "Setup · step %d of %d"), pos, count))
     end
     -- the strip: one pill per visible step, anchored from the right so the last one stays at the same place
     for i = 1, math.max(count, #ui.pills) do
@@ -509,7 +548,7 @@ function Setup.Refresh()
             pill:SetSize(52, (not start and i == pos) and 6 or 4)
         end
         if pill then
-            pill:SetShown(i <= count)
+            pill:SetShown(i <= count and not single)
             if i <= count then
                 pill:ClearAllPoints()
                 pill:SetPoint("TOPRIGHT", ui.header, "TOPRIGHT", -PAD - (count - i) * 58, -38)
@@ -530,7 +569,7 @@ function Setup.Refresh()
     end
     ui.containers[id]:Show()
     ui.profile:SetText(start and "" or Setup.ProfileLine(Setup.choice))
-    ui.draft:SetText(start and "" or Setup.DraftLine(Setup.choice))
+    ui.draft:SetText(start and "" or pos == 1 and Setup.QuickLine(Setup.choice) or Setup.DraftLine(Setup.choice))
     local arrived = ui.shownId ~= id -- the step is shown again (not only refreshed): it may start from its top
     ui.shownId = id
     if arrived and ui.objects[id].OnShow then
@@ -557,16 +596,21 @@ function Setup.Refresh()
         b.next:Configure({ label = L("Neu einrichten", "Set up new"), run = function()
             Setup.Go(1)
         end })
-    elseif pos == 1 and count > 1 then
-        -- the quick way: straight to the check before saving
-        b.next:Configure({ label = L("So verwenden", "Use this"), primary = true, enabled = Setup.Plan().ok, run = function()
-            Setup.UseNow()
-        end })
-    elseif pos == count then
+    elseif pos == 1 or pos == count then
         -- an adjusted profile is written into only after a second, deliberate click
         local confirm = Setup.NeedsConfirm() and L("Wirklich überschreiben?", "Really overwrite?") or nil
         b.next:Configure({ label = L("Fertig", "Finish"), primary = true, enabled = Setup.Plan().ok, confirm = confirm,
             run = function()
+                if not confirm and Setup.NeedsConfirm() then
+                    -- the profile was changed while the window was open: this click only asks, like the drawn question
+                    Setup.Refresh()
+                    local f = b.next.frame
+                    local click = f:GetScript("OnClick")
+                    if click then
+                        click(f, "LeftButton")
+                    end
+                    return
+                end
                 Setup.Finish()
             end })
     else
@@ -578,16 +622,34 @@ function Setup.Refresh()
 end
 
 -- Enter: the primary button of the footer, with its confirmation (an adjusted profile needs the second press as well).
--- On the start page it does nothing: a profile must not start by accident.
+-- On the start page and on the first step ("Fertig" right away) it does nothing: a profile must not start by accident.
 function Setup.Enter()
-    if not ui or Setup.onStart or not Setup.choice then
-        return
+    if not ui or Setup.onStart or not Setup.choice or Setup.step == 1 then
+        return false
     end
     local f = ui.buttons.next.frame
     local click = f:GetScript("OnClick")
     if click then
         click(f, "LeftButton")
     end
+    return true
+end
+
+-- The next or the previous design of the list (ns.VisualDesigns.List) for the pending choice.
+function Setup.StepDesign(delta)
+    local c = Setup.choice
+    local VD = ns.VisualDesigns
+    if not (c and VD) then
+        return
+    end
+    local list = VD.List()
+    local shown, at = VD.Resolved(c.visualDesign), 1
+    for i, def in ipairs(list) do
+        if def.id == shown then
+            at = i
+        end
+    end
+    Setup.Choose("visualDesign", list[(at - 1 + delta) % #list + 1].id)
 end
 
 -- The next or the previous arrangement (Presets.STYLES) for the pending choice.
@@ -636,13 +698,41 @@ function Setup.NeedsConfirm()
     return c ~= nil and c.target ~= "newProfile" and Setup.ProfileHasChanges()
 end
 
--- "So verwenden": the check before saving, without the steps of the details (they keep what was chosen there).
+-- The check before saving ("Prüfen und fertig"): the steps of the details are shown from now on, the last of them opens.
 function Setup.UseNow()
     if not Setup.choice then
         return false
     end
+    Setup.detail = true
     Setup.Go(Setup.StepCount())
     return true
+end
+
+-- The line in the footer of the first step: what "Fertig" does. A fresh profile: the defaults that come with it; a new
+-- profile: its name and that the current one stays; an adjusted current profile: that values in it are replaced.
+function Setup.QuickLine(c, plan)
+    c = c or Setup.choice
+    plan = plan or Setup.Plan()
+    if not (c and plan and plan.ok) then
+        return ""
+    end
+    if c.target == "newProfile" then
+        return string.format(L("„Fertig“ legt das Profil „%s“ neu an. „%s“ bleibt, wie es ist.",
+            "“Finish” creates the profile “%s”. “%s” stays as it is."), Presets.NewProfileName(c.style, c.visualDesign),
+            DB.profileName)
+    elseif Setup.ProfileHasChanges() then
+        return string.format(L("„Fertig“ ersetzt Werte in deinem Profil „%s“.", "“Finish” replaces values in your profile “%s”."),
+            DB.profileName)
+    end
+    local density = c.density
+    for _, def in ipairs(Presets.DENSITIES) do
+        if def.key == density then
+            density = def.title
+        end
+    end
+    return string.format(L("Mit der Anordnung „%s“, der Dichte „%s“ und %d Modulen.",
+        "With the arrangement “%s”, the density “%s” and %d modules."),
+        Presets.StyleName(c.style), tostring(density or "-"), plan.modules and plan.modules.on or 0)
 end
 
 -- "Anpassen": the steps of the details are shown from now on; the first of them opens.
@@ -660,7 +750,7 @@ function Setup.RefreshNote()
     if not ui then
         return
     end
-    ui.note:SetText(Setup.IsLast() and C.inCombat() and L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
+    ui.note:SetText(Setup.CanFinish() and C.inCombat() and L("Du bist im Kampf: Die Oberfläche wird nach dem Kampf aktiviert.",
         "You are in combat: the interface is activated after combat.") or "")
 end
 
@@ -876,6 +966,7 @@ function Setup.TakeSuggestion()
         return false
     end
     newChoice(Setup.targetChosen and Setup.choice.target or nil, Setup.choice.owner == true)
+    Setup.detail = true
     Setup.Go(Setup.StepCount())
     return true
 end
