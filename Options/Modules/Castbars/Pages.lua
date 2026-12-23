@@ -81,6 +81,10 @@ local function controls(key)
             label = L("Restzeit", "Remaining time") },
         { type = "toggle", path = base .. "showShield",
             label = L("Schild bei nicht unterbrechbaren Zaubern", "Shield for uninterruptible casts") },
+        { type = "select", path = base .. "shieldBar",
+            label = L("Leiste bei nicht unterbrechbaren Zaubern", "Bar for uninterruptible casts"),
+            values = { { "hatch", L("Schraffiert", "Hatched") }, { "gray", L("Grau", "Grey") },
+                { "none", L("Unverändert", "Unchanged") } } },
         { type = "toggle", path = base .. "flashOnInterrupt",
             label = L("Unterbrechung anzeigen", "Show interruptions"),
             desc = (key == "player" or key == "pet")

@@ -52,6 +52,26 @@ Cast.KEYS = { own = KEY_OWN, other = KEY_OTHER }
 local function keysFor(unit)
     return OWN[unit] and KEY_OWN or KEY_OTHER
 end
+
+-- Enemy cast (Cast.SetEnemy, set by the owner of the bar: target and focus of the castbars module, hostile nameplates, when
+-- "emphasise enemy casts" is on). The bar of a hostile unit says by form what the player can do about the cast:
+--   * every enemy cast: the bar is taller. It grows upwards out of its own rectangle (body and icon reach `grow` above the
+--     frame); the frame, its anchors and the size stored in the layout stay. Upwards because below a target cast bar the
+--     templates put the aura rows of the target, above it stands the frame of the same unit (its foot, the power bar, is the least
+--     needed line while the unit casts) and the bar already draws above the unit frames. A bar in an art theme keeps the
+--     geometry of its art and does not grow.
+--   * interruptible: a 2 px contour in the warning colour along the edge of the bar and the interrupt mark at the tip of the fill (a bright
+--     tick and a diamond, both shapes), at the start of the cast one short pulse of an outer ring (animation level "Standard" and
+--     up, never a loop). All of it lies on one frame whose alpha is the only thing the state changes: SetAlphaFromBoolean with the
+--     secret "not interruptible" flag of other units, so nothing reads the flag.
+--   * not interruptible: the hatched grey fill (shieldBar) and a shield taller than the bar instead of the small one.
+local ENEMY_GROW_MAX = 6
+local ENEMY_PULSE_UP, ENEMY_PULSE_DOWN = 0.12, 0.33
+
+-- The height a bar draws with: its size and, for an enemy cast, what it grows.
+local function heightOf(bar)
+    return (bar.zuiH or 20) + (bar.zuiGrow or 0)
+end
 -- Visual design family (Design/VisualDesigns.lua) ---------------------------------------------------------------------------------
 -- The bars of the castbars module (and their preview) wear the frame of the active family when no art theme is on them: an explicit theme of
 -- the cast bar art stays in charge and draws as before; "auto" (class and talents) gives way to an active family. The family draws a frame around the
@@ -98,7 +118,7 @@ local function familyEnd(bar, view)
         end
         return
     end
-    local h = bar.zuiH or 20
+    local h = heightOf(bar)
     local left = bar.zuiCfg and bar.zuiCfg.icon == "right"
     local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
     local key = spec.texture .. (left and "L" or "R") .. h .. "|" .. alpha
@@ -141,7 +161,7 @@ local function familyRule(bar, view)
     end
     local r, g, b = D.color("accent")
     local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
-    local height = math.max(1, math.min(spec.height or 2, math.floor((bar.zuiH or 20) / 6)))
+    local height = math.max(1, math.min(spec.height or 2, math.floor(heightOf(bar) / 6)))
     local key = r + g * 3 + b * 7 + alpha * 11 + height * 13
     if bar.zuiFamRuleKey == key then
         return
@@ -340,6 +360,45 @@ local function readyStripes(bar)
     end
 end
 
+-- The interrupt mark at the tip of the fill, anchored to the current fill texture (a look change may have given the bar a new one).
+local function anchorMark(bar, alert, force)
+    local fill = bar.zuiBar:GetStatusBarTexture()
+    if alert.fill == fill and not force then
+        return -- anchored to this fill already (nothing to do on the cast path)
+    end
+    alert.fill = fill
+    local o = px(2)
+    alert.tick:ClearAllPoints()
+    alert.tick:SetPoint("TOP", fill, "TOPRIGHT", 0, o)
+    alert.tick:SetPoint("BOTTOM", fill, "BOTTOMRIGHT", 0, -o)
+    alert.knob:ClearAllPoints()
+    alert.knob:SetPoint("CENTER", fill, "TOPRIGHT", 0, o)
+    alert.knobBack:ClearAllPoints()
+    alert.knobBack:SetPoint("CENTER", alert.knob, "CENTER", 0, 0)
+end
+
+-- The parts of an interruptible enemy cast off (no enemy, the end of a cast, a state that is not known).
+local function alertOff(bar)
+    local alert = bar.zuiAlert
+    if alert then
+        alert:SetAlpha(ALPHA_OFF)
+    end
+end
+
+-- Plain path of the enemy parts: a known boolean.
+local function alertPlain(bar, notInterruptible)
+    local alert = bar.zuiAlert
+    if not alert then
+        return
+    end
+    if bar.zuiEnemy and not notInterruptible then
+        anchorMark(bar, alert)
+        alert:SetAlpha(ALPHA_ON)
+    else
+        alert:SetAlpha(ALPHA_OFF)
+    end
+end
+
 -- Plain path: a known boolean, a plain colour.
 local function plainShield(bar, notInterruptible, kind)
     local c, sb, mode = bar.zuiColors, bar.zuiBar, bar.zuiCfg.shieldBar
@@ -364,6 +423,7 @@ local function plainShield(bar, notInterruptible, kind)
             stripes:SetAlpha(ALPHA_OFF)
         end
     end
+    alertPlain(bar, notInterruptible)
 end
 
 -- Secret path: the boolean only goes to the boolean-driven setters.
@@ -397,6 +457,13 @@ local function secretShield(bar, flag, kind)
         sb.zuiSecretColor = true -- the fill colour now comes from the boolean; D.bar leaves it alone
         sb:GetStatusBarTexture():SetVertexColorFromBoolean(flag, c.shObj, object)
     end
+    local alert = bar.zuiAlert
+    if alert and bar.zuiEnemy then
+        anchorMark(bar, alert)
+        alert:SetAlphaFromBoolean(flag, ALPHA_OFF, ALPHA_ON) -- shown while the cast can be interrupted
+    elseif alert then
+        alert:SetAlpha(ALPHA_OFF)
+    end
     return true
 end
 
@@ -411,6 +478,7 @@ local function shieldOff(bar)
     if stripes then
         stripes:SetAlpha(ALPHA_OFF)
     end
+    alertOff(bar)
 end
 
 -- `flag` is true / false / nil for the player and the pet, a secret boolean for everybody else.
@@ -418,6 +486,7 @@ local function applyInterruptible(bar, flag, kind)
     if issecret(flag) then
         if not C.guard(keysFor(bar.unit).shield, secretShield, bar, flag, kind) then
             plainShield(bar, false, kind)
+            alertOff(bar) -- the state is not known: no interrupt mark
         end
     else
         plainShield(bar, flag == true, kind)
@@ -466,6 +535,10 @@ local function hardHide(bar, silent)
     bar.zuiState, bar.castID = nil, nil
     familyWarn(bar, false)
     shieldOff(bar) -- a reused bar (a nameplate for another unit) starts without them
+    local alert = bar.zuiAlert
+    if alert and alert.pulse:IsPlaying() then
+        alert.pulse:Stop()
+    end
     if bar.zuiExtra and Cast.Extras then
         Cast.Extras.Clear(bar)
     end
@@ -476,6 +549,24 @@ local function hardHide(bar, silent)
     bar:Hide()
     if previous and previous ~= "preview" and not silent and bar.zuiOnIdle then
         bar.zuiOnIdle(bar)
+    end
+end
+
+-- The one pulse at the start of an enemy cast: the outer ring rises and goes (its frame rests at alpha 0; the group never writes
+-- its alpha). It lies on the frame of the interruptible parts, so it shows only when the cast can be interrupted. From the
+-- animation level "Standard" on; below that the contour says the same without motion.
+local function pulseEnemy(bar)
+    local alert = bar.zuiAlert
+    local pulse = alert and alert.pulse
+    if not pulse then
+        return
+    end
+    local k = ns.Perf and ns.Perf.k
+    if pulse:IsPlaying() then
+        pulse:Stop()
+    end
+    if k and type(k.animLevel) == "number" and k.animLevel >= 2 then
+        pulse:Play()
     end
 end
 
@@ -522,6 +613,7 @@ local function present(bar, kind, duration)
     if not C.guard(keysFor(unit).info, fillInfo, bar, unit, kind) then
         bar.zuiName:SetText("")
         plainShield(bar, false, kind)
+        alertOff(bar)
     end
     if duration and bar.zuiCfg.showTime and C.guard(keysFor(unit).time, bindTime, bar, duration) then
         bar.zuiTime:Show()
@@ -529,6 +621,9 @@ local function present(bar, kind, duration)
         stopTime(bar)
     end
     bar:Show()
+    if isNew and bar.zuiEnemy then
+        pulseEnemy(bar)
+    end
     local extras = Cast.Extras
     if extras and (bar.zuiExtra or extras.Wants(bar.zuiCfg)) then
         extras.Present(bar, kind, isNew)
@@ -616,6 +711,7 @@ local function finish(bar, how)
         Cast.Extras.Ended(bar)
     end
     if how == "fade" then
+        alertOff(bar)
         beginEnd(bar, 0)
         return
     end
@@ -829,8 +925,118 @@ local function setupStripes(stripes)
     return true
 end
 
+-- The frame of the parts of an interruptible enemy cast (made on the first enemy cast of the bar, then only laid out): the contour,
+-- the interrupt mark and the ring of the start pulse. Its alpha is the state (alertPlain / secretShield); the ring frame rests at
+-- alpha 0 and only its animation shows it.
+local function makeAlert(bar)
+    local alert = CreateFrame("Frame", nil, bar)
+    alert:SetFrameLevel(bar.zuiBar:GetFrameLevel() + 3) -- over the fill, under the name and the time
+    alert:SetAlpha(ALPHA_OFF)
+    local lines = {}
+    for i = 1, 4 do
+        lines[i] = alert:CreateTexture(nil, "OVERLAY")
+        lines[i]:SetTexture(D.tex.white)
+    end
+    alert.lines = lines
+    alert.tick = alert:CreateTexture(nil, "OVERLAY", nil, 2)
+    alert.tick:SetTexture(D.tex.white)
+    alert.knobBack = alert:CreateTexture(nil, "OVERLAY", nil, 3)
+    alert.knobBack:SetTexture(D.tex.Diamond)
+    alert.knob = alert:CreateTexture(nil, "OVERLAY", nil, 4)
+    alert.knob:SetTexture(D.tex.Diamond)
+    local ring = CreateFrame("Frame", nil, alert)
+    ring:SetAlpha(0)
+    local rings = {}
+    for i = 1, 4 do
+        rings[i] = ring:CreateTexture(nil, "OVERLAY")
+        rings[i]:SetTexture(D.tex.white)
+    end
+    ring.lines = rings
+    alert.ring = ring
+    local group = ring:CreateAnimationGroup()
+    group:SetToFinalAlpha(false)
+    local up = group:CreateAnimation("Alpha")
+    up:SetOrder(1)
+    up:SetFromAlpha(0)
+    up:SetToAlpha(1)
+    up:SetDuration(ENEMY_PULSE_UP)
+    local down = group:CreateAnimation("Alpha")
+    down:SetOrder(2)
+    down:SetFromAlpha(1)
+    down:SetToAlpha(0)
+    down:SetDuration(ENEMY_PULSE_DOWN)
+    alert.pulse = group
+    bar.zuiAlert = alert
+    return alert
+end
+
+-- Four lines of thickness t on the inside of `frame`.
+local function frameLines(lines, frame, t)
+    for i = 1, 4 do
+        lines[i]:ClearAllPoints()
+    end
+    lines[1]:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    lines[1]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    lines[1]:SetHeight(t)
+    lines[2]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+    lines[2]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    lines[2]:SetHeight(t)
+    lines[3]:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -t)
+    lines[3]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, t)
+    lines[3]:SetWidth(t)
+    lines[4]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -t)
+    lines[4]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, t)
+    lines[4]:SetWidth(t)
+end
+
+-- The enemy parts at the size of the bar: the contour 2 px on the inside of the drawn bar (icon and body, with what it grew: the
+-- emphasis reaches no further than the growth), the ring of the pulse 2 px outside, the mark as tall as the fill plus 2 px on each
+-- side and a diamond at its top.
+local function layoutAlert(bar, h, grow)
+    local alert = bar.zuiAlert
+    if not alert then
+        return
+    end
+    local t = px(2)
+    alert:ClearAllPoints()
+    alert:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, grow)
+    alert:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+    local wr, wg, wb = D.color("warning")
+    frameLines(alert.lines, alert, t)
+    for i = 1, 4 do
+        alert.lines[i]:SetVertexColor(wr, wg, wb, 1)
+    end
+    local ring = alert.ring
+    ring:ClearAllPoints()
+    ring:SetPoint("TOPLEFT", alert, "TOPLEFT", -t, t)
+    ring:SetPoint("BOTTOMRIGHT", alert, "BOTTOMRIGHT", t, -t)
+    frameLines(ring.lines, ring, t)
+    for i = 1, 4 do
+        ring.lines[i]:SetVertexColor(wr, wg, wb, 0.8)
+    end
+    alert.tick:SetWidth(t)
+    alert.tick:SetVertexColor(D.color("text"))
+    local knob = math.max(6, math.floor(h * 0.45 + 0.5))
+    alert.knob:SetSize(knob, knob)
+    alert.knob:SetVertexColor(wr, wg, wb, 1)
+    alert.knobBack:SetSize(knob + 2 * t, knob + 2 * t)
+    alert.knobBack:SetVertexColor(0, 0, 0, 0.85)
+    anchorMark(bar, alert, true)
+end
+
+-- What an enemy bar grows (0 for any other bar and for a bar in an art theme): a quarter of its height, 2 to ENEMY_GROW_MAX.
+local function growOf(bar)
+    if not bar.zuiEnemy or Art.Theme(bar) then
+        return 0
+    end
+    return math.min(ENEMY_GROW_MAX, math.max(2, math.floor((bar.zuiH or 20) / 4)))
+end
+
 local function layout(bar)
-    local cfg, h = bar.zuiCfg, bar.zuiH or 20
+    local cfg = bar.zuiCfg
+    local grow = growOf(bar)
+    bar.zuiGrow = grow
+    local h = (bar.zuiH or 20) + grow
     local icon, body, sb, over = bar.zuiIcon, bar.zuiBody, bar.zuiBar, bar.zuiOver
     local side = cfg.icon
     body:ClearAllPoints()
@@ -852,27 +1058,33 @@ local function layout(bar)
     elseif side == "left" or side == "right" then
         icon:SetSize2(h)
         icon:Show()
+        -- (an enemy bar: icon and body reach `grow` above the frame)
         if side == "left" then
-            icon:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+            icon:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, grow)
             body:SetPoint("TOPLEFT", icon, "TOPRIGHT", 0, 0)
             body:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
         else
-            icon:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
-            body:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+            icon:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, grow)
+            body:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, grow)
             body:SetPoint("BOTTOMRIGHT", icon, "BOTTOMLEFT", 0, 0)
         end
     else
         icon:Hide()
-        body:SetAllPoints(bar)
+        body:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, grow)
+        body:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
     end
     local lead = px(1)
     if ns.Themes.EdgeOn(ns.Theme) then
         lead = lead + px(ns.Themes.EdgeWidth(ns.Theme))
     end
     Art.Unscale(bar) -- the layout below is made at scale 1; Art.Apply scales the bar again
+    -- an enemy bar: the contour lies inside the drawn rectangle, the fill steps back from it (a dark line stays between them on a
+    -- bar of 16 and more); at the side of the icon the icon is the edge
+    local e = (bar.zuiEnemy and grow > 0) and (h >= 16 and px(2) or px(1)) or 0
+    local eLeft, eRight = side == "left" and 0 or e, side == "right" and 0 or e
     sb:ClearAllPoints()
-    sb:SetPoint("TOPLEFT", body, "TOPLEFT", lead, -px(1))
-    sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1), px(1))
+    sb:SetPoint("TOPLEFT", body, "TOPLEFT", lead + eLeft, -px(1) - e)
+    sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1) - eRight, px(1) + e)
     over:SetAllPoints(sb)
     Art.Apply(bar)
 
@@ -906,6 +1118,9 @@ local function layout(bar)
             backOn = true
         else
             local size = cfg.shieldSize or math.max(h - 6, 8)
+            if bar.zuiEnemy then
+                size = math.max(size, h + 2) -- an enemy bar: a shield a little taller than the bar, never the small one
+            end
             shield:SetSize(size, size)
             if place == "left" then
                 shield:SetPoint("LEFT", over, "LEFT", px(3), 0)
@@ -949,9 +1164,28 @@ local function layout(bar)
     local name = bar.zuiName
     name:ClearAllPoints()
     name:SetPoint("LEFT", over, "LEFT", start, 0)
-    name:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
+    -- cfg.nameShare (nameplates): the name takes at most this share of the body, the client cuts the rest with "…"; the plates of a
+    -- pack stand that close that a full-width spell name would run into the name of the plate beside
+    local share, bodyW = cfg.nameShare, bar.zuiW
+    if type(share) == "number" and share > 0 and share < 1 and bodyW then
+        if side == "left" or side == "right" then
+            bodyW = bodyW - h
+        end
+        local room = bodyW - start - reserve
+        name:SetWidth(math.max(1, math.min(room, math.floor(bodyW * share))))
+    else
+        name:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
+    end
     name:SetJustifyH("LEFT")
     name:SetShown(cfg.showName)
+    if bar.zuiEnemy then
+        if not bar.zuiAlert then
+            makeAlert(bar)
+        end
+        layoutAlert(bar, h, grow)
+    elseif bar.zuiAlert then
+        bar.zuiAlert:SetAlpha(ALPHA_OFF)
+    end
 end
 
 local function refreshColors(bar)
@@ -1022,9 +1256,29 @@ function Cast.SetEmphasis(bar, on)
     paintBorder(bar)
 end
 
+-- The bar shows a hostile unit and the emphasis of enemy casts is on (see heightOf above): taller, and the interruptible state
+-- by form. Cheap; the owner calls it when the unit, its attitude or the setting changes. A running cast takes the new look at
+-- once (without the start pulse).
+function Cast.SetEnemy(bar, on)
+    on = on == true
+    if bar.zuiEnemy == on then
+        return
+    end
+    bar.zuiEnemy = on
+    layout(bar)
+    Cast.FamilyRefresh(bar)
+    local state = bar.zuiState
+    if state == "cast" or state == "channel" then
+        Cast.Refresh(bar, false)
+    elseif not on then
+        alertOff(bar)
+    end
+end
+
 -- cfg: width, height, icon ("left" | "right" | "none"), showName, showTime, showShield, colorCast, colorChannel,
 -- colorShielded, flashOnInterrupt (the settings table of one bar); optional: shieldSide ("icon" | "left" | "right", default
--- "right"), shieldBar ("gray" | "hatch" | "none", default "gray"), shieldSize (default max(height - 6, 8)).
+-- "right"), shieldBar ("gray" | "hatch" | "none", default "gray"), shieldSize (default max(height - 6, 8); an enemy bar: its height
+-- + 2), nameShare (the most of the body the name takes, 0..1; default: all that is free).
 -- extra: { owner = module id for the events, onIdle = function(bar) called when a real cast display ends }.
 function Cast.Create(parent, cfg, extra)
     extra = extra or {}

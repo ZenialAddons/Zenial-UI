@@ -125,12 +125,15 @@ end
 
 -- Units -------------------------------------------------------------------------------------------------------------------
 
+-- Target and focus of a hostile unit: the PvP emphasis (stronger border and name, follows the auras setting) and the enemy look
+-- (emphasizeEnemy: taller, interruptible by form, Cast.SetEnemy). Bosses and the own bars never.
 local function applyEmphasis(bar)
-    local unit, on = bar.unit, false
-    if ns.DB.Get("modules.auras.pvpEmphasis") == true and (unit == "target" or unit == "focus") and type(UnitCanAttack) == "function" then
-        on = UnitCanAttack("player", unit) == true
+    local unit, hostile = bar.unit, false
+    if (unit == "target" or unit == "focus") and type(UnitCanAttack) == "function" then
+        hostile = C.plain(UnitCanAttack("player", unit)) == true
     end
-    Cast.SetEmphasis(bar, on)
+    Cast.SetEmphasis(bar, hostile and ns.DB.Get("modules.auras.pvpEmphasis") == true)
+    Cast.SetEnemy(bar, hostile and M.db ~= nil and M.db.emphasizeEnemy == true)
 end
 
 local function refreshUnit(bar)
@@ -430,6 +433,12 @@ function M:OnSettings(path)
     end
     if not path then
         all()
+        return
+    end
+    if path == "modules.castbars.emphasizeEnemy" then
+        for i = 1, #M.list do
+            applyEmphasis(M.list[i])
+        end
         return
     end
     local whole = string.match(path, "^modules%.castbars%.([^%.]+)$")

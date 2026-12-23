@@ -18,6 +18,7 @@ local function bar(over)
         showName = true, showTime = true, showShield = true,
         colorCast = color("accent"), colorChannel = color("info"), colorShielded = color("muted"),
         flashOnInterrupt = true,
+        shieldBar = "hatch", -- not interruptible: grey fill with stripes (Cast.lua; "gray" | "hatch" | "none")
         art = "plain", -- "plain" | "auto" (player bar: by class and talents) | a theme id of ns.CastArt
     }
     for key, value in pairs(over or {}) do
@@ -27,7 +28,8 @@ local function bar(over)
 end
 
 CB.defaults = {
-    emphasizeEnemy = false,
+    -- target and focus of a hostile unit: a taller bar, the interruptible state by form (Cast.SetEnemy); nameplates follow it
+    emphasizeEnemy = true,
     -- extras of Extras.lua, all off: rank for player and pet, latency and ticks for the player only
     player = bar({ art = "auto", showRank = false, showLatency = false, showTicks = false }),
     target = bar({ width = 240, height = 16 }),

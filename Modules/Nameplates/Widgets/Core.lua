@@ -412,6 +412,8 @@ local function castShield(height)
     return math.max(height + 2, 10)
 end
 
+local CAST_NAME_SHARE = 0.55
+
 local function ownCastCfg(P, inst, shared)
     local own = P.castCfgOwn
     if not own then
@@ -442,6 +444,9 @@ local function ownCastCfg(P, inst, shared)
     own.shieldSide = o.shield
     own.shieldBar = o.shieldBar
     own.shieldSize = castShield(own.height)
+    -- the spell name ends a little past the middle of the bar: the plates of a pack overlap, and a full-width name ran into the
+    -- name of the plate beside (the client cuts it with "…")
+    own.nameShare = CAST_NAME_SHARE
     return own
 end
 
@@ -480,6 +485,8 @@ Widgets.Register("castbar", {
         Cast.Style(cast, cfg)
         Cast.SetSize(cast, inst.width, cfg.height)
         Cast.SetEmphasis(cast, P.hostile and (emphasisOn or inst.options.large))
+        -- enemy casts: taller, interruptible by form (the setting of the castbars module, Cast.SetEnemy)
+        Cast.SetEnemy(cast, P.hostile == true and ns.DB.Get("modules.castbars.emphasizeEnemy") == true)
         return cast
     end,
     Apply = function(P, cast, inst, rect, env)
