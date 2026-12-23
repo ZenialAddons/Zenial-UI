@@ -139,6 +139,10 @@ NS.BuffData = {
         3112, 3113, 3114, 9903, 16622, -- weightstones
         3594, 3595, 25117, 25118, 25119, 25120, 25121, 25122, 25123, 28898, -- oils
     },
+    -- Finished poisons (items): a usable one in the bags lets the poison reminder speak instead of the stone or oil; enough of
+    -- them stops the ingredient purchase of ZENIAL Utility.
+    poisonItems = {6947, 6949, 6950, 8926, 8927, 8928, 2892, 2893, 8984, 8985, 20844, 3775, 3776, 5237, 6951, 9186, 10918, 10920, 10921, 10922,
+        226374, 234444, 217345, 217346, 217347},
     icons = {
         weapon = "Interface\\Icons\\INV_Stone_SharpeningStone_05",
         durability = "Interface\\Icons\\Trade_BlackSmithing",

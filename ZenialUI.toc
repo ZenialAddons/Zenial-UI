@@ -189,6 +189,11 @@ Modules\Nameplates\DesignExchange.lua
 Modules\Nameplates\DesignDraft.lua
 Modules\Nameplates\DesignWords.lua
 BuffData.lua
+Modules\Reminders\Defaults.lua
+Modules\Reminders\Evaluate.lua
+Modules\Reminders\Bars.lua
+Modules\Reminders\Module.lua
+Modules\Reminders\Adopt.lua
 Modules\GroupFrames\Defaults.lua
 Modules\GroupFrames\Geometry.lua
 Modules\GroupFrames\Style.lua

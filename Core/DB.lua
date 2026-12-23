@@ -441,6 +441,8 @@ function DB.Validate()
                 trackerAuto = type(char.trackerAuto) == "table" and char.trackerAuto or nil,
                 -- radial menu rings per character (Modules/Radial/Store.lua repairs the table on access)
                 radial = type(char.radial) == "table" and char.radial or nil,
+                -- reminders: consumables used once and the adoption mark (Modules/Reminders repairs the table on access)
+                reminders = type(char.reminders) == "table" and char.reminders or nil,
                 -- last login of this character (server time); a record without one gets "now" (see DB.Expire)
                 seen = type(char.seen) == "number" and char.seen == char.seen and char.seen or serverNow(),
             }
