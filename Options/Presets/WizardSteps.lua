@@ -81,7 +81,7 @@ local TILE_TOP = 86
 local TILE_TITLE = 26 -- the title row of a tile; the frame sits below it
 local ROLE_H = 90 -- the role: title, buttons and the detected role
 local QUICK_STAGE_W = DESIGN_X - 24
-local QUICK_STAGE_H = CH - 58 - 26
+local QUICK_STAGE_H = CH - 58 -- the preview of the first step down to the foot; a problem of the plan takes its last line
 -- 2. the arrangement: the large preview of the whole screen, the templates beside it
 local STAGE_H, STAGE_Y = 548, 88
 local STAGE_W = math.floor(STAGE_H * 16 / 9)
@@ -219,16 +219,6 @@ function Setup.QuickView()
     return { situation = view.situation or "solo", role = c and c.role or view.role }
 end
 
--- The sentence under the preview of the middle of the screen: at game size or smaller, and where the whole arrangement is.
-function Setup.QuickHint(stage)
-    if stage and (stage.scale or 0) >= 0.99 then
-        return L("Die Bildmitte in Spielgröße. Die ganze Anordnung findest du unter „Anpassen“.",
-            "The middle of the screen at game size. The whole arrangement is under “Customise”.")
-    end
-    return L("Die Bildmitte, verkleinert. Die ganze Anordnung findest du unter „Anpassen“.",
-        "The middle of the screen, scaled down. The whole arrangement is under “Customise”.")
-end
-
 -- The player frame of the plan (Presets.Geometry): its size and scale, the size the tiles draw it at.
 local function playerItem(geo)
     local it = geo and geo.items and geo.items.player
@@ -244,7 +234,8 @@ local function styleStep(parent)
         L("Wähle, wie dein Interface aussieht. Alles andere ist eingestellt und lässt sich unter „Anpassen“ ändern.",
             "Choose how your interface looks. Everything else is set and can be changed under “Customise”."))
     local step = { frame = parent, cards = {}, designs = ns.VisualDesigns.List(), roleButtons = {} }
-    step.hint = Cards.Line(parent, 0, -(58 + QUICK_STAGE_H + 8), QUICK_STAGE_W, "body", "small", "muted")
+    -- only a problem of the plan stands under the preview
+    step.hint = Cards.Line(parent, 0, -(58 + QUICK_STAGE_H - 18), QUICK_STAGE_W, "body", "small", "warning")
     step.hint:SetWordWrap(false)
 
     -- the designs: a tile each with the player frame of the design at the size of the game
@@ -276,7 +267,7 @@ local function styleStep(parent)
         holder:SetPoint("BOTTOMRIGHT", card.frame, "BOTTOMRIGHT", -10, 8)
         holder:EnableMouse(false)
         card.holder = holder
-        card.sample = ns.SetupStage.NewFrameSample(holder)
+        card.sample = ns.SetupStage.NewFrameSample(holder, card.swatch.frame)
         card.swatch.frame:ClearAllPoints()
         card.swatch.frame:SetPoint("LEFT", holder, "LEFT", 0, 0)
         step.cards[def.id] = card
@@ -296,10 +287,11 @@ local function styleStep(parent)
         local c = choice()
         local plan = Setup.Plan()
         local view = Setup.QuickView()
-        self.stage = Setup.ShowStage(parent, 0, -58, QUICK_STAGE_W, QUICK_STAGE_H, true, view, true)
+        self.stage = Setup.ShowStage(parent, 0, -58, QUICK_STAGE_W, plan.ok and QUICK_STAGE_H or QUICK_STAGE_H - 26, true, view,
+            true)
         self.preview = self.stage.blocks
-        self.hint:SetText(plan.ok and Setup.QuickHint(self.stage) or Setup.PlanProblem(plan))
-        Kit.SetColor(self.hint, plan.ok and "muted" or "warning")
+        self.hint:SetShown(not plan.ok)
+        self.hint:SetText(plan.ok and "" or Setup.PlanProblem(plan))
         -- the faction design is shown as the design it resolves to
         local shown = ns.VisualDesigns.Resolved(c.visualDesign)
         local geo = self.stage.geo
@@ -308,8 +300,8 @@ local function styleStep(parent)
             local card = self.cards[def.id]
             card:SetText(def.title)
             card:SetSelected(shown == def.id)
+            -- the sample hides the swatch whenever the real frame is drawn (also when it comes one frame later)
             local drawn = card.sample:Set(def.id, it, self.frameRoom.w, self.frameRoom.h)
-            card.swatch.frame:SetShown(not drawn)
             if not drawn then
                 card.swatch:Set(def.id)
             end

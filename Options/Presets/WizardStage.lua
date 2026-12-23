@@ -489,31 +489,19 @@ end
 
 -- The middle of the screen ------------------------------------------------------------------------------------------------
 
--- What the view of the middle holds: the own frame, the target with its target, the cast bars, the class bar, the first action
--- bar and the group. Every other item (the pet and the focus too) is cut at the edge of the drawn part, or left out when
--- nothing of it is in there.
-local FOCUS = { player = true, target = true, targettarget = true, castbar_player = true, castbar_target = true,
-    classbar = true, actionbar1 = true, party = true, raid = true }
+-- The view of the middle (the first step: the look, not the arrangement) holds only what is drawn as the real thing: the own
+-- frame, the target with its target, the cast bar, the class bar, the first action bar and the group. Every other item is
+-- left out; the drawn part is the box around them.
 local FOCUS_PAD = 28 -- root units of room around them
-local MIN_CUT = 6 -- a cut item narrower or lower than this is left out
 local ITEM_FIELDS = { "state", "scale", "source", "reserved" }
 
-local function clamp(v, lo, hi)
-    if v < lo then
-        return lo
-    elseif v > hi then
-        return hi
-    end
-    return v
-end
-
--- The geometry of the part of the screen a box of boxW x boxH shows: as large as the frames of FOCUS need with some room,
+-- The geometry of the part of the screen a box of boxW x boxH shows: as large as the items of `keep` need with some room,
 -- in the shape of the box, never at more than the size of the game. Returns the derived geometry (tables kept for the next
 -- call) and the part { l, b, w, h } in root units of the screen.
-local function focusGeo(self, geo, boxW, boxH)
+local function focusGeo(self, geo, boxW, boxH, keep)
     local W, H = geo.screen.W, geo.screen.H
     local l, b, r, t
-    for id in pairs(FOCUS) do
+    for id in pairs(keep) do
         local it = geo.items[id]
         if it and it.state == "shown" and (it.w or 0) > 0 and (it.h or 0) > 0 then
             l, b = l and min(l, it.l) or it.l, b and min(b, it.b) or it.b
@@ -527,9 +515,8 @@ local function focusGeo(self, geo, boxW, boxH)
     local aspect = boxW / max(boxH, 1)
     local cw = max(r - l, (t - b) * aspect, boxW)
     local ch = cw / aspect
+    -- centred on them: nothing else is drawn, so the part may reach past the edge of the screen (an action bar at the bottom)
     local cl, cb = (l + r - cw) / 2, (b + t - ch) / 2
-    cl = cw <= W and clamp(cl, 0, W - cw) or (W - cw) / 2
-    cb = ch <= H and clamp(cb, 0, H - ch) or (H - ch) / 2
     local v = self.focus or { screen = {}, items = {} }
     self.focus = v
     v.key, v.style, v.situation, v.role, v.density = geo.key, geo.style, geo.situation, geo.role, geo.density
@@ -551,16 +538,10 @@ local function focusGeo(self, geo, boxW, boxH)
         end
         o.l, o.b, o.w, o.h = it.l, it.b, it.w, it.h
         if it.state == "shown" and it.l and it.w then
-            if FOCUS[id] then
+            if keep[id] then
                 o.l, o.b = it.l - cl, it.b - cb
             else
-                local il, ir = max(it.l, cl), min(it.l + it.w, cl + cw)
-                local ib, it2 = max(it.b, cb), min(it.b + it.h, cb + ch)
-                if ir - il < MIN_CUT or it2 - ib < MIN_CUT then
-                    o.state = "standby"
-                else
-                    o.l, o.b, o.w, o.h = il - cl, ib - cb, ir - il, it2 - ib
-                end
+                o.state = "hidden"
             end
         end
     end
@@ -575,7 +556,16 @@ function Object:Set(geo, o)
     self.geo, self.lastOpts = geo, o
     self.crop = nil
     if o.focus then
-        geo, self.crop = focusGeo(self, geo, self.w, self.h)
+        -- what can be drawn as the real thing here (built now or one frame later); the rest is left out
+        local keep = self.keep or {}
+        self.keep = keep
+        for k in pairs(keep) do
+            keep[k] = nil
+        end
+        for id in pairs(realIds(self, geo, canDrawReal(), o.anyClass)) do
+            keep[id] = true
+        end
+        geo, self.crop = focusGeo(self, geo, self.w, self.h, keep)
     end
     self.drawn = geo
     local combat = C.inCombat()
@@ -685,9 +675,17 @@ local Sample = {}
 Sample.__index = Sample
 
 -- parent: the frame that holds the sample (a design tile); the frame is made on the first :Set that comes one frame after
--- the first request while the parent is still on the screen, out of combat.
-function Stage.NewFrameSample(parent)
-    return setmetatable({ parent = parent }, Sample)
+-- the first request while the parent is still on the screen, out of combat. fallback: a frame shown instead while the real
+-- frame is not drawn (the colour swatch of the tile); it is hidden whenever the real frame is drawn, also when the frame comes
+-- one frame later.
+function Stage.NewFrameSample(parent, fallback)
+    return setmetatable({ parent = parent, fallback = fallback }, Sample)
+end
+
+local function showFallback(self, on)
+    if self.fallback then
+        self.fallback:SetShown(on)
+    end
 end
 
 local function armSample(self)
@@ -716,6 +714,7 @@ function Sample:Set(design, it, maxW, maxH)
         if self.frame then
             self.frame:Hide()
         end
+        showFallback(self, true)
         return false
     end
     if not self.frame then
@@ -723,6 +722,7 @@ function Sample:Set(design, it, maxW, maxH)
             if not C.inCombat() then
                 armSample(self)
             end
+            showFallback(self, true)
             return false
         end
         local frame = CreateFrame("Button", nil, self.parent)
@@ -746,6 +746,7 @@ function Sample:Set(design, it, maxW, maxH)
         ns.UF.SetPreview(frame, Stage.Sample("player"))
         ns.UF.Restyle(frame, cfg)
     end)
+    showFallback(self, false)
     return true
 end
 
