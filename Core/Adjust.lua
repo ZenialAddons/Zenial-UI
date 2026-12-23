@@ -423,7 +423,14 @@ local function syncPath(path)
         value = map and map[path]
     end
     state.map[path] = value
-    local target = value ~= nil and deepCopy(value) or DB.Base(path)
+    -- only a missing value falls back to the setting of the profile: an adjustment `false` is a value of its own (as in
+    -- resync)
+    local target
+    if value == nil then
+        target = DB.Base(path)
+    else
+        target = deepCopy(value)
+    end
     local keys = split(path)
     if not deepEqual(getIn(DB.profile, keys), target) then
         setIn(DB.profile, keys, target)
