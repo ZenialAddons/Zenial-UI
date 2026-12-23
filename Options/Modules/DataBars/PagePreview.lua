@@ -1,6 +1,7 @@
 local ADDON, ns = ...
 
 local D, Schema, Pixel = ns.D, ns.Schema, ns.Pixel
+local Kit = ns.Config.Kit
 local DBars = ns.DBars
 local Bars, Src = DBars.Bars, DBars.Sources
 
@@ -9,9 +10,12 @@ local Bars, Src = DBars.Bars, DBars.Sources
 -- pet bar on top), partly filled with the sample values of the editor, in the colours and with the text mode of the
 -- settings. The widths shrink together to the room of the strip (their proportions stay), the heights are those of the
 -- settings. A bar that is switched off is dimmed. The parts are plain frames of the design system.
+-- A bar lower than its text gets a row of the height of one text line (the bar in its middle), so the texts of flat bars stand
+-- apart and never on top of each other; the bars keep the heights of the settings.
 
 local MARGIN = 8
 local GAP = 2
+local TEXT_GAP = 3 -- between the rows of two texts
 local DIM = 0.35
 local ORDER = { "pet", "rep", "xp" }   -- from the top
 
@@ -94,20 +98,29 @@ local spec = {
             end
         end
         local scale = min(1, max(1, stage.width - 2 * MARGIN) / widest)
-        local y, total = MARGIN, 0
+        local y, total, gap = MARGIN, 0, 0
         for i = 1, #list do
             local key, cfg = list[i].key, list[i].cfg
             local part = stage.bars[key] or newBar(stage, key)
             local w, h = max(1, cfg.width * scale), max(3, cfg.height)
             paint(part, cfg, w, h)
+            -- the row of the bar: at least one line of its text, the bar in its middle
+            local text = part.text:GetText()
+            local row, sep = h, GAP
+            if text and text ~= "" then
+                row, sep = max(h, Kit.LineHeight(part.text)), max(GAP, TEXT_GAP)
+            end
+            if i > 1 then
+                y = y + max(gap, sep)
+            end
             part.f:ClearAllPoints()
-            part.f:SetPoint("TOP", stage.canvas, "TOP", 0, -y)
+            part.f:SetPoint("TOP", stage.canvas, "TOP", 0, -(y + (row - h) / 2))
             part.f:SetAlpha(cfg.enabled == true and 1 or DIM)
             part.f:Show()
-            y = y + h + GAP
+            y, gap = y + row, sep
             total = max(total, w)
         end
-        stage:Fit(total + 2 * MARGIN, y - GAP + MARGIN)
+        stage:Fit(total + 2 * MARGIN, y + MARGIN)
     end,
 }
 

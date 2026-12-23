@@ -76,16 +76,78 @@ local function build(content)
     local fields = {}
 
     -- The picture of the selected ring on top: the ring as it shows in the game (Modules/Radial/View.lua), with the selected slot
-    -- highlighted. It is a plain frame of this page; a switched-off module dims it.
+    -- highlighted. It is a plain frame of this page; a switched-off module dims it. Over it, on a frame of its own: the number of
+    -- every empty slot, and while the selected slot is empty its number in the middle and beside the ring what to do next, so an
+    -- empty ring says where the first entry goes.
     local stage = CreateFrame("Frame", nil, child)
     D.panel(stage, { surface = "panel", shadow = false })
     stage:SetClipsChildren(true)
     local ringView = ns.RadialView.PreviewRing(stage)
     ringView:SetPoint("CENTER", stage, "CENTER", 0, 0)
     ringView:Show()
-    local function paintStage(ring, slot)
+    local marks = CreateFrame("Frame", nil, stage)
+    marks:SetAllPoints(stage)
+    marks:SetFrameLevel(ringView:GetFrameLevel() + 20)
+    marks:EnableMouse(false)
+    local numbers = {}
+    local centre = Kit.Text(marks, "strong", "body", "accent", "CENTER")
+    centre:SetPoint("CENTER", ringView, "CENTER", 0, 0)
+    local hint = CreateFrame("Frame", nil, marks)
+    hint:SetSize(1, 1)
+    local hintIcon = hint:CreateTexture(nil, "OVERLAY")
+    hintIcon:SetSize(14, 14)
+    hintIcon:SetPoint("TOPLEFT", hint, "TOPLEFT", 0, 0)
+    D.setIcon(hintIcon, "down")
+    local hintText = Kit.Text(hint, "body", "small", "text")
+    hintText:SetPoint("TOPLEFT", hint, "TOPLEFT", 20, 0)
+    hintText:SetWordWrap(true)
+    local function number(i)
+        local fs = numbers[i]
+        if not fs then
+            fs = Kit.Text(marks, "strong", "label", "muted", "CENTER")
+            numbers[i] = fs
+        end
+        return fs
+    end
+    local function paintStage(ring, slot, width)
         ns.RadialView.PreviewPaint(ringView, ring.slots, ring.entries, slot)
         ringView:SetAlpha(ns.DB.Get("modules.radial.enabled") == true and 1 or STAGE_DIM)
+        marks:SetAlpha(ringView:GetAlpha())
+        for _, fs in pairs(numbers) do
+            fs:Hide()
+        end
+        for i = 1, ring.slots do
+            local f = ringView.entries[i]
+            if f and not ring.entries[i] then
+                local fs = number(i)
+                fs:SetText(i)
+                fs:ClearAllPoints()
+                fs:SetPoint("CENTER", f, "CENTER", 0, 0)
+                Kit.SetColor(fs, i == slot and "accent" or "muted")
+                fs:Show()
+                if i == slot then
+                    f:SetAlpha(1) -- the selected empty slot stands out of the pale others
+                end
+            end
+        end
+        local empty = slot and not ring.entries[slot]
+        centre:SetText(empty and (L("Platz ", "Slot ") .. slot) or "")
+        centre:SetShown(empty == true)
+        if empty then
+            local room = math.max(80, math.min(220, (width - ns.RadialView.PREVIEW_SIZE) / 2 - 24 - 32)) -- 24 to the ring, 32 to the edge
+            local text = L("Unten in der Auswahl anklicken, was auf Platz " .. slot .. " soll.",
+                "Pick below what goes into slot " .. slot .. ".")
+            local lines = math.max(1, (Kit.WrapLines(hintText, text, room)))
+            local height = lines * Kit.LineHeight(hintText)
+            hintText:SetSize(room, height)
+            hintText:SetText(text)
+            hint:SetSize(room + 20, height)
+            hint:ClearAllPoints()
+            hint:SetPoint("LEFT", ringView, "RIGHT", 24, 0)
+            hint:Show()
+        else
+            hint:Hide()
+        end
     end
 
     -- The key row: a label and the key field of the selected ring.
@@ -235,7 +297,7 @@ local function build(content)
         stage:SetHeight(STAGE_H)
         flow:Row(stage, STAGE_H)
         flow:Gap(8)
-        paintStage(ring, slot)
+        paintStage(ring, slot, flow.inner or 480)
 
         local list = {}
         for n = 1, MAX_RINGS do
@@ -351,10 +413,34 @@ local function build(content)
     end
 
     page.ui = { tabs = tabs, headers = headers, notes = notes, slotsRow = slotsRow, cells = cells, rows = rows,
-        fields = fields, keyRow = keyRow, stage = stage, ringView = ringView,
+        fields = fields, keyRow = keyRow, stage = stage, ringView = ringView, numbers = numbers, centre = centre, hint = hint,
+        hintText = hintText,
         selected = function() return selected end,
         slot = function() return slotOf[selected] end }
     return page
 end
 
 Config.RegisterCustomPage("radial", build, { static = true })
+
+-- The example of the page while the module is off (the view of a switched-off module takes it from the preview of the page; the
+-- page itself has its own stage and no preview strip): the ring of the game with six target markers, the first one chosen with
+-- its name in the middle. The entries are a fixed table of this file, drawn into a ring of the example only: nothing is stored,
+-- no ring of the profile is read and nothing moves.
+local SAMPLE, SAMPLE_MARGIN = {}, 8
+for n = 1, 6 do
+    SAMPLE[n] = { kind = "raidtarget", marker = n }
+end
+
+Schema.Preview("radial", {
+    height = ns.RadialView.PREVIEW_SIZE + 2 * SAMPLE_MARGIN,
+    build = function(stage)
+        stage.ring = ns.RadialView.PreviewRing(stage.canvas)
+        stage.ring:SetPoint("CENTER", stage.canvas, "CENTER", 0, 0)
+    end,
+    update = function(stage)
+        local size = ns.RadialView.PREVIEW_SIZE + 2 * SAMPLE_MARGIN -- room for the contour of the chosen slot
+        stage:Fit(size, size)
+        ns.RadialView.PreviewPaint(stage.ring, #SAMPLE, SAMPLE, 1)
+        stage.ring:Show()
+    end,
+})

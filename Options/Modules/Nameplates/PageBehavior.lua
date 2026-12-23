@@ -62,8 +62,14 @@ Schema.Add("nameplates.behavior", {
 -- role, the class colour of a player and two plates that overlap or stand stacked (only where the game has the setting). Nothing
 -- of the real plates is read or touched. Not shown: friendly units (the example plate is a hostile bar plate) and the game option for
 -- friendly players, they depend on the game's state.
+-- Readable in every room: the plate behind of two overlapping ones is drawn without its texts, auras and marker (the one in front
+-- keeps them, so no text lies on another), and a strip or example box narrower than NARROW (a small window, the example of the
+-- switched-off module) leaves out the plate without threat (the second one) instead of drawing all of them smaller. It goes by
+-- the room only, so a setting such as the scale never takes a plate away. The scene is not dimmed: the strip shows only
+-- while the module is on, and the page of a switched-off module shows it as its example.
 local MARGIN, GAP, PAIR_GAP, HEIGHT = 12, 14, 28, 150
-local DIM_OFF, OVERLAP = 0.35, 0.5
+local OVERLAP = 0.5
+local NARROW = 640
 local SAMPLE_CLASS = "MAGE"
 local STACK_KEY = "plates.stackingPreview"
 
@@ -120,17 +126,40 @@ local function plateFor(stage, i)
     return P
 end
 
--- Styles and fills one plate; returns its cell (width, height, scale) in the units of the canvas.
-local function drawPlate(stage, i, db, def)
+-- The texts, auras and marker of a plate that stands behind another one (the bar and its frame stay).
+local function strip(P)
+    if P.nameText then
+        P.nameText:SetText("")
+    end
+    if P.healthText then
+        P.healthText:SetText("")
+    end
+    if P.levelText then
+        P.levelText:SetText("")
+    end
+    if P.raidIcon then
+        P.raidIcon:Hide()
+    end
+    if P.auras and P.aurasOn then
+        P.auras:SetItems(nil, nil)
+    end
+end
+
+-- Styles and fills one plate; returns its cell (width, height, scale) in the units of the canvas. `behind`: the plate stands behind
+-- another one (drawn without the data of the newer kinds and without its texts).
+local function drawPlate(stage, i, db, def, behind)
     local P = plateFor(stage, i)
     P.previewDesign = nil
     NP.Style(P)
-    local sample = NP.PreviewSample(def.state)
+    local sample = NP.PreviewSample(def.state, behind == true)
     if def.threat then
         sample.threat = def.threat
     end
     NP.FillPreview(P, sample)
     paintBar(P, db, def)
+    if behind then
+        strip(P)
+    end
     local w, h = NP.BaseSize(P)
     local s = P.pscale or 1
     local l, r, t, b = P.extL or 0, P.extR or 0, P.extT or 0, P.extB or 0
@@ -167,30 +196,40 @@ Schema.Preview("nameplates.behavior", {
             local P, cell = drawPlate(stage, count, db, def)
             cells[count] = { P = P, cell = cell }
         end
-        local rowW, rowH = 0, 0
-        for i = 1, count do
-            rowW = rowW + cells[i].cell.w + (i > 1 and GAP or 0)
-            rowH = math.max(rowH, cells[i].cell.h)
-        end
         local pairCells = {}
         local pairW, pairH, step = 0, 0, 0
         if pair then
-            for _, def in ipairs(PAIR) do
+            local stacked = stackingOn(db)
+            for k, def in ipairs(PAIR) do
                 count = count + 1
-                local P, cell = drawPlate(stage, count, db, def)
+                local P, cell = drawPlate(stage, count, db, def, not stacked and k == 1)
                 pairCells[#pairCells + 1] = { P = P, cell = cell }
                 pairW = math.max(pairW, cell.w)
             end
             local first = pairCells[1].cell
-            step = stackingOn(db) and first.h or first.bar * OVERLAP
+            step = stacked and first.h or first.bar * OVERLAP
             pairH = first.h + step
         end
-        local width = rowW + (pair and (PAIR_GAP + pairW) or 0) + 2 * MARGIN
-        local height = math.max(rowH, pairH) + 2 * MARGIN
+        local function measure(list)
+            local w, h = 0, 0
+            for i = 1, #list do
+                w = w + list[i].cell.w + (i > 1 and GAP or 0)
+                h = math.max(h, list[i].cell.h)
+            end
+            return w + (pair and (PAIR_GAP + pairW) or 0) + 2 * MARGIN, math.max(h, pairH) + 2 * MARGIN
+        end
+        local row = cells
+        local width, height = measure(row)
+        if stage.width < NARROW and #cells > 2 then
+            -- too narrow for every plate: the one without threat goes, the others stay readable
+            cells[2].P:Hide()
+            row = { cells[1], cells[3] }
+            width, height = measure(row)
+        end
         stage:Fit(width, height)
         local x = MARGIN
-        for i = 1, #SCENE do
-            local c = cells[i]
+        for i = 1, #row do
+            local c = row[i]
             place(stage, c.P, c.cell, x, (height - c.cell.h) / 2)
             x = x + c.cell.w + GAP
         end
@@ -202,6 +241,5 @@ Schema.Preview("nameplates.behavior", {
                 place(stage, c.P, c.cell, x + (pairW - c.cell.w) / 2, top - c.cell.h - (i - 1) * step)
             end
         end
-        stage.canvas:SetAlpha(ns.DB.Get("modules.nameplates.enabled") == true and 1 or DIM_OFF)
     end,
 })
