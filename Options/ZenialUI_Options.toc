@@ -77,6 +77,8 @@ Modules\Tooltip\Pages.lua
 Modules\Cooldowns\Pages.lua
 Modules\Cooldowns\PagePreview.lua
 Modules\Cooldowns\Editor.lua
+Modules\Reminders\Pages.lua
+Modules\Reminders\Entries.lua
 Modules\ProcFx\Page.lua
 Modules\ProcFx\PagePreview.lua
 Modules\DotForecast\Pages.lua
