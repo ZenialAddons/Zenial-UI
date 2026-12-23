@@ -3,9 +3,10 @@ local ADDON, ns = ...
 local C, D, DB, L, Config, Schema, Controls = ns.C, ns.D, ns.DB, ns.L, ns.Config, ns.Schema, ns.Controls
 local Kit = Config.Kit
 
--- Start: the first page. It shows where the interface stands and where each part is set: one row each for the style, the
--- density, the role and situation and the layout, every one with a button to the page that sets it (nothing is set here), a
--- small picture of the layout that applies and the actions that come next. Version, profile and performance level live on
+-- Start: the first page. It shows where the interface stands and where each part is set: one row each for the profile, the
+-- style, the density, the role and situation and the layout in use with why it applies (Layout.Status, a switch waiting for the
+-- end of combat included), every one with a button to the page that sets it (nothing is set here), a small picture of the
+-- layout that applies (Layout.Effective) and the actions that come next. Version, profile and performance level live on
 -- the diagnostics page. The page is built on its first display and listens only while it is visible. The density picker
 -- (Kit.Density) is shared with the HUD page.
 
@@ -230,40 +231,19 @@ end
 
 -- Preview ----------------------------------------------------------------------------------------------------------------------------
 
--- The layout that applies to a situation for the role in force, read like Layout/Layout.lua does (the mapping of the role,
--- the mapping of the situation, the active layout). The mapping counts even while the automatic switching is off: it is
--- what is assigned.
+-- The layout that applies to a situation for the role in force and why: the resolution of the core (Layout.Effective), the
+-- same that switches.
 local function layoutFor(situation)
-    local profile = DB.profile
-    local layouts = profile.layouts
-    local name = ns.Layout and ns.Layout.Mapped and ns.Layout.Mapped(situation)
-    if name then
-        return name
-    end
-    local active = ns.Layout and ns.Layout.active or profile.activeLayout
-    if layouts[active] then
-        return active
-    end
-    return profile.activeLayout
+    return ns.Layout.Effective(situation, ns.Situation.role)
+end
+
+-- True when the dungeon gets another layout than the party (an exception of its own): only then has it a switch of its own.
+local function dungeonLayout()
+    return layoutFor("dungeon") ~= layoutFor("party")
 end
 
 -- The key of the drawing: the template (base) of the layout. The fallback layout has none that names a style, it follows the
 -- active style.
--- True when a layout is assigned to the dungeon itself (for the role in force or for all roles), not the party's.
-local function dungeonLayout()
-    local profile = DB.profile
-    local auto = profile.auto
-    if type(auto) ~= "table" then
-        return false
-    end
-    local byRole = type(auto.roles) == "table" and auto.roles[ns.Situation.role]
-    for _, name in ipairs({ type(byRole) == "table" and byRole.dungeon or "", auto.dungeon or "" }) do
-        if type(name) == "string" and name ~= "" and profile.layouts[name] then
-            return true
-        end
-    end
-    return false
-end
 
 local function schematicKey(layoutName, situation)
     situation = ns.Situation.Base(situation) -- there are templates for the four situations only
@@ -443,6 +423,7 @@ local function build(content)
 
     local function stateCard(flow)
         header(L("Stand", "State"))
+        stateRow(flow, { title = L("Profil", "Profile"), tag = DB.profileName, sub = "" }, "profiles")
         local modified = designTitle() == nil and ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
         stateRow(flow, { title = L("Stil", "Style"), tag = styleTag(), sub = modified
             and L("Einzelne Werte weichen vom gewählten Stil ab.", "Some values differ from the chosen style.") or "" },
@@ -453,13 +434,18 @@ local function build(content)
         end
         stateRow(flow, { title = L("Rolle und Situation", "Role and situation"),
             tag = Kit.RoleName(ns.Situation.role) .. " · " .. Kit.SituationName(ns.Situation.current),
-            sub = roleSource() .. " · " .. L("Automatisch umstellen: ", "Switch automatically: ")
-                .. (DB.Base("auto.enabled") == true and L("an", "on") or L("aus", "off")) }, "roles")
-        local profile = DB.profile
-        local active = ns.Layout and ns.Layout.active or profile.activeLayout
-        local automatic = DB.Base("auto.enabled") == true and active ~= profile.activeLayout
-        stateRow(flow, { title = L("Layout", "Layout"), tag = tostring(active or ""),
-            sub = automatic and L("Automatisch gewählt", "Chosen automatically") or "" }, "layouts")
+            sub = roleSource() }, "roles")
+        -- the layout in use (it changes only once the switch happened) and why; a switch that waits for the end of combat
+        local st = ns.Layout.Status()
+        local active = st.active or DB.profile.activeLayout
+        local reason = Kit.LayoutReason and Kit.LayoutReason(st.reason) or ""
+        local sub = reason
+        if st.pending and st.pending ~= active then
+            sub = string.format(L("Nach dem Kampf: %s (%s)", "After combat: %s (%s)"), st.pending, reason)
+        elseif st.name ~= active and Kit.LayoutUse then
+            sub = Kit.LayoutUse(active)
+        end
+        stateRow(flow, { title = L("Layout", "Layout"), tag = tostring(active or ""), sub = sub }, "layouts")
         flow:Gap(4)
         for i = 1, #ROLES do
             local n = DB.Adjust.Count("roles", ROLES[i])
@@ -490,11 +476,8 @@ local function build(content)
         if situation == "dungeon" and not withDungeon then
             situation = "party" -- no switch of its own: the party's layout is the one shown
         end
-        local name = layoutFor(situation)
-        preview:Set(schematicKey(name, situation), screenOptions())
-        preview.frame:Show()
-        flow:Row(preview.frame, PREVIEW_H)
-        flow:Gap(8)
+        local name, reason = layoutFor(situation)
+        -- the switches first: they stay with the header, the picture follows under them
         local frames = {}
         local keys = SITUATIONS
         if withDungeon then
@@ -510,8 +493,13 @@ local function build(content)
             frames[i] = chip.frame
         end
         flow:Cols(frames, Kit.BUTTON_H, 80)
-        flow:Gap(6)
-        note(string.format(L("Layout: %s", "Layout: %s"), name), "text")
+        flow:Gap(8)
+        preview:Set(schematicKey(name, situation), screenOptions())
+        preview.frame:Show()
+        flow:Row(preview.frame, PREVIEW_H)
+        flow:Gap(8)
+        local why = Kit.LayoutReason and Kit.LayoutReason(reason)
+        note(string.format(L("Layout: %s", "Layout: %s"), why and (name .. " · " .. why) or name), "text")
         note(L("Zeigt die Vorlage des Layouts.", "Shows the template of the layout."), "muted")
     end
 
@@ -530,8 +518,8 @@ local function build(content)
             buttons[#buttons + 1] = button.frame
         end
         button = actions:Next()
-        button:Configure({ label = string.format(L("Profil: %s", "Profile: %s"), DB.profileName), run = function()
-            Config.Select("profiles")
+        button:Configure({ label = L("Aussehen", "Appearance"), run = function()
+            Config.Select("appearance")
         end })
         buttons[#buttons + 1] = button.frame
         flow:Cols(buttons, Kit.BUTTON_H, 180)

@@ -147,9 +147,10 @@ local function build(content)
 
         header(L("Stand", "Status"))
         local char = DB.Char()
-        local manualLayout = DB.Get("activeLayout")
-        local activeLayout = ns.Layout and ns.Layout.active or manualLayout
-        local auto = DB.Get("auto.enabled") == true
+        -- the layout in use and why, from the resolution of the core (Layout.Status / Layout.Effective)
+        local Layout = ns.Layout
+        local st = Layout.Status()
+        local activeLayout = st.active or DB.Get("activeLayout")
         local info = {}
         local card = cards:Next()
         card:HideSelect()
@@ -163,10 +164,11 @@ local function build(content)
         info[#info + 1] = card.frame
         card = cards:Next()
         card:HideSelect()
-        local sub = auto and L("Automatischer Wechsel: an", "Automatic switching: on")
-            or L("Automatischer Wechsel: aus", "Automatic switching: off")
-        if auto and activeLayout ~= manualLayout then
-            sub = L("Durch den automatischen Wechsel gewählt", "Chosen by automatic switching")
+        local sub = Kit.LayoutReason and Kit.LayoutReason(st.reason) or ""
+        if st.pending and st.pending ~= activeLayout then
+            sub = string.format(L("Nach dem Kampf: %s", "After combat: %s"), st.pending)
+        elseif st.name ~= activeLayout and Kit.LayoutUse then
+            sub = Kit.LayoutUse(activeLayout)
         end
         card:Set(L("Aktives Layout", "Active layout"), tostring(activeLayout), sub)
         info[#info + 1] = card.frame
@@ -177,6 +179,19 @@ local function build(content)
         info[#info + 1] = card.frame
         flow:Cols(info, 78, 150)
         flow:Gap(6)
+        -- entries of the mapping that name a missing layout: the resolution passes over them
+        local missing = Kit.LayoutExceptions and Kit.LayoutExceptions() or {}
+        for i = 1, #missing do
+            local e = missing[i]
+            if e.missing then
+                note(string.format(L("„%s“ für %s fehlt und wird übersprungen.", "\"%s\" for %s is missing and is skipped."),
+                    e.name, Kit.LayoutScope(e.role, e.situation)), "warning")
+            end
+        end
+        if type(DB.Get("activeLayout")) == "string" and not Layout.Exists(DB.Get("activeLayout")) then
+            note(string.format(L("Dein Standard „%s“ fehlt; „Default“ wird verwendet.", "Your default \"%s\" is missing; \"Default\" is used."),
+                DB.Get("activeLayout")), "warning")
+        end
         local perfLink = links:Next()
         perfLink:Set(L("Leistungsstufe ändern", "Change performance level"))
         perfLink.run = function()
