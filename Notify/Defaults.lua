@@ -7,6 +7,9 @@ local Notify = {}
 ns.Notify = Notify
 
 Notify.KINDS = { "reset", "ready", "proc", "expire", "missing", "threat", "aggroLost" }
+-- Kinds with a page of their own (the reminders): the mode of their category and the per-spell switches do not apply. They
+-- are on while the notifications are, and their sound is the one chosen on that page.
+Notify.OWN = { missing = true }
 Notify.CATEGORY = {
     reset = "cooldowns", ready = "cooldowns",
     proc = "procs",
@@ -35,7 +38,7 @@ DB.RegisterDefaults("notify", {
     },
     expireAt = 5,
     iconStates = true,
-    fixClick = false, -- missing buffs and weapon spells: a click on the reminder casts the spell (Modules/Auras/WarnClick.lua)
+    fixClick = false, -- the reminders: a left click on an icon of the bars casts its spell (Modules/Auras/WarnClick.lua)
 })
 
 -- notify.spells.<CLASS>.<spellID> = { off = { cooldowns = true, procs = true, auras = true } }: only the areas that
@@ -140,6 +143,9 @@ function Notify.On(kind, spellID)
     if not db or not category or db.enabled ~= true then
         return false
     end
+    if Notify.OWN[kind] then
+        return true
+    end
     local group = db[category]
     if not group or group.mode == "off" then
         return false
@@ -150,7 +156,8 @@ function Notify.On(kind, spellID)
     return true
 end
 
--- The sound key of a kind; nil when its category is not set to "visual and sound" or the kind has no sound.
+-- The sound key of a kind; nil when its category is not set to "visual and sound" (kinds of Notify.OWN aside) or the kind has
+-- no sound.
 function Notify.SoundFor(kind)
     local db = settings()
     local category = Notify.CATEGORY[kind]
@@ -159,7 +166,7 @@ function Notify.SoundFor(kind)
     end
     local group = db[category]
     local entry = db.kinds and db.kinds[kind]
-    if not group or group.mode ~= "both" or not entry then
+    if not group or not entry or (group.mode ~= "both" and not Notify.OWN[kind]) then
         return nil
     end
     local key = entry.sound

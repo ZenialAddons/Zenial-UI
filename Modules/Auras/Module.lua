@@ -708,7 +708,7 @@ function M:OnEnable()
     self:On("ZUI_SETTING_CHANGED", onSettingElsewhere)
     self:On("ZUI_LAYOUT_CHANGED", reflowCastbar)
     self:On("ZUI_SCALE_CHANGED", reflowCastbar)
-    -- expiry warning and missing buffs (Warn.lua): its own events, owner is this module
+    -- expiry warning (Warn.lua): its own message handler, owner is this module
     Auras.Warn.Enable(self)
     -- the editor or a preview may already be up when the module starts
     self.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
@@ -718,10 +718,9 @@ function M:OnEnable()
     self.needsReload = false
 end
 
--- Switching off at runtime: the warning work stops and every display is released; switching on runs OnEnable again.
+-- Switching off at runtime: every display is released; switching on runs OnEnable again.
 -- Blizzard's buff frames stay silenced (Blizzard.lua), so the module still asks for a reload to bring them back.
 function M:OnDisable()
-    Auras.Warn.Disable()
     releaseAll()
     reflowCastbar()
     self.needsReload = true

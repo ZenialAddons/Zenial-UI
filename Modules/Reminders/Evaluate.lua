@@ -396,8 +396,16 @@ local function evaluateTracking(ctx, data)
             return nil
         end
     end
+    -- the spell to cast and to show: the first of the list the player knows (herbs or minerals)
+    local read, cast = ctx.read, data.tracking[1]
+    for i = 1, #data.tracking do
+        if read.known(data.tracking[i]) then
+            cast = data.tracking[i]
+            break
+        end
+    end
     local item = take(ctx)
-    item.state, item.cast = "missing", data.tracking[1]
+    item.state, item.cast = "missing", cast
     return item
 end
 

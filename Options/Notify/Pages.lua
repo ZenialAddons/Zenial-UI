@@ -26,8 +26,7 @@ Schema.Page({ id = "notify.procs", parent = "notify", order = 20, icon = "cooldo
     desc = L("Ton und Effekt, wenn das Spiel einen Proc meldet.", "Sound and effect when the game reports a proc.") })
 Schema.Page({ id = "notify.auras", parent = "notify", order = 30, icon = "auras",
     title = L("Stärkungen & Schwächungen", "Buffs & debuffs"),
-    desc = L("Bald ablaufende Auren färben ihre Zeit, fehlende Dauer-Stärkungen stehen in der Hinweisreihe.",
-        "Auras about to expire colour their time, missing long-term buffs show in the alert row.") })
+    desc = L("Bald ablaufende Auren färben ihre Zeit.", "Auras about to expire colour their time.") })
 
 -- Pieces ------------------------------------------------------------------------------------------------------------------------
 
@@ -159,30 +158,17 @@ end
 local Row = {}
 Row.__index = Row
 
--- Switch state from the stored deviation of the spell; `enabled` false greys the row. Rows with a status line name a
--- switched-off spell "Ignored".
+-- Switch state from the stored deviation of the spell; `enabled` false greys the row.
 function Row:Paint(enabled)
     local entry = self.entry
     if not entry then
         return
     end
-    -- an entry with several ranks (entry.ids) is ignored while every rank is switched off; the switch sets them all
-    local ids = entry.ids or { entry.spellID }
-    local ignored = true
-    for i = 1, #ids do
-        if not Notify.SpellOff(ids[i], self.category) then
-            ignored = false
-        end
-    end
-    self.switch:Configure({ on = not ignored, enabled = enabled, onChange = function(value)
-        for i = 1, #ids do
-            Notify.SetSpellOff(ids[i], self.category, not value)
-        end
+    local id = entry.spellID
+    self.switch:Configure({ on = not Notify.SpellOff(id, self.category), enabled = enabled, onChange = function(value)
+        Notify.SetSpellOff(id, self.category, not value)
         self:Paint(enabled)
     end })
-    if self.status then
-        self.status:SetText(ignored and L("Ignoriert", "Ignored") or "")
-    end
     self.icon:SetAlpha(enabled and 1 or 0.5)
     self.name:SetAlpha(enabled and 1 or 0.5)
 end
@@ -194,7 +180,7 @@ function Row:Set(entry, enabled)
     self:Paint(enabled)
 end
 
-local function newRow(parent, category, status)
+local function newRow(parent, category)
     local r = setmetatable({ category = category }, Row)
     local f = CreateFrame("Frame", nil, parent)
     D.panel(f, { surface = "panel", shadow = false })
@@ -207,56 +193,30 @@ local function newRow(parent, category, status)
     r.switch.frame:SetPoint("RIGHT", f, "RIGHT", -10, 0)
     r.name = Kit.Text(f, "strong", "label", "text")
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-    if status then
-        r.status = Kit.Text(f, "body", "small", "muted", "RIGHT")
-        r.status:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
-        r.name:SetPoint("RIGHT", r.status, "LEFT", -6, 0)
-    else
-        r.name:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
-    end
+    r.name:SetPoint("RIGHT", r.switch.frame, "LEFT", -8, 0)
     r.name:SetWordWrap(false)
     return r
 end
 
 -- The list of detected abilities: one row per ability in as many columns as fit, or one sentence while there is none.
--- def.desc (optional) stands above the rows, def.status gives each row a status line.
 local function newList(page, def)
     local source, emptyText = def.source, def.empty
     local list = { rows = Kit.Pool(function()
-        return newRow(page.scroll.child, def.category, def.status)
-    end), note = Kit.Note(page.scroll.child), banner = newBanner(page.scroll.child), needs = def.needs }
+        return newRow(page.scroll.child, def.category)
+    end), note = Kit.Note(page.scroll.child) }
     list.note.frame:Hide()
-    list.banner.frame:Hide()
-    if def.desc then
-        list.desc = Kit.Note(page.scroll.child)
-        list.desc.frame:Hide()
-    end
     function list:Clear()
         self.rows:Reset()
         self.note.frame:Hide()
-        self.banner.frame:Hide()
-        if self.desc then
-            self.desc.frame:Hide()
-        end
     end
     function list:Layout()
         local flow = page.flow
         self:Clear()
-        if self.needs and moduleOff(self.needs) then
-            self.banner:Set(self.needs)
-            self.banner.frame:Show()
-            flow:Row(self.banner.frame, 34)
-            return
-        end
         local entries = source()
         if #entries == 0 then
             self.note.frame:Show()
             flow:Row(self.note.frame, self.note:Set(emptyText, "muted", flow.inner) + 4)
             return
-        end
-        if self.desc then
-            self.desc.frame:Show()
-            flow:Row(self.desc.frame, self.desc:Set(def.desc, "muted", flow.inner) + 4)
         end
         local enabled = not off()
         local frames = {}
@@ -276,14 +236,9 @@ local function newList(page, def)
     return list
 end
 
-local function detected(method, owner)
+local function detected(method)
     return function()
-        local watch
-        if owner == "Auras" then
-            watch = ns.Auras and ns.Auras.Warn
-        else
-            watch = ns.CD and ns.CD.Watch
-        end
+        local watch = ns.CD and ns.CD.Watch
         local fn = type(watch) == "table" and watch[method]
         if type(fn) ~= "function" then
             return {}
@@ -342,7 +297,7 @@ local function newPage(id, content, layout)
                 update(p, path)
             end
         end)
-        p:Listen({ "ZUI_WATCH_CHANGED", "ZUI_WARN_BUFFS_CHANGED", "ZUI_PROC_EVENTS" }, function()
+        p:Listen({ "ZUI_WATCH_CHANGED", "ZUI_PROC_EVENTS" }, function()
             p:Refresh()
         end)
     end
@@ -551,22 +506,12 @@ local CHILDREN = {
             return { soundItem(page, "notify.kinds.proc.sound", L("Ton bei Proc", "Proc sound")) }
         end },
     { id = "notify.auras", mode = "notify.auras.mode", kind = "expire", slot = 3, needs = "auras",
-        list = { category = "auras", needs = "cooldowns", title = L("Dauer-Stärkungen", "Long-term buffs"), source = detected("Buffs", "Auras"),
-            status = true,
-            desc = L("Ausgeschaltete Stärkungen melden weder Fehlen noch Ablauf. Fehlende Stärkungen erscheinen nur außerhalb des Kampfes.",
-                "Switched-off buffs report neither missing nor expiring. Missing buffs only show outside combat."),
-            empty = L("Eine Dauer-Stärkung erscheint hier, sobald du sie einmal außerhalb des Kampfes gewirkt hast.",
-                "A long-term buff appears here once you have cast it outside combat.") },
         advanced = function(page)
             return {
                 control(page, "slider", { path = "notify.expireAt", min = 2, max = 15, step = 1, unit = "s",
                     label = L("Warnen ab", "Warn at"),
                     desc = L("Restzeit, ab der die Zeit einer Stärkung oder Schwächung die Farbe wechselt.",
                         "Remaining time at which the time of a buff or debuff changes colour.") }),
-                soundItem(page, "notify.kinds.missing.sound", L("Ton bei fehlender Stärkung", "Missing buff sound")),
-                toggleItem(page, "notify.fixClick", L("Erinnerungen per Klick beheben", "Fix reminders by click"),
-                    L("Linksklick auf die Erinnerung wirkt den Zauber, Rechtsklick ignoriert ihn.",
-                        "Left click on a reminder casts the spell, right click ignores it.")),
             }
         end },
 }

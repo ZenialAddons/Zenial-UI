@@ -366,10 +366,22 @@ function M.IsIgnored(key)
     return state.ignored[key] == true
 end
 
--- For the click-to-cast of a later package and for the tests: the icon of an entry, and what an icon stands for.
+-- For the click buttons (Auras/WarnClick.lua) and the tests: the icon of an entry, what an icon stands for, its tooltip and
+-- right click, and whether the player knows a spell (the reader of the evaluation).
 M.IconOf = Bars.IconOf
 M.IconEntry = Bars.IconEntry
 M.ForEachIcon = Bars.ForEachIcon
+M.Tooltip = Bars.Tooltip
+M.IgnoreIcon = Bars.IgnoreIcon
+
+function M.Knows(spell)
+    return type(spell) == "number" and reader().known(spell) == true
+end
+
+local function clicks()
+    local Auras = ns.Auras
+    return type(Auras) == "table" and Auras.WarnClick or nil
+end
 
 -- Enable and disable ----------------------------------------------------------------------------------------------------------------
 
@@ -409,6 +421,10 @@ function M:OnEnable()
     state.editorOpen = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true or false
     syncPreview()
     update()
+    local click = clicks()
+    if click then
+        click.Enable(self)
+    end
     ns.Owns.Changed()
 end
 
@@ -424,6 +440,10 @@ function M:OnDisable()
         state.fired[k] = nil
     end
     Bars.StopAll()
+    local click = clicks()
+    if click then
+        click.Disable()
+    end
     ns.Owns.Changed()
 end
 

@@ -21,6 +21,9 @@ Bars.list = bars
 local SAMPLES = 4
 local BADGE = 0.42 -- badge size relative to the icon
 
+-- Set when an icon got another entry or spell, moved, came or went: the end of the render tells the click buttons.
+local changed = false
+
 -- Top centre of the HUD, below the screen edge where nothing of the interface sits; one line under the other. Reminders are
 -- what to do before a fight, so they stay out of the combat area around the character and the action bars.
 local PLACE = {
@@ -69,27 +72,35 @@ local function tooltip()
     end
 end
 
-local function onEnter(self)
+-- The tooltip of an icon, at `owner` (the icon, or the click button over it, Auras/WarnClick.lua); `cast` adds the left click.
+function Bars.Tooltip(icon, owner, cast)
     local tip = tooltip()
-    local state = self.zuiState
+    local state = icon.zuiState
     if not tip or not state then
         return
     end
-    tip:SetOwner(self, "ANCHOR_TOP")
-    tip:SetText(self.zuiTitle or "")
+    tip:SetOwner(owner or icon, "ANCHOR_TOP")
+    tip:SetText(icon.zuiTitle or "")
     local t = STATE_TEXT[state]
     if t then
         tip:AddLine(L(t[1], t[2]), 1, 1, 1, true)
     end
-    if self.zuiCount and self.zuiCount > 0 then
+    if icon.zuiCount and icon.zuiCount > 0 then
         tip:AddLine(string.format(L("%d Gruppenmitglieder in Reichweite ohne diese Stärkung",
-            "%d group members in range without this buff"), self.zuiCount), 1, 1, 1, true)
+            "%d group members in range without this buff"), icon.zuiCount), 1, 1, 1, true)
     end
-    if not self.zuiSample then
+    if cast then
+        tip:AddLine(L("Linksklick: wirken", "Left click: cast"), D.color("muted"))
+    end
+    if not icon.zuiSample then
         tip:AddLine(L("Rechtsklick: bis zum nächsten Anmelden ausblenden", "Right click: hide until the next login"),
             D.color("muted"))
     end
     tip:Show()
+end
+
+local function onEnter(self)
+    Bars.Tooltip(self, self, false)
 end
 
 local function onLeave()
@@ -99,10 +110,17 @@ local function onLeave()
     end
 end
 
-local function onMouseUp(self, button)
-    if button == "RightButton" and self.zuiKey and not self.zuiSample and ns.Reminders and ns.Reminders.Ignore then
+-- The right click on an icon (or on the click button over it): this entry stays away until the next login.
+function Bars.IgnoreIcon(icon)
+    if icon.zuiKey and not icon.zuiSample and ns.Reminders and ns.Reminders.Ignore then
         onLeave()
-        ns.Reminders.Ignore(self.zuiKey)
+        ns.Reminders.Ignore(icon.zuiKey)
+    end
+end
+
+local function onMouseUp(self, button)
+    if button == "RightButton" then
+        Bars.IgnoreIcon(self)
     end
 end
 
@@ -171,6 +189,9 @@ end
 
 -- Draws one item on an icon. Only what changed is touched: the swipe is set once per expiry.
 local function draw(icon, cfg, size, key, state, texture, title, expires, window, charges, count, cast, rec, sample)
+    if icon.zuiKey ~= key or icon.zuiCast ~= cast or icon.zuiState ~= state then
+        changed = true
+    end
     if icon.zuiKey ~= key or icon.zuiTexture ~= texture then
         icon.tex:SetTexture(texture)
         icon.zuiTexture = texture
@@ -269,17 +290,20 @@ local function place(b, count)
             point, x, y = "BOTTOMLEFT", across * step, along * step
         end
         if icon.zuiAt ~= j or icon.zuiStep ~= step or icon.zuiGrowth ~= growth then
+            changed = true
             icon.zuiAt, icon.zuiStep, icon.zuiGrowth = j, step, growth
             icon:ClearAllPoints()
             icon:SetPoint(point, content, point, x, y)
         end
         if not icon:IsShown() then
+            changed = true
             icon:Show()
         end
     end
     for i = count + 1, #icons do
         local icon = icons[i]
         if icon:IsShown() then
+            changed = true
             icon:Hide()
         end
         icon.zuiKey, icon.zuiState, icon.zuiRec, icon.zuiCast = nil, nil, nil, nil
@@ -340,6 +364,10 @@ function Bars.Render(ctx, read)
             place(b, count)
         end
     end
+    if changed then
+        changed = false
+        ns.E.Fire("ZUI_REMINDER_ICONS_CHANGED")
+    end
 end
 
 -- The icon of an entry that a bar shows right now, or nil.
@@ -357,16 +385,16 @@ function Bars.IconOf(key)
     end
 end
 
--- What an icon stands for: the entry key, the spell a click would cast (nil for weapons and consumables) and the catalogue
--- record ({ key, data, section, bar }); nil for an empty icon or a sample.
+-- What an icon stands for: the entry key, the spell a click would cast (nil for weapons and consumables), the catalogue
+-- record ({ key, data, section, bar }) and the state; nil for an empty icon or a sample.
 function Bars.IconEntry(icon)
     if type(icon) ~= "table" or not icon.zuiKey or icon.zuiSample then
         return nil
     end
-    return icon.zuiKey, icon.zuiCast, icon.zuiRec
+    return icon.zuiKey, icon.zuiCast, icon.zuiRec, icon.zuiState
 end
 
--- Calls fn(icon, key, spell, rec) for every icon that shows a reminder now.
+-- Calls fn(icon, key, spell, rec, n) for every icon that shows a reminder now (n = the number of its bar).
 function Bars.ForEachIcon(fn)
     for n = 1, RM.BARS do
         local b = bars[n]
@@ -374,7 +402,7 @@ function Bars.ForEachIcon(fn)
             for i = 1, b.shown do
                 local icon = b.icons[i]
                 if icon.zuiKey and not icon.zuiSample then
-                    fn(icon, icon.zuiKey, icon.zuiCast, icon.zuiRec)
+                    fn(icon, icon.zuiKey, icon.zuiCast, icon.zuiRec, n)
                 end
             end
         end

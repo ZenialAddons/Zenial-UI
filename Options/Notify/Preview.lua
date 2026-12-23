@@ -18,13 +18,13 @@ local COL_W, COL_GAP, STAGE_H = 160, 16, 140
 
 local icons = setmetatable({}, { __mode = "k" }) -- every stand-in icon that was made (weak: pages keep their own)
 
--- What the three stand-in icons show, when the addon has it: the first watched ability, a proc it has seen, a learned
--- long-term buff. { owner (a function returning the table), method }.
+-- What the first two stand-in icons show, when the addon has it: the first watched ability, a proc it has seen.
+-- { owner (a function returning the table), method }. The third (an expiring buff) is a fixed buff icon.
 local SOURCES = {
     { function() return ns.CD and ns.CD.Watch end, "List" },
     { function() return ns.CD and ns.CD.Watch end, "Procs" },
-    { function() return ns.Auras and ns.Auras.Warn end, "Buffs" },
 }
+local STAND_IN = { [3] = "Interface\\Icons\\Spell_Holy_WordFortitude" }
 
 local function first(n)
     local source = SOURCES[n]
@@ -39,13 +39,13 @@ local function first(n)
     end
 end
 
--- Texture and name of the n-th stand-in; the question mark and nil while there is none.
+-- Texture and name of the n-th stand-in; its fixed icon (or the question mark) and nil while there is none.
 function Stage.Sample(n)
     local entry = first(n)
     if entry then
         return entry.icon, entry.name
     end
-    return FALLBACK
+    return STAND_IN[n] or FALLBACK
 end
 
 -- One stand-in icon: a frame with the picture that the effects play on.

@@ -4,46 +4,65 @@ local C, E, DB, Auras = ns.C, ns.E, ns.DB, ns.Auras
 
 local type = type
 
--- Reminders that fix themselves on a click (FOREVER-TOOLS-PLAN.md 3.2). With the setting notify.fixClick every reminder
--- icon of the alert row (Warn.lua holds them, Cooldowns/Procs.lua draws them) gets an own secure button on top:
---   left click   casts the missing spell on the player (type1 = spell, spell1 = the highest rank that is wanted, unit1 =
---                player; a weapon spell has no unit: the game puts it on the weapon itself),
---   right click  ignores the buff like the switch of "Long-term buffs" in the notifications (every rank of the entry).
+-- Reminders that fix themselves on a click (REMINDERS-PLAN.md 5). With the setting notify.fixClick every icon of the reminder
+-- bars (Modules/Reminders/Bars.lua) that stands for an own spell of the player gets a secure button on top:
+--   left click   casts that spell on the player (type1 = spell, spell1 = the highest learned rank, unit1 = player),
+--   right click  hides the entry until the next login, the same call as the right click on the icon itself (Bars.IgnoreIcon).
+-- Weapons (poisons, stones, oils and the imbues of a shaman, of which the player picks one), consumables and the group state
+-- (the buff is missing on others, not on the player) get no button: their icon keeps its own tooltip and right click.
 --
 -- Rules of the secure buttons:
 --   * Created, given attributes, moved, shown and hidden out of combat only (E.AfterCombat). A request in combat waits.
---   * They hang on ONE holder frame with the state driver "[combat] hide; show": the client hides the holder (and with it
---     every button) when the fight starts and shows it when it is over, without addon code. Hiding the buttons one by one
---     from Lua would be blocked in combat, and a driver on each button would have to be taken off again to park it.
---     Buttons that are parked after the fight stay hidden themselves.
---   * A protected frame must not be anchored to an unprotected one (the icon of the alert row would become unmovable and
---     unhideable in combat), so a button is anchored to UIParent at the icon's screen position, never to the icon.
---   * Off (the default): no frame, no button, no driver is made; what exists is parked.
+--   * They hang on ONE holder frame with the state driver "[combat] hide; show": the client hides every button for the whole
+--     fight without addon code. Weapon and tracking reminders stay on the bars in combat and may come, move or go there; no
+--     button can lie over the wrong icon then, and the icons take the mouse themselves (tooltip, right click).
+--   * At the start of a fight (PLAYER_REGEN_DISABLED comes before the lockdown) every button is parked; after it they are
+--     made anew for the icons as they are then.
+--   * Before a left click goes through (PreClick, out of combat, so the attribute may still change) the button checks that
+--     its icon still shows its entry and spell; if not (the icons moved in the frame before the buttons followed), the click
+--     casts nothing and the buttons follow.
+--   * A protected frame must not be anchored to an unprotected one (the icon would become unmovable and unhideable in
+--     combat), so a button is anchored to UIParent at the icon's screen position, never to the icon.
+--   * No button on a bar that is invisible out of combat (visibility "hidden" or "in combat only"): it would cast unseen.
+--   * Off (the default), the reminder module off: no frame, no button, no driver is made; what exists is parked.
 
 local WarnClick = {}
 Auras.WarnClick = WarnClick
 
-local MAX = 4 -- the alert row shows at most four held icons
+local MAX = 24 -- buttons at most (four bars, an entry is on one bar only)
 local KEY_NEXT, KEY_AFTER, KEY_FAIL = "auras.warnclick.next", "auras.warnclick.after", "auras.warnclick.place"
+local UNSEEN = { hidden = true, combat = true } -- visibility modes with alpha 0 out of combat
 
 local holder
 local buttons = {}
 local running = false
+local want, wantKey, wantSpell, wanted = {}, {}, {}, 0 -- reused by apply()
 
 local function enabled()
     return running and DB.Get("notify.fixClick") == true
 end
 
--- The tooltip: the spell and the two clicks.
-local function onEnter(self)
-    local tip = GameTooltip
-    if not self.zuiName or type(tip) ~= "table" or type(tip.SetOwner) ~= "function" then
-        return
+local function reminders()
+    local R = ns.Reminders
+    if type(R) == "table" and type(R.IconEntry) == "function" and type(R.ForEachIcon) == "function"
+        and type(R.Knows) == "function" then
+        return R
     end
-    tip:SetOwner(self, "ANCHOR_TOP")
-    tip:SetText(self.zuiName)
-    tip:AddLine(ns.L("Linksklick: wirken, Rechtsklick: ignorieren", "Left click: cast, right click: ignore"), 1, 1, 1)
-    tip:Show()
+end
+
+-- The spell a left click on the icon casts and the entry key; nil when the icon has none to cast.
+local function spellOf(R, icon)
+    local key, cast, rec, state = R.IconEntry(icon)
+    if not key or type(cast) ~= "number" or state == "group" or type(rec) ~= "table" or type(rec.data) ~= "table" then
+        return nil
+    end
+    local data = rec.data
+    if data.kind == "weapon" or rec.section == "consumables" then
+        return nil
+    end
+    if R.Knows(cast) then
+        return cast, key
+    end
 end
 
 local function hideTip(button)
@@ -53,21 +72,48 @@ local function hideTip(button)
     end
 end
 
+-- The tooltip of the icon underneath, with the left click.
+local function onEnter(self)
+    local R = ns.Reminders
+    if self.zuiIcon and type(R) == "table" and type(R.Tooltip) == "function" then
+        R.Tooltip(self.zuiIcon, self, true)
+    end
+end
+
 local function onLeave(self)
     hideTip(self)
 end
 
--- The right click is no secure action (only type1 is set): this hook runs after the click and ignores every rank.
-local function onClick(self, mouseButton)
+-- Is the button still over the icon of its entry and spell.
+local function current(button)
+    local R, icon = reminders(), button.zuiIcon
+    if not R or not icon or not icon:IsVisible() then
+        return false
+    end
+    local spell, key = spellOf(R, icon)
+    return key == button.zuiKey and spell == button.zuiSpell
+end
+
+-- Before the secure action: a button that no longer matches its icon casts nothing (out of combat only; in combat the
+-- holder hides every button).
+local function preClick(self, mouseButton)
+    if mouseButton ~= "LeftButton" or C.inCombat() then
+        return
+    end
+    if not current(self) then
+        self:SetAttribute("type1", nil)
+        WarnClick.Request()
+    end
+end
+
+-- The right click is no secure action (only type1 is set): this hook runs after the click.
+local function postClick(self, mouseButton)
     if mouseButton ~= "RightButton" then
         return
     end
-    local ids, Notify = self.zuiIds, ns.Notify
-    if type(ids) ~= "table" or type(Notify) ~= "table" or type(Notify.SetSpellOff) ~= "function" then
-        return
-    end
-    for i = 1, #ids do
-        Notify.SetSpellOff(ids[i], "auras", true)
+    local R = ns.Reminders
+    if current(self) and type(R.IgnoreIcon) == "function" then
+        R.IgnoreIcon(self.zuiIcon)
     end
 end
 
@@ -84,11 +130,13 @@ end
 
 local function newButton()
     local b = CreateFrame("Button", nil, ensureHolder(), "SecureActionButtonTemplate")
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- press and release: SecureActionButton_OnClick acts once per click, on the one ActionButtonUseKeyDown asks for
+    b:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp")
     b:SetFrameStrata("HIGH")
     b:SetScript("OnEnter", onEnter)
     b:SetScript("OnLeave", onLeave)
-    b:SetScript("PostClick", onClick)
+    b:SetScript("PreClick", preClick)
+    b:SetScript("PostClick", postClick)
     b:Hide()
     return b
 end
@@ -99,7 +147,13 @@ local function park(button)
     button:SetAttribute("type1", nil)
     button:SetAttribute("spell1", nil)
     button:SetAttribute("unit1", nil)
-    button.zuiId, button.zuiIds, button.zuiName = nil, nil, nil
+    button.zuiIcon, button.zuiKey, button.zuiSpell = nil, nil, nil
+end
+
+local function parkAll()
+    for i = 1, #buttons do
+        park(buttons[i])
+    end
 end
 
 -- Size and position on the screen of the icon; false when the client has no rectangle for it yet.
@@ -115,51 +169,60 @@ local function place(button, icon)
     return true
 end
 
-local function bind(button, entry, icon)
+local function bind(button, icon, key, spell)
     if not C.guard(KEY_FAIL, place, button, icon) then
         return false
     end
-    button.zuiId, button.zuiIds, button.zuiName = entry.id, entry.ids, entry.name
+    button.zuiIcon, button.zuiKey, button.zuiSpell = icon, key, spell
     button:SetAttribute("type1", "spell")
-    button:SetAttribute("spell1", entry.id)
-    button:SetAttribute("unit1", (not entry.weapon) and "player" or nil)
+    button:SetAttribute("spell1", spell)
+    button:SetAttribute("unit1", "player")
     button:Show()
     return true
 end
 
--- Out of combat only. Brings the buttons in line with the reminders that are held now.
-local function apply()
-    local Warn, CD = Auras.Warn, ns.CD
-    local want, n = {}, 0
-    if enabled() and type(Warn) == "table" and type(Warn.Held) == "function" and type(CD) == "table"
-        and type(CD.HintIcon) == "function" then
-        local list = Warn.Held()
-        for i = 1, #list do
-            if n >= MAX then
-                break
-            end
-            local icon = CD.HintIcon(list[i].id)
-            if icon then
-                n = n + 1
-                want[n] = { entry = list[i], icon = icon }
-            end
-        end
+local source -- the reminder module during one apply()
+
+local function collect(icon, _, _, _, n)
+    if wanted >= MAX or not icon:IsVisible() then
+        return
     end
-    if n == 0 and not holder then
+    local RM = ns.RM
+    local cfg = RM and RM.BarCfg and RM.BarCfg(n)
+    if cfg and UNSEEN[cfg.visibility] then
+        return
+    end
+    local spell, key = spellOf(source, icon)
+    if spell then
+        wanted = wanted + 1
+        want[wanted], wantKey[wanted], wantSpell[wanted] = icon, key, spell
+    end
+end
+
+-- Out of combat only. Brings the buttons in line with the icons of the bars now.
+local function apply()
+    wanted = 0
+    source = enabled() and reminders() or nil
+    if source then
+        source.ForEachIcon(collect)
+    end
+    source = nil
+    if wanted == 0 and not holder then
         return
     end
     local used = 0
-    for i = 1, n do
+    for i = 1, wanted do
         local button = buttons[used + 1]
         if not button then
             button = newButton()
             buttons[used + 1] = button
         end
-        if bind(button, want[i].entry, want[i].icon) then
+        if bind(button, want[i], wantKey[i], wantSpell[i]) then
             used = used + 1
         else
             park(button)
         end
+        want[i] = nil
     end
     for i = used + 1, #buttons do
         park(buttons[i])
@@ -179,26 +242,43 @@ function WarnClick.Request()
 end
 
 local function onSetting(_, path)
-    if path == "notify.fixClick" then
+    if path == "notify.fixClick" or (type(path) == "string" and path:find("^modules%.reminders%.bars%.")) then
         WarnClick.Request()
     end
 end
 
--- Called by Warn.Enable with the module (its message handlers belong to the module).
+-- The fight starts: nothing stays from before it (the lockdown is not on yet in this handler; if it is, the holder's driver
+-- hides the buttons and they are brought in line after the fight).
+local function onCombatStart()
+    if holder and not C.inCombat() then
+        parkAll()
+    end
+end
+
+local function onCombatEnd()
+    if enabled() or holder then
+        E.AfterCombat(KEY_AFTER, apply)
+    end
+end
+
+-- Called by the reminder module's OnEnable with the module (its message handlers belong to the module).
 function WarnClick.Enable(m)
     running = true
-    m:On("ZUI_WARN_HELD_CHANGED", WarnClick.Request)
-    m:On("ZUI_HINT_ICONS_CHANGED", WarnClick.Request)
+    m:On("ZUI_REMINDER_ICONS_CHANGED", WarnClick.Request)
     m:On("ZUI_LAYOUT_CHANGED", WarnClick.Request)
+    m:On("ZUI_SCALE_CHANGED", WarnClick.Request)
     m:On("ZUI_PROFILE_CHANGED", WarnClick.Request)
     m:On("ZUI_SETTING_CHANGED", onSetting)
+    m:On("PLAYER_REGEN_DISABLED", onCombatStart)
+    m:On("PLAYER_REGEN_ENABLED", onCombatEnd)
     WarnClick.Request()
 end
 
+-- The module is off: every button is parked now, or right after the fight.
 function WarnClick.Disable()
     running = false
     if holder then
-        E.NextFrame(KEY_NEXT, afterFrame)
+        E.AfterCombat(KEY_AFTER, apply)
     end
 end
 
