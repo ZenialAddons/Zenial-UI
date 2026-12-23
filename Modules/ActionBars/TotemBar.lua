@@ -109,12 +109,71 @@ local function reapply()
     end
 end
 
+-- The form of the design family over the totem buttons (AB.ShapeOn): textures on an own frame above the bar (a child of the holder,
+-- never of a frame of the client), each laid over one button of the client and shown only while that button is; the visibility of a
+-- button is followed by its OnShow / OnHide (post-hooks, also in combat: only own textures change). Nothing is written on the client's
+-- frames. Off: the frame hides.
+local BUTTONS = { "MultiCastSummonSpellButton", "MultiCastRecallSpellButton" }
+for i = 1, 12 do
+    BUTTONS[#BUTTONS + 1] = "MultiCastActionButton" .. i
+end
+local shapes, shapeHooked = {}, {}
+local shapeHost
+
+local function shapeOne(button)
+    local VD = ns.VisualDesigns
+    local view = el.active and shapeHost and VD and VD.ViewFor() or nil
+    AB.ShapeOn(shapes, button, shapeHost, view)
+end
+
+local function refreshShapes()
+    local frame = bar()
+    local VD = ns.VisualDesigns
+    local view = el.active and frame and VD and VD.ViewFor() or nil
+    if not shapeHost then
+        if not view or not AB.ShapeSpec(view) then
+            return
+        end
+        shapeHost = CreateFrame("Frame", nil, el.holder)
+        shapeHost:EnableMouse(false)
+        shapeHost:SetAllPoints(el.holder)
+    end
+    shapeHost:SetShown(view ~= nil)
+    if not view then
+        return
+    end
+    if frame.GetFrameStrata then
+        shapeHost:SetFrameStrata(frame:GetFrameStrata())
+    end
+    shapeHost:SetFrameLevel(math.min(9000, frame:GetFrameLevel() + 20)) -- above the buttons of the client
+    for i = 1, #BUTTONS do
+        local button = _G[BUTTONS[i]]
+        if type(button) == "table" then
+            if not shapeHooked[button] and type(button.HookScript) == "function" then
+                shapeHooked[button] = true
+                C.guard(KEY .. ".shape.hook", function()
+                    button:HookScript("OnShow", shapeOne)
+                    button:HookScript("OnHide", shapeOne)
+                    return true
+                end)
+            end
+            shapeOne(button)
+        end
+    end
+end
+el.theme = function()
+    if el.active or shapeHost then
+        E.AfterCombat("zui_ab_totem_shapes", refreshShapes)
+    end
+end
+
 -- Out of combat only.
 local function relayout()
     local frame = bar()
     if not el.active or not frame then
         return
     end
+    refreshShapes()
     local w, h = measure(frame)
     if w ~= el.w or h ~= el.h then
         el.w, el.h = w, h
@@ -228,6 +287,9 @@ function el.release()
         return
     end
     el.active = false
+    if shapeHost then
+        shapeHost:Hide()
+    end
     local frame = bar()
     if frame and savedScale ~= nil and savedPoints and type(frame.SetScaleBase) == "function"
         and type(frame.ClearAllPointsBase) == "function" and type(frame.SetPointBase) == "function" then

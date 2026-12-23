@@ -361,6 +361,17 @@ local function styleButton(bg, view, size)
         local frame = view and VD.Style(view, "iconFrame", "normal") or nil
         panel:SetFamilyEdge(frame and frame.material or nil)
     end
+    -- the form of the family over the icon, as on the bars (the design shown here, not the saved one)
+    if AB and AB.ShapeSpec and AB.PaintShape then
+        local shape = view and AB.ShapeSpec(view) or nil
+        if shape and not bg.zuiShape then
+            bg.zuiShape = bg:CreateTexture(nil, "ARTWORK", nil, 7)
+            bg.zuiShape:Hide()
+        end
+        if bg.zuiShape then
+            AB.PaintShape(bg.zuiShape, bg, shape, size)
+        end
+    end
     return inset
 end
 

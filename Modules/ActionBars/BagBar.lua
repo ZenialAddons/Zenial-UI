@@ -73,6 +73,8 @@ end
 
 -- Drawn parts ----------------------------------------------------------------------------------------------------------------
 
+local placed -- (below, Arrangement)
+
 local function paint(fs, text, danger)
     if fs.zuiText ~= text or fs.zuiDanger ~= danger or fs.zuiRev ~= el.colorRev then
         fs.zuiText, fs.zuiDanger, fs.zuiRev = text, danger, el.colorRev
@@ -252,10 +254,27 @@ local function refreshAmmo()
     end
 end
 
+-- The form of the design family over every placed bag button (AB.ShapeOn: a texture on the own frame above the buttons, below the
+-- free-slot numbers); none for a hidden button, the previous look or a family without a form.
+local shapes = {} -- button -> texture
+local function refreshShapes()
+    local VD = ns.VisualDesigns
+    local view = el.active and el.ov and VD and VD.ViewFor() or nil
+    local cfg = AB.Cfg("bagbar")
+    local compact = cfg ~= nil and cfg.buttons == "compact"
+    for i = 1, #NAMES do
+        local button = _G[NAMES[i]]
+        if type(button) == "table" and (shapes[button] or view) then
+            AB.ShapeOn(shapes, button, el.ov, placed(button, NAMES[i], compact) and view or nil)
+        end
+    end
+end
+
 local function refreshAll()
     refreshCounts()
     refreshMoney()
     refreshAmmo()
+    refreshShapes()
 end
 
 -- Arrangement ---------------------------------------------------------------------------------------------------------------------
@@ -274,7 +293,7 @@ end
 -- Buttons in a row (the backpack at the right end) or a column (the backpack at the bottom), the line above or beside
 -- them. In the menu block (AB.MenuBlock) the line hangs above the micro menu and the row spreads its gaps to the width of
 -- the block. Anchors only: also called from the post-hook of BagsBar:Layout, in combat. Returns the size they take.
-local function placed(button, name, compact)
+function placed(button, name, compact)
     return type(button) == "table" and origin[button] and button:IsShown() and not (compact and COMPACT_SET[name])
 end
 

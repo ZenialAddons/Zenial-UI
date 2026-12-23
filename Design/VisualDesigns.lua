@@ -215,7 +215,7 @@ local PARAMS = {
         divider = { width = 1, color = { 0.416, 0.455, 0.502, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantAlliance.tga", size = { 96, 48 } },
-            crest = CREST_ALLIANCE, ends = 1, side = "left", fallbackWidth = 3 },
+            crest = CREST_ALLIANCE, ends = 2, fallbackWidth = 3 }, -- one banner at each end: the bar is framed, never a stray key
         -- issue #49: the point of a shield ends every bar: unit frames, group and raid cells (Design/IdentityRecipes.lua), the cast bar
         -- (Modules/Castbars/Cast.lua), the class bar segments (Modules/ClassBar/ComboStyle.lua) and the mark of the active action slot
         -- (Modules/ActionBars/Display.lua). The line of the plate shows only a threat (the classification shows as the second point
@@ -236,7 +236,7 @@ local PARAMS = {
         divider = { width = 1, color = { 0.42, 0.396, 0.396, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         cap = { pennant = { texture = MEDIA .. "PennantHorde.tga", size = { 96, 48 } },
-            crest = CREST_HORDE, ends = 1, side = "left", fallbackWidth = 3 },
+            crest = CREST_HORDE, ends = 2, fallbackWidth = 3 },
         -- issue #49: a notch ends every bar (the same places as the point of the alliance). The line of the plate shows only a threat
         -- (the classification shows as the gold tooth in the notch), so a threat reads by a whole contour.
         classLine = false,
@@ -299,6 +299,32 @@ PARAMS.suess.variants = {
         sideInset = 5 },
     tile = { plate = art("PlateSuessTile", 32, 8) },
 }
+-- Design review 2 (findings 1 and 18): the form of the family on the action buttons and on the nameplates.
+--   button    { texture, grow } one frame image over the icon of every action button (Modules/ActionBars/Button.lua AB.ButtonShape; pet,
+--             stance, totem and bag buttons too): the corner cut of Signature, the notch of the Horde, the shield of the Alliance, the ink
+--             and offset shadow of Comic, the round corners of UwU, the brass fittings of Classic, the cut corners of Tactical, the
+--             hairline of Minimal (Media/Families/Button<Family>.tga). `grow` { right, bottom } in parts of the key: how far the image
+--             reaches beyond it (the comic shadow). Modern and the previous look have none. No mask in any profile.
+--   plateEnd  { texture, ratio } one end piece outside the far end of the plain standard nameplate (Modules/Nameplates/Frame.lua), width
+--             = ratio x height: the same piece as the end of the cast bar where the family has one. Comic keeps the slanted end of its
+--             plate, Minimal and Modern stay plain.
+local function shape(name, grow)
+    return { texture = MEDIA .. "Button" .. name .. ".tga", grow = grow }
+end
+PARAMS.signature.button = shape("Signature")
+PARAMS.horde.button = shape("Horde")
+PARAMS.alliance.button = shape("Alliance")
+PARAMS.comic.button = shape("Comic", { right = 5 / 59, bottom = 5 / 59 })
+PARAMS.suess.button = shape("Suess")
+PARAMS.classic.button = shape("Classic")
+PARAMS.tactical.button = shape("Tactical")
+PARAMS.minimal.button = shape("Minimal")
+PARAMS.signature.plateEnd = { texture = MEDIA .. "CastEndSignature.tga", ratio = 0.5 }
+PARAMS.horde.plateEnd = { texture = MEDIA .. "CastEndHorde.tga", ratio = 0.45 }
+PARAMS.alliance.plateEnd = { texture = MEDIA .. "CastEndAlliance.tga", ratio = 0.45 }
+PARAMS.suess.plateEnd = { texture = MEDIA .. "PlateEndSuess.tga", ratio = 0.5 }
+PARAMS.classic.plateEnd = { texture = MEDIA .. "PlateEndClassic.tga", ratio = 0.5 }
+PARAMS.tactical.plateEnd = { texture = MEDIA .. "PlateEndTactical.tga", ratio = 0.5 }
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
 

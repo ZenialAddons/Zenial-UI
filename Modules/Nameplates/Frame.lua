@@ -538,7 +538,52 @@ end
 -- a secret answer keeps it off. Both are made once and kept in the plate's pool. Nothing is written to the book or the settings.
 -- A plate with a rule, an own or an edited design, an own fallback, a name-only plate and the example plate keep what they have;
 -- "legacy", the raid compatibility design and an unknown id give no view (and no Resolve).
+-- The end piece of the family (params.plateEnd { texture, ratio }: the cut of Signature, the notch of the Horde, the point of the
+-- Alliance, the round cap of UwU, the brass cap of Classic, the cut nose of Tactical) outside the far end of the plaque, as on the cast
+-- bar: one texture on the border frame (above the bar, beside it), made once and kept in the plate's pool, width = ratio x height. Only
+-- where the family draws the plaque (styleFamily); NP.Style places the number of the DoT forecast behind it.
+local function familyEndSpec(view)
+    local spec = view and view.params and view.params.plateEnd
+    if type(spec) == "table" and type(spec.texture) == "string" then
+        return spec
+    end
+    return nil
+end
+
+local function familyEndWidth(spec, h)
+    return spec and math.max(1, math.floor(h * (spec.ratio or 0.5) + 0.5)) or 0
+end
+
+local function familyEnd(P, spec)
+    local tex = P.famEnd
+    if not spec then
+        if tex and tex.zuiKey ~= false then
+            tex.zuiKey = false
+            tex:Hide()
+        end
+        return
+    end
+    if not tex then
+        tex = P.border:CreateTexture(nil, "BORDER", nil, 3)
+        P.famEnd = tex
+    end
+    local w = familyEndWidth(spec, P.baseH or 0)
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
+    if tex.zuiKey ~= spec or tex.zuiW ~= w or tex.zuiAlpha ~= alpha then
+        tex.zuiKey, tex.zuiW, tex.zuiAlpha = spec, w, alpha
+        tex:SetTexture(spec.texture)
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetVertexColor(1, 1, 1, alpha)
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", P.border, "TOPRIGHT", 0, 0)
+        tex:SetPoint("BOTTOMLEFT", P.border, "BOTTOMRIGHT", 0, 0)
+        tex:SetWidth(w)
+    end
+    tex:Show()
+end
+
 local function familyHide(P)
+    familyEnd(P, nil)
     if P.zuiDeco then
         P.zuiDeco:Hide()
     end
@@ -608,6 +653,19 @@ local function styleFamily(P)
     elseif P.famTarget then
         P.famTarget:Hide()
     end
+    familyEnd(P, border.plate and familyEndSpec(view) or nil)
+end
+
+-- The width the end piece of the family takes beside the plaque (0 where none is drawn): the same decision as styleFamily.
+local function familyEndRoom(P)
+    local VD = ns.VisualDesigns
+    local view = VD and NP.IsPlainStandard(P) and VD.ViewFor() or nil
+    local spec = familyEndSpec(view)
+    if not spec then
+        return 0
+    end
+    local border = VD.Style(view, "borderCompact", "compact")
+    return border and border.plate and familyEndWidth(spec, P.baseH or 0) or 0
 end
 
 -- Applies settings, theme, scale and performance detail to one frame. Never a hot path, but it runs for every bound plate on a
@@ -737,6 +795,9 @@ function NP.Style(P)
     local rects, boxes = NP.Layout.Arrange(plan, metrics)
     P.rects, P.boxes = rects, boxes
     P.dotShift = (metrics.tailX or metrics.w) - metrics.w
+    if P.dotPlace then
+        P.dotShift = P.dotShift + familyEndRoom(P) -- the number stands behind the end piece of the family
+    end
     for i = 1, #widgets do
         local inst = widgets[i]
         local rect = rects[inst.id]

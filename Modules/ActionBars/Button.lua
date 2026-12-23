@@ -345,6 +345,90 @@ local function buttonFrame(view)
     return nil, 0
 end
 
+-- The form of the family over the icon (params.button, Design/VisualDesigns.lua): one frame image above the icon and the cooldown and
+-- below the key text, the count and the state border, so none of them changes; transparent inside. `view` is the design to draw: the
+-- caller hands it in (the bars the design in force, a preview its own), nothing here reads the saved choice. A family without a form,
+-- the previous look and a hidden slot show none. No mask in any profile; one texture per key, made on the first family with a form
+-- and then only shown, hidden or given another file.
+function AB.ShapeSpec(view)
+    local spec = view and view.params and view.params.button
+    if type(spec) == "table" and type(spec.texture) == "string" then
+        return spec
+    end
+    return nil
+end
+
+-- Lays the form `spec` (or none) on `tex` over the key `anchor` of `size` px. Repeated calls with the same values change nothing; hiding
+-- keeps the anchors, so a form that comes back on the same key is only shown again.
+function AB.PaintShape(tex, anchor, spec, size)
+    if not spec then
+        if tex.zuiShapeOn ~= false then
+            tex.zuiShapeOn = false
+            tex:Hide()
+        end
+        return
+    end
+    size = type(size) == "number" and size > 0 and size or 0
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
+    if tex.zuiShapeSpec ~= spec or tex.zuiShapeSize ~= size or tex.zuiShapeAnchor ~= anchor or tex.zuiShapeAlpha ~= alpha then
+        tex.zuiShapeSpec, tex.zuiShapeSize, tex.zuiShapeAnchor, tex.zuiShapeAlpha = spec, size, anchor, alpha
+        local grow = spec.grow
+        tex:SetTexture(spec.texture)
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetVertexColor(1, 1, 1, alpha)
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+        tex:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", px(size * (grow and grow.right or 0)), -px(size * (grow and grow.bottom or 0)))
+    end
+    if tex.zuiShapeOn ~= true then
+        tex.zuiShapeOn = true
+        tex:Show()
+    end
+end
+
+-- The form on a button of the module (its text frame holds the texture: above icon and cooldown, below the texts).
+local function shapeButton(b, view)
+    local spec = AB.ShapeSpec(view)
+    local tex = b.zuiShape
+    if not spec and not tex then
+        return
+    end
+    if not tex then
+        tex = b.zuiOv:CreateTexture(nil, "ARTWORK", nil, 7)
+        b.zuiShape = tex
+    end
+    AB.PaintShape(tex, b.zuiOv, spec, b.zuiSize or b:GetWidth())
+end
+
+-- The form over a button of the client (bag and totem buttons): one texture on the own frame `host`, kept in `store[button]`; nothing is
+-- written on the button. Shown only while the button is. The texture is laid out out of combat only (also for a hidden button, so a
+-- button the client shows in combat only shows its form); in combat a form that would need new anchors waits for the caller's next
+-- pass after combat.
+function AB.ShapeOn(store, button, host, view)
+    local spec = AB.ShapeSpec(view)
+    local tex = store[button]
+    if not spec and not tex then
+        return
+    end
+    if not tex then
+        tex = host:CreateTexture(nil, "ARTWORK", nil, 7)
+        tex:Hide()
+        tex.zuiShapeOn = false
+        store[button] = tex
+    end
+    local w = button:GetWidth()
+    w = type(w) == "number" and not C.secret(w) and w or 0
+    if spec and (tex.zuiShapeSpec ~= spec or tex.zuiShapeAnchor ~= button or tex.zuiShapeSize ~= w
+        or tex.zuiShapeAlpha ~= D.surfaceAlpha(ns.Theme.borderAlpha)) then
+        if C.inCombat() then
+            return
+        end
+        AB.PaintShape(tex, button, spec, w)
+    end
+    local shown = button.IsVisible and button:IsVisible() == true
+    AB.PaintShape(tex, button, shown and spec or nil, w)
+end
+
 local function familyButton(b)
     local bg = b.zuiBg
     local panel = bg and bg.zuiPanel
@@ -354,6 +438,7 @@ local function familyButton(b)
     local VD = ns.VisualDesigns
     local shown = AB.SlotShown(b)
     local view = VD and shown and VD.ViewFor() or nil
+    shapeButton(b, view) -- (unchanged values change nothing; the size may change without a new view)
     -- Unchanged view (the cached table of the design, new after a change of design or setting), slot visibility and colour
     -- revision: style and plate stay as drawn, so a plain slot or page change builds nothing.
     if b.zuiFamDone and b.zuiFamView == view and b.zuiFamShown == shown and b.zuiFamRev == AB.colorRev then

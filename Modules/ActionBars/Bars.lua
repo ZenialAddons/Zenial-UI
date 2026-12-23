@@ -453,8 +453,8 @@ local function familyBar(bar)
     end
     local sides = spec.ends >= 2 and { "left", "right" } or { spec.side or "left" }
     if vertical then
-        if spec.ends >= 2 then
-            return -- two-ended pieces do not turn: left out on a vertical bar
+        if spec.ends >= 2 and not spec.pennant then
+            return -- two-ended pieces do not turn: left out on a vertical bar (the banners of a faction hang once, on top)
         end
         if bl then
             local mid = (bl + br) / 2
