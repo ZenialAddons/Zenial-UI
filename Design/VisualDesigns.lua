@@ -150,6 +150,13 @@ local PARAMS = {
         headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 0.86, 0.62, 0.84, 0.9 }, height = 2 },
         cap = { ends = 2, fallbackWidth = 3 },
+        -- issue #55: one soft pill, the heart as its far end (Design/IdentityRecipes.lua). The heart ends the cast bar too, the class bar
+        -- segments are round pills ("pill", Modules/ClassBar/ComboStyle.lua) and a small heart marks the active action slot. The line of
+        -- the plate is a threat alone (the classification shows as the gold heart with its crown, rare as the hollow one).
+        classLine = false,
+        castEnd = { texture = MEDIA .. "CastEndSuess.tga", ratio = 1 },
+        classBar = "pill",
+        activeNotch = { texture = MEDIA .. "ActiveSuess.tga", area = "right" },
     },
     comic = {
         -- the ink never meets a dark ground bare: the atlas, plates, ends and socket carry a pale hairline outside the ink, the plain
@@ -162,6 +169,13 @@ local PARAMS = {
         divider = { width = 2, color = { 0.949, 0.761, 0.188, 1 } },
         headerRow = { height = 14, compactHeight = 12 },
         header = { color = { 1, 0.85, 0.2, 1 }, height = 2 }, cap = { ends = 2, fallbackWidth = 3 },
+        -- issue #55: one panel cut at the slope 0.2 (Design/IdentityRecipes.lua). The same cut ends the cast bar (Modules/Castbars/Cast.lua),
+        -- slants the class bar segments ("panel", Modules/ClassBar/ComboStyle.lua) and marks the active action slot. The line of the
+        -- plate is a threat alone (the classification shows as the burst on the corner), so a threat is the strongest mark.
+        classLine = false,
+        castEnd = { texture = MEDIA .. "CastEndComic.tga", ratio = 0.38 },
+        classBar = "panel",
+        activeNotch = { texture = MEDIA .. "ActiveComic.tga", area = "right" },
     },
     minimal = {
         joinGap = 1, compactHeight = 36, edge = { 0.82, 0.84, 0.88, 0.55 }, join = { 0.82, 0.84, 0.88, 0.4 },

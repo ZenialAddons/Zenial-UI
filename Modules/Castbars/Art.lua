@@ -86,7 +86,7 @@ end
 -- The one decision about the art: the theme a setting value gives a bar of this size, or nil (plain). A theme id the user
 -- picked always stays in charge. "auto" (by class and talents) gives way to a visual design family (Design/VisualDesigns.lua)
 -- when `familyHeld` says one takes the bar: the design comes first, the class only where no family is active (legacy,
--- modern, raid). Also nil for "plain", "auto" on a bar that is not the player's, an unknown id, no art data, performance
+-- raid). Also nil for "plain", "auto" on a bar that is not the player's, an unknown id, no art data, performance
 -- profile and a channel too small. Used by the drawing, the preview and the colour rows of the settings page.
 function Art.ThemeFor(isPlayer, value, width, height, icon, familyHeld)
     if value == "auto" and familyHeld then
@@ -104,10 +104,11 @@ function Art.ThemeFor(isPlayer, value, width, height, icon, familyHeld)
     return id
 end
 
--- Does this view of a visual design take the bar? Only a family with its own look does: modern (the native look, no plate) and
--- legacy/raid (no view) leave "auto" to the class and talents.
+-- Does this view of a visual design take the bar? Every family does, Modern too (issue #55: its matte plate and accent rail, as
+-- on its frames and the target's cast bar); legacy/raid (no view) leave "auto" to the class and talents. Only "auto" gives way:
+-- a theme the player picked stays in charge (Art.ThemeFor).
 function Art.HoldsAuto(view)
-    return view ~= nil and view.family ~= "modern"
+    return view ~= nil
 end
 
 -- Set by Cast.lua: the view of a visual design family (Design/VisualDesigns.lua) for this bar, or nil.

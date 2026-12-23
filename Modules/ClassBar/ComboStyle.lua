@@ -25,7 +25,7 @@ local C, D, Pixel, Anim, L = ns.C, ns.D, ns.Pixel, ns.Anim, ns.L
 --   view:Slant(on)                            the segment bar in the shape of the visual design (the class bar only): on = true the
 --                                             parallelograms at the angle of the ZENIAL mark (ZENIAL Signature); otherwise the shape the
 --                                             design names in params.classBar ("notch": the far end of each segment notched, Horde;
---                                             "point": pointed, Alliance), else the plain segments. One point per segment, full points
+--                                             "point": pointed, Alliance; "panel": slanted at the comic cut; "pill": round, UwU), else the plain segments. One point per segment, full points
 --                                             with an engraved inner contour
 -- Apart from the shaped segments the class bar keeps its own look: no edge of a visual design family is drawn on the holder or the segments.
 local ComboStyle = {}
@@ -80,6 +80,10 @@ local FAMILY_SEG = {
     slant = { media = SLANT_MEDIA, run = SLANT, overlap = true },
     notch = { media = "Interface\\AddOns\\ZenialUI\\Media\\Families\\SegHorde", run = 0.5 },
     point = { media = "Interface\\AddOns\\ZenialUI\\Media\\Families\\SegAlliance", run = 0.5 },
+    -- comic (issue #55): the slanted segments of Signature at the slope of the comic panel (0.2 of the height)
+    panel = { media = SLANT_MEDIA, run = 0.2, overlap = true },
+    -- UwU (issue #55): round pills, both ends a half round of half the height (Media/Families/SegSuess<NN>[Full].tga)
+    pill = { media = "Interface\\AddOns\\ZenialUI\\Media\\Families\\SegSuess", run = 0.5 },
 }
 
 local function segFile(media, share)
