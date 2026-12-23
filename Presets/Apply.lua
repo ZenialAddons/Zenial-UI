@@ -935,7 +935,7 @@ end
 --   modules            { planned, values, on, off, offIds, changed } (planModules)
 --   design, portrait   the design of the choice; true when the 2D portrait is switched on for it
 --   keeps              { font = true when the font stays }
---   owner              with owner = true: { dropped = { { path, why = "density" | "choice" | "variant" | "path" } } }
+--   owner              with owner = true: { dropped = { { path, why = "density" | "choice" | "variant" | "path" | "smart" } } }
 --   overwrites         Presets.Overwrites(choice)
 --   problems           the room check of the template with the planned sizes (Presets.Check with opts): a list of texts;
 --                      they do not refuse the plan (the catalogue check above does)

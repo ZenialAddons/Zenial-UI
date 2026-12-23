@@ -115,8 +115,10 @@ function Setup.ProfileHasChanges()
     return type(saved) == "table" and next(saved) ~= nil
 end
 
--- What the summary compares against (the values of the suggestion): the size, the choices of the screen and module steps.
-local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "smart", "modules", "visualDesign", "visualDesignKeep" }
+-- What the summary compares against (the values of the suggestion): the size, the choices of the screen and module steps;
+-- "KennoBes Einstellungen" switched off returns to them (Presets.OwnerStart).
+local BASE_FIELDS = { "sizeStep", "hudAspect", "perfProfile", "density", "smart", "modules", "visualDesign",
+    "visualDesignKeep" }
 
 -- Lowers the size step until the layout of the choice is valid at the screen.
 function Setup.Fit()
@@ -292,9 +294,9 @@ function Setup.Choose(field, value)
     Setup.Refresh()
 end
 
--- "KennoBes Einstellungen" (Owner.lua) on or off for the pending choice: its start values (the design "Modern" and its module
--- switches) replace what the player did not pick on purpose; off, those return to the suggestion (Presets.OwnerStart). The
--- other steps show them as their preselection. The values are written only with "Fertig", like everything else.
+-- "KennoBes Einstellungen" (Owner.lua) on or off for the pending choice: its start values (design, density, Smart Layout and
+-- module switches) replace what the player did not pick on purpose; off, those return to the suggestion (Presets.OwnerStart).
+-- The other steps show them as their preselection. The values are written only with "Fertig", like everything else.
 function Setup.SetOwner(on)
     local c = Setup.choice
     on = on == true
@@ -302,6 +304,7 @@ function Setup.SetOwner(on)
         return
     end
     Presets.OwnerStart(c, on, Setup.base)
+    Setup.Fit() -- the density may change: never a size at which the layout is not valid
     Setup.Refresh()
 end
 
@@ -356,6 +359,7 @@ local function newChoice(keepTarget, owner)
     dropPlan()
     if owner then
         Presets.OwnerStart(c, true, Setup.base)
+        Setup.Fit()
     end
 end
 

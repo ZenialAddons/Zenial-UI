@@ -2,100 +2,69 @@ local ADDON, ns = ...
 
 local Presets, DB, L = ns.Presets, ns.DB, ns.L
 
--- "KennoBes Einstellungen": the settings of the owner as START VALUES of a setup (#33). The assistant offers them at the start
--- (WizardSteps.lua, the first step); Presets.OwnerStart takes the module switches and the design into the pending choice, where
--- every later deliberate change of the player wins (choice.picked). Presets.Plan(choice) with owner = true plans the other
--- values below in a fixed order (Apply.lua): the template, then these values, then what the player chose (density, module
--- switches, design, Smart Layout); nothing of it is written before "Fertig". The density owns its paths: an owner value on
--- one of them is left out. The layouts, auto and smart stay as they are; a choice without owner = true never writes them.
--- The design is only a start value (Presets.OWNER_DESIGN, "Modern"), the player may pick any other.
--- Not part of it: class spells (cooldowns, notifications, procs, action spells), minimap, chat font, positions, the
--- performance level, cast bars and data bars, Smart Layout.
+-- "KennoBes Einstellungen": the settings of the owner as START VALUES of a setup (#33). The assistant offers them behind
+-- "Anpassen" (WizardSteps.lua, the step of the arrangement); Presets.OwnerStart takes the design (Presets.OWNER_DESIGN,
+-- "Signature"), the density (Presets.OWNER_DENSITY, "Erweitert"), Smart Layout (on, with the right bars and the micro menu
+-- block) and the module switches into the pending choice, where every later deliberate change of the player wins
+-- (choice.picked). Presets.Plan(choice) with owner = true plans the other values below in a fixed order (Apply.lua): the
+-- template, then these values, then what the player chose (density, module switches, design, Smart Layout); nothing of it
+-- is written before "Fertig". The density owns its paths: an owner value on one of them is left out when the density was
+-- picked. The smart.* values of the list follow Smart Layout: switched off in the assistant, they are left out. The layouts
+-- and auto stay as they are; a choice without owner = true never writes any of it.
+-- Not part of it: positions and every size the layout editor sets (cast bars, unit frames, swing timer, DoT bars, tank and
+-- threat panels, data bars), class spells (cooldowns, notifications), the buttons the minimap keeps, HUD width and the
+-- performance level, character data.
 
 -- Settings of the profile: { path, value }, written through DB.Set.
 Presets.OWNER_SETTINGS = {
     -- look
     { "theme.fontFace", "russo" },
-    { "theme.barStyle", "animated" },
     { "theme.portrait", "model" },
-    { "theme.portraitShape", "square" },
-    { "theme.portraitRing", "class" },
-    { "theme.bgAlpha", 0.86 },
     { "general.animLevel", 3 },
-    -- player
-    { "modules.unitframes.player.power.text", "current-percent" },
+    -- player, auras
     { "modules.unitframes.player.power.fiveSecond", true },
-    { "modules.unitframes.player.powerHeight", 9 },
-    { "modules.unitframes.player.lowHealth.threshold", 0.25 },
-    -- target
-    { "modules.unitframes.target.powerHeight", 4 },
-    { "modules.auras.targetBuffs.position", "below" },
-    { "modules.unitframes.targettarget.health.text", "none" },
-    { "modules.auras.target.ownSize", 30 },
-    { "modules.auras.buffs.dispelBorder", true },
     { "modules.auras.pvpEmphasis", true },
     -- party
-    { "modules.groupframes.party.width", 199 },
-    { "modules.groupframes.party.height", 78 },
-    { "modules.groupframes.party.text", "name-percent" },
-    { "modules.groupframes.party.power.mode", "all" },
-    { "modules.groupframes.party.power.height", 5 },
-    { "modules.groupframes.party.memberTarget.enabled", true },
-    { "modules.groupframes.party.memberCast.enabled", true },
-    { "modules.groupframes.party.actions.enabled", true },
-    { "modules.groupframes.party.spacing", 0 },
-    { "modules.groupframes.party.range.alpha", 0.35 },
+    { "modules.groupframes.party.width", 140 },
+    { "modules.groupframes.party.height", 38 },
+    { "modules.groupframes.party.power.mode", "none" },
     { "modules.groupframes.party.ownBuffs.enabled", false },
     -- raid
-    { "modules.groupframes.raid.power.mode", "all" },
-    { "modules.groupframes.raid.text", "name-percent" },
+    { "modules.groupframes.raid.power.mode", "none" },
     { "modules.groupframes.raid.sizes.large.width", 62 },
     { "modules.groupframes.raid.sizes.large.height", 26 },
     { "modules.groupframes.raid.sizes.medium.width", 70 },
     { "modules.groupframes.raid.sizes.medium.height", 32 },
     { "modules.groupframes.raid.sizes.small.width", 78 },
     { "modules.groupframes.raid.sizes.small.height", 36 },
-    -- nameplates (the design book follows below)
-    { "modules.nameplates.width", 108 },
-    { "modules.nameplates.height", 16 },
-    -- modules and bars
+    -- modules (the nameplate design book follows below)
     { "modules.bags.enabled", true },
     { "modules.lootroll.enabled", true },
-    { "modules.lootroll.scale", 0.8 },
     { "modules.threat.enabled", true },
+    { "modules.tank.enabled", true },
     { "modules.swingtimer.enabled", true },
     { "modules.damagetext.enabled", true },
-    { "modules.damagetext.texts.enabled", false },
     { "modules.damagetext.evDodge", false },
     { "modules.damagetext.evReduction", false },
     { "modules.damagetext.selfShow", false },
-    { "modules.damagetext.worldFont", "russo" },
     { "modules.damagetext.worldGravity", -0.5 },
     { "modules.procfx.enabled", true },
-    { "modules.procfx.cards.enabled", true },
     { "modules.killstreak.enabled", true },
     { "modules.killstreak.targets", "players" },
     { "modules.radial.enabled", true },
     { "modules.damagemeter.enabled", true },
     { "modules.dotbars.enabled", true },
-    { "modules.dots.refresh", true },
-    { "modules.skins.character", true },
-    { "modules.skins.social", true },
-    { "modules.skins.spells", true },
-    { "modules.skins.professions", true },
-    { "modules.skins.trade", true },
-    { "modules.skins.misc", true },
     { "modules.skins.micromenuButtons", true },
     { "modules.skins.bagbarButtons", true },
     { "modules.skins.trackerColors", true },
-    { "modules.skins.trackerHeader", false },
-    { "modules.actionbars.bar1.showEmpty", false },
-    { "modules.actionbars.bar2.showEmpty", false },
-    { "modules.actionbars.bar3.showEmpty", false },
-    { "modules.actionbars.bar4.showEmpty", false },
-    { "modules.actionbars.bar5.showEmpty", false },
     { "modules.tooltip.anchor", "cursor" },
-    { "modules.tooltip.hideInCombat", true },
+    { "modules.chat.hideButtons", true },
+    { "modules.minimap.hideDial", true },
+    { "modules.minimap.collectButtons", true },
+    -- Smart Layout (left out when Smart Layout is switched off in the assistant)
+    { "smart.density", "compact" },
+    { "smart.meterBottom", true },
+    { "smart.barsStacked", true },
 }
 
 -- The healer adjustments (Core/Adjust.lua, lane "roles"): { path, value }, written through DB.Adjust.Set("roles", "HEALER", ...).
@@ -124,69 +93,76 @@ Presets.OWNER_HEALER = {
     { "modules.unitframes.target.health.text", "deficit" },
 }
 
--- The nameplate design the owner's plates are drawn with: his edit of the Modern template and the fallback that names it
--- (the second design of his book and its other entries are not used by any plate and stay out). It holds no class- or
--- character-specific content (no spell ids, no names). Written as one value of the open path, so the design book validates it.
+-- The nameplate design book of the owner, as saved: an edit of the Modern template (the default design, NP.DEFAULT_DESIGN) and
+-- the fallback "legacy", which resolves to that default design (NP.StandardDesign), so the plates are drawn with the edit. It
+-- holds no class- or character-specific content (no spell ids, no names). Written as one value of the open path, so the
+-- design book validates it.
 Presets.OWNER_BOOK_PATH = "modules.nameplates.designBook"
 Presets.OWNER_BOOK = {
+    fallback = "legacy",
     schemaVersion = 3,
-    fallback = "tpl.modern",
     templateEdits = {
         ["tpl.modern"] = {
             id = "tpl.modern",
             name = "Modern",
-            revision = 129,
+            revision = 52,
             schemaVersion = 2,
             widgets = {
                 {
                     bounds = {
                         hit = "xy",
                     },
-                    height = 20,
+                    height = 16,
                     id = "health",
                     kind = "health",
                     options = {
-                        mouse = true,
-                        range = true,
                         target = true,
-                        targetArrows = "both",
-                        textFormat = "both",
                     },
+                    placement = {
+                        mode = "fixed",
+                    },
+                    point = "BOTTOMLEFT",
                     relativePoint = "BOTTOMLEFT",
-                    width = 131,
+                    relativeTo = "plate",
+                    width = 130,
+                    x = 0,
+                    y = 0,
                 },
                 {
                     id = "name",
                     kind = "name",
                     options = {
-                        font = "tiny",
                         rankIcon = false,
                     },
                     placement = {
                         mode = "fixed",
                     },
+                    priority = 10,
                     relativePoint = "BOTTOMLEFT",
-                    width = 109,
-                    x = 22,
-                    y = 20,
+                    width = 102,
+                    y = 17,
                 },
                 {
                     id = "castbar",
                     kind = "castbar",
                     placement = {
-                        align = "center",
+                        align = "start",
+                        gap = 3,
                         mode = "zone",
+                        offset = 0,
                         zone = "below",
                     },
                     priority = 30,
-                    width = 131,
+                    width = 130,
                 },
                 {
                     id = "auras",
                     kind = "auras",
                     options = {
+                        ownSize = 19,
                         perRow = 7,
-                        rowWidth = 131,
+                        purge = false,
+                        rowWidth = 130,
                         size = 16,
                         steal = false,
                     },
@@ -196,18 +172,21 @@ Presets.OWNER_BOOK = {
                     priority = 20,
                     relativePoint = "BOTTOMLEFT",
                     width = 130,
-                    y = 32,
+                    y = 30,
                 },
                 {
+                    height = 32,
                     id = "crowdControl",
                     kind = "crowdControl",
                     placement = {
-                        mode = "fixed",
+                        align = "center",
+                        gap = 4,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "left",
                     },
                     priority = 10,
-                    relativePoint = "BOTTOMLEFT",
-                    x = -47.465,
-                    y = -8,
+                    width = 32,
                 },
                 {
                     height = 20,
@@ -216,20 +195,32 @@ Presets.OWNER_BOOK = {
                     placement = {
                         mode = "fixed",
                     },
-                    priority = 40,
+                    priority = 30,
                     relativePoint = "BOTTOMLEFT",
                     width = 20,
-                    x = 145.091,
-                    y = -1.5,
+                    x = 55,
+                    y = 70,
                 },
                 {
+                    bounds = {
+                        stack = "y",
+                        visual = "xy",
+                    },
+                    height = 14,
                     id = "questMark",
                     kind = "questMark",
-                    relativePoint = "BOTTOMLEFT",
-                    x = 127,
-                    y = 20,
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "left",
+                    },
+                    priority = 0,
+                    width = 8,
                 },
                 {
+                    height = 5,
                     id = "powerBar",
                     kind = "powerBar",
                     placement = {
@@ -238,25 +229,25 @@ Presets.OWNER_BOOK = {
                         zone = "below",
                     },
                     priority = 10,
-                    width = 131,
-                },
-                {
-                    id = "level",
-                    kind = "level",
-                    relativePoint = "BOTTOMLEFT",
-                    y = 20,
+                    width = 130,
                 },
                 {
                     height = 15,
                     id = "comboPoints",
                     kind = "comboPoints",
                     options = {
-                        energy = true,
-                        style = "segments",
+                        others = true,
+                        spacing = 6,
+                        style = "diamonds",
                     },
                     priority = 20,
                     sized = true,
-                    width = 131,
+                    width = 130,
+                },
+                {
+                    id = "level",
+                    kind = "level",
+                    x = 102,
                 },
             },
             zones = {
@@ -272,7 +263,14 @@ Presets.OWNER_BOOK = {
 }
 
 -- The design the owner plays, as the start value of the choice (VisualDesigns.lua).
-Presets.OWNER_DESIGN = "v1.modern"
+Presets.OWNER_DESIGN = "v1.signature"
+
+-- The density the owner plays (Density.lua), as the start value of the choice.
+Presets.OWNER_DENSITY = "extended"
+
+-- Smart Layout of the owner, as the start value of the choice: on, with these members on (the side and the other members
+-- stay those of the suggestion).
+Presets.OWNER_SMART_MEMBERS = { bars = true, menuBlock = true }
 
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
 
@@ -300,10 +298,10 @@ function Presets.OwnerModules()
 end
 
 -- Takes the start values of the owner into a pending choice (on) or gives them back (off), without touching what the
--- player picked on purpose (`choice.picked.visualDesign`, `choice.picked.modules[id]`): the design and every module switch of
--- the owner values that the player did not pick follow, off they return to `base` (the values of the suggestion:
--- { visualDesign, visualDesignKeep, modules }). `choice.modules` is replaced by a copy (a caller may compare against the old
--- table). Returns the choice.
+-- player picked on purpose (`choice.picked.visualDesign`, `.density`, `.smart`, `choice.picked.modules[id]`): the design, the
+-- density, Smart Layout and every module switch of the owner values that the player did not pick follow, off they return to
+-- `base` (the values of the suggestion: { visualDesign, visualDesignKeep, density, smart, modules }). `choice.modules` and
+-- `choice.smart` are replaced by copies (a caller may compare against the old table, `base` may hold it). Returns the choice.
 function Presets.OwnerStart(choice, on, base)
     if type(choice) ~= "table" then
         return choice
@@ -319,6 +317,29 @@ function Presets.OwnerStart(choice, on, base)
         else
             choice.visualDesign, choice.visualDesignKeep = base.visualDesign, base.visualDesignKeep
         end
+    end
+    if not picked.density then
+        if on then
+            choice.density = Presets.OWNER_DENSITY
+        elseif base.density ~= nil then
+            choice.density = base.density
+        end
+    end
+    if not picked.smart and not on and type(base.smart) ~= "table" then
+        choice.smart = base.smart
+    elseif not picked.smart then
+        local from = type(base.smart) == "table" and base.smart or {}
+        local smart = { enabled = from.enabled, side = from.side, members = {} }
+        for key, value in pairs(type(from.members) == "table" and from.members or {}) do
+            smart.members[key] = value
+        end
+        if on then
+            smart.enabled = true
+            for key, value in pairs(Presets.OWNER_SMART_MEMBERS) do
+                smart.members[key] = value
+            end
+        end
+        choice.smart = smart
     end
     local modules = {}
     for id, value in pairs(choice.modules or {}) do
@@ -345,6 +366,7 @@ end
 --   p.densityOwned[path], p.densityPicked a path the chosen density writes (left out here when the density was picked)
 --   p.choiceModules[id]                   a module switch the choice decides (left out here: the player's choice wins)
 --   p.variant.HEALER                      true when the plan gives the healer an exception on the healer variant
+--   p:value("smart.enabled")              Smart Layout as planned: off, the smart.* owner values are left out
 -- Leaves out and names in p.ownerDropped = { { path, why } } what another part of the plan decides.
 function Presets.PlanOwner(p)
     p.ownerDropped = p.ownerDropped or {}
@@ -376,6 +398,8 @@ function Presets.PlanOwner(p)
         local path, id = entry[1], moduleSwitch(entry[1])
         if id and p.choiceModules[id] then
             drop(path, "choice")
+        elseif string.sub(path, 1, 6) == "smart." and p:value("smart.enabled") == false then
+            drop(path, "smart")
         elseif p.densityOwned[path] and p.densityPicked then
             drop(path, "density")
         else

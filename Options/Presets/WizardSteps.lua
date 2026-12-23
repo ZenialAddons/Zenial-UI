@@ -181,9 +181,15 @@ function Setup.OwnerText()
     for _ in pairs(Presets.OwnerModules and Presets.OwnerModules() or {}) do
         n = n + 1
     end
-    return string.format(L("Übernimmt Design „%s“, Schrift, Farben, Frames, Namensplaketten und %d Modulschalter. Was du selbst wählst, bleibt.",
-        "Takes the design “%s”, font, colours, frames, nameplates and %d module switches. What you choose yourself stays."),
-        Setup.DesignTitle(Presets.OWNER_DESIGN), n)
+    local density = Presets.OWNER_DENSITY
+    for _, def in ipairs(Presets.DENSITIES or {}) do
+        if def.key == density then
+            density = def.title
+        end
+    end
+    return string.format(L("Übernimmt Design „%s“, Dichte „%s“, Schrift, Frames, Namensplaketten, Smart Layout und %d Modulschalter. Was du selbst wählst, bleibt.",
+        "Takes the design “%s”, density “%s”, font, frames, nameplates, Smart Layout and %d module switches. What you choose yourself stays."),
+        Setup.DesignTitle(Presets.OWNER_DESIGN), tostring(density), n)
 end
 
 -- The roles the class of the choice can take (Situation.PossibleRoles), the chosen one always among them. The first step
