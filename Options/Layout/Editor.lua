@@ -19,6 +19,10 @@ local drag = nil
 local press = nil -- { x, y, moved } while a second plain click on the chosen item is held (see Editor.PickBelow)
 Editor.snap = true
 
+-- Root units the cursor has to move with the button held before a press moves or resizes anything: a click only chooses.
+-- An item that the press itself has just chosen needs the longer way.
+local DRAG_START, DRAG_START_NEW = 4, 10
+
 local ARROWS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
 local RESTORE_KEY = "zui_editor_restore"
 
@@ -680,6 +684,12 @@ local function dragUpdate()
     end
     local cx, cy = cursor()
     local dx, dy = cx - d.cx, cy - d.cy
+    if not d.started then
+        if max(math.abs(dx), math.abs(dy)) < d.start then
+            return
+        end
+        d.started = true
+    end
     local env = Geo.env()
     local grid = View.gridOn and View.spacing or nil
     local snapping = Editor.snap and not shiftDown()
@@ -783,7 +793,8 @@ local function newMember(id, env)
         point = point, live = {} }
 end
 
-local function beginDrag(id, kind)
+-- `fresh`: the press has just chosen the item. The drag waits for the cursor to go far enough (DRAG_START).
+local function beginDrag(id, kind, fresh)
     if drag or not open or C.inCombat() then
         return
     end
@@ -835,7 +846,7 @@ local function beginDrag(id, kind)
     -- the pressed item may be one the column holds: the drag is the first item that really moves
     drag = { id = primary.id, item = primary.item, kind = kind, members = members, primary = primary, followers = followers,
         moving = moving, cx = cx, cy = cy, tx = tx, ty = ty, minL = minL, maxR = maxR, minB = minB, maxT = maxT,
-        moved = false, touched = false }
+        moved = false, touched = false, started = false, start = fresh and DRAG_START_NEW or DRAG_START }
     View.Stage():SetScript("OnUpdate", dragUpdate)
 end
 
@@ -881,7 +892,8 @@ function Editor.OnOverlayDown(id)
         Editor.ToggleSelect(id)
         return
     end
-    local group = Editor.IsSelected(id) and #selection > 1
+    local fresh = not Editor.IsSelected(id)
+    local group = not fresh and #selection > 1
     local cx, cy = cursor()
     if not group and selected == id and near(lastX, lastY, cx, cy) then
         press = { x = cx, y = cy, moved = false }
@@ -890,7 +902,7 @@ function Editor.OnOverlayDown(id)
     if not group then
         Editor.Select(id)
     end
-    beginDrag(id, "move")
+    beginDrag(id, "move", fresh)
     if drag and group then
         drag.collapse = id
     end
