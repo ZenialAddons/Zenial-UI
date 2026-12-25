@@ -19,6 +19,7 @@ View.LEVEL = LEVEL
 
 local stage, dim, gridFrame, guideFrame, catcher
 local info, hovered -- the one info sign and the item under the mouse
+local placing, coverDirty -- while refreshNow places every tile, the overlap is worked out once at its end
 local overlays = {}
 local links, linksShown = {}, 0
 local gridLines, guideX, guideY = {}, {}, {}
@@ -198,11 +199,39 @@ local function lineHeight(fs)
     return fs:GetStringHeight() or 0
 end
 
+-- What shows of the labels: what fits (zuiFit) unless another tile's plate lies over this one (zuiCovered, see updateCover).
+-- A covered tile keeps only its mark. Touches a widget only when the state changed.
+local function applyLabels(o)
+    local f = o.zuiFit
+    local text = not o.zuiCovered
+    local title, size, auto, plate, mark = o.zuiTitle, o.zuiSize, o.zuiAuto, o.zuiPlate, o.zuiMark
+    local showTitle, showSize, showAuto = f.showTitle and text, f.showSize and text, f.showAuto and text
+    if f.shownTitle ~= showTitle then
+        f.shownTitle = showTitle
+        title:SetShown(showTitle)
+        plate:SetShown(showTitle)
+    end
+    if f.shownSize ~= showSize then
+        f.shownSize = showSize
+        size:SetShown(showSize)
+    end
+    if f.shownAuto ~= showAuto then
+        f.shownAuto = showAuto
+        auto:SetShown(showAuto)
+    end
+    local showMark = not showTitle
+    if f.shownMark ~= showMark then
+        f.shownMark = showMark
+        mark:SetShown(showMark)
+    end
+end
+
 -- Measures only when a text, the tile size or a font changed (build, resize, theme or font change), not per frame.
+-- Returns true when it measured (the plate may have changed).
 local function fitLabels(o)
     local rect = o.zuiRect
     if not rect then
-        return
+        return false
     end
     local title, size, auto = o.zuiTitle, o.zuiSize, o.zuiAuto
     local ew, eh = rect.r - rect.l, rect.t - rect.b
@@ -213,7 +242,7 @@ local function fitLabels(o)
     if f.w == ew and f.h == eh and f.title == title:GetText() and f.size == size:GetText() and f.auto == o.zuiAutoOn
         and f.tFile == tFile and f.tSize == tSize and f.sFile == sFile and f.sSize == sSize and f.aFile == aFile
         and f.aSize == aSize then
-        return
+        return false
     end
     f.w, f.h, f.title, f.size, f.auto = ew, eh, title:GetText(), size:GetText(), o.zuiAutoOn
     f.tFile, f.tSize, f.sFile, f.sSize, f.aFile, f.aSize = tFile, tSize, sFile, sSize, aFile, aSize
@@ -233,10 +262,13 @@ local function fitLabels(o)
             showAuto = aw <= room and bottom <= eh
         end
     end
-    title:SetShown(showTitle)
-    size:SetShown(showSize)
-    auto:SetShown(showAuto)
+    f.showTitle, f.showSize, f.showAuto = showTitle, showSize, showAuto
     local plate = o.zuiPlate
+    local geo = o.zuiPlateGeo
+    if not geo then
+        geo = {}
+        o.zuiPlateGeo = geo
+    end
     if showTitle then
         -- the widths measured above: the plate measures nothing of its own
         local w = tw
@@ -251,23 +283,85 @@ local function fitLabels(o)
         end
         local left = INSET_X - PLATE_X
         local top = math.max(0, INSET_Y - PLATE_Y)
+        local pw = math.min(w + 2 * PLATE_X, ew - 2 * left)
+        local ph = math.min(h + INSET_Y - top + PLATE_Y, eh - top)
         plate:ClearAllPoints()
         plate:SetPoint("TOPLEFT", o, "TOPLEFT", left, -top)
-        plate:SetSize(math.min(w + 2 * PLATE_X, ew - 2 * left), math.min(h + INSET_Y - top + PLATE_Y, eh - top))
-        plate:Show()
+        plate:SetSize(pw, ph)
+        geo.left, geo.top, geo.w, geo.h = left, top, pw, ph
     else
-        plate:Hide()
+        geo.w = nil
     end
+    -- the mark is placed always: a tile whose text steps back for another one shows it too
     local mark = o.zuiMark
-    if showTitle then
-        mark:Hide()
-    else
-        local m = math.max(2, math.min(MARK, ew - 2 * MARK_INSET, eh - 2 * MARK_INSET))
-        local inset = math.max(0, math.min(MARK_INSET, (ew - m) / 2, (eh - m) / 2))
-        mark:SetSize(m, m)
-        mark:ClearAllPoints()
-        mark:SetPoint("TOPLEFT", o, "TOPLEFT", inset, -inset)
-        mark:Show()
+    local m = math.max(2, math.min(MARK, ew - 2 * MARK_INSET, eh - 2 * MARK_INSET))
+    local inset = math.max(0, math.min(MARK_INSET, (ew - m) / 2, (eh - m) / 2))
+    mark:SetSize(m, m)
+    mark:ClearAllPoints()
+    mark:SetPoint("TOPLEFT", o, "TOPLEFT", inset, -inset)
+    f.shownTitle, f.shownSize, f.shownAuto, f.shownMark = nil, nil, nil, nil -- the widgets are set again below
+    applyLabels(o)
+    return true
+end
+
+-- Overlapping tiles: where the plate of a tile cuts the plate of one with priority, its title, size, "Automatic" and plate
+-- step back and only its mark stays. Priority: chosen tiles, the tile under the mouse, then the order of Layout.Items().
+-- Nothing of the tile itself, its frame or its click area changes. Run when a tile, the selection, the hover or a font changed.
+local taken, takenCount = {}, 0
+local seen = {}
+
+local function consider(o)
+    if not o or seen[o] then
+        return
+    end
+    seen[o] = true
+    local f, geo = o.zuiFit, o.zuiPlateGeo
+    local covered = false
+    if o:IsShown() and f.showTitle and geo and geo.w then
+        local r = o.zuiRect
+        local l = r.l + geo.left
+        local t = r.t - geo.top
+        local rr, b = l + geo.w, t - geo.h
+        for i = 1, takenCount do
+            local p = taken[i]
+            if l < p.r and p.l < rr and b < p.t and p.b < t then
+                covered = true
+                break
+            end
+        end
+        if not covered then
+            takenCount = takenCount + 1
+            local p = taken[takenCount]
+            if not p then
+                p = {}
+                taken[takenCount] = p
+            end
+            p.l, p.r, p.t, p.b = l, rr, t, b
+        end
+    end
+    if o.zuiCovered ~= covered then
+        o.zuiCovered = covered
+        applyLabels(o)
+    end
+end
+
+local function updateCover()
+    local items = Layout.Items()
+    takenCount = 0
+    for k in pairs(seen) do
+        seen[k] = nil
+    end
+    for i = 1, #items do
+        local id = items[i].id
+        if View.selectedSet[id] then
+            consider(overlays[id])
+        end
+    end
+    if hovered then
+        consider(overlays[hovered])
+    end
+    for i = 1, #items do
+        consider(overlays[items[i].id])
     end
 end
 
@@ -399,8 +493,15 @@ end
 
 -- The item under the mouse (nil when the mouse left it); the sign follows it.
 function View.SetHover(id)
+    local changed = hovered ~= id
     hovered = id
+    if changed then
+        updateCover()
+    end
     updateInfo()
+    if Editor.Toolbar and Editor.Toolbar.Refresh then
+        Editor.Toolbar.Refresh() -- the help line follows what is under the mouse
+    end
 end
 
 function View.Hovered()
@@ -494,7 +595,9 @@ local function createOverlay(item)
     end)
     D.register(o, function(self)
         styleOverlay(self)
-        fitLabels(self) -- the fonts are restyled before the widgets: a new font or font size is measured here
+        if fitLabels(self) then -- the fonts are restyled before the widgets: a new font or font size is measured here
+            updateCover()
+        end
         if info and info.zuiFor == self.zuiId then
             updateInfo()
         end
@@ -520,14 +623,24 @@ function View.Place(item, st)
         rect = {}
         o.zuiRect = rect
     end
+    local moved = rect.l ~= l or rect.b ~= b or rect.r ~= l + ew or rect.t ~= b + eh
     rect.l, rect.b, rect.r, rect.t = l, b, l + ew, b + eh
     o.zuiSize:SetText(format("%d × %d", floor(w + 0.5), floor(h + 0.5)))
     o.zuiHidden = st.hidden == true
     o.zuiAutoOn, o.zuiAutoBy = st.auto == true, st.auto and st.autoBy or nil
-    o.zuiParked = View.bagsOff and View.BAGS[item.id] == true
+    local parked = View.bagsOff and View.BAGS[item.id] == true
+    moved = moved or o.zuiParked ~= parked
+    o.zuiParked = parked
     o:SetShown(not o.zuiParked)
-    fitLabels(o)
+    moved = fitLabels(o) or moved
     styleOverlay(o)
+    if moved then
+        if placing then
+            coverDirty = true
+        else
+            updateCover()
+        end
+    end
     if info and (info.zuiFor == item.id or hovered == item.id or View.selected == item.id) then
         updateInfo()
     end
@@ -618,6 +731,7 @@ function View.SetSelection(ids)
     placeHandles()
     View.DrawLinks()
     View.SetCatcher(#ids > 0)
+    updateCover()
     updateInfo()
 end
 
@@ -796,11 +910,16 @@ local function refreshNow()
     end
     local dragged = Editor.IsDragged
     local env = Geo.env()
+    placing, coverDirty = true, false
     for i = 1, #items do
         local item = items[i]
         if not (dragged and dragged(item.id)) then
             View.Place(item, shownState(item.id, env))
         end
+    end
+    placing = false
+    if coverDirty then
+        updateCover()
     end
     drawGrid()
     drawCanvas()

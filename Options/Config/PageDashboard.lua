@@ -18,7 +18,7 @@ local MAX_ATTENTION = 6
 local SITUATIONS = { "solo", "party", "raid", "pvp" } -- the switches of the preview
 local ADJUST_SITUATIONS = { "solo", "party", "dungeon", "raid", "pvp" }
 local ROLES = { "TANK", "HEALER", "DAMAGER" }
-local PREVIEW_W, PREVIEW_H = 320, 180
+local PREVIEW_W, PREVIEW_H = 480, 270
 
 -- Same effect as /zui start.
 local function startInterface()
@@ -367,9 +367,9 @@ local function build(content)
     end
 
     -- One row of the state: what is set now and the button to the page that sets it.
-    local function stateRow(flow, def, pageId)
+    local function stateRow(flow, def, pageId, label)
         local row = states:Next()
-        def.buttons = { { label = L("Ändern", "Change"), run = function()
+        def.buttons = { { label = label, run = function()
             Config.Select(pageId)
         end } }
         row:Set(def)
@@ -423,18 +423,20 @@ local function build(content)
 
     local function stateCard(flow)
         header(L("Stand", "State"))
-        stateRow(flow, { title = L("Profil", "Profile"), tag = DB.profileName, sub = "" }, "profiles")
+        stateRow(flow, { title = L("Profil", "Profile"), tag = DB.profileName, sub = "" }, "profiles",
+            L("Profil ändern", "Change profile"))
         local modified = designTitle() == nil and ns.Themes and ns.Themes.IsModified and ns.Themes.IsModified()
         stateRow(flow, { title = L("Design", "Design"), tag = styleTag(), sub = modified
             and L("Einzelne Werte weichen vom gewählten Design ab.", "Some values differ from the chosen design.") or "" },
-            "appearance")
+            "appearance", L("Design ändern", "Change design"))
         local densityTag, densityText = densityRow()
         if densityTag then
-            stateRow(flow, { title = L("Dichte", "Density"), tag = densityTag, sub = densityText }, "hud")
+            stateRow(flow, { title = L("Dichte", "Density"), tag = densityTag, sub = densityText }, "hud",
+                L("Dichte ändern", "Change density"))
         end
         stateRow(flow, { title = L("Rolle und Situation", "Role and situation"),
             tag = Kit.RoleName(ns.Situation.role) .. " · " .. Kit.SituationName(ns.Situation.current),
-            sub = roleSource() }, "roles")
+            sub = roleSource() }, "roles", L("Rolle ändern", "Change role"))
         -- the layout in use (it changes only once the switch happened) and why; a switch that waits for the end of combat
         local st = ns.Layout.Status()
         local active = st.active or DB.profile.activeLayout
@@ -445,7 +447,8 @@ local function build(content)
         elseif st.name ~= active and Kit.LayoutUse then
             sub = Kit.LayoutUse(active)
         end
-        stateRow(flow, { title = L("Layout", "Layout"), tag = tostring(active or ""), sub = sub }, "layouts")
+        stateRow(flow, { title = L("Layout", "Layout"), tag = tostring(active or ""), sub = sub }, "layouts",
+            L("Layout ändern", "Change layout"))
         flow:Gap(4)
         for i = 1, #ROLES do
             local n = DB.Adjust.Count("roles", ROLES[i])
@@ -470,7 +473,10 @@ local function build(content)
             return
         end
         header(L("Vorschau", "Preview"))
-        preview = preview or ns.SetupPreview.New(child, PREVIEW_W, PREVIEW_H)
+        if not preview then
+            local w = math.min(PREVIEW_W, flow.inner)
+            preview = ns.SetupPreview.New(child, w, math.floor(w * PREVIEW_H / PREVIEW_W))
+        end
         local situation = S.situation or ns.Situation.current
         local withDungeon = dungeonLayout()
         if situation == "dungeon" and not withDungeon then
@@ -496,7 +502,7 @@ local function build(content)
         flow:Gap(8)
         preview:Set(schematicKey(name, situation), screenOptions())
         preview.frame:Show()
-        flow:Row(preview.frame, PREVIEW_H)
+        flow:Row(preview.frame, preview.frame:GetHeight())
         flow:Gap(8)
         local why = Kit.LayoutReason and Kit.LayoutReason(reason)
         note(string.format(L("Layout: %s", "Layout: %s"), why and (name .. " · " .. why) or name), "text")

@@ -8,19 +8,21 @@ local L = ns.L
 local format = string.format
 
 -- The toolbar of the layout editor: a compact movable panel at the top centre. Built on the first Open. Under the buttons: the
--- edited layout with what it is used for (#47), the values of the chosen element and two lines on how the editor is used.
-local Toolbar = { HEIGHT = 156 }
+-- edited layout with what it is used for (#47), the values of the chosen element and one line of help for what can be done
+-- now. Lines without content are not shown and the bar gets lower.
+local Toolbar = { HEIGHT = 136 }
 Editor.Toolbar = Toolbar
 
 local SPACINGS = { 4, 8, 16, 32 }
 local GROUPS = { 0, 5, 10, 25, 40 }
 local CONFIRM_SECONDS = 4
 
-local bar, status, hint, hintMore, layoutName, scope, tip
+local bar, status, hint, layoutName, scope, tip
 local buttons = {}
 Toolbar.buttons = buttons
 local confirmArmed = false
 local armGeneration = 0
+local armedLayout, armedSelection -- what the first click named; another layout or element cancels the confirmation
 
 -- Tooltip -----------------------------------------------------------------------------------------------------------------------
 
@@ -38,7 +40,8 @@ local function showTip(button)
         tip:Hide()
     end
     tip.text:SetText(text)
-    tip:SetSize(tip.text:GetStringWidth() + 18, 24)
+    local _, lines = string.gsub(text, "\n", "")
+    tip:SetSize(tip.text:GetStringWidth() + 18, 24 + lines * 14)
     tip:ClearAllPoints()
     tip:SetPoint("TOP", button, "BOTTOM", 0, -6)
     tip:Show()
@@ -141,6 +144,7 @@ end
 local function resetAll()
     if not confirmArmed then
         confirmArmed = true
+        armedLayout, armedSelection = Layout.active, Editor.Selected()
         armGeneration = armGeneration + 1
         local generation = armGeneration
         if C_Timer and C_Timer.After then
@@ -258,10 +262,11 @@ function Toolbar.Build()
         return L("Gewähltes Element zurücksetzen (Entf)", "Reset selected item (Del)")
     end })
     put(buttons.resetItem, 26)
-    buttons.resetAll = button(56, { label = L("Alle", "All"), click = resetAll, tip = function()
-        return L("Ganzes Layout zurücksetzen (zweimal klicken)", "Reset the whole layout (click twice)")
+    buttons.resetAll = button(136, { label = L("Layout zurücksetzen", "Reset layout"), click = resetAll, tip = function()
+        return format(L("Layout „%s“ komplett zurücksetzen (zweimal klicken)", "Reset layout \"%s\" completely (click twice)"),
+            Layout.active or "")
     end })
-    put(buttons.resetAll, 56, 14)
+    put(buttons.resetAll, 136, 14)
 
     -- visibility and anchor of the selected item
     buttons.hide = button(26, { icon = "eye", click = function()
@@ -282,7 +287,21 @@ function Toolbar.Build()
     end, tip = function()
         return L("Editor schließen (Esc)", "Close the editor (Esc)")
     end })
-    put(buttons.done, 64)
+    put(buttons.done, 64, 8)
+    -- the keys and mouse actions of the editor, on hover
+    buttons.help = button(26, { label = "?", click = function() end, tip = function()
+        return L("Klick: Element wählen\nUmschalt + Klick: Auswahl erweitern oder verkleinern\nZiehen: Auswahl verschieben\n"
+            .. "Pfeiltasten: 1 Pixel verschieben, mit Umschalt 10\n"
+            .. "Mausrad: Größe des gewählten, skalierbaren Elements unter dem Mauszeiger ändern\n"
+            .. "Entf: gewähltes Element zurücksetzen\nStrg + Z / Strg + Y: Rückgängig / Wiederholen\n"
+            .. "Esc: laufende Aktion abbrechen, sonst Auswahl aufheben; ohne Auswahl den Editor schließen",
+            "Click: select an element\nShift + click: extend or shrink the selection\nDrag: move the selection\n"
+            .. "Arrow keys: move 1 pixel, 10 with Shift\n"
+            .. "Mouse wheel: change the size of the selected, scalable element under the pointer\n"
+            .. "Del: reset the selected element\nCtrl + Z / Ctrl + Y: undo / redo\n"
+            .. "Esc: cancel the running action, else clear the selection; without a selection close the editor")
+    end })
+    put(buttons.help, 26)
     bar:SetWidth(x + 6)
 
     -- preview row
@@ -291,7 +310,7 @@ function Toolbar.Build()
     label:SetTextColor(D.color("muted"))
     label:SetText(L("Vorschau", "Preview"))
     label:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -46)
-    x = x + 56
+    x = x + 66
     local function previewChip(key, text, tipDe, tipEn)
         local b = button(62, { label = text, click = function()
             togglePreview(key)
@@ -331,6 +350,15 @@ function Toolbar.Build()
     if x + 6 > bar:GetWidth() then
         bar:SetWidth(x + 6)
     end
+    -- the list of all elements (EditorList.lua), at the right end of the preview row
+    buttons.list = button(88, { label = L("Elemente", "Elements"), click = function()
+        if Editor.List then
+            Editor.List.Toggle()
+        end
+    end, tip = function()
+        return L("Alle Elemente suchen und auswählen", "Find and select any element")
+    end })
+    buttons.list:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -10, -42)
 
     -- the edited layout and what it is used for: "Heiler · Heiler, alle Situationen"
     scope = D.text(bar, "strong", "small")
@@ -344,47 +372,40 @@ function Toolbar.Build()
     status:SetWordWrap(false)
     status:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -98)
     status:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -98)
-    -- how the editor is used, dimmed, under the values of the chosen element; the second line takes what does not fit
+    -- the help for what can be done now, dimmed, under the values of the chosen element (placed in Refresh)
     hint = D.text(bar, "body", "small")
     hint:SetTextColor(D.color("muted"))
     hint:SetAlpha(0.75)
     hint:SetJustifyH("LEFT")
     hint:SetWordWrap(false)
-    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -116)
-    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -116)
-    hintMore = D.text(bar, "body", "small")
-    hintMore:SetTextColor(D.color("muted"))
-    hintMore:SetAlpha(0.75)
-    hintMore:SetJustifyH("LEFT")
-    hintMore:SetWordWrap(false)
-    hintMore:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, -132)
-    hintMore:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, -132)
-    if bar:GetWidth() < 780 then
-        bar:SetWidth(780) -- room for the hint line in both languages
+    if bar:GetWidth() < 820 then
+        bar:SetWidth(820) -- room for the hint line in both languages and the list button
     end
     return bar
 end
 
 -- Refresh -----------------------------------------------------------------------------------------------------------------------
 
-local function anchorText(anchor, point)
-    return format("%s · %s", anchor == "screen" and L("Bildschirm", "Screen") or "HUD", point)
-end
-
 -- "Mein Layout · Standard für alles", "Heiler · Heiler, alle Situationen · zum Bearbeiten gewählt" (held for the editor while
 -- another layout would apply), a switch that waits for the end of combat.
 local function scopeText()
     local name = Layout.active or ""
     local Kit = ns.Config and ns.Config.Kit
+    local st = Layout.Status and Layout.Status()
+    local held = st and st.held == name and Layout.Effective and Layout.Effective() ~= name
+    local pending = st and st.pending and st.pending ~= name
     local text = name
-    if Kit and type(Kit.LayoutUse) == "function" then
+    local users = Layout.Users and Layout.Users(name)
+    if name == "Default" and not held and not pending and users and users.default and #users.entries == 0 and Kit
+        and Kit.LayoutExceptions and #Kit.LayoutExceptions() == 0 then
+        text = L("Gilt für alle Rollen und Situationen.", "Applies to all roles and situations.") -- the name is in the switch above
+    elseif Kit and type(Kit.LayoutUse) == "function" then
         text = name .. " · " .. Kit.LayoutUse(name)
     end
-    local st = Layout.Status and Layout.Status()
-    if st and st.held == name and Layout.Effective and Layout.Effective() ~= name then
+    if held then
         text = text .. " · " .. L("zum Bearbeiten gewählt", "chosen for editing")
     end
-    if st and st.pending and st.pending ~= name then
+    if pending then
         text = text .. " · " .. format(L("nach dem Kampf: %s", "after combat: %s"), st.pending)
     end
     return text
@@ -405,6 +426,9 @@ function Toolbar.Refresh()
         local _, _, _, _, ax, ay, aw, ah, as, ap = Geo.resolve(item, st, Geo.env())
         x, y, w, h, scale, point = ax, ay, aw, ah, as, ap
     end
+    if confirmArmed and (Layout.active ~= armedLayout or id ~= armedSelection) then
+        confirmArmed = false -- another layout or element: the reset is not confirmed
+    end
     layoutName:SetText(Layout.active or "")
     scope:SetText(scopeText())
     setState(buttons.grid, View.gridOn)
@@ -415,7 +439,8 @@ function Toolbar.Refresh()
     setState(buttons.undo, false, not History.CanUndo())
     setState(buttons.redo, false, not History.CanRedo())
     setState(buttons.resetItem, false, not item)
-    buttons.resetAll.zuiText:SetText(confirmArmed and L("Sicher?", "Sure?") or L("Alle", "All"))
+    buttons.resetAll.zuiText:SetText(confirmArmed and L("Bestätigen", "Confirm") or L("Layout zurücksetzen", "Reset layout"))
+    setState(buttons.list, Editor.List ~= nil and Editor.List.IsOpen())
     setState(buttons.resetAll, confirmArmed)
     setState(buttons.hide, hidden == true, not item)
     D.setIcon(buttons.hide.zuiIcon, hidden and "eyeoff" or "eye")
@@ -428,29 +453,48 @@ function Toolbar.Refresh()
     for i = 1, #GROUPS do
         setState(buttons["group_" .. GROUPS[i]], preview ~= nil and preview.group == GROUPS[i], preview == nil)
     end
-    local more = ""
-    if Editor.Attaching() then
-        hint:SetText(L("Klicke das Element an, dem dieses folgen soll. Esc bricht ab.",
-            "Click the element this one should follow. Esc cancels."))
+    -- one line of help: what is going on first (confirmation, attaching, a place that is not yours), then what can be done
+    local count = #Editor.Selection()
+    local text
+    if confirmArmed then
+        text = format(L("Layout „%s“ wird zurückgesetzt. Zum Bestätigen noch einmal klicken.",
+            "Layout \"%s\" will be reset. Click once more to confirm."), Layout.active or "")
+    elseif Editor.Attaching() then
+        text = L("Wähle das Element, dem die Auswahl folgen soll. Esc bricht ab.",
+            "Choose the element the selection should follow. Esc cancels.")
     elseif auto and autoBy == "menublock" then
-        hint:SetText(L("Steht über der Taschenleiste (Mikromenü und Taschen zusammen).",
-            "Stands above the bag bar (micro menu and bags together)."))
+        text = L("Das Mikromenü folgt der Taschenleiste.", "The micro menu follows the bag bar.")
     elseif auto then
-        hint:SetText(L("Smart Layout bestimmt diesen Platz.", "Smart Layout sets this place."))
+        text = L("Smart Layout legt die Position fest.", "Smart Layout sets the position.")
+    elseif count == 0 then
+        text = L("Ziehe ein Element an die gewünschte Stelle.", "Drag an element to the place you want.")
+    elseif item and item.scalable and View.Hovered() == id then
+        text = L("Drehe das Mausrad, um die Größe zu ändern.", "Turn the mouse wheel to change the size.")
     else
-        hint:SetText(L("Klicken wählt aus · Ziehen verschiebt · Umschalt-Klick wählt mehrere · Pfeiltasten verschieben genau",
-            "Click selects · Drag moves · Shift-click selects several · Arrow keys move precisely"))
-        more = L("Erneut klicken wählt das Element darunter", "Click again to pick the element below")
+        text = L("Mit den Pfeiltasten verschiebst du die Auswahl pixelweise.", "Move the selection pixel by pixel with the arrow keys.")
     end
-    hintMore:SetText(more)
+    hint:SetText(text)
+    local line
     if item then
-        status:SetText(format(L("%s   x %.1f   y %.1f   Breite %d   Höhe %d   Skalierung %.2f   %s",
-            "%s   x %.1f   y %.1f   width %d   height %d   scale %.2f   %s"), item.spec.title or id, x, y,
-            math.floor(w + 0.5), math.floor(h + 0.5), scale, anchorText(anchor, point)))
-    else
-        status:SetText(L("Element anklicken und ziehen. Pfeiltasten verschieben, Mausrad skaliert, Esc beendet.",
-            "Click and drag an item. Arrow keys nudge, the mouse wheel scales, Esc closes."))
+        line = format("%s · %d × %d · %d %% · %s", item.spec.title or id, math.floor(w + 0.5), math.floor(h + 0.5),
+            math.floor(scale * 100 + 0.5), anchor == "screen" and L("Bildschirm", "Screen") or "HUD")
+    elseif count > 1 then
+        line = format(L("%d Elemente gewählt", "%d elements selected"), count)
     end
+    local top = line and -116 or -98 -- an empty values line is not kept: the help moves up and the bar gets lower
+    status:SetText(line or "")
+    status:SetShown(line ~= nil)
+    hint:ClearAllPoints()
+    hint:SetPoint("TOPLEFT", bar, "TOPLEFT", 12, top)
+    hint:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -12, top)
+    bar:SetHeight(-top + 20)
+    if Editor.List then
+        Editor.List.Refresh()
+    end
+end
+
+function Toolbar.Bar()
+    return bar
 end
 
 function Toolbar.Status()
@@ -461,16 +505,15 @@ function Toolbar.Hint()
     return hint
 end
 
--- The second line of the hint and the line with the edited layout and what it is used for.
-function Toolbar.HintMore()
-    return hintMore
-end
-
+-- The line with the edited layout and what it is used for.
 function Toolbar.Scope()
     return scope
 end
 
 function Toolbar.Hide()
     hideTip()
+    if Editor.List then
+        Editor.List.Hide()
+    end
     confirmArmed = false
 end
