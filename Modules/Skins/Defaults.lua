@@ -759,6 +759,7 @@ do
     local weak = { __mode = "k" }
     local state = setmetatable({}, weak)   -- frame -> record (see rec)
     local tabsOf = setmetatable({}, weak)  -- tab -> record of the window it belongs to
+    local navOf = setmetatable({}, weak)   -- tab -> navigation options (Window.Tabs, third argument)
     local hooked = setmetatable({}, weak)  -- object -> { name = true }
     local globals = {}
     local serial = 0
@@ -776,7 +777,7 @@ do
         local r = state[frame]
         if not r then
             serial = serial + 1
-            r = { frame = frame, id = serial, own = {}, on = false, arts = {}, coords = {}, points = {}, fonts = {}, discarded = {} }
+            r = { frame = frame, id = serial, own = {}, on = false, arts = {}, coords = {}, points = {}, fonts = {}, discarded = {}, alphas = {} }
             state[frame] = r
         end
         return r
@@ -1008,6 +1009,20 @@ do
         end
     end
 
+    -- A region at another alpha than the client gave it (nil: the alpha it had); the first one is remembered, Restore gives it back.
+    local function tint(r, region, alpha)
+        if not isFrame(region) then
+            return
+        end
+        if r.alphas[region] == nil then
+            if alpha == nil then
+                return
+            end
+            r.alphas[region] = type(region.GetAlpha) == "function" and region:GetAlpha() or 1
+        end
+        region:SetAlpha(alpha or r.alphas[region])
+    end
+
     -- Own frames ----------------------------------------------------------------------------------------------------------------
 
     -- A pooled own frame behind `frame`, made once and only out of combat; nil while it cannot be made.
@@ -1210,6 +1225,92 @@ do
         end)
     end
 
+    -- The collapse arrow of a window (the character window's right column): the client's art of the button gone, an own arrow symbol
+    -- over it that points the way the column goes (the column is on the right: open it closes to the left), tinted like the close symbol by hovering. The button stays where it is and keeps
+    -- its scripts (only hooked). o.owner: the window, o.collapsed(): true while the column is collapsed, o.update: the window's method
+    -- the client calls when the state changes (hooked, the arrow turns with it).
+    local arrowOf = setmetatable({}, weak) -- client button -> own arrow (a button gets one, however often it is skinned)
+
+    local function turnArrow(r)
+        local own = r.own.arrow
+        if own and r.on then
+            local ok, collapsed = pcall(own.collapsed)
+            D.setIcon(own.icon, ok and collapsed == true and "right" or "left")
+        end
+    end
+
+    function Window.Arrow(button, o)
+        if not isFrame(button) or type(o) ~= "table" or not isFrame(o.owner) or type(o.collapsed) ~= "function" then
+            return false
+        end
+        local r = rec(o.owner)
+        turnOn(r)
+        local own = r.own.arrow or arrowOf[button]
+        if not own then
+            if C.inCombat() then
+                stripClose(r, button)
+                later(r, "arrow", function()
+                    Window.Arrow(button, o)
+                end)
+                return false
+            end
+            local over = CreateFrame("Frame", nil, button)
+            over:EnableMouse(false)
+            over:SetFrameLevel(button:GetFrameLevel() + 1)
+            Kit.Follow(over, button)
+            over:SetSize(CLOSE_SQUARE, CLOSE_SQUARE)
+            over:SetPoint("CENTER", button, "CENTER", 0, 0)
+            own = { frame = over }
+            own.bg = over:CreateTexture(nil, "BACKGROUND")
+            own.bg:SetAllPoints(over)
+            own.icon = over:CreateTexture(nil, "OVERLAY")
+            D.setIcon(own.icon, "right")
+            own.icon:SetSize(CLOSE_ICON, CLOSE_ICON)
+            own.icon:SetPoint("CENTER", over, "CENTER", 0, 0)
+            D.register(over, function()
+                paintClose(own, own.hot)
+            end)
+            arrowOf[button] = own
+        end
+        own.collapsed = o.collapsed
+        r.own.arrow = own
+        stripClose(r, button, own)
+        own.frame:Show()
+        paintClose(own, own.hot)
+        turnArrow(r)
+        if type(o.update) == "string" then
+            hookMethod(o.owner, o.update, function()
+                turnArrow(r)
+            end)
+        end
+        for _, method in ipairs(SWAPS) do
+            hookMethod(button, method, function()
+                if r.on and r.own.arrow then
+                    stripClose(r, button, r.own.arrow)
+                end
+            end)
+        end
+        hookScript(button, "OnShow", function()
+            if r.on and r.own.arrow then
+                stripClose(r, button, r.own.arrow)
+                turnArrow(r)
+            end
+        end)
+        hookScript(button, "OnEnter", function()
+            if r.on and r.own.arrow then
+                r.own.arrow.hot = true
+                paintClose(r.own.arrow, true)
+            end
+        end)
+        hookScript(button, "OnLeave", function()
+            if r.on and r.own.arrow then
+                r.own.arrow.hot = false
+                paintClose(r.own.arrow, false)
+            end
+        end)
+        return true
+    end
+
     local function closeButtonOf(frame)
         for _, owner in ipairs({ frame, frame.BorderFrame }) do
             if type(owner) == "table" then
@@ -1385,9 +1486,82 @@ do
         return true
     end
 
+    local ORNAMENT_SKIP = { Button = true, CheckButton = true, EditBox = true, Slider = true, ScrollFrame = true, StatusBar = true }
+
+    local function hasText(frame)
+        local found = false
+        if type(frame.GetRegions) == "function" then
+            for _, region in ipairs({ frame:GetRegions() }) do
+                if type(region) == "table" and type(region.GetObjectType) == "function" and region:GetObjectType() == "FontString" then
+                    found = true
+                end
+            end
+        end
+        return found
+    end
+
+    -- The decoration of a host: the frames it carries under a key (a divider bar, a head stone) give up their texture regions. A
+    -- list (it has a scroll box or bar), a button, a frame with text and every frame in `keep` stay, as does anything that is not
+    -- a child of the host; a child without a key is not looked at.
+    local function ornament(r, host, keep)
+        for _, value in pairs(host) do
+            if isFrame(value) and value ~= host and not (keep and keep[value]) and type(value.GetObjectType) == "function"
+                and not ORNAMENT_SKIP[value:GetObjectType()] and type(value.GetParent) == "function" and value:GetParent() == host
+                and value.ScrollBox == nil and value.ScrollBar == nil and value.ScrollTarget == nil and not hasText(value) then
+                fade(r, value, false)
+            end
+        end
+    end
+
+    -- A soft dark edge inside a host (four gradient strips on its own frame, behind the content). Without gradients in the client
+    -- nothing is drawn.
+    local VIGNETTE_SIZE, VIGNETTE_ALPHA = 28, 0.5
+    local VIGNETTE_EDGES = {
+        { "HORIZONTAL", "TOPLEFT", "BOTTOMLEFT", true, true },
+        { "HORIZONTAL", "TOPRIGHT", "BOTTOMRIGHT", true, false },
+        { "VERTICAL", "TOPLEFT", "TOPRIGHT", false, false },
+        { "VERTICAL", "BOTTOMLEFT", "BOTTOMRIGHT", false, true },
+    }
+
+    local function vignette(own, relative)
+        if not own.vignette then
+            if type(_G.CreateColor) ~= "function" then
+                return
+            end
+            local parts = {}
+            local size = Kit.Px(own.host, VIGNETTE_SIZE)
+            for _, e in ipairs(VIGNETTE_EDGES) do
+                local t = own.host:CreateTexture(nil, "ARTWORK")
+                if type(t.SetGradient) ~= "function" then
+                    return
+                end
+                t:SetPoint(e[2], relative, e[2], 0, 0)
+                t:SetPoint(e[3], relative, e[3], 0, 0)
+                if e[1] == "HORIZONTAL" then
+                    t:SetWidth(size)
+                else
+                    t:SetHeight(size)
+                end
+                t:SetColorTexture(1, 1, 1, 1)
+                local dark, clear = _G.CreateColor(0, 0, 0, VIGNETTE_ALPHA), _G.CreateColor(0, 0, 0, 0)
+                if e[5] then
+                    t:SetGradient(e[1], dark, clear)
+                else
+                    t:SetGradient(e[1], clear, dark)
+                end
+                parts[#parts + 1] = t
+            end
+            own.vignette = parts
+        end
+        for _, t in ipairs(own.vignette) do
+            t:Show()
+        end
+    end
+
     -- An area host of a window: its art gone, an own surface on it (`inset` units inside its edges, `surface` "bg" by default).
     -- opts: inset, surface, deep (the art of its child frames too), art (more keys), level, relative (the frame whose edges the
-    -- surface lies on, the host by default: a host larger than the window it sits in).
+    -- surface lies on, the host by default: a host larger than the window it sits in), ornament (the frames it carries under a key
+    -- give up their decoration; keep: a set of frames that stay), vignette (a dark soft edge on the surface).
     function Window.Pane(host, opts)
         if not isFrame(host) then
             return false
@@ -1399,6 +1573,9 @@ do
         for _, key in ipairs(opts.art or {}) do
             fade(r, host[key], true)
         end
+        if opts.ornament then
+            ornament(r, host, opts.keep)
+        end
         local face = behind(r, "pane", host, { surface = opts.surface or "bg", pad = -(opts.inset or 0), level = opts.level,
             relative = opts.relative })
         if not face then
@@ -1407,12 +1584,20 @@ do
             end)
             return false
         end
+        if opts.vignette then
+            vignette(face, opts.relative or host)
+        end
         return true
     end
 
     -- Tabs ----------------------------------------------------------------------------------------------------------------------
 
     local function selected(tab)
+        local nav = navOf[tab]
+        local mark = nav and nav.texture and tab[nav.texture]
+        if type(mark) == "table" and type(mark.IsShown) == "function" then
+            return mark:IsShown() == true -- the client's own mark of the chosen tab (side tabs)
+        end
         if tab.isSelected == true then
             return true
         end
@@ -1436,6 +1621,33 @@ do
         local ar, ag, ab = D.color("accent")
         own.line:SetColorTexture(ar, ag, ab, 1)
         own.line:SetShown(on)
+        local nav = navOf[tab]
+        if nav then
+            -- one navigation: the chosen tab a little lighter with the accent edge, a disabled one dimmed
+            local edge = type(nav.edge) == "function" and nav.edge(tab) or nav.edge
+            if own.edge ~= (edge or "BOTTOM") then
+                own.edge = edge or "BOTTOM"
+                local px = Kit.Px(own.host, 2)
+                own.line:ClearAllPoints()
+                if own.edge == "LEFT" or own.edge == "RIGHT" then
+                    own.line:SetPoint("TOP" .. own.edge, own.host, "TOP" .. own.edge, 0, 0)
+                    own.line:SetPoint("BOTTOM" .. own.edge, own.host, "BOTTOM" .. own.edge, 0, 0)
+                    own.line:SetWidth(px)
+                else
+                    own.line:SetPoint("BOTTOMLEFT", own.host, "BOTTOMLEFT", 0, 0)
+                    own.line:SetPoint("BOTTOMRIGHT", own.host, "BOTTOMRIGHT", 0, 0)
+                    own.line:SetHeight(px)
+                end
+            end
+            if on then
+                own.panel:SetColor(D.color("raised"))
+            else
+                own.panel:SetColor(nil, nil, nil)
+            end
+            local off = not on and type(tab.IsEnabled) == "function" and tab:IsEnabled() == false
+            tint(r, nav.dim and tab[nav.dim] or (type(tab.GetFontString) == "function" and tab:GetFontString() or tab.Text),
+                off and 0.45 or nil)
+        end
     end
 
     -- The tabs of one window (the argument of the client's call: the window, or one tab); all of them without an argument.
@@ -1471,29 +1683,40 @@ do
     -- is a list of tab buttons or a TabSystem frame (its tabs are looked up again when the client sets or adds a tab); the
     -- selection is followed through PanelTemplates_SetTab / SelectTab / DeselectTab, TabSystem:SetTab / SetTabVisuallySelected and
     -- the tab's SetTabSelected. `owner` is the window the tabs belong to (the parent of the first tab by default).
-    function Window.Tabs(source, owner)
+    -- `nav` (optional, set by the character window only) makes the tabs one navigation: the chosen tab lighter, the accent edge on the
+    -- side `nav.edge` ("BOTTOM" by default, or a function of the tab), a disabled tab dimmed. nav.texture: key of the client's mark of
+    -- the chosen tab (it is shown for that tab), nav.art: more keys of art that go, nav.dim: key of the part that is dimmed (the label
+    -- by default), nav.sweep = false: only the keys go, no region sweep (the tab carries its own symbol and effects), nav.follow: a list
+    -- of { object, method } the client calls when the choice changes.
+    function Window.Tabs(source, owner, nav)
         for _, tab in ipairs(tabList(source)) do
             if isFrame(tab) then
                 local frame = owner or (isFrame(source) and source) or tab:GetParent() or tab
                 local r = rec(frame)
                 turnOn(r)
                 tabsOf[tab] = r
+                navOf[tab] = nav
                 flat(r, tab)
                 for _, key in ipairs(TAB_KEYS) do
                     track(r, tab[key])
                 end
+                for _, key in ipairs(nav and nav.art or {}) do
+                    track(r, tab[key])
+                end
                 -- an icon tab (WoW Forever's spell book categories) shows its symbol: Icon and its mask stay
-                textureRegions(tab, function(region)
-                    if region ~= tab.Icon and region ~= tab.IconMask then
-                        track(r, region)
-                    end
-                end)
+                if not (nav and nav.sweep == false) then
+                    textureRegions(tab, function(region)
+                        if region ~= tab.Icon and region ~= tab.IconMask then
+                            track(r, region)
+                        end
+                    end)
+                end
                 local key = "tab" .. tostring(tab)
                 local own = r.own[key]
                 if not own then
                     if C.inCombat() then
                         later(r, "tabs:" .. tostring(source), function()
-                            Window.Tabs(source, owner)
+                            Window.Tabs(source, owner, nav)
                         end)
                     else
                         own = { frame = tab }
@@ -1512,6 +1735,24 @@ do
                     own.host:Show()
                     hover(r, tab, own)
                     hookMethod(tab, "SetTabSelected", repaintTabs)
+                    if nav then
+                        local mark = nav.texture and tab[nav.texture]
+                        for _, name in ipairs({ "Show", "Hide", "SetShown" }) do
+                            hookMethod(mark, name, function()
+                                paintTab(tab)
+                            end)
+                        end
+                        for _, name in ipairs({ "UpdateSelectedTexture", "SetSelected", "Enable", "Disable", "SetEnabled" }) do
+                            hookMethod(tab, name, function()
+                                paintTab(tab)
+                            end)
+                        end
+                        for _, follow in ipairs(nav.follow or {}) do
+                            hookMethod(follow[1], follow[2], function()
+                                repaintTabs()
+                            end)
+                        end
+                    end
                     paintTab(tab)
                 end
             end
@@ -1521,7 +1762,7 @@ do
             for _, name in ipairs({ "SetTab", "SetTabVisuallySelected", "AddTab" }) do
                 hookMethod(source, name, function()
                     if r.on then
-                        Window.Tabs(source, owner)
+                        Window.Tabs(source, owner, nav)
                     end
                 end)
             end
@@ -1676,6 +1917,8 @@ do
     local MIN_TINT = 2                       -- Enum.ItemQuality.Uncommon: grey and white keep the line colour
     local readers = setmetatable({}, weak)   -- slot -> read(slot)
     local noLevel = setmetatable({}, weak)   -- slot -> true (shows no item level)
+    local quiet = setmetatable({}, weak)     -- slot -> true (an empty slot shows its symbol muted)
+    local QUIET_ALPHA = 0.45
 
     -- Paints one slot from what it holds now (never from an old state): the item level as the bags show it and the edge in the
     -- quality colour. Text, colour and alpha only (combat-safe).
@@ -1689,6 +1932,12 @@ do
         local level = not noLevel[slot] and C.ItemLevelOf(itemID, link) or nil
         if own.label then
             own.label:SetText(level and tostring(level) or "")
+        end
+        if own.shade then
+            own.shade:SetShown(level ~= nil)
+        end
+        if quiet[slot] then
+            tint(r, slot.icon or slot.Icon, itemID == nil and QUIET_ALPHA or nil)
         end
         local items = _G.C_Item
         if itemID ~= nil and type(quality) == "number" and quality >= MIN_TINT and type(items) == "table"
@@ -1708,7 +1957,8 @@ do
     -- colour and the item level of the piece. `read(slot)` gives item id, link and quality of what the slot holds. Call it again
     -- after the client's own update of the slot.
     -- opts.level = false: no item level on this slot (the edge in the quality colour only). opts.normalIcon = true: the client
-    -- shows the item as the button's normal texture (the send attachments of the mail), so that texture stays.
+    -- shows the item as the button's normal texture (the send attachments of the mail), so that texture stays. opts.quiet = true: an
+    -- empty slot shows its symbol muted. opts.contrast = true: the item level stands on a small dark field (only while it shows).
     function Window.Slot(slot, read, opts)
         if not isFrame(slot) or type(slot.GetID) ~= "function" or type(read) ~= "function" then
             return false
@@ -1717,6 +1967,7 @@ do
         turnOn(r)
         readers[slot] = read
         noLevel[slot] = type(opts) == "table" and opts.level == false or nil
+        quiet[slot] = type(opts) == "table" and opts.quiet == true or nil
         fade(r, slot.BorderFrame, true)
         local normal = slot.NormalTexture
         if not isTexture(normal) and type(slot.GetNormalTexture) == "function" then
@@ -1744,6 +1995,18 @@ do
         end
         if not own.over and not noLevel[slot] then
             own.over, own.label = D.itemLevel(slot)
+        end
+        if type(opts) == "table" and opts.contrast and own.over and own.label and not own.shade then
+            own.shade = own.over:CreateTexture(nil, "BACKGROUND")
+            own.shade:SetPoint("TOPLEFT", own.label, "TOPLEFT", -2, 1)
+            own.shade:SetPoint("BOTTOMRIGHT", own.label, "BOTTOMRIGHT", 2, -1)
+            local function paintShade(t)
+                local br, bg, bb = D.color("bg")
+                t:SetColorTexture(br, bg, bb, 0.78)
+            end
+            D.register(own.shade, paintShade)
+            paintShade(own.shade)
+            own.shade:Hide()
         end
         if own.over then
             own.over:Show()
@@ -1888,11 +2151,22 @@ do
             if own.label then
                 own.label:SetText("")
             end
+            if own.vignette then
+                for _, t in ipairs(own.vignette) do
+                    t:Hide()
+                end
+            end
             if own.panel then
                 own.panel:SetBorderColor(nil)
+                if tabsOf[own.frame] then
+                    own.panel:SetColor(nil, nil, nil)
+                end
             end
         end
-        r.arts, r.coords, r.points, r.fonts, r.discarded = {}, {}, {}, {}, {}
+        for region, a in pairs(r.alphas) do
+            region:SetAlpha(a)
+        end
+        r.arts, r.coords, r.points, r.fonts, r.discarded, r.alphas = {}, {}, {}, {}, {}, {}
     end
 
     -- Gives back everything the engine did to the frame and to the frames below it (alpha, texture coordinates, anchors, fonts)
