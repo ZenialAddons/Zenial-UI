@@ -37,6 +37,16 @@ Schema.Add("chat", {
     { type = "header", label = L("Fenster", "Window") },
     { type = "slider", path = "modules.chat.bgAlpha", min = 0, max = 1, step = 0.05, percent = true,
         label = L("Deckkraft des Hintergrunds", "Background opacity") },
+    { type = "slider", path = "modules.chat.idleAlpha", min = 0, max = 1, step = 0.05,
+        format = function(v)
+            if v >= ns.DB.Get("modules.chat.bgAlpha") then
+                return L("Unverändert", "Unchanged")
+            end
+            return string.format("%d %%", math.floor(v * 100 + 0.5))
+        end,
+        label = L("Deckkraft bei ruhigem Chat", "Opacity while the chat is quiet"),
+        desc = L("Bei neuer Nachricht, Eingabe oder Maus über dem Fenster gilt wieder die normale Deckkraft.",
+            "A new message, typing or the mouse over the window brings the normal opacity back.") },
     { type = "slider", path = "modules.chat.width", min = 0, max = 1200, step = 10,
         format = sizeText(function() return L("Unverändert", "Unchanged") end),
         label = L("Breite", "Width"),

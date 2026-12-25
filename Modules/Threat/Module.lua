@@ -94,11 +94,16 @@ local function hasTarget()
         and C.plain(UnitIsDeadOrGhost("target")) ~= true
 end
 
-local function listWanted(cfg)
+-- Somebody else can hold the target: a group or an own companion. Alone the list would only say that the player has 100 %.
+local function hasCompany()
+    return IsInGroup() == true or C.plain(UnitExists("pet")) == true
+end
+
+local function listWanted()
     if editor then
         return true
     end
-    return hasTarget()
+    return hasCompany() and hasTarget()
 end
 
 -- Warning -----------------------------------------------------------------------------------------------------------------
@@ -158,7 +163,7 @@ local function run()
         List.SetWanted(view, true)
         return
     end
-    if listWanted(cfg) then
+    if listWanted() then
         List.Show(view, (List.Collect(cfg.rows)))
         List.SetWanted(view, true)
     else
@@ -198,11 +203,11 @@ local function onThreat(_, unit)
     request()
 end
 
--- UNIT_THREAT_SITUATION_UPDATE names the unit whose state changed (the player or a member) or the mob, depending on the client:
+-- UNIT_THREAT_SITUATION_UPDATE names the unit whose state changed (the player, the companion or a member) or the mob, depending on the client:
 -- both count here; the run itself is throttled.
 local function onSituation(event, unit)
     if type(unit) == "string" and not C.secret(unit)
-        and (unit == "player" or unit:find("^party%d+$") or unit:find("^raid%d+$")) then
+        and (unit == "player" or unit == "pet" or unit:find("^party%d+$") or unit:find("^raid%d+$")) then
         request()
         return
     end
@@ -217,6 +222,12 @@ end
 
 local function onChange()
     request()
+end
+
+local function onPet(_, unit)
+    if unit == "player" then
+        request()
+    end
 end
 
 local function onEditor(_, open)
@@ -238,6 +249,7 @@ function M:OnEnable()
     self:On("PLAYER_REGEN_DISABLED", onChange)
     self:On("PLAYER_REGEN_ENABLED", onChange)
     self:On("GROUP_ROSTER_UPDATE", onChange)
+    self:On("UNIT_PET", onPet)
     self:On("PLAYER_ENTERING_WORLD", onTarget)
     self:On("ZUI_EDITOR", onEditor)
     editor = ns.Editor and ns.Editor.IsOpen and ns.Editor.IsOpen() == true

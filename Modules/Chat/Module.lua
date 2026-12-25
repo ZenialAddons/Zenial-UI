@@ -108,6 +108,7 @@ function M:OnEnable()
     install()
     CH.StyleAll(true)
     CH.SizeEnable(self)
+    CH.ApplyQuiet(true)
     self:On("ZUI_SCALE_CHANGED", Kit.Rescale)
     self:On("UI_SCALE_CHANGED", Kit.Rescale)
 end
@@ -118,6 +119,9 @@ function M:OnSettings(path)
     local ok, err = pcall(function()
         if key == nil or key == "bgAlpha" then
             CH.SetBackground()
+        end
+        if key == nil or key == "bgAlpha" or key == "idleAlpha" then
+            CH.ApplyQuiet()
         end
         if key == nil or key == "fontSize" or key == "fontOutline" then
             E.AfterCombat("zui_chat_font", CH.SetFonts)

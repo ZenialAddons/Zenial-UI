@@ -1106,6 +1106,54 @@ local function heal()
     end
 end
 
+-- Dimmed in a fight ---------------------------------------------------------------------------------------------------------
+-- With trackerCombatDim the tracker steps back in a fight while the step window of ZENIAL Quest shows the current step
+-- (ZenialQuest.StepWindowShown). Only the alpha of the container changes: nothing is hidden, collapsed, moved, untracked or written
+-- onto the client's frames, and the item buttons keep working. Under the mouse it is fully visible. Out of a fight no timer runs.
+local DIM_KEY, DIM_LOOK, DIM_ALPHA = "zui_skins_tracker_dim", 0.25, 0.35
+local dimFrom -- the alpha found before dimming; nil while the tracker is not dimmed
+
+local function stepWindowShown()
+    local quest = _G.ZenialQuest
+    if type(quest) ~= "table" or type(quest.StepWindowShown) ~= "function" then
+        return false
+    end
+    local ok, shown = pcall(quest.StepWindowShown)
+    return ok and shown == true
+end
+
+local function dimLook()
+    local container = _G.ObjectiveTrackerFrame
+    if type(container) ~= "table" then
+        return
+    end
+    local cfg = SK.Switch(AREA)
+    local want = cfg ~= nil and cfg.trackerCombatDim == true and C.fighting() and stepWindowShown()
+        and C.plain(container:IsMouseOver()) ~= true
+    if want and dimFrom == nil then
+        local alpha = container:GetAlpha()
+        dimFrom = plain(alpha) and alpha or 1
+        C.guard(SK.Key(AREA) .. ".dim", setAlpha, container, dimFrom * DIM_ALPHA)
+    elseif not want and dimFrom ~= nil then
+        local alpha = dimFrom
+        dimFrom = nil
+        C.guard(SK.Key(AREA) .. ".dim", setAlpha, container, alpha)
+    end
+end
+
+-- The fight, the option or the switch of the area changed.
+local function syncDim()
+    local cfg = SK.Switch(AREA)
+    if cfg and cfg.trackerCombatDim == true and C.fighting() then
+        E.Every(DIM_KEY, DIM_LOOK, dimLook)
+    else
+        E.Cancel(DIM_KEY)
+    end
+    dimLook()
+end
+E.On("PLAYER_REGEN_DISABLED", syncDim, "skins.trackerdim")
+E.On("PLAYER_REGEN_ENABLED", syncDim, "skins.trackerdim")
+
 -- Styles what exists now. Making own frames (hairlines, panels) happens out of combat; colours and fonts at any time.
 function apply()
     local container = _G.ObjectiveTrackerFrame
@@ -1131,10 +1179,12 @@ function apply()
         SK.Auto.Sync()
     end
     E.Every(HEAL_KEY, HEAL_LOOK, heal)
+    syncDim()
 end
 
 local function restore()
     E.Cancel(HEAL_KEY)
+    syncDim()
     suspect, healPause = false, 0
     local container = _G.ObjectiveTrackerFrame
     if type(container) == "table" then

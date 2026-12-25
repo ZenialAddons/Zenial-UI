@@ -224,10 +224,23 @@ function Window.New(index, parent)
     frame:SetSize(win.width, Window.Height(8, 18))
     frame:EnableMouse(false)
     win.frame = frame
-    win.panel = D.panel(frame, { surface = "bg", shadow = false })
-    ns.Kit.FamilyTrack(frame, {})
+    -- the ground lies on a frame of its own below the head and the rows: it is only as high as the rows in use, while the window (and
+    -- its layout item) keeps its place and size
+    win.ground = CreateFrame("Frame", nil, frame)
+    win.ground:EnableMouse(false)
+    win.ground:SetFrameLevel(frame:GetFrameLevel())
+    win.ground:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    win.ground:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    win.panel = D.panel(win.ground, { surface = "bg", shadow = false })
+    ns.Kit.FamilyTrack(win.ground, {})
     buildHead(win)
     return win
+end
+
+-- The ground ends under the last row in use; without a row it holds the head alone.
+function Proto:FitGround(rows)
+    local h = self.cfg.rowHeight
+    self.ground:SetHeight(rows > 0 and Window.Height(rows, h) or HEADER + PAD)
 end
 
 function Proto:Apply(cfg, width)
@@ -248,6 +261,7 @@ function Proto:Apply(cfg, width)
             row.src = nil
         end
     end
+    self:FitGround(math.min(self.used or 0, rows))
 end
 
 function Proto:PaintTitle()
@@ -336,6 +350,7 @@ function Proto:Show(view, typeKey, list, sorted, localIndex, duration)
     paintTimer(self, view, duration)
     local rows = self.rowCount or 0
     local top = list and list[1]
+    local used = 0
     for i = 1, MAX_ROWS do
         local row = self.rows[i]
         if row then
@@ -348,10 +363,13 @@ function Proto:Show(view, typeKey, list, sorted, localIndex, duration)
             end
             if src then
                 paintRow(self, row, src, top)
+                used = i
             else
                 row.src = nil
                 row.frame:Hide()
             end
         end
     end
+    self.used = used
+    self:FitGround(used)
 end

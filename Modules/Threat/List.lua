@@ -4,8 +4,8 @@ local C, D, TH = ns.C, ns.D, ns.TH
 
 local secret = C.secret
 
--- The threat list: the members of the group (and the player) with their share of the threat against the target, one bar
--- per row. A share (scaledPct of UnitDetailedThreatSituation(unit, "target")) may be secret: it is then only given to
+-- The threat list: the members of the group, the player and the own companion with their share of the threat against the target, one
+-- bar per row. A share (scaledPct of UnitDetailedThreatSituation(unit, "target")) may be secret: it is then only given to
 -- SetValue and SetFormattedText, never compared or calculated with, and the rows keep the fixed order of the group.
 -- Only when every share is a plain number are the rows sorted, the highest share first.
 
@@ -33,7 +33,8 @@ local function cut(list, from, to)
     end
 end
 
--- The tokens of the group in a fixed order: the player first, then the members.
+-- The tokens in a fixed order: the player first, then the members, the own companion last (while the shares are secret the list is
+-- not sorted, and a full group then keeps its rows).
 function List.Units()
     local n = 1
     unitsBuf[1] = "player"
@@ -48,6 +49,10 @@ function List.Units()
                 unitsBuf[n] = unit
             end
         end
+    end
+    if C.plain(UnitExists("pet")) == true then
+        n = n + 1
+        unitsBuf[n] = "pet"
     end
     cut(unitsBuf, n + 1, unitsN)
     unitsN = n
@@ -186,8 +191,12 @@ local function applyRows(view, count)
 end
 
 local function paintRow(row, unit, scaled, own)
-    local _, class = UnitClass(unit)
-    D.barColor(row.bar, D.classColor(class))
+    if unit == "pet" then -- the class the client names for a companion says nothing: a neutral bar
+        D.barColor(row.bar, D.color("muted"))
+    else
+        local _, class = UnitClass(unit)
+        D.barColor(row.bar, D.classColor(class))
+    end
     D.setBar(row.bar, scaled, 100)
     C.SetUnitName(row.name, unit)
     if own then

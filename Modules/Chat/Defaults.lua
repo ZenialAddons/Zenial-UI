@@ -32,6 +32,7 @@ ns.Chat = CH
 
 CH.defaults = {
     bgAlpha = 0.6,
+    idleAlpha = 1,    -- opacity of the background while nothing happens in a window; bgAlpha or more: no difference
     fontSize = 14,
     fontOutline = "none",
     hideButtons = false,

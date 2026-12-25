@@ -30,7 +30,8 @@ local function nameCount(cfg)
     return math.min(math.max(math.floor(n), 0), TK.MAX_NAMES)
 end
 
--- Height of the whole overview: the header and the lines of the holders.
+-- Height of the whole overview: the header and the lines of the holders. The layout item keeps it; the panel on the screen is only
+-- as high as the lines in use (fit), so a fight with every enemy on the player shows the header alone.
 function View.Height(cfg)
     return (1 + nameCount(cfg)) * cfg.height
 end
@@ -126,7 +127,7 @@ end
 function View.Style(view, cfg)
     view.cfg = cfg or view.cfg
     cfg = view.cfg
-    local height = View.Height(cfg)
+    local height = (1 + math.min(view.count or nameCount(cfg), nameCount(cfg))) * cfg.height
     view.root:SetSize(cfg.width, height)
     local size = signSize(cfg.height)
     -- the head frame reaches HEAD_DROP px into the first line: the line of a family (drawn 2 px above the bottom of the head) then
@@ -172,6 +173,20 @@ function View.PaintHeader(view, mine, loose)
     view.headSign:Show()
 end
 local paintHeader = View.PaintHeader
+
+-- The panel ends under the last line in use. A panel lower than COMPACT takes the compact plate; Kit only runs when that changes.
+local function fit(view, count)
+    local cfg = view.cfg
+    local height = (1 + count) * cfg.height
+    view.count = count
+    view.root:SetSize(cfg.width, height)
+    local compact = height < COMPACT
+    local Kit = ns.Kit
+    if view.family.compact ~= compact and Kit and Kit.FamilyTrack then
+        view.family.compact = compact
+        Kit.FamilyTrack(view.root, view.family)
+    end
+end
 
 local function showLines(view, count)
     for i = 1, TK.MAX_NAMES do
@@ -219,7 +234,7 @@ end
 -- number each holds; `kinds[token]` is "pet" for a companion (Core/Holders.lua).
 function View.Show(view, mine, loose, holders, holdersN, counts, kinds)
     local count = math.min(holdersN, nameCount(view.cfg))
-    view.root:SetSize(view.cfg.width, View.Height(view.cfg))
+    fit(view, count)
     paintHeader(view, mine, loose)
     showLines(view, count)
     for i = 1, count do
@@ -236,7 +251,7 @@ end
 -- Example values for the layout editor and the settings page: one endangered player among companions.
 function View.ShowExample(view)
     local count = nameCount(view.cfg)
-    view.root:SetSize(view.cfg.width, View.Height(view.cfg))
+    fit(view, count)
     paintHeader(view, 3, 4)
     showLines(view, count)
     for i = 1, count do

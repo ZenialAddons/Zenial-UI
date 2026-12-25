@@ -32,6 +32,7 @@ SK.defaults = {
     tracker = true,
     trackerBackground = false,
     trackerHeader = true,
+    trackerCombatDim = false, -- dimmed in a fight while the step window of ZENIAL Quest is there
     trackerLayout = true,
     trackerZoneFirst = true,
     trackerColors = false,
@@ -68,6 +69,7 @@ DB.RegisterDefaults("modules.skins", SK.defaults)
 -- Which area a setting below modules.skins belongs to.
 SK.SETTING_AREA = {
     tracker = "tracker", trackerBackground = "tracker", trackerHeader = "tracker",
+    trackerCombatDim = "tracker",
     trackerZoneFirst = "tracker", trackerColors = "tracker", trackerSoundObjective = "tracker",
     trackerSoundObjectiveKey = "tracker", trackerSoundQuest = "tracker", trackerSoundQuestKey = "tracker",
     trackerAuto = "tracker", trackerAutoSkipDone = "tracker", trackerAutoSkipLow = "tracker",

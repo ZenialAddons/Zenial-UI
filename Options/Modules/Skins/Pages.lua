@@ -75,6 +75,14 @@ Schema.Add("skins", {
         label = L("Kopfzeile „Alle Ziele“", "“All Objectives” header"),
         desc = L("Bei eingeklapptem Questtracker bleibt sie immer sichtbar.",
             "It always stays visible while the quest tracker is collapsed.") },
+    { type = "toggle", path = "modules.skins.trackerCombatDim",
+        hidden = function()
+            local _, loaded = C_AddOns.IsAddOnLoaded("ZenialQuest")
+            return loaded ~= true
+        end,
+        label = L("Im Kampf abdunkeln", "Dim in combat"),
+        desc = L("Solange ZENIAL Quest den aktuellen Schritt zeigt. Unter der Maus voll sichtbar.",
+            "While ZENIAL Quest shows the current step. Fully visible under the mouse.") },
     { type = "toggle", path = "modules.skins.trackerZoneFirst",
         label = L("Quests im Gebiet zuerst, die nächste oben", "Quests in this zone first, nearest on top"),
         desc = L("Sortiert wird, wenn du stehst.", "Sorted while you stand still.") },

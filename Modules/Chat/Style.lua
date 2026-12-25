@@ -326,6 +326,108 @@ function CH.SetBackground()
     end
 end
 
+-- Quiet windows ---------------------------------------------------------------------------------------------------------
+-- With idleAlpha below bgAlpha the background of a window fades to it while nothing happens there: no new message for QUIET_AFTER
+-- seconds, no mouse over the window or its tab, no typing. Only the alpha of our own host changes, never the client's window, its
+-- text or its fades; ZenialChat only touches the client's art and tabs, so both work side by side. A message is noticed by its event:
+-- a window takes part when it listens to that event. The payload is not read.
+local QUIET_AFTER, QUIET_FADE, QUIET_LOOK = 15, 0.4, 0.2
+local QUIET_KEY, QUIET_OWNER = "zui_chat_quiet", "chat.quiet"
+local lastMessage = setmetatable({}, { __mode = "k" }) -- window -> GetTime() of its last message
+local quietRuns = false
+
+local function quietShare(cfg)
+    if cfg.bgAlpha <= 0 or cfg.idleAlpha >= cfg.bgAlpha then
+        return 1
+    end
+    return cfg.idleAlpha / cfg.bgAlpha
+end
+
+local function mouseOver(region)
+    if type(region) ~= "table" or type(region.IsMouseOver) ~= "function" then
+        return false
+    end
+    local ok, over = pcall(region.IsMouseOver, region)
+    return ok and C.plain(over) == true
+end
+
+local function busy(frame, rec)
+    local at, box = lastMessage[frame], rec.box
+    return (at ~= nil and GetTime() - at < QUIET_AFTER) or mouseOver(rec.host) or mouseOver(rec.tab)
+        or (box ~= nil and type(box.HasFocus) == "function" and box:HasFocus() == true)
+end
+
+local function quietLook()
+    local cfg = CH.Active()
+    if not cfg then
+        return
+    end
+    local share = quietShare(cfg)
+    for frame, rec in pairs(CH.styled) do
+        if rec.host and rec.host:IsVisible() then
+            if lastMessage[frame] == nil then
+                lastMessage[frame] = GetTime() -- a window that just opened (a whisper)
+            end
+            local target = busy(frame, rec) and 1 or share
+            if rec.quiet ~= target then
+                rec.quiet = target
+                ns.Anim.fade(rec.host, target, QUIET_FADE)
+            end
+        end
+    end
+end
+
+local function onMessage(event)
+    local now = GetTime()
+    for frame in pairs(CH.styled) do
+        if type(frame.IsEventRegistered) == "function" and frame:IsEventRegistered(event) then
+            lastMessage[frame] = now
+        end
+    end
+end
+
+-- The events of the message groups the client knows, each once.
+local function messageEvents()
+    local list, seen = { "CHAT_MSG_CHANNEL" }, { CHAT_MSG_CHANNEL = true }
+    local groups = _G.ChatTypeGroup
+    for _, group in pairs(type(groups) == "table" and groups or {}) do
+        for _, event in pairs(type(group) == "table" and group or {}) do
+            if type(event) == "string" and event:find("^CHAT_MSG_") and not seen[event] then
+                seen[event] = true
+                list[#list + 1] = event
+            end
+        end
+    end
+    return list
+end
+
+-- Starts or stops it by the settings; without a difference no event is registered and no timer runs. `entering`: at the start the
+-- windows count as busy; a changed setting shows at once.
+function CH.ApplyQuiet(entering)
+    local cfg = CH.Cfg()
+    local wanted = cfg ~= nil and quietShare(cfg) < 1
+    for frame in pairs(CH.styled) do
+        lastMessage[frame] = entering == true and GetTime() or -math.huge
+    end
+    if wanted and not quietRuns then
+        quietRuns = true
+        for _, event in ipairs(messageEvents()) do
+            E.On(event, onMessage, QUIET_OWNER)
+        end
+        E.Every(QUIET_KEY, QUIET_LOOK, quietLook)
+    elseif not wanted and quietRuns then
+        quietRuns = false
+        E.Cancel(QUIET_KEY)
+        E.OffAll(QUIET_OWNER)
+        for _, rec in pairs(CH.styled) do
+            if rec.host and rec.quiet then
+                rec.quiet = nil
+                ns.Anim.fade(rec.host, 1, 0)
+            end
+        end
+    end
+end
+
 function CH.SetFonts()
     for frame, rec in pairs(CH.styled) do
         CH.ApplyFonts(frame, rec)

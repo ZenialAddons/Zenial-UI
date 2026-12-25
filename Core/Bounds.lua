@@ -99,6 +99,7 @@ ns.Bounds = {
     ["modules.chat.combatHeight"] = { 0, 600 },
     ["modules.chat.fontSize"] = { 8, 18 },
     ["modules.chat.height"] = { 0, 600 },
+    ["modules.chat.idleAlpha"] = { 0, 1 },
     ["modules.chat.width"] = { 0, 1200 },
     ["modules.classbar.combo.height"] = { 4, 40 },
     ["modules.classbar.combo.width"] = { 40, 400 },
