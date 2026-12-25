@@ -18,6 +18,9 @@ local pcall, type = pcall, type
 
 local KINDS = { "dispel", "debuffs", "ownBuffs" }
 local AURA_GAP = 2
+-- The icons lie on the health bar (frame level +3 over its trail, the incoming heal +4) and on the plate of a family (up to +13), below
+-- the texts (+20).
+local LEVEL = 14
 local FILTER = {
     dispel = "HARMFUL|RAID_PLAYER_DISPELLABLE",
     debuffs = "HARMFUL|RAID",
@@ -172,7 +175,9 @@ local function sync(frame)
                 end)
                 return
             end
-            local ok, display = pcall(ns.Auras.Attach, frame, unit, specFor(frame, which))
+            local spec = specFor(frame, which)
+            spec.level = LEVEL
+            local ok, display = pcall(ns.Auras.Attach, frame, unit, spec)
             if ok then
                 displays[which] = display
                 place(frame, which)

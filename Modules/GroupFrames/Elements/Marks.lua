@@ -537,7 +537,7 @@ UF.Element("groupmarks", {
     end,
 
     Preview = function(frame)
-        showLeader(frame, frame.zuiGS.leader and frame.zuiPrevLeader or nil)
+        showLeader(frame, frame.zuiGS.leader and frame.zuiPrevLeader and "leader" or nil)
     end,
 })
 

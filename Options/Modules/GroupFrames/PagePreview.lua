@@ -168,6 +168,10 @@ local function place(frame, parent, g, x, y, i, fake)
     frame.zuiPrevTarget, frame.zuiPrevLeader = i == 2, i == 1
     GF.Restyle(frame)
     UF.SetPreview(frame, fake)
+    if g.kind == "party" then
+        GF.MemberTarget.ShowPreview(frame, g)
+        GF.MemberCast.ShowPreview(frame, g)
+    end
     GF.Actions.ShowPreview(frame, g)
 end
 
@@ -177,7 +181,7 @@ local function endFrames(frames, from)
     end
 end
 
--- The cut-out: the members from 1 on whose union (member and action row) fits `w` x `h`; then every member inside that union,
+-- The cut-out: the members from 1 on whose union (member and what stands beside it) fits `w` x `h`; then every member inside that union,
 -- so the cut-out has no gaps. Returns the sorted numbers and the union { left, top, right, bottom } (y grows downward).
 local function cutOut(boxes, w, h)
     local u
@@ -231,7 +235,7 @@ local function spec(kind)
             local g = GF.Spec(kind, gs, "small", stage.geometry)
             local grouped = kind == "raid" and g.mode == "groups"
             local right, bottom = string.find(g.corner, "RIGHT") ~= nil, string.find(g.corner, "BOTTOM") ~= nil
-            -- every member's box in the coordinates of the arrangement (x right, y up), with its action row
+            -- every member's box in the coordinates of the arrangement (x right, y up), with everything beside it
             local places, minLeft, maxRight, maxTop, minBottom = {}, nil, nil, nil, nil
             for i = 1, #list do
                 local x, y
@@ -243,7 +247,17 @@ local function spec(kind)
                 local left = right and x - g.w or x
                 local top = bottom and y + g.h or y
                 local p = { left = left, top = top, l = left, r = left + g.w, t = top, b = top - g.h }
-                -- the action row beside the member belongs to the picture (it lies outside of the member)
+                -- the cast bar, the target frame and the action row belong to the picture (they lie outside of the member)
+                if g.castExtra then
+                    if g.mdy > 0 then p.t = p.t + g.castExtra else p.b = p.b - g.castExtra end
+                end
+                if g.targetW then
+                    if g.orientation == "vertical" then
+                        p.r = p.r + g.targetGap + g.targetW
+                    else
+                        p.b = p.b - g.targetGap - g.targetH
+                    end
+                end
                 local s = g.strip
                 if s and s.total > 0 then
                     local ax = left + (find(s.relPoint, "RIGHT", 1, true) and g.w or 0)
@@ -334,7 +348,7 @@ local function spec(kind)
             text:ClearAllPoints()
             text:SetPoint("LEFT", stage.frame, "LEFT", x0 + ow + SPLIT_GAP + dw + CAPTION_GAP, 0)
             text:SetTextColor(D.color("muted"))
-            text:Show()
+            text:SetShown(x0 + total <= stage.width) -- no caption rather than a cut one
             stage.split = { members = shown, scale = ds, whole = os }
         end,
         release = function(stage)

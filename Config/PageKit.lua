@@ -206,6 +206,28 @@ function Flow:Cols(items, height, minWidth, gap)
     return cw
 end
 
+-- An input field (Kit.Edit) at its own width, at the edge of the section card like every other item. `bar` (optional): a button bar
+-- (Kit.Bar) in the same line, right of the field.
+function Flow:Field(field, bar)
+    local frame = field.frame
+    local height = frame:GetHeight()
+    self.first = self.first or frame
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", self.child, "TOPLEFT", self.edge, -self.y)
+    if bar then
+        bar.frame:ClearAllPoints()
+        bar.frame:SetPoint("LEFT", frame, "RIGHT", 8, 0)
+        bar.frame:SetSize(max(1, self.inner - frame:GetWidth() - 8), Kit.BUTTON_H)
+        height = max(height, Kit.BUTTON_H)
+    end
+    self.y = self.y + height
+    self.gap = 0
+    if self.card then
+        self.cardEnd = self.y
+    end
+    self:Gap(8)
+end
+
 function Flow:Gap(n)
     self.y = self.y + n
     self.gap = self.gap + n

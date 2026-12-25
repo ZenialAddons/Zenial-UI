@@ -188,8 +188,14 @@ function Row:Set(def)
     end
     local left = def.texture ~= false and ICON + 20 or 12
     self.name:ClearAllPoints()
-    self.name:SetPoint("TOPLEFT", f, "TOPLEFT", left, -7)
-    self.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(x + 6), -7)
+    if (def.status or "") == "" then
+        -- one line only: in the middle of the row, level with the icon and the buttons
+        self.name:SetPoint("LEFT", f, "LEFT", left, 0)
+        self.name:SetPoint("RIGHT", f, "RIGHT", -(x + 6), 0)
+    else
+        self.name:SetPoint("TOPLEFT", f, "TOPLEFT", left, -7)
+        self.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(x + 6), -7)
+    end
     self.status:ClearAllPoints()
     self.status:SetPoint("TOPLEFT", f, "TOPLEFT", left, -24)
     self.status:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(x + 6), -24)
@@ -234,8 +240,9 @@ end
 -- The choice ----------------------------------------------------------------------------------------------------------------
 
 -- Writes the search field and the matching spells of the spell book into the flow of a page.
---   ctx.flow, ctx.child   the flow and the frame of the page
+--   ctx.flow              the flow of the page
 --   ctx.search            the search field (Kit.Edit), ctx.text its text
+--   ctx.bar               a button bar right of the search field (optional)
 --   ctx.rows              a pool of rows (SP.NewRow), reset by the caller
 --   ctx.note(text, key)   adds a note to the flow
 --   ctx.chosen            the spell id that is chosen at the moment (shown as "chosen"), or nil
@@ -244,9 +251,7 @@ function SP.Fill(ctx)
     local flow, search = ctx.flow, ctx.search
     search.placed = true -- the caller shows the field again only when it was placed
     search.frame:Show()
-    search.frame:ClearAllPoints()
-    search.frame:SetPoint("TOPLEFT", ctx.child, "TOPLEFT", Kit.PAD, -flow.y)
-    flow.y = flow.y + 26 + 8
+    flow:Field(search, ctx.bar)
     local found, ok = SP.List(ctx.text)
     if not ok then
         ctx.note(L("Das Zauberbuch lässt sich im Moment nicht lesen.", "The spell book cannot be read right now."), "danger")

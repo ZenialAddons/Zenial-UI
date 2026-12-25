@@ -266,6 +266,7 @@ end
 
 -- Creates a display. `parent` is any frame; `spec` as described in Normalize (filter or groups, max, size,
 -- spacing, perRow, growth, showDuration, showTime, showStacks, dispelBorder, tooltips, cancelable, sort, kind).
+-- spec.level (optional): the frame level of the display above `parent`, for icons that lie on bars of the parent.
 -- Position `display.frame` through display:SetAnchor, or anchor it yourself.
 function Auras.Attach(parent, unit, spec)
     seq = seq + 1
@@ -274,6 +275,10 @@ function Auras.Attach(parent, unit, spec)
     d.spec = Auras.Normalize(spec)
     d.frame = CreateFrame("Frame", nil, parent)
     d.frame.zuiDisplay = d
+    if type(spec) == "table" and spec.level then
+        -- before the container is made: its buttons take their level from this frame
+        d.frame:SetFrameLevel(parent:GetFrameLevel() + spec.level)
+    end
     d.runner = function()
         if not d.released and not d.suspended then
             Display.Update(d)

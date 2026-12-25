@@ -293,9 +293,7 @@ local function build(n, content)
         note(L("Ohne Suchtext erscheinen Zauber mit längerer Abklingzeit. Mit Suchtext erscheinen alle Zauber, deren Name passt.",
             "Without search text, spells with a longer cooldown appear. With search text, every spell whose name matches appears."),
             "muted")
-        search.frame:ClearAllPoints()
-        search.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
-        flow.y = flow.y + 26 + 8
+        flow:Field(search)
         local found, ok = CD.BookList(S.search)
         if not ok then
             note(L("Das Zauberbuch lässt sich im Moment nicht lesen.", "The spell book cannot be read right now."),

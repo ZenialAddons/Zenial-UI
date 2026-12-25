@@ -230,9 +230,7 @@ function Exchange.Build(p, child, ctx)
         flow:Gap(8)
         if target == "" then
             nameEdit.frame:Show()
-            nameEdit.frame:ClearAllPoints()
-            nameEdit.frame:SetPoint("TOPLEFT", child, "TOPLEFT", Kit.PAD, -flow.y)
-            flow.y = flow.y + 26 + 8
+            flow:Field(nameEdit)
         else
             nameEdit.frame:Hide() -- a replaced design keeps its name
         end

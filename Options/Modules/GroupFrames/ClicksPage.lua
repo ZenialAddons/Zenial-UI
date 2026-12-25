@@ -378,7 +378,15 @@ local function build(content)
         flow:Gap(8)
         if Q.pick and Q.pick.section == name then
             header(pickTitle)
+            -- the way out stands above the choice, beside the search field: the list below it can be long
+            local cancel = bars:Next()
+            cancel:Set({ { label = L("Abbrechen", "Cancel"), run = function()
+                Q.pick = nil
+                refresh()
+            end } })
             if opts.buffs then
+                flow:Row(cancel.frame, Kit.BUTTON_H)
+                flow:Gap(8)
                 local choices = buffChoices()
                 if #choices == 0 then
                     note(L("Dein Charakter kennt keinen passenden Buff.", "Your character knows no suitable buff."), "muted")
@@ -398,15 +406,9 @@ local function build(content)
                     flow:Gap(4)
                 end
             else
-                SP.Fill({ flow = flow, child = child, search = qSearch, text = Q.search, rows = spellRows, note = note,
+                SP.Fill({ flow = flow, search = qSearch, bar = cancel, text = Q.search, rows = spellRows, note = note,
                     onPick = function(id) pickSpell(class, Q.pick, id) end })
             end
-            local cancel = bars:Next()
-            cancel:Set({ { label = L("Abbrechen", "Cancel"), run = function()
-                Q.pick = nil
-                refresh()
-            end } })
-            flow:Row(cancel.frame, Kit.BUTTON_H)
             flow:Gap(8)
         end
     end
@@ -592,7 +594,7 @@ local function build(content)
         if S.action == "spell" then
             note(S.spell and string.format(L("Gewählter Zauber: %s", "Chosen spell: %s"), spellLabel(S.spell))
                 or L("Noch kein Zauber gewählt.", "No spell chosen yet."), S.spell and "accent" or "muted")
-            SP.Fill({ flow = flow, child = child, search = search, text = S.search, rows = spellRows, note = note,
+            SP.Fill({ flow = flow, search = search, text = S.search, rows = spellRows, note = note,
                 chosen = S.spell, onPick = function(id)
                     S.spell = id
                     refresh()
