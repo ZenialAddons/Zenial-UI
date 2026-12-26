@@ -561,7 +561,7 @@ local function handle(arg)
         Probe.Clear()
         Print(L("Die gespeicherten Probe-Ergebnisse wurden gelöscht.", "The stored probe results were cleared."))
     else
-        Print(L("Verwendung: /zui probe [on|off|clear|frames [clear]]", "Usage: /zui probe [on|off|clear|frames [clear]]"))
+        Print(L("Verwendung: /zui probe [on|off|clear|frames [clear|window|<label>]]", "Usage: /zui probe [on|off|clear|frames [clear|window|<label>]]"))
     end
 end
 

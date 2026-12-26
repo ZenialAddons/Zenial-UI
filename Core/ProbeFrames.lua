@@ -4,6 +4,8 @@ local ADDON, ns = ...
 -- first anchor, strata, textures with atlas / colour / texcoords, font strings) into ZenialUIDB.probe.frames, so the window skins
 -- (Modules/Skins) can be built on this client's real frames. Read only: no attribute is written, nothing is shown, hidden or
 -- moved; every node is read in a pcall. Out of combat only. /zui probe frames clear removes the dump. Dev tool, no settings.
+-- /zui probe frames <label> keeps one dump per label; /zui probe frames window opens a small window with one button per page of
+-- the character window.
 
 local C, L, Print = ns.C, ns.L, ns.Print
 
@@ -11,6 +13,7 @@ local ProbeFrames = {}
 ns.ProbeFrames = ProbeFrames
 
 local MAX_NODES, MAX_DEPTH, MIN_SIZE, MAX_TEXT = 1500, 6, 200, 40
+local MAX_LABEL, MAX_LABELS = 24, 12
 local type, pairs, ipairs, pcall, tostring, select = type, pairs, ipairs, pcall, tostring, select
 local floor, sort, format, sub = math.floor, table.sort, string.format, string.sub
 
@@ -170,8 +173,12 @@ local function texCoordOf(obj)
 end
 
 -- One node (frame or region). rels collects the anchor targets, resolved to paths after the walk.
-local function describe(obj, path, kind, rels)
+local function describe(obj, path, kind, rels, parentPath)
     local node = { p = path, t = kind }
+    -- a named object keeps its global name as path, so the parent chain would be lost without this
+    if parentPath and path ~= parentPath and not path:find(parentPath .. ".", 1, true) then
+        node.par = parentPath
+    end
     node.s = call(obj, "IsShown") and true or false
     node.w, node.h = round(call(obj, "GetWidth")), round(call(obj, "GetHeight"))
     local point, rel, relPoint, x, y = call(obj, "GetPoint", 1)
@@ -208,13 +215,13 @@ local function describe(obj, path, kind, rels)
 end
 
 -- Walks one window; state = { nodes, count, seen, paths, rels }.
-local function walk(obj, path, kind, depth, state)
+local function walk(obj, path, kind, depth, state, parentPath)
     if state.count >= MAX_NODES or state.seen[obj] then
         return
     end
     state.seen[obj] = true
     state.count = state.count + 1
-    local ok, node = pcall(describe, obj, path, kind, state.rels)
+    local ok, node = pcall(describe, obj, path, kind, state.rels, parentPath)
     if not ok or type(node) ~= "table" then
         node = { p = path, t = kind, err = true }
     end
@@ -230,7 +237,7 @@ local function walk(obj, path, kind, depth, state)
         if type(region) == "table" and not state.seen[region] then
             local rkind = plainString(call(region, "GetObjectType"), 30) or "Region"
             local name = globalName(region)
-            walk(region, name or (path .. "." .. (keys[region] or ("#r" .. i))), rkind, depth, state)
+            walk(region, name or (path .. "." .. (keys[region] or ("#r" .. i))), rkind, depth, state, path)
         end
     end
     if depth >= MAX_DEPTH then
@@ -242,7 +249,7 @@ local function walk(obj, path, kind, depth, state)
         if type(child) == "table" then
             local ckind = plainString(call(child, "GetObjectType"), 30) or "Frame"
             local name = globalName(child)
-            walk(child, name or (path .. "." .. (keys[child] or ("#" .. i))), ckind, depth + 1, state)
+            walk(child, name or (path .. "." .. (keys[child] or ("#" .. i))), ckind, depth + 1, state, path)
         end
     end
 end
@@ -359,7 +366,38 @@ local function target()
     return db.probe
 end
 
-function ProbeFrames.Run()
+-- Lowercase letters, digits and hyphen, at most 24 characters; anything else is dropped. nil when nothing is left.
+function ProbeFrames.CleanLabel(text)
+    local clean = string.lower(text or ""):gsub("[^a-z0-9%-]", "")
+    clean = sub(clean, 1, MAX_LABEL)
+    return clean ~= "" and clean or nil
+end
+
+-- Labelled dumps live beside the plain one in probe.frames.sets[label]; probe.frames.order lists the labels oldest first.
+local function storeLabelled(store, label, dump)
+    local frames = store.frames
+    if type(frames) ~= "table" then
+        frames = {}
+        store.frames = frames
+    end
+    if type(frames.sets) ~= "table" then
+        frames.sets = {}
+    end
+    local order = {}
+    for _, name in ipairs(type(frames.order) == "table" and frames.order or {}) do
+        if name ~= label and frames.sets[name] then
+            order[#order + 1] = name
+        end
+    end
+    order[#order + 1] = label
+    while #order > MAX_LABELS do
+        frames.sets[table.remove(order, 1)] = nil
+    end
+    frames.sets[label] = dump
+    frames.order = order
+end
+
+function ProbeFrames.Run(label)
     if C.inCombat() then
         Print(L("Die Fenster-Probe läuft nur außerhalb des Kampfes. Bitte nach dem Kampf erneut /zui probe frames eingeben.",
             "The window probe runs out of combat only. Type /zui probe frames again after the fight."))
@@ -377,9 +415,17 @@ function ProbeFrames.Run()
     local version, build, date, toc = GetBuildInfo()
     dump.client = { version = version, build = build, date = date, toc = toc }
     dump.time = stamp()
-    store.frames = dump
-    Print(format(L("Fenster-Probe: %d Knoten aus %d Fenstern gelesen. Jetzt /reload eingeben, damit die Daten gespeichert werden.",
-        "Window probe: %d nodes read from %d windows. Now /reload so the data is saved."), dump.count, #dump.windows))
+    if label then
+        storeLabelled(store, label, dump)
+    else
+        -- the plain dump replaces the previous plain one and keeps the labelled sets
+        local old = type(store.frames) == "table" and store.frames or {}
+        dump.sets, dump.order = old.sets, old.order
+        store.frames = dump
+    end
+    Print(format(L("Fenster-Probe%s: %d Knoten aus %d Fenstern gelesen. Jetzt /reload eingeben, damit die Daten gespeichert werden.",
+        "Window probe%s: %d nodes read from %d windows. Now /reload so the data is saved."),
+        label and (" [" .. label .. "]") or "", dump.count, #dump.windows))
     return true
 end
 
@@ -391,11 +437,105 @@ function ProbeFrames.Clear()
     Print(L("Die gespeicherte Fenster-Probe wurde gelöscht.", "The stored window probe was cleared."))
 end
 
+-- The pages of the character window, one labelled dump each.
+ProbeFrames.PAGES = {
+    { "char", "Charakter", "Character" }, { "ruf", "Ruf", "Reputation" }, { "skills", "Fertigkeiten", "Skills" },
+    { "marken", "Abzeichen", "Currencies" }, { "stats", "Statistiken", "Statistics" }, { "zu", "Werte eingeklappt", "Stats collapsed" },
+}
+
+local window
+
+local function refreshWindow()
+    if not window then
+        return
+    end
+    local frames = ZenialUIDB and type(ZenialUIDB.probe) == "table" and ZenialUIDB.probe.frames
+    local sets = type(frames) == "table" and type(frames.sets) == "table" and frames.sets or {}
+    local done = 0
+    for _, page in ipairs(ProbeFrames.PAGES) do
+        local has = sets[page[1]] ~= nil
+        done = done + (has and 1 or 0)
+        window.marks[page[1]]:SetText(has and "|cff59d98cOK|r" or "")
+    end
+    window.state:SetText(format(L("%d von %d gelesen", "%d of %d read"), done, #ProbeFrames.PAGES))
+end
+
+local function buildWindow()
+    local pages = ProbeFrames.PAGES
+    local f = CreateFrame("Frame", "ZenialUIProbeFrames", UIParent)
+    f:SetSize(230, 96 + #pages * 26)
+    f:SetPoint("LEFT", UIParent, "LEFT", 40, 60)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(f)
+    bg:SetColorTexture(0.06, 0.07, 0.09, 0.94)
+    local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -9)
+    title:SetText(L("Charakterfenster lesen", "Read the character window"))
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+    f.buttons, f.marks = {}, {}
+    for i, page in ipairs(pages) do
+        local button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        button:SetSize(170, 22)
+        button:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -32 - (i - 1) * 26)
+        button:SetText(L(page[2], page[3]))
+        button:SetScript("OnClick", function()
+            ProbeFrames.Run(page[1])
+            refreshWindow()
+        end)
+        f.buttons[page[1]] = button
+        local mark = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        mark:SetPoint("LEFT", button, "RIGHT", 8, 0)
+        f.marks[page[1]] = mark
+    end
+    f.state = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.state:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -36 - #pages * 26)
+    f.reload = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.reload:SetSize(210, 22)
+    f.reload:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 10)
+    f.reload:SetText(L("Speichern (Neu laden)", "Save (reload)"))
+    f.reload:SetScript("OnClick", function()
+        if not C.inCombat() and type(ReloadUI) == "function" then
+            ReloadUI()
+        end
+    end)
+    f:SetScript("OnShow", refreshWindow)
+    return f
+end
+
+-- Small window: open a page of the character window, click its button, save at the end.
+function ProbeFrames.Open()
+    if not window then
+        window = buildWindow()
+    end
+    window:Show()
+    refreshWindow()
+    return window
+end
+
 -- Called by /zui probe with the rest of the line after "frames".
 function ProbeFrames.Handle(rest)
     rest = string.lower(rest or "")
     if rest == "clear" then
         ProbeFrames.Clear()
+        refreshWindow()
+    elseif rest == "window" or rest == "fenster" then
+        ProbeFrames.Open()
+    elseif rest:match("%S") then
+        local label = ProbeFrames.CleanLabel(rest)
+        if not label then
+            Print(L("Ungültiges Label. Erlaubt: a-z, 0-9 und Bindestrich, höchstens 24 Zeichen.",
+                "Invalid label. Allowed: a-z, 0-9 and hyphen, at most 24 characters."))
+            return
+        end
+        ProbeFrames.Run(label)
     else
         ProbeFrames.Run()
     end
