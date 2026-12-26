@@ -763,12 +763,13 @@ do
     -- ends; check, checkGlyph: the check box and its tick; modelButton, modelGlyph: the small tool tile and its symbol; head and the
     -- following (mark .. ruleY, rule): the identity head (Window.Head); accentEdge: width of the accent edge of a chosen entry;
     -- glyph: the fold symbol of a rubric; emptyGlyph, emptyAlpha, emptyGap: the symbol of an empty list; tileRest: opacity of an
-    -- icon tile at rest; lockedAlpha: a disabled control; gloss: opacity of the bar gloss; rowIndent, subIndent: line inset of a rubric
-    -- and the extra inset of a sub rubric.
+    -- icon tile at rest; lockedAlpha: a disabled control; gloss: opacity of the bar gloss; track: opacity of the black of a bar's
+    -- track; rowIndent, subIndent: line inset of a rubric and the extra inset of a sub rubric; detailIcon: the symbol in the head of
+    -- a detail pane.
     Window.METRICS = { gap = 6, foot = 8, pad = 8, padWide = 12, rowHover = 0.5, rowSelect = 0.8, scrollbar = 4, scrollInset = 6,
         check = 14, checkGlyph = 12, modelButton = 22, modelGlyph = 14, head = 48, mark = 30, markX = 12, markY = 5, markInset = 4,
         nameX = 50, nameY = 14, subY = 31, ruleY = 46, rule = 2, accentEdge = 2, glyph = 10, emptyGlyph = 32, emptyAlpha = 0.12,
-        emptyGap = 8, tileRest = 0.65, lockedAlpha = 0.45, gloss = 0.25, rowIndent = 8, subIndent = 12 }
+        emptyGap = 8, tileRest = 0.65, lockedAlpha = 0.45, gloss = 0.25, track = 0.45, rowIndent = 8, subIndent = 12, detailIcon = 22 }
     local M = Window.METRICS
 
     -- The type roles of the window designs: part -> design font role and size (root units; Window.Font multiplies the size by
@@ -996,6 +997,27 @@ do
             end
         end
         region:SetTexCoord(c[1], c[2], c[3], c[4])
+    end
+
+    -- Does a region show its whole file (the coordinates the client gave it, before any crop of the engine)? A symbol the client
+    -- cuts out of a sheet or an atlas does not: it keeps its cut, a crop would show the sheet around it.
+    local WHOLE = 0.05
+    local function wholeFile(r, region)
+        local c = r.coords[region]
+        if not c then
+            if type(region.GetTexCoord) ~= "function" then
+                return true
+            end
+            c = { n = select("#", region:GetTexCoord()), region:GetTexCoord() }
+        end
+        local left, right, top, bottom = c[1], c[2], c[3], c[4]
+        if c.n >= 8 then -- the eight corner values: upper left, lower left, upper right, lower right
+            left, top, right, bottom = c[1], c[2], c[7], c[8]
+        end
+        if type(left) ~= "number" or type(right) ~= "number" or type(top) ~= "number" or type(bottom) ~= "number" then
+            return true
+        end
+        return left <= WHOLE and top <= WHOLE and right >= 1 - WHOLE and bottom >= 1 - WHOLE
     end
 
     -- Folds the texture coordinates of a region to one texel (the quality ring of a slot: the client shows it again, a texel shows
@@ -1989,7 +2011,8 @@ do
     -- nav.tile (true, or { icon = key of the symbol ("Icon"), mask = key of its mask ("IconMask"), notch = corner of the gold mark
     -- ("BOTTOMRIGHT") }, with nav): a tile instead of the box with an edge: the symbol cropped like an action button's (without a
     -- mask), dim at rest, bright when hovered (edge in the accent) or chosen (accent edge on the side nav.edge and the gold corner of
-    -- the family), and the form of the family over it where the action buttons have one.
+    -- the family), and the form of the family over it where the action buttons have one. Only a symbol that shows its whole file is
+    -- cropped; one the client cuts out of a sheet or an atlas (the equipment and title tabs above the stats) keeps its cut.
     function Window.Tabs(source, owner, nav)
         for _, tab in ipairs(tabList(source)) do
             if isFrame(tab) then
@@ -2018,7 +2041,7 @@ do
                         end
                     end)
                 end
-                if tile and isTexture(tileIcon) and not tab[tile.mask or "IconMask"] then
+                if tile and isTexture(tileIcon) and not tab[tile.mask or "IconMask"] and wholeFile(r, tileIcon) then
                     coords(r, tileIcon, CROP)
                 end
                 local key = "tab" .. tostring(tab)
@@ -2980,19 +3003,45 @@ do
     end
 
     -- Window.Bar(statusbar, spec) -> handle | false
-    -- A progress bar: its track `bg` without an edge with a one pixel bevel (black at 0.5) inside at the top, a gloss over the fill, the
-    -- text in TYPE.bar with a thin outline. The fill's colour and texture stay the client's.
+    -- A progress bar: its track as wide as the fill area and as high as the fill, darker than the surface under it (black at M.track)
+    -- with an edge `lineStrong`, so the end of the bar shows at every value; a one pixel bevel (black at 0.5) inside at the top, a gloss
+    -- over the fill, the text in TYPE.bar with a thin outline. The fill's colour and texture stay the client's.
     --   spec.owner   the window (the bar by default)     spec.text   the text font string (bar.Text)
-    --   spec.fill    the fill texture (bar.Fill, else the status bar texture): the gloss lies on it
+    --   spec.fill    the fill texture (bar.Fill, else the status bar texture): the gloss lies on it, the track takes its height
     --   spec.area    the frame the track lies on (bar.FillArea, else the bar)     spec.art   regions of the client's track art that go
     -- handle.host: the track, handle.gloss: the gloss texture.
+
+    -- The client's fill area is as high as the whole bar, the fill is a band in its middle: the track takes the height of the fill.
+    -- Without a measured fill it keeps the corners of the area. An own frame; out of combat only.
+    local function seatBar(own)
+        local fill, host = own.fill, own.host
+        if C.inCombat() or not isFrame(fill) or type(fill.GetHeight) ~= "function" then
+            return
+        end
+        local height, scale = C.plain(fill:GetHeight()), host:GetScale()
+        if type(height) ~= "number" or height <= 0 or type(scale) ~= "number" or scale <= 0 then
+            return
+        end
+        host:ClearAllPoints()
+        host:SetPoint("LEFT", own.area, "LEFT", 0, 0)
+        host:SetPoint("RIGHT", own.area, "RIGHT", 0, 0)
+        host:SetHeight(height / scale)
+    end
+
     local function paintBar(own)
         local br, bg, bb = D.color("black")
+        local px = Kit.Px(own.host, 1)
+        own.panel:SetColor(br, bg, bb, M.track)
+        own.panel:SetBorderColor(D.color("lineStrong"))
         own.bevel:SetColorTexture(br, bg, bb, 0.5)
-        own.bevel:SetHeight(Kit.Px(own.host, 1))
+        own.bevel:ClearAllPoints()
+        own.bevel:SetPoint("TOPLEFT", own.host, "TOPLEFT", px, -px)
+        own.bevel:SetPoint("TOPRIGHT", own.host, "TOPRIGHT", -px, -px)
+        own.bevel:SetHeight(px)
         if own.gloss then
             own.gloss:SetVertexColor(1, 1, 1, M.gloss)
         end
+        seatBar(own)
     end
 
     function Window.Bar(bar, spec)
@@ -3021,14 +3070,13 @@ do
             end
             own = {}
             local area = isFrame(spec.area) and spec.area or (isFrame(bar.FillArea) and bar.FillArea or bar)
-            own.host, own.panel = Kit.Host(bar, { surface = "bg", border = false, level = -1, relative = area })
-            own.bevel = own.host:CreateTexture(nil, "BORDER")
-            own.bevel:SetPoint("TOPLEFT", own.host, "TOPLEFT", 0, 0)
-            own.bevel:SetPoint("TOPRIGHT", own.host, "TOPRIGHT", 0, 0)
+            own.host, own.panel = Kit.Host(bar, { surface = "bg", level = -1, relative = area })
+            own.bevel = own.host:CreateTexture(nil, "BORDER", nil, 1)
             local fill = spec.fill or bar.Fill
             if not isFrame(fill) and type(bar.GetStatusBarTexture) == "function" then
                 fill = bar:GetStatusBarTexture()
             end
+            own.area, own.fill = area, isFrame(fill) and fill or nil
             if isFrame(fill) then
                 own.gloss = bar:CreateTexture(nil, "OVERLAY", nil, 1)
                 own.gloss:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
