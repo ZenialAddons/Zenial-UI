@@ -805,6 +805,7 @@ end
 
 -- A child of `parent` anchored to the corners of `opts.relative` (the parent by default), `opts.pad` units outside,
 -- drawn below the parent's own regions (`opts.level`, default one below), with a ZenialUI panel on it.
+-- opts.border = false: a surface without the 1 px edge; opts.shadow = true: the drop shadow of the panel (none by default).
 -- The anchors are on the own frame only; nothing is anchored on the Blizzard frame.
 function Kit.Host(parent, opts)
     opts = opts or {}
@@ -814,7 +815,8 @@ function Kit.Host(parent, opts)
     host:SetPoint("TOPLEFT", relative, "TOPLEFT", -pad, pad)
     host:SetPoint("BOTTOMRIGHT", relative, "BOTTOMRIGHT", pad, -pad)
     host:SetFrameLevel(max(parent:GetFrameLevel() + (opts.level or -1), 0))
-    local panel = D.panel(host, { surface = opts.surface or "panel", alpha = opts.alpha, shadow = false, edge = opts.edge })
+    local panel = D.panel(host, { surface = opts.surface or "panel", alpha = opts.alpha, shadow = opts.shadow == true, edge = opts.edge,
+        border = opts.border })
     hosts[host] = parent
     host:SetScale(Kit.Scale(parent))
     if opts.family then

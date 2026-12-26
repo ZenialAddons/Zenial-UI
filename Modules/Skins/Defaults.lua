@@ -755,6 +755,31 @@ do
     local STATE_GETTERS = { "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }
     local TITLE_H = Kit.HEAD.height -- the head measure every window shares (Kit.HEAD, issue #62)
     local TEXEL = { 0, 0.001, 0, 0.001 }
+    local CROP = { 0.08, 0.92, 0.08, 0.92 } -- the crop of ZenialUI's action buttons (slots, tiles)
+
+    -- The measures every window design shares, in root units (as Kit.Px). gap: the groove between two wells; foot: the lower edge
+    -- of a window (a Shell option `foot` is kept and given back by Window.Foot); pad / padWide: the inner spacing of a well;
+    -- rowHover / rowSelect: opacity of the list row tint; scrollbar, scrollInset: width of the narrow scroll bar and its gap to the
+    -- ends; check, checkGlyph: the check box and its tick; modelButton, modelGlyph: the small tool tile and its symbol; head and the
+    -- following (mark .. ruleY, rule): the identity head (Window.Head); accentEdge: width of the accent edge of a chosen entry;
+    -- glyph: the fold symbol of a rubric; emptyGlyph, emptyAlpha, emptyGap: the symbol of an empty list; tileRest: opacity of an
+    -- icon tile at rest; lockedAlpha: a disabled control; gloss: opacity of the bar gloss; rowIndent, subIndent: line inset of a rubric
+    -- and the extra inset of a sub rubric.
+    Window.METRICS = { gap = 6, foot = 8, pad = 8, padWide = 12, rowHover = 0.5, rowSelect = 0.8, scrollbar = 4, scrollInset = 6,
+        check = 14, checkGlyph = 12, modelButton = 22, modelGlyph = 14, head = 48, mark = 30, markX = 12, markY = 5, markInset = 4,
+        nameX = 50, nameY = 14, subY = 31, ruleY = 46, rule = 2, accentEdge = 2, glyph = 10, emptyGlyph = 32, emptyAlpha = 0.12,
+        emptyGap = 8, tileRest = 0.65, lockedAlpha = 0.45, gloss = 0.25, rowIndent = 8, subIndent = 12 }
+    local M = Window.METRICS
+
+    -- The type roles of the window designs: part -> design font role and size (root units; Window.Font multiplies the size by
+    -- Kit.Scale of the frame the text lies on).
+    Window.TYPE = {
+        title = { role = "strong", size = 16 }, sub = { role = "body", size = 11 }, section = { role = "strong", size = 12 },
+        subsection = { role = "strong", size = 11 }, row = { role = "body", size = 12 }, value = { role = "strong", size = 12 },
+        bar = { role = "number", size = 11 }, detailTitle = { role = "strong", size = 13 }, detailSub = { role = "body", size = 11 },
+        detailText = { role = "body", size = 12 }, check = { role = "body", size = 12 }, empty = { role = "body", size = 12 },
+    }
+    local T = Window.TYPE
 
     local weak = { __mode = "k" }
     local state = setmetatable({}, weak)   -- frame -> record (see rec)
@@ -772,12 +797,14 @@ do
         return isFrame(object) and type(object.GetObjectType) == "function" and object:GetObjectType() == "Texture"
     end
 
-    -- The record of a frame: `own` (own frames, pooled, they stay), `on` (the skin is applied), the undo lists (Restore empties them).
+    -- The record of a frame: `own` (own frames, pooled, they stay), `on` (the skin is applied), the undo lists (Restore empties them);
+    -- `undos` are functions the building blocks register (key -> fn) for what the lists do not cover: Restore runs them once.
     local function rec(frame)
         local r = state[frame]
         if not r then
             serial = serial + 1
-            r = { frame = frame, id = serial, own = {}, on = false, arts = {}, coords = {}, points = {}, fonts = {}, discarded = {}, alphas = {} }
+            r = { frame = frame, id = serial, own = {}, on = false, arts = {}, coords = {}, points = {}, fonts = {}, discarded = {}, alphas = {},
+                undos = {} }
             state[frame] = r
         end
         return r
@@ -1046,6 +1073,185 @@ do
                 guarded("later." .. r.id .. "." .. what, fn)
             end
         end)
+    end
+
+    -- Shared pieces of the building blocks -------------------------------------------------------------------------------------
+
+    local function scaleOf(frame)
+        return type(frame) == "table" and type(frame.GetEffectiveScale) == "function" and Kit.Scale(frame) or 1
+    end
+
+    -- Sets the font of a part of Window.TYPE (design font role and size) on a font string; the size is in root units (multiplied by
+    -- Kit.Scale of `owner`, the frame the text lies on by default). `flags`: "OUTLINE" and the like (Kit.Flags). The font it had is
+    -- remembered once; Restore gives it back. Returns true when the font was set.
+    function Window.Font(object, part, owner, flags)
+        local spec = T[part]
+        if type(object) ~= "table" or not spec then
+            return false
+        end
+        local frame = owner
+        if not frame and type(object.GetParent) == "function" then
+            frame = object:GetParent()
+        end
+        frame = isFrame(frame) and frame or object
+        local r = rec(frame)
+        turnOn(r)
+        if Kit.SetFont(object, spec.role, spec.size * scaleOf(frame), flags) then
+            r.fonts[object] = true
+            return true
+        end
+        return false
+    end
+
+    -- The look of the visual design family: its parameters (nil without a view: legacy, raid), the groove colours (light, dark)
+    -- and the colour of its rule.
+    local function params()
+        local view = Kit.FamilyView()
+        return view and view.params or nil
+    end
+
+    local function groove()
+        local p = params()
+        local d = p and p.divider
+        local light = d and type(d.color) == "table" and d.color
+        local dark = d and type(d.color2) == "table" and d.color2
+        if not light then
+            local r, g, b = D.color("line")
+            light = { r, g, b, 1 }
+        end
+        if not dark then
+            local r, g, b = D.color("black")
+            dark = { r, g, b, 0.5 }
+        end
+        return light, dark
+    end
+
+    local function ruleColor()
+        local p = params()
+        local c = p and p.header and p.header.color
+        if type(c) ~= "table" then
+            local r, g, b = D.color("accent")
+            return { r, g, b, 1 }
+        end
+        return c
+    end
+
+    -- Four one-pixel lines along the edges of a frame (top, bottom, left, right textures of `frame`); a set of calls: Color(side,
+    -- { r, g, b, a }) and Show(on). They keep their width through a scale change.
+    local SIDES = { "top", "bottom", "left", "right" }
+
+    local function edgeLines(frame, layer, sublevel)
+        local set = {}
+        for _, side in ipairs(SIDES) do
+            set[side] = frame:CreateTexture(nil, layer or "BORDER", nil, sublevel)
+        end
+        local function layout()
+            local px = Kit.Px(frame, 1)
+            for _, side in ipairs(SIDES) do
+                local t = set[side]
+                t:ClearAllPoints()
+                if side == "top" or side == "bottom" then
+                    local edge = side == "top" and "TOP" or "BOTTOM"
+                    t:SetPoint(edge .. "LEFT", frame, edge .. "LEFT", 0, 0)
+                    t:SetPoint(edge .. "RIGHT", frame, edge .. "RIGHT", 0, 0)
+                    t:SetHeight(px)
+                else
+                    local edge = side == "left" and "LEFT" or "RIGHT"
+                    t:SetPoint("TOP" .. edge, frame, "TOP" .. edge, 0, 0)
+                    t:SetPoint("BOTTOM" .. edge, frame, "BOTTOM" .. edge, 0, 0)
+                    t:SetWidth(px)
+                end
+            end
+        end
+        layout()
+        D.register(set.top, layout)
+        function set.Color(side, c)
+            set[side]:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        end
+        function set.Show(on)
+            for _, side in ipairs(SIDES) do
+                set[side]:SetShown(on == true)
+            end
+        end
+        return set
+    end
+
+    -- An anchor of a block: { relative, point, x, y }, the relative frame (or region) and the point on it.
+    local function anchorOk(a)
+        return type(a) == "table" and isFrame(a[1])
+    end
+
+    local function anchorAt(object, point, a, dx, dy)
+        object:SetPoint(point, a[1], a[2] or point, (a[3] or 0) + (dx or 0), (a[4] or 0) + (dy or 0))
+    end
+
+    -- An own frame without a mouse, the corners on two anchors (top left, bottom right), `level` frame levels from its parent, in
+    -- the units of the root.
+    local function rectFrame(parent, tl, br, level)
+        local f = CreateFrame("Frame", nil, parent)
+        f:EnableMouse(false)
+        anchorAt(f, "TOPLEFT", tl)
+        anchorAt(f, "BOTTOMRIGHT", br)
+        f:SetFrameLevel(math.max(parent:GetFrameLevel() + (level or 0), 0))
+        Kit.Follow(f, parent)
+        return f
+    end
+
+    -- Holds the colour of a font string of the client (design colour key `key`): set now and after every SetTextColor of the client,
+    -- which is remembered as the colour Restore gives back. A second call changes the key only.
+    local held = setmetatable({}, weak) -- text -> { r, key, orig, active, busy }
+
+    local function paintHeld(text)
+        local h = held[text]
+        if h and h.active and h.r.on then
+            local cr, cg, cb = D.color(h.key)
+            h.busy = true
+            text:SetTextColor(cr, cg, cb, 1)
+            h.busy = false
+        end
+    end
+
+    local function holdColor(r, text, key)
+        if type(text) ~= "table" or type(text.SetTextColor) ~= "function" then
+            return false
+        end
+        local h = held[text]
+        if not h then
+            h = {}
+            held[text] = h
+            hookMethod(text, "SetTextColor", function(self, cr, cg, cb, ca)
+                local hh = held[self]
+                if hh and hh.active and hh.r.on and not hh.busy then
+                    cr, cg, cb = C.plain(cr), C.plain(cg), C.plain(cb)
+                    if type(cr) == "number" and type(cg) == "number" and type(cb) == "number" then
+                        hh.orig = { cr, cg, cb, C.plain(ca) or 1 }
+                    end
+                    paintHeld(self)
+                end
+            end)
+        end
+        if not h.active or h.r ~= r then
+            h.orig = nil
+            if type(text.GetTextColor) == "function" then
+                local cr, cg, cb, ca = text:GetTextColor()
+                cr, cg, cb = C.plain(cr), C.plain(cg), C.plain(cb)
+                if type(cr) == "number" and type(cg) == "number" and type(cb) == "number" then
+                    h.orig = { cr, cg, cb, C.plain(ca) or 1 }
+                end
+            end
+        end
+        h.r, h.key, h.active = r, key, true
+        r.undos["hold:" .. tostring(text)] = function()
+            local hh = held[text]
+            if hh and hh.active then
+                hh.active = false
+                if hh.orig then
+                    text:SetTextColor(hh.orig[1], hh.orig[2], hh.orig[3], hh.orig[4])
+                end
+            end
+        end
+        paintHeld(text)
+        return true
     end
 
     -- The art of a button: its state textures and three-part pieces.
@@ -1374,6 +1580,10 @@ do
     -- ZENIAL surface behind it, a slim title bar, the title in the design font, the close button flat.
     -- opts: art (more keys of the frame), globals (global names of more art), titleHeight, title (font string), close (button),
     -- noClose, titleInBar (centre the title in the bar), noReach (the bar keeps its own height: no controls beside the title).
+    -- head = "compact" (default: the title bar over the full width) | "plate" (no bar body and no head line of the family: the
+    -- window is a plate, the identity head is Window.Head; the close symbol stays in the corner square). shadow = true: the drop
+    -- shadow of the plate. foot = n: the height of the lower edge the wells of the window keep free (kept, Window.Foot gives it
+    -- back). Returns true (or false while the frames wait for the end of combat), then the foot.
     function Window.Shell(frame, opts)
         if not isFrame(frame) then
             return false
@@ -1414,7 +1624,15 @@ do
         textureRegions(titleOwner, function(region)
             track(r, region)
         end)
-        local face = behind(r, "shell", frame, { surface = "panel", family = "window" })
+        local plate = opts.head == "plate"
+        r.foot = type(opts.foot) == "number" and opts.foot or nil
+        -- a plate lies two levels below the window, so that the wells (one level below it) and the client's regions come after it
+        local face = behind(r, "shell", frame, { surface = "panel", family = "window", shadow = opts.shadow == true,
+            level = plate and -3 or nil })
+        if face and (face.shadow or false) ~= (opts.shadow == true) then
+            face.shadow = opts.shadow == true
+            face.panel:SetShadowShown(face.shadow)
+        end
         if not face then
             later(r, "shell", function()
                 Window.Shell(frame, opts)
@@ -1429,14 +1647,14 @@ do
             r.own.bar = { host = bar, panel = D.panel(bar, { surface = "raised", border = false, shadow = false }) }
         end
         -- at least TITLE_H (or the window's own height), lower when a control of the title row reaches further down
-        r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, opts.noReach and 0 or titleReach(frame)))
+        r.own.bar.host:SetHeight(math.max(opts.titleHeight or TITLE_H, (opts.noReach or plate) and 0 or titleReach(frame)))
         r.own.bar.host:Show()
         -- every window title in the one size of the heads (Kit.HEAD.title in the units of the root, as the own windows' titles),
         -- whatever font object the client gave it
         font(r, title, "strong", Kit.HEAD.title * (isFrame(title) and Kit.Scale(frame) or 1))
         -- titleInBar: the title hangs on a plaque of the client that sits on the window's edge, not on the bar. It is centred in the
         -- bar (our anchor only, Restore gives the client's back; in combat after it) so band and title are one unit.
-        local seated = opts.titleInBar == true and isFrame(title)
+        local seated = opts.titleInBar == true and isFrame(title) and not plate
         if seated then
             local host = r.own.bar.host
             local function seat()
@@ -1458,7 +1676,19 @@ do
         -- parchment, book, caption, head bar, hem line, only the title for minimal). On a light material the title is dark; the
         -- client's colour of the title comes back with another design. The raised surface of the bar gives way to a material.
         local bar = r.own.bar
-        if not bar.head then
+        if plate then
+            -- a plate has no bar body and no head line; the bar stays as the anchor of the close symbol
+            if bar.head then
+                Kit.FamilyHeadOff(bar.host, true)
+                bar.head = nil
+            end
+            bar.panel:SetBodyShown(false)
+            r.closeInk = nil
+            if r.own.close then
+                r.own.close.ink = nil
+                paintClose(r.own.close, r.own.close.hot)
+            end
+        elseif not bar.head then
             bar.head = true
             local tr, tg, tb
             if type(title) == "table" and type(title.GetTextColor) == "function" then
@@ -1483,7 +1713,13 @@ do
                     end
                 end })
         end
-        return true
+        return true, r.foot
+    end
+
+    -- The foot a window was given by Window.Shell (opts.foot), 0 without one: the height the wells keep above its lower edge.
+    function Window.Foot(frame)
+        local r = state[frame]
+        return r and r.foot or 0
     end
 
     local ORNAMENT_SKIP = { Button = true, CheckButton = true, EditBox = true, Slider = true, ScrollFrame = true, StatusBar = true }
@@ -1613,6 +1849,58 @@ do
             and tab:IsEnabled() == false
     end
 
+    -- The corner mark of a family (params.activeNotch: a file, or { texture, area = "right" }) on `frame`: the quarter at `corner`
+    -- ("BOTTOMRIGHT", the way the art is drawn, by default; the other corners mirror it), or the right half for `area = "right"`.
+    local function placeNotch(tex, frame, spec, corner)
+        local file, right
+        if type(spec) == "table" then
+            file, right = spec.texture, spec.area == "right"
+        else
+            file = spec
+        end
+        if type(file) ~= "string" then
+            tex:Hide()
+            return
+        end
+        corner = corner or "BOTTOMRIGHT"
+        local top, left = corner:find("TOP", 1, true) ~= nil, corner:find("LEFT", 1, true) ~= nil
+        tex:ClearAllPoints()
+        if right then
+            tex:SetPoint("TOPLEFT", frame, "TOP", 0, 0)
+            tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+            tex:SetTexCoord(0, 1, 0, 1)
+        else
+            tex:SetPoint("TOPLEFT", frame, top and (left and "TOPLEFT" or "TOP") or (left and "LEFT" or "CENTER"), 0, 0)
+            tex:SetPoint("BOTTOMRIGHT", frame, top and (left and "CENTER" or "RIGHT") or (left and "BOTTOM" or "BOTTOMRIGHT"), 0, 0)
+            tex:SetTexCoord(left and 1 or 0, left and 0 or 1, top and 1 or 0, top and 0 or 1)
+        end
+        tex:SetTexture(file)
+        tex:Show()
+    end
+
+    -- The tile of a tab (nav.tile): the icon dim at rest, bright under the mouse and when chosen, the edge in the accent while
+    -- hovered, the form of the family over it (the action buttons' ns.AB.ShapeSpec / PaintShape) and the gold corner of the family
+    -- on the chosen one.
+    local function paintTile(tab, r, own, on)
+        local lit = on or own.hot == true
+        local icon = tab[own.tile.icon or "Icon"]
+        if isFrame(icon) then
+            tint(r, icon, lit and 1 or M.tileRest)
+        end
+        local ar, ag, ab = D.color("accent")
+        for _, side in ipairs(SIDES) do
+            own.edges.Color(side, { ar, ag, ab, 1 })
+        end
+        own.edges.Show(own.hot == true)
+        local AB = ns.AB
+        local view = Kit.FamilyView()
+        if type(AB) == "table" and type(AB.PaintShape) == "function" and type(AB.ShapeSpec) == "function" then
+            local size = C.plain(own.over:GetWidth())
+            AB.PaintShape(own.shape, own.over, AB.ShapeSpec(view), type(size) == "number" and size or 0)
+        end
+        placeNotch(own.notch, own.over, on and view and view.params and view.params.activeNotch or nil, own.tile.notch)
+    end
+
     local function paintTab(tab)
         local r = tabsOf[tab]
         local own = r and r.on and r.own["tab" .. tostring(tab)]
@@ -1652,6 +1940,9 @@ do
                 tint(r, nav.dim and tab[nav.dim] or (type(tab.GetFontString) == "function" and tab:GetFontString() or tab.Text),
                     off and 0.45 or nil)
             end
+        end
+        if own.tile then
+            paintTile(tab, r, own, on)
         end
     end
 
@@ -1695,6 +1986,10 @@ do
     -- of { object, method } the client calls when the choice changes, nav.globals: a list of global function names it calls for that.
     -- nav.checked: the tabs are check buttons, the chosen one is the one that is checked (tab:GetChecked, followed through SetChecked);
     -- the client dims a disabled one itself, so no dimming here and its checked texture goes with the art.
+    -- nav.tile (true, or { icon = key of the symbol ("Icon"), mask = key of its mask ("IconMask"), notch = corner of the gold mark
+    -- ("BOTTOMRIGHT") }, with nav): a tile instead of the box with an edge: the symbol cropped like an action button's (without a
+    -- mask), dim at rest, bright when hovered (edge in the accent) or chosen (accent edge on the side nav.edge and the gold corner of
+    -- the family), and the form of the family over it where the action buttons have one.
     function Window.Tabs(source, owner, nav)
         for _, tab in ipairs(tabList(source)) do
             if isFrame(tab) then
@@ -1713,13 +2008,18 @@ do
                 if nav and nav.checked and type(tab.GetCheckedTexture) == "function" then
                     track(r, tab:GetCheckedTexture())
                 end
+                local tile = nav and nav.tile and (type(nav.tile) == "table" and nav.tile or {}) or nil
+                local tileIcon = tile and tab[tile.icon or "Icon"] or nil
                 -- an icon tab (WoW Forever's spell book categories) shows its symbol: Icon and its mask stay
                 if not (nav and nav.sweep == false) then
                     textureRegions(tab, function(region)
-                        if region ~= tab.Icon and region ~= tab.IconMask then
+                        if region ~= tab.Icon and region ~= tab.IconMask and region ~= tileIcon then
                             track(r, region)
                         end
                     end)
+                end
+                if tile and isTexture(tileIcon) and not tab[tile.mask or "IconMask"] then
+                    coords(r, tileIcon, CROP)
                 end
                 local key = "tab" .. tostring(tab)
                 local own = r.own[key]
@@ -1730,8 +2030,22 @@ do
                         end)
                     else
                         own = { frame = tab }
-                        own.host, own.panel = Kit.Host(tab, { surface = "bg" })
-                        own.line = own.host:CreateTexture(nil, "OVERLAY")
+                        if tile then
+                            -- no box with an edge; the edge, the form and the corner lie over the symbol (a frame above the tab)
+                            own.host, own.panel = Kit.Host(tab, { surface = "bg", border = false })
+                            own.tile = tile
+                            own.over = Kit.Overlay(tab, { level = 1 })
+                            own.edges = edgeLines(own.over, "OVERLAY")
+                            own.shape = own.over:CreateTexture(nil, "ARTWORK", nil, 7)
+                            own.notch = own.over:CreateTexture(nil, "OVERLAY", nil, 6)
+                            own.line = own.over:CreateTexture(nil, "OVERLAY", nil, 2)
+                            own.repaint = function()
+                                paintTab(tab)
+                            end
+                        else
+                            own.host, own.panel = Kit.Host(tab, { surface = "bg" })
+                            own.line = own.host:CreateTexture(nil, "OVERLAY")
+                        end
                         own.line:SetPoint("BOTTOMLEFT", own.host, "BOTTOMLEFT", 0, 0)
                         own.line:SetPoint("BOTTOMRIGHT", own.host, "BOTTOMRIGHT", 0, 0)
                         own.line:SetHeight(Kit.Px(own.host, 2))
@@ -1743,6 +2057,9 @@ do
                 end
                 if own then
                     own.host:Show()
+                    if own.over then
+                        own.over:Show()
+                    end
                     hover(r, tab, own)
                     hookMethod(tab, "SetTabSelected", repaintTabs)
                     if nav then
@@ -1796,6 +2113,13 @@ do
     -- Flat controls -------------------------------------------------------------------------------------------------------------
 
     local function paintHover(own, hot)
+        if own.tile then
+            own.hot = hot == true -- a tile shows the hover itself (paintTile)
+            if own.repaint then
+                own.repaint()
+            end
+            return
+        end
         if hot then
             own.panel:SetBorderColor(D.color("accent"))
         else
@@ -1898,15 +2222,94 @@ do
         return true
     end
 
+    local function paintNarrowThumb(own)
+        local c = own.hot and "accent" or "lineStrong"
+        local r, g, b = D.color(c)
+        own.thumbFill:SetColorTexture(r, g, b, 1)
+    end
+
+    -- The narrow scroll bar (Window.Scroll, opts.narrow): a track of M.scrollbar in the middle of the client's bar, M.scrollInset
+    -- from its ends, no edge; the thumb as wide, in the accent under the mouse.
+    local function narrowScroll(r, bar, thumb, opts)
+        local own = r.own.scrollN
+        if not own then
+            if C.inCombat() then
+                later(r, "scrollN", function()
+                    Window.Scroll(bar, opts)
+                end)
+                return false
+            end
+            own = {}
+            own.host = CreateFrame("Frame", nil, bar)
+            own.host:EnableMouse(false)
+            own.host:SetFrameLevel(bar:GetFrameLevel() + 1)
+            Kit.Follow(own.host, bar)
+            own.host:SetPoint("TOP", bar, "TOP", 0, -M.scrollInset)
+            own.host:SetPoint("BOTTOM", bar, "BOTTOM", 0, M.scrollInset)
+            own.host:SetWidth(M.scrollbar)
+            own.fill = own.host:CreateTexture(nil, "BACKGROUND")
+            own.fill:SetAllPoints(own.host)
+            D.register(own.fill, function()
+                local lr, lg, lb = D.color("line")
+                own.fill:SetColorTexture(lr, lg, lb, D.surfaceAlpha(0.6))
+            end)
+            r.own.scrollN = own
+        end
+        local lr, lg, lb = D.color("line")
+        own.fill:SetColorTexture(lr, lg, lb, D.surfaceAlpha(0.6))
+        own.host:Show()
+        if isFrame(thumb) then
+            local mark = r.own.thumbN
+            if not mark then
+                if C.inCombat() then
+                    later(r, "thumbN", function()
+                        Window.Scroll(bar, opts)
+                    end)
+                    return false
+                end
+                mark = {}
+                mark.host = CreateFrame("Frame", nil, thumb)
+                mark.host:EnableMouse(false)
+                mark.host:SetFrameLevel(thumb:GetFrameLevel() + 1)
+                Kit.Follow(mark.host, thumb)
+                mark.host:SetPoint("TOP", thumb, "TOP", 0, 0)
+                mark.host:SetPoint("BOTTOM", thumb, "BOTTOM", 0, 0)
+                mark.host:SetWidth(M.scrollbar)
+                mark.thumbFill = mark.host:CreateTexture(nil, "ARTWORK")
+                mark.thumbFill:SetAllPoints(mark.host)
+                D.register(mark.thumbFill, function()
+                    paintNarrowThumb(mark)
+                end)
+                r.own.thumbN = mark
+            end
+            mark.host:Show()
+            paintNarrowThumb(mark)
+            hookScript(thumb, "OnEnter", function()
+                if r.on and r.own.thumbN then
+                    r.own.thumbN.hot = true
+                    paintNarrowThumb(r.own.thumbN)
+                end
+            end)
+            hookScript(thumb, "OnLeave", function()
+                if r.on and r.own.thumbN then
+                    r.own.thumbN.hot = false
+                    paintNarrowThumb(r.own.thumbN)
+                end
+            end)
+        end
+        return true
+    end
+
     -- A scroll bar: the track and thumb art gone, a thin track and a flat thumb that follow the client's frames. The arrow buttons
-    -- keep working, only their art goes.
-    function Window.Scroll(bar)
+    -- keep working, only their art goes. opts.narrow = true: the narrow form (M.scrollbar wide, in the middle of the client's bar,
+    -- `line` at 0.6 without an edge, M.scrollInset from the ends; the thumb `lineStrong`, `accent` under the mouse).
+    function Window.Scroll(bar, opts)
         if not isFrame(bar) then
             return false
         end
         local trackFrame = bar.Track
         local thumb = isFrame(trackFrame) and trackFrame.Thumb or bar.Thumb
-        local r = control(bar, "scroll", { surface = "bg", alpha = 0.5, level = 0 }, function(rr)
+        local function art(rr)
             fade(rr, bar, false)
             fade(rr, trackFrame, false)
             fade(rr, thumb, true)
@@ -1916,7 +2319,14 @@ do
                     fade(rr, bar[key], true)
                 end
             end
-        end, function()
+        end
+        if type(opts) == "table" and opts.narrow == true then
+            local nr = rec(bar)
+            turnOn(nr)
+            art(nr)
+            return narrowScroll(nr, bar, thumb, opts)
+        end
+        local r = control(bar, "scroll", { surface = "bg", alpha = 0.5, level = 0 }, art, function()
             Window.Scroll(bar)
         end)
         if not r then
@@ -1933,7 +2343,6 @@ do
 
     -- Item slots ----------------------------------------------------------------------------------------------------------------
 
-    local CROP = { 0.08, 0.92, 0.08, 0.92 }  -- the crop of ZenialUI's action buttons
     local MIN_TINT = 2                       -- Enum.ItemQuality.Uncommon: grey and white keep the line colour
     local readers = setmetatable({}, weak)   -- slot -> read(slot)
     local noLevel = setmetatable({}, weak)   -- slot -> true (shows no item level)
@@ -1972,6 +2381,38 @@ do
         return true
     end
 
+    local function paintSlotShape(own)
+        local AB = ns.AB
+        if own.shapeOver and own.shapeTex and type(AB) == "table" and type(AB.ShapeSpec) == "function"
+            and type(AB.PaintShape) == "function" then
+            local size = C.plain(own.shapeOver:GetWidth())
+            AB.PaintShape(own.shapeTex, own.shapeOver, AB.ShapeSpec(Kit.FamilyView()), type(size) == "number" and size or 0)
+        end
+    end
+
+    local function slotShape(r, slot, own, wanted)
+        if wanted and not own.shapeOver then
+            if C.inCombat() then
+                return false
+            end
+            own.shapeOver = Kit.Overlay(slot, { level = 3 })
+            own.shapeTex = own.shapeOver:CreateTexture(nil, "ARTWORK", nil, 7)
+            D.register(own.shapeTex, function()
+                paintSlotShape(own)
+            end)
+        end
+        if own.shapeOver then
+            own.shapeOver:SetShown(wanted)
+            if wanted then
+                paintSlotShape(own)
+            end
+            r.undos.shape = function()
+                own.shapeOver:Hide()
+            end
+        end
+        return true
+    end
+
     -- An equipment slot (character window, inspection): the bronze frame, the button art and the quality ring gone (the client
     -- shows the ring again, so it is folded to a texel as well), the symbol cropped, a dark square behind it, an edge in the quality
     -- colour and the item level of the piece. `read(slot)` gives item id, link and quality of what the slot holds. Call it again
@@ -1979,6 +2420,7 @@ do
     -- opts.level = false: no item level on this slot (the edge in the quality colour only). opts.normalIcon = true: the client
     -- shows the item as the button's normal texture (the send attachments of the mail), so that texture stays. opts.quiet = true: an
     -- empty slot shows its symbol muted. opts.contrast = true: the item level stands on a small dark field (only while it shows).
+    -- opts.shape = true: the form of the design family over the slot, the one of the action buttons (ns.AB.ShapeSpec / PaintShape).
     function Window.Slot(slot, read, opts)
         if not isFrame(slot) or type(slot.GetID) ~= "function" or type(read) ~= "function" then
             return false
@@ -2031,7 +2473,824 @@ do
         if own.over then
             own.over:Show()
         end
+        local wanted = type(opts) == "table" and opts.shape == true
+        if not slotShape(r, slot, own, wanted) then
+            later(r, "slotshape", function()
+                Window.Slot(slot, read, opts)
+            end)
+        end
         Window.PaintSlot(slot)
+        return true
+    end
+
+    -- Building blocks of the window designs ---------------------------------------------------------------------------------------
+    -- Every block hands back its handle (or true) and gives everything back with Restore (own frames are hidden, the client's art, fonts,
+    -- anchors and colours come back); it does nothing when a frame or region is missing; its own frames are made out of combat only
+    -- (in combat the block waits for the end of it; showing, hiding, colours and text work in combat); it paints itself again when the
+    -- design changes. Measures and fonts: Window.METRICS and Window.TYPE.
+
+    -- Window.Well(owner, spec) -> handle | false
+    -- A sunk surface of the window: `bg` without an edge, a bevel inside (top and left the dark groove colour of the family, bottom
+    -- and right the light one; the family's params.divider, else black at 0.5 and `line`). It lies under the client's contents.
+    --   spec.variants   { name = { tl = anchor, br = anchor } }: prepared surfaces, only one shows (an anchor is { relative, point,
+    --                   x, y }: the corner of the surface on a point of an existing frame, in root units). Without it: spec.tl, spec.br
+    --                   make the one variant "main".
+    --   spec.use        the variant that shows first (the only one by default)
+    --   spec.parent     the frame the surfaces are children of (the owner by default)
+    --   spec.key        the name of the well on the owner (several wells: different keys)
+    --   spec.surface    colour of the surface ("bg"), spec.level frame levels from the parent (-2: above a plate, under the contents)
+    -- handle.Use(name | nil): shows that variant and hides the others (only Show / Hide: works in combat); handle.Frame(name): the
+    -- surface frame; handle.Current(). A second call with the same key keeps the frames and shows the variant in use again.
+    local function paintWellItem(item)
+        local light, dark = groove()
+        item.bevel.Color("top", dark)
+        item.bevel.Color("left", dark)
+        item.bevel.Color("bottom", light)
+        item.bevel.Color("right", light)
+    end
+
+    function Window.Well(owner, spec)
+        if not isFrame(owner) or type(spec) ~= "table" then
+            return false
+        end
+        local variants = spec.variants or { main = { tl = spec.tl, br = spec.br } }
+        local count = 0
+        for _, v in pairs(variants) do
+            count = count + 1
+            if type(v) ~= "table" or not anchorOk(v.tl) or not anchorOk(v.br) then
+                return false
+            end
+        end
+        if count == 0 then
+            return false
+        end
+        local parent = isFrame(spec.parent) and spec.parent or owner
+        local r = rec(owner)
+        turnOn(r)
+        local key = "well:" .. tostring(spec.key or "well")
+        local own = r.own[key]
+        local missing = false
+        for name in pairs(variants) do
+            if not (own and own.frames[name]) then
+                missing = true
+            end
+        end
+        if missing and C.inCombat() then
+            later(r, key, function()
+                Window.Well(owner, spec)
+            end)
+            return false
+        end
+        if not own then
+            own = { frames = {} }
+            function own.Use(name)
+                own.current = name
+                for n, item in pairs(own.frames) do
+                    item.host:SetShown(r.on and n == name)
+                end
+            end
+            own.handle = { Use = own.Use, Frame = function(name)
+                local item = own.frames[name]
+                return item and item.host or nil
+            end, Current = function()
+                return own.current
+            end }
+            r.own[key] = own
+        end
+        for name, v in pairs(variants) do
+            if not own.frames[name] then
+                local f = rectFrame(parent, v.tl, v.br, spec.level or -2)
+                local item = { host = f }
+                item.panel = D.panel(f, { surface = spec.surface or "bg", border = false, shadow = false })
+                item.bevel = edgeLines(f, "BORDER")
+                D.register(f, function()
+                    paintWellItem(item)
+                end)
+                paintWellItem(item)
+                own.frames[name] = item
+            end
+        end
+        r.undos[key] = function()
+            for _, item in pairs(own.frames) do
+                item.host:Hide()
+            end
+        end
+        local use = spec.use
+        if use == nil and own.current == nil and count == 1 then
+            use = next(variants)
+        end
+        own.Use(use ~= nil and use or own.current)
+        return own.handle
+    end
+
+    -- Window.Rule(owner, spec) -> frame | false
+    -- A line of the window: kind "line" (1 px `line`), "groove" (2 px: the dark and the light groove colour of the family) or
+    -- "accent" (2 px in the head colour of the family, params.header.color; the accent without one).
+    --   spec.from, spec.to   anchors { relative, point, x, y }: the start (left / top) and the end (right / bottom) of the line
+    --   spec.vertical        true: a vertical line (from top to bottom)
+    --   spec.inset           shortens the line at both ends
+    --   spec.key, spec.parent, spec.level (-1): as Window.Well
+    local function paintRule(own)
+        local px = Kit.Px(own.host, 1)
+        local n = own.kind == "line" and 1 or 2
+        local host, a, b = own.host, own.a, own.b
+        if own.vertical then
+            host:SetWidth(px * n)
+        else
+            host:SetHeight(px * n)
+        end
+        a:ClearAllPoints()
+        b:ClearAllPoints()
+        if own.kind == "groove" then
+            local light, dark = groove()
+            if own.vertical then
+                a:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+                a:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+                a:SetWidth(px)
+                b:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, 0)
+                b:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+                b:SetWidth(px)
+            else
+                a:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+                a:SetPoint("TOPRIGHT", host, "TOPRIGHT", 0, 0)
+                a:SetHeight(px)
+                b:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+                b:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+                b:SetHeight(px)
+            end
+            a:SetColorTexture(dark[1], dark[2], dark[3], dark[4] or 1)
+            b:SetColorTexture(light[1], light[2], light[3], light[4] or 1)
+            b:Show()
+        else
+            a:SetAllPoints(host)
+            if own.kind == "accent" then
+                local c = ruleColor()
+                a:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+            else
+                local lr, lg, lb = D.color("line")
+                a:SetColorTexture(lr, lg, lb, 1)
+            end
+            b:Hide()
+        end
+    end
+
+    function Window.Rule(owner, spec)
+        if not isFrame(owner) or type(spec) ~= "table" or not anchorOk(spec.from) or not anchorOk(spec.to) then
+            return false
+        end
+        local parent = isFrame(spec.parent) and spec.parent or owner
+        local r = rec(owner)
+        turnOn(r)
+        local key = "rule:" .. tostring(spec.key or "rule")
+        local own = r.own[key]
+        if not own then
+            if C.inCombat() then
+                later(r, key, function()
+                    Window.Rule(owner, spec)
+                end)
+                return false
+            end
+            own = {}
+            own.host = CreateFrame("Frame", nil, parent)
+            own.host:EnableMouse(false)
+            own.host:SetFrameLevel(math.max(parent:GetFrameLevel() + (spec.level or -1), 0))
+            Kit.Follow(own.host, parent)
+            own.a = own.host:CreateTexture(nil, "ARTWORK")
+            own.b = own.host:CreateTexture(nil, "ARTWORK")
+            D.register(own.host, function()
+                paintRule(own)
+            end)
+            r.own[key] = own
+        end
+        own.kind = (spec.kind == "groove" or spec.kind == "accent") and spec.kind or "line"
+        own.vertical = spec.vertical == true
+        if not C.inCombat() then
+            local inset = spec.inset or 0
+            own.host:ClearAllPoints()
+            if own.vertical then
+                anchorAt(own.host, "TOPLEFT", spec.from, 0, -inset)
+                anchorAt(own.host, "BOTTOMLEFT", spec.to, 0, inset)
+            else
+                anchorAt(own.host, "TOPLEFT", spec.from, inset, 0)
+                anchorAt(own.host, "TOPRIGHT", spec.to, -inset, 0)
+            end
+        end
+        own.host:Show()
+        paintRule(own)
+        return own.host
+    end
+
+    -- Window.Head(frame, spec) -> handle | false
+    -- The identity head over the left column of a window of head = "plate": a mark, the client's title moved beside it, an own
+    -- sub line and a rule. Everything at the measures of Window.METRICS from the top left of `frame`.
+    --   spec.title    the client's title font string: moved (not in combat), set in TYPE.title and held in the text colour (the client
+    --                 changes it per page; Restore gives back anchor, font and the colour it last set)
+    --   spec.mark     { icon = name of the icon atlas } | { atlas = name } | { texture = file, coords = { l, r, t, b } } (a symbol);
+    --                 its frame is a plain surface with an edge, the metal frame of the family where it has one (D.FamilyIconFrame)
+    --   spec.rule     "full" (default: from the mark to the right edge, inset M.markX) | "column" (to spec.right) | false
+    --   spec.right    anchor { relative, point, x, y } of the right end of the rule for "column" (y is -M.ruleY if left out: the
+    --                 point must lie on the top edge of the window)
+    --   spec.level    frame levels from `frame` (-1)
+    -- handle.SetSub(text, r, g, b): the sub line (the muted colour without r, g, b); handle.SetMark(mark); handle.host, markHost,
+    -- symbol, sub, rule: the frames and regions.
+    local function paintHead(own, r)
+        if not r.on then
+            return
+        end
+        if type(D.FamilyIconFrame) == "function" then
+            D.FamilyIconFrame(own.markHost)
+        end
+        local c = ruleColor()
+        own.rule:SetColorTexture(c[1], c[2], c[3], c[4] or 1)
+        own.rule:SetHeight(Kit.Px(own.host, M.rule))
+        local sc = own.subColor
+        if sc then
+            own.sub:SetTextColor(sc[1], sc[2], sc[3], 1)
+        else
+            own.sub:SetTextColor(D.color("muted"))
+        end
+        if own.title then
+            paintHeld(own.title)
+        end
+    end
+
+    local function setMark(own, m)
+        if type(m) ~= "table" then
+            own.symbol:Hide()
+            return
+        end
+        own.symbol:SetVertexColor(1, 1, 1, 1)
+        if m.icon and D.setIcon(own.symbol, m.icon) then
+            own.symbol:Show()
+        elseif m.atlas then
+            own.symbol:SetAtlas(m.atlas)
+            own.symbol:SetTexCoord(0, 1, 0, 1)
+            own.symbol:Show()
+        elseif m.texture then
+            local c = m.coords or { 0, 1, 0, 1 }
+            own.symbol:SetTexture(m.texture)
+            own.symbol:SetTexCoord(c[1], c[2], c[3], c[4])
+            own.symbol:Show()
+        else
+            own.symbol:Hide()
+        end
+    end
+
+    function Window.Head(frame, spec)
+        if not isFrame(frame) then
+            return false
+        end
+        spec = spec or {}
+        local r = rec(frame)
+        turnOn(r)
+        local own = r.own.head
+        if not own then
+            if C.inCombat() then
+                later(r, "head", function()
+                    Window.Head(frame, spec)
+                end)
+                return false
+            end
+            own = {}
+            own.host = CreateFrame("Frame", nil, frame)
+            own.host:EnableMouse(false)
+            own.host:SetFrameLevel(math.max(frame:GetFrameLevel() + (spec.level or -1), 0))
+            Kit.Follow(own.host, frame)
+            own.host:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+            own.host:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+            own.host:SetHeight(M.head)
+            own.markHost = CreateFrame("Frame", nil, own.host)
+            own.markHost:EnableMouse(false)
+            own.markHost:SetSize(M.mark, M.mark)
+            own.markHost:SetPoint("TOPLEFT", own.host, "TOPLEFT", M.markX, -M.markY)
+            own.panel = D.panel(own.markHost, { surface = "bg", shadow = false })
+            own.symbol = own.markHost:CreateTexture(nil, "OVERLAY")
+            own.symbol:SetPoint("TOPLEFT", own.markHost, "TOPLEFT", M.markInset, -M.markInset)
+            own.symbol:SetPoint("BOTTOMRIGHT", own.markHost, "BOTTOMRIGHT", -M.markInset, M.markInset)
+            own.sub = own.host:CreateFontString(nil, "OVERLAY")
+            own.sub:SetPoint("LEFT", own.host, "TOPLEFT", M.nameX, -M.subY)
+            own.sub:SetJustifyH("LEFT")
+            own.rule = own.host:CreateTexture(nil, "ARTWORK")
+            Window.Font(own.sub, "sub", frame)
+            own.handle = { host = own.host, markHost = own.markHost, symbol = own.symbol, sub = own.sub, rule = own.rule,
+                SetMark = function(m)
+                    setMark(own, m)
+                end,
+                SetSub = function(text, cr, cg, cb)
+                    own.subColor = type(cr) == "number" and type(cg) == "number" and type(cb) == "number" and { cr, cg, cb } or nil
+                    own.sub:SetText(text or "")
+                    paintHead(own, r)
+                end }
+            D.register(own.host, function()
+                paintHead(own, r)
+            end)
+            r.own.head = own
+        end
+        own.host:Show()
+        if type(spec.mark) == "table" then
+            setMark(own, spec.mark)
+        end
+        local rule = spec.rule == nil and "full" or spec.rule
+        own.rule:SetShown(rule ~= false)
+        if not C.inCombat() then
+            own.rule:ClearAllPoints()
+            own.rule:SetPoint("TOPLEFT", own.host, "TOPLEFT", M.markX, -M.ruleY)
+            if rule == "column" and anchorOk(spec.right) then
+                local a = spec.right
+                own.rule:SetPoint("TOPRIGHT", a[1], a[2] or "TOPRIGHT", a[3] or 0, a[4] or -M.ruleY)
+            else
+                own.rule:SetPoint("TOPRIGHT", own.host, "TOPRIGHT", -M.markX, -M.ruleY)
+            end
+        end
+        local title = spec.title
+        if isFrame(title) then
+            own.title = title
+            Window.Font(title, "title", frame)
+            local function seat()
+                Window.Move(title, frame, function(text)
+                    text:ClearAllPoints()
+                    text:SetPoint("LEFT", own.host, "TOPLEFT", M.nameX, -M.nameY)
+                end)
+            end
+            if C.inCombat() then
+                later(r, "headtitle", seat)
+            else
+                seat()
+            end
+            holdColor(r, title, "text")
+        end
+        paintHead(own, r)
+        return own.handle
+    end
+
+    -- Window.Section(button, spec) / Window.Row(button, spec) -> handle | false
+    -- A rubric head (Section) and a list row (Row) of a list the client builds from pooled frames (a ScrollBox): made once per
+    -- frame (the same call for the same frame finds the same handle), then on every refill only handle.Paint(state) is called.
+    --   spec.owner     the window the row belongs to (the button itself by default)
+    --   spec.text      Section: the font string of the title (TYPE.section, TYPE.subsection for a sub rubric)
+    --   spec.icon      Section: the client's fold symbol; it goes (alpha 0, Restore gives it back) while the state says collapsed or not
+    --   spec.name, spec.value   Row: the font strings of the name (TYPE.row) and of the value (TYPE.value); the colours stay the client's
+    --   spec.highlight false: no tint under the mouse of its own (the caller gives state.hover); else raised at 0.5 in the highlight layer
+    -- handle.Paint(state), state = { selected = bool (raised at 0.8 and a 2 px accent edge at the left), hover = bool (the tint, for
+    -- callers without the highlight layer), collapsed = true | false | nil (Section: the glyph `right` | `down`; nil: the client's own
+    -- symbol stays), sub = bool (Section: TYPE.subsection and the line inset by M.subIndent) }. Paint without a state repaints the last
+    -- one; before the parts exist (combat) or after Restore it only remembers the state and returns false.
+    local rowsOf = setmetatable({}, weak) -- button -> handle
+
+    local function rowKey(button)
+        return "row:" .. tostring(button)
+    end
+
+    local function paintRow(h, st)
+        if type(st) == "table" then
+            h.state = st
+        end
+        local r, p, s = h.r, h.parts, h.state
+        if not (r and r.on and p) then
+            return false
+        end
+        r.undos[rowKey(h.button)] = h.undo
+        local mode = s.selected and "selected" or (s.hover and "hover" or nil)
+        p.tint:SetShown(mode ~= nil)
+        p.edge:SetShown(mode == "selected")
+        if mode then
+            local cr, cg, cb = D.color("raised")
+            p.tint:SetColorTexture(cr, cg, cb, mode == "selected" and M.rowSelect or M.rowHover)
+        end
+        if mode == "selected" then
+            local ar, ag, ab = D.color("accent")
+            p.edge:SetColorTexture(ar, ag, ab, 1)
+            p.edge:SetWidth(Kit.Px(h.button, M.accentEdge))
+        end
+        if p.hover then
+            local cr, cg, cb = D.color("raised")
+            p.hover:SetColorTexture(cr, cg, cb, M.rowHover)
+        end
+        if h.kind == "section" then
+            local sub = s.sub == true
+            Window.Font(h.spec.text, sub and "subsection" or "section", h.owner)
+            local inset = (M.rowIndent + (sub and M.subIndent or 0)) * Kit.Scale(h.button)
+            p.line:ClearAllPoints()
+            p.line:SetPoint("BOTTOMLEFT", h.button, "BOTTOMLEFT", inset, 0)
+            p.line:SetPoint("BOTTOMRIGHT", h.button, "BOTTOMRIGHT", -M.rowIndent * Kit.Scale(h.button), 0)
+            p.line:SetHeight(Kit.Px(h.button, 1))
+            local lr, lg, lb = D.color("line")
+            p.line:SetColorTexture(lr, lg, lb, 1)
+            local known = type(s.collapsed) == "boolean"
+            local icon = h.spec.icon
+            if isFrame(icon) then
+                tint(r, icon, known and 0 or nil)
+            end
+            p.glyph:SetShown(known)
+            if known then
+                D.setIcon(p.glyph, s.collapsed and "right" or "down")
+                local gs = M.glyph * Kit.Scale(h.button)
+                p.glyph:SetSize(gs, gs)
+                p.glyph:SetVertexColor(D.color(h.hot and "text" or "muted"))
+            end
+        end
+        return true
+    end
+
+    local function listRow(kind, button, spec)
+        if not isFrame(button) or type(button.CreateTexture) ~= "function" then
+            return false
+        end
+        spec = spec or {}
+        local owner = isFrame(spec.owner) and spec.owner or button
+        local r = rec(owner)
+        turnOn(r)
+        local h = rowsOf[button]
+        if not h then
+            h = { button = button, kind = kind, state = {} }
+            h.Paint = function(st)
+                return paintRow(h, st)
+            end
+            h.undo = function()
+                local p = h.parts
+                if p then
+                    for _, t in pairs(p) do
+                        t:Hide()
+                    end
+                end
+            end
+            rowsOf[button] = h
+        end
+        h.r, h.spec, h.owner = r, spec, owner
+        if kind == "row" then
+            Window.Font(spec.name, "row", owner)
+            Window.Font(spec.value, "value", owner)
+        end
+        if not h.parts then
+            if C.inCombat() then
+                later(r, rowKey(button), function()
+                    listRow(kind, button, spec)
+                end)
+                return h
+            end
+            local p = {}
+            p.tint = button:CreateTexture(nil, "BACKGROUND")
+            p.tint:SetAllPoints(button)
+            p.edge = button:CreateTexture(nil, "BACKGROUND", nil, 1)
+            p.edge:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+            p.edge:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+            if spec.highlight ~= false then
+                p.hover = button:CreateTexture(nil, "HIGHLIGHT")
+                p.hover:SetAllPoints(button)
+            end
+            if kind == "section" then
+                p.line = button:CreateTexture(nil, "ARTWORK")
+                p.glyph = button:CreateTexture(nil, "OVERLAY")
+                if isFrame(spec.icon) then
+                    p.glyph:SetPoint("CENTER", spec.icon, "CENTER", 0, 0)
+                else
+                    p.glyph:SetPoint("RIGHT", button, "RIGHT", -M.rowIndent, 0)
+                end
+                hookScript(button, "OnEnter", function()
+                    local hh = rowsOf[button]
+                    if hh then
+                        hh.hot = true
+                        paintRow(hh)
+                    end
+                end)
+                hookScript(button, "OnLeave", function()
+                    local hh = rowsOf[button]
+                    if hh then
+                        hh.hot = false
+                        paintRow(hh)
+                    end
+                end)
+            end
+            D.register(p.tint, function()
+                paintRow(h)
+            end)
+            h.parts = p
+        end
+        r.undos[rowKey(button)] = h.undo
+        paintRow(h)
+        return h
+    end
+
+    function Window.Section(button, spec)
+        return listRow("section", button, spec)
+    end
+
+    function Window.Row(button, spec)
+        return listRow("row", button, spec)
+    end
+
+    -- Window.Bar(statusbar, spec) -> handle | false
+    -- A progress bar: its track `bg` without an edge with a one pixel bevel (black at 0.5) inside at the top, a gloss over the fill, the
+    -- text in TYPE.bar with a thin outline. The fill's colour and texture stay the client's.
+    --   spec.owner   the window (the bar by default)     spec.text   the text font string (bar.Text)
+    --   spec.fill    the fill texture (bar.Fill, else the status bar texture): the gloss lies on it
+    --   spec.area    the frame the track lies on (bar.FillArea, else the bar)     spec.art   regions of the client's track art that go
+    -- handle.host: the track, handle.gloss: the gloss texture.
+    local function paintBar(own)
+        local br, bg, bb = D.color("black")
+        own.bevel:SetColorTexture(br, bg, bb, 0.5)
+        own.bevel:SetHeight(Kit.Px(own.host, 1))
+        if own.gloss then
+            own.gloss:SetVertexColor(1, 1, 1, M.gloss)
+        end
+    end
+
+    function Window.Bar(bar, spec)
+        if not isFrame(bar) then
+            return false
+        end
+        spec = spec or {}
+        local owner = isFrame(spec.owner) and spec.owner or bar
+        local r = rec(owner)
+        turnOn(r)
+        for _, region in ipairs(spec.art or {}) do
+            fade(r, region, false)
+        end
+        local text = spec.text or bar.Text
+        if type(text) == "table" then
+            Window.Font(text, "bar", owner, Kit.Flags("thin"))
+        end
+        local key = "bar:" .. tostring(bar)
+        local own = r.own[key]
+        if not own then
+            if C.inCombat() then
+                later(r, key, function()
+                    Window.Bar(bar, spec)
+                end)
+                return false
+            end
+            own = {}
+            local area = isFrame(spec.area) and spec.area or (isFrame(bar.FillArea) and bar.FillArea or bar)
+            own.host, own.panel = Kit.Host(bar, { surface = "bg", border = false, level = -1, relative = area })
+            own.bevel = own.host:CreateTexture(nil, "BORDER")
+            own.bevel:SetPoint("TOPLEFT", own.host, "TOPLEFT", 0, 0)
+            own.bevel:SetPoint("TOPRIGHT", own.host, "TOPRIGHT", 0, 0)
+            local fill = spec.fill or bar.Fill
+            if not isFrame(fill) and type(bar.GetStatusBarTexture) == "function" then
+                fill = bar:GetStatusBarTexture()
+            end
+            if isFrame(fill) then
+                own.gloss = bar:CreateTexture(nil, "OVERLAY", nil, 1)
+                own.gloss:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
+                own.gloss:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+                own.gloss:SetTexture(D.tex.BarSoft)
+                if type(own.gloss.SetBlendMode) == "function" then
+                    own.gloss:SetBlendMode("ADD")
+                end
+            end
+            D.register(own.host, function()
+                paintBar(own)
+            end)
+            r.own[key] = own
+        end
+        own.host:Show()
+        if own.gloss then
+            own.gloss:Show()
+        end
+        paintBar(own)
+        r.undos[key] = function()
+            if own.gloss then
+                own.gloss:Hide()
+            end
+        end
+        return own
+    end
+
+    -- Window.Check(checkbutton, spec) -> true | false
+    -- A check box: the client's box art and check mark gone, a field M.check square (`bg`, edge `line`) over the box and the tick
+    -- `check` in the accent; disabled at 0.45; the label in TYPE.check. The state follows the client's box (GetChecked, SetChecked,
+    -- Enable / Disable, a click); nothing is written into the client's tables.
+    --   spec.box     the region the field is centred on (the normal texture, else the button)
+    --   spec.label   the label font string (button.Text, GetFontString, the global "<name>Text")     spec.owner   the window
+    local checksOf = setmetatable({}, weak) -- button -> { r, own, label }
+
+    local function paintCheck(h)
+        local button, own, r = h.button, h.own, h.r
+        if not (r.on and own) then
+            return
+        end
+        local checked = type(button.GetChecked) == "function" and button:GetChecked() == true
+        own.glyph:SetShown(checked)
+        local ar, ag, ab = D.color("accent")
+        own.glyph:SetVertexColor(ar, ag, ab, 1)
+        local enabled = type(button.IsEnabled) ~= "function" or button:IsEnabled() ~= false
+        own.frame:SetAlpha(enabled and 1 or M.lockedAlpha)
+        if isFrame(h.label) then
+            tint(r, h.label, (not enabled) and M.lockedAlpha or nil)
+        end
+    end
+
+    local function labelOf(button, spec)
+        if type(spec.label) == "table" then
+            return spec.label
+        end
+        if type(button.GetFontString) == "function" then
+            local fs = button:GetFontString()
+            if fs then
+                return fs
+            end
+        end
+        if type(button.Text) == "table" then
+            return button.Text
+        end
+        local name = type(button.GetName) == "function" and button:GetName() or nil
+        return name and _G[name .. "Text"] or nil
+    end
+
+    function Window.Check(button, spec)
+        if not isFrame(button) or type(button.GetChecked) ~= "function" then
+            return false
+        end
+        spec = spec or {}
+        local owner = isFrame(spec.owner) and spec.owner or button
+        local r = rec(owner)
+        turnOn(r)
+        flat(r, button)
+        for _, getter in ipairs({ "GetCheckedTexture", "GetDisabledCheckedTexture" }) do
+            if type(button[getter]) == "function" then
+                track(r, button[getter](button))
+            end
+        end
+        local label = labelOf(button, spec)
+        if isFrame(label) then
+            Window.Font(label, "check", owner)
+        end
+        local key = "check:" .. tostring(button)
+        local own = r.own[key]
+        if not own then
+            if C.inCombat() then
+                later(r, key, function()
+                    Window.Check(button, spec)
+                end)
+                return false
+            end
+            local box = isFrame(spec.box) and spec.box or nil
+            if not box and type(button.GetNormalTexture) == "function" then
+                box = button:GetNormalTexture()
+            end
+            own = {}
+            own.frame = CreateFrame("Frame", nil, button)
+            own.host = own.frame
+            own.frame:EnableMouse(false)
+            own.frame:SetFrameLevel(button:GetFrameLevel() + 1)
+            Kit.Follow(own.frame, button)
+            own.frame:SetSize(M.check, M.check)
+            own.frame:SetPoint("CENTER", isFrame(box) and box or button, "CENTER", 0, 0)
+            own.panel = D.panel(own.frame, { surface = "bg", shadow = false })
+            own.glyph = own.frame:CreateTexture(nil, "OVERLAY")
+            D.setIcon(own.glyph, "check")
+            own.glyph:SetSize(M.checkGlyph, M.checkGlyph)
+            own.glyph:SetPoint("CENTER", own.frame, "CENTER", 0, 0)
+            r.own[key] = own
+        end
+        local h = checksOf[button]
+        if not h then
+            h = { button = button }
+            checksOf[button] = h
+            D.register(own.frame, function()
+                paintCheck(h)
+            end)
+            for _, method in ipairs({ "SetChecked", "Enable", "Disable", "SetEnabled" }) do
+                hookMethod(button, method, function()
+                    paintCheck(h)
+                end)
+            end
+            for _, script in ipairs({ "OnClick", "OnShow" }) do
+                hookScript(button, script, function()
+                    paintCheck(h)
+                end)
+            end
+        end
+        h.r, h.own, h.label = r, own, label
+        own.frame:Show()
+        paintCheck(h)
+        return true
+    end
+
+    -- Window.Empty(owner, spec) -> true | false
+    -- The empty state of a list: the client's own text (spec.text, a font string; no text of ours) in TYPE.empty and `muted` (held
+    -- against the client's colour changes), a symbol M.emptyGlyph large at M.emptyAlpha above it. The symbol shows while the text does.
+    --   spec.icon   name in the icon atlas ("zenial")
+    local function paintEmpty(own, r)
+        if r.on and own then
+            own.over:SetShown(type(own.text.IsShown) ~= "function" or own.text:IsShown() == true)
+            own.glyph:SetVertexColor(D.color("text"))
+            own.glyph:SetAlpha(M.emptyAlpha)
+        end
+    end
+
+    function Window.Empty(owner, spec)
+        if not isFrame(owner) or type(spec) ~= "table" or not isFrame(spec.text) then
+            return false
+        end
+        local r = rec(owner)
+        turnOn(r)
+        Window.Font(spec.text, "empty", owner)
+        holdColor(r, spec.text, "muted")
+        local key = "empty:" .. tostring(spec.text)
+        local own = r.own[key]
+        if not own then
+            if C.inCombat() then
+                later(r, key, function()
+                    Window.Empty(owner, spec)
+                end)
+                return false
+            end
+            own = { text = spec.text }
+            own.over = Kit.Overlay(owner, { level = 1 })
+            own.host = own.over
+            own.glyph = own.over:CreateTexture(nil, "ARTWORK")
+            own.glyph:SetSize(M.emptyGlyph, M.emptyGlyph)
+            own.glyph:SetPoint("BOTTOM", spec.text, "TOP", 0, M.emptyGap)
+            D.register(own.over, function()
+                paintEmpty(own, r)
+            end)
+            for _, method in ipairs({ "Show", "Hide", "SetShown" }) do
+                hookMethod(spec.text, method, function()
+                    paintEmpty(own, r)
+                end)
+            end
+            r.own[key] = own
+        end
+        D.setIcon(own.glyph, spec.icon or "zenial")
+        own.over:Show()
+        paintEmpty(own, r)
+        return true
+    end
+
+    -- Window.IconButton(button, spec) -> true | false
+    -- A small tool button: the client's art of the button gone, a tile M.modelButton square (`bg` at 0.6, no edge; the edge in the
+    -- accent under the mouse) with the symbol `spec.icon` (icon atlas) over the middle of the button, `muted`, `text` under the mouse.
+    -- Click, scripts and tooltip stay the client's.   spec.owner: the window (the button by default)
+    local function paintIconButton(own)
+        if own.hot then
+            own.panel:SetBorderColor(D.color("accent"))
+        else
+            own.panel:SetBorderColor(0, 0, 0, 0)
+        end
+        own.glyph:SetVertexColor(D.color(own.hot and "text" or "muted"))
+    end
+
+    function Window.IconButton(button, spec)
+        if not isFrame(button) or type(spec) ~= "table" then
+            return false
+        end
+        local owner = isFrame(spec.owner) and spec.owner or button
+        local r = rec(owner)
+        turnOn(r)
+        local key = "iconbutton:" .. tostring(button)
+        local own = r.own[key]
+        if not own then
+            stripClose(r, button)
+            if C.inCombat() then
+                later(r, key, function()
+                    Window.IconButton(button, spec)
+                end)
+                return false
+            end
+            own = {}
+            own.frame = CreateFrame("Frame", nil, button)
+            own.host = own.frame
+            own.frame:EnableMouse(false)
+            own.frame:SetFrameLevel(button:GetFrameLevel() + 1)
+            Kit.Follow(own.frame, button)
+            own.frame:SetSize(M.modelButton, M.modelButton)
+            own.frame:SetPoint("CENTER", button, "CENTER", 0, 0)
+            own.panel = D.panel(own.frame, { surface = "bg", alpha = 0.6, shadow = false })
+            own.glyph = own.frame:CreateTexture(nil, "OVERLAY")
+            own.glyph:SetSize(M.modelGlyph, M.modelGlyph)
+            own.glyph:SetPoint("CENTER", own.frame, "CENTER", 0, 0)
+            D.register(own.frame, function()
+                paintIconButton(own)
+            end)
+            r.own[key] = own
+        end
+        stripClose(r, button, own)
+        own.glyph:SetShown(D.setIcon(own.glyph, spec.icon) ~= false)
+        own.frame:Show()
+        paintIconButton(own)
+        for _, method in ipairs(SWAPS) do
+            hookMethod(button, method, function()
+                local o = r.on and r.own[key]
+                if o then
+                    stripClose(r, button, o)
+                end
+            end)
+        end
+        hookScript(button, "OnEnter", function()
+            local o = r.on and r.own[key]
+            if o then
+                o.hot = true
+                paintIconButton(o)
+            end
+        end)
+        hookScript(button, "OnLeave", function()
+            local o = r.on and r.own[key]
+            if o then
+                o.hot = false
+                paintIconButton(o)
+            end
+        end)
         return true
     end
 
@@ -2186,7 +3445,10 @@ do
         for region, a in pairs(r.alphas) do
             region:SetAlpha(a)
         end
-        r.arts, r.coords, r.points, r.fonts, r.discarded, r.alphas = {}, {}, {}, {}, {}, {}
+        for _, fn in pairs(r.undos) do
+            pcall(fn)
+        end
+        r.arts, r.coords, r.points, r.fonts, r.discarded, r.alphas, r.undos = {}, {}, {}, {}, {}, {}, {}
     end
 
     -- Gives back everything the engine did to the frame and to the frames below it (alpha, texture coordinates, anchors, fonts)
