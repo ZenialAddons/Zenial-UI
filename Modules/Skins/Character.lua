@@ -129,6 +129,9 @@ local function unmuteLabel(rec, label)
     end
 end
 
+-- The list pages (CharacterLists.lua) tone their labels the same way.
+SK.CharacterLabel = { Mute = muteLabel, Unmute = unmuteLabel }
+
 -- A category row (its element data says header, otherwise it shows a title) gets a fine line on its lower edge; a row that is
 -- reused for a stat loses it.
 local function isCategory(row, data)
@@ -410,6 +413,9 @@ local function paint(frame)
     for _, name in ipairs(STAT_BOXES) do
         C.guard(key .. "." .. name, styleBox, _G[name])
     end
+    if SK.CharacterLists then
+        C.guard(key .. ".lists", SK.CharacterLists.Paint, frame)
+    end
     Kit.SetFont(_G.CharacterLevelText, "body")
     Kit.SetFont(_G.PetCharacterLevelText, "body")
 end
@@ -508,6 +514,9 @@ local function restore()
     end
     if state.divider then
         state.divider.frame:Hide()
+    end
+    if SK.CharacterLists then
+        SK.CharacterLists.Restore()
     end
     Kit.RestoreFont(_G.CharacterLevelText)
     Kit.RestoreFont(_G.PetCharacterLevelText)
