@@ -1594,6 +1594,9 @@ do
 
     local function selected(tab)
         local nav = navOf[tab]
+        if nav and nav.checked and type(tab.GetChecked) == "function" then
+            return tab:GetChecked() == true -- check buttons: the client's SetChecked is the choice
+        end
         local mark = nav and nav.texture and tab[nav.texture]
         if type(mark) == "table" and type(mark.IsShown) == "function" then
             return mark:IsShown() == true -- the client's own mark of the chosen tab (side tabs)
@@ -1645,8 +1648,10 @@ do
                 own.panel:SetColor(nil, nil, nil)
             end
             local off = not on and type(tab.IsEnabled) == "function" and tab:IsEnabled() == false
-            tint(r, nav.dim and tab[nav.dim] or (type(tab.GetFontString) == "function" and tab:GetFontString() or tab.Text),
-                off and 0.45 or nil)
+            if not nav.checked then -- check tabs: the client dims a disabled one itself
+                tint(r, nav.dim and tab[nav.dim] or (type(tab.GetFontString) == "function" and tab:GetFontString() or tab.Text),
+                    off and 0.45 or nil)
+            end
         end
     end
 
@@ -1687,7 +1692,9 @@ do
     -- side `nav.edge` ("BOTTOM" by default, or a function of the tab), a disabled tab dimmed. nav.texture: key of the client's mark of
     -- the chosen tab (it is shown for that tab), nav.art: more keys of art that go, nav.dim: key of the part that is dimmed (the label
     -- by default), nav.sweep = false: only the keys go, no region sweep (the tab carries its own symbol and effects), nav.follow: a list
-    -- of { object, method } the client calls when the choice changes.
+    -- of { object, method } the client calls when the choice changes, nav.globals: a list of global function names it calls for that.
+    -- nav.checked: the tabs are check buttons, the chosen one is the one that is checked (tab:GetChecked, followed through SetChecked);
+    -- the client dims a disabled one itself, so no dimming here and its checked texture goes with the art.
     function Window.Tabs(source, owner, nav)
         for _, tab in ipairs(tabList(source)) do
             if isFrame(tab) then
@@ -1702,6 +1709,9 @@ do
                 end
                 for _, key in ipairs(nav and nav.art or {}) do
                     track(r, tab[key])
+                end
+                if nav and nav.checked and type(tab.GetCheckedTexture) == "function" then
+                    track(r, tab:GetCheckedTexture())
                 end
                 -- an icon tab (WoW Forever's spell book categories) shows its symbol: Icon and its mask stay
                 if not (nav and nav.sweep == false) then
@@ -1747,8 +1757,18 @@ do
                                 paintTab(tab)
                             end)
                         end
+                        if nav.checked then
+                            hookMethod(tab, "SetChecked", function()
+                                paintTab(tab)
+                            end)
+                        end
                         for _, follow in ipairs(nav.follow or {}) do
                             hookMethod(follow[1], follow[2], function()
+                                repaintTabs()
+                            end)
+                        end
+                        for _, name in ipairs(nav.globals or {}) do
+                            hookGlobal(name, function()
                                 repaintTabs()
                             end)
                         end

@@ -34,6 +34,8 @@ end
 local SCENE_ART = { "BackgroundOverlay", "BackgroundTopLeft", "BackgroundTopRight", "BackgroundBotLeft", "BackgroundBotRight" }
 local STAT_BOXES = { "CharacterStatsPaneScrollBox", "CharacterStatsPanePetScrollBox" }
 local MAX_TABS = 8
+local SIDEBAR_TABS = 4
+local DIVIDER_ATLAS = "common-framedivider"
 local RIGHT_INSET = 4
 local LINE_INSET = 6
 
@@ -42,6 +44,7 @@ local state = {
     boxes = setmetatable({}, { __mode = "k" }),   -- stats list -> { registered }
     rows = setmetatable({}, { __mode = "k" }),    -- stats row -> true
     owner = {},
+    divider = nil,                                -- own fine line between the columns { frame, line }
 }
 
 local function characterFrame()
@@ -217,10 +220,10 @@ end
 
 -- The window ------------------------------------------------------------------------------------------------------------
 
-local function tabList()
+local function tabList(prefix, max)
     local list = {}
-    for i = 1, MAX_TABS do
-        local tab = _G["CharacterFrameTab" .. i]
+    for i = 1, max do
+        local tab = _G[prefix .. i]
         if type(tab) == "table" and type(tab.SetAlpha) == "function" then
             list[#list + 1] = tab
         end
@@ -252,7 +255,7 @@ local function centerX(object)
 end
 
 local function styleTabs(frame)
-    Window.Tabs(tabList(), frame, { edge = "BOTTOM" })
+    Window.Tabs(tabList("CharacterFrameTab", MAX_TABS), frame, { edge = "BOTTOM" })
     local modes = frame.ModeTabs
     if type(modes) == "table" and type(modes.Tabs) == "table" then
         Window.Tabs(modes.Tabs, frame, {
@@ -265,6 +268,107 @@ local function styleTabs(frame)
             end,
         })
     end
+end
+
+-- The three or four icon tabs above the stats column (PaperDollSidebarTab1..4, check buttons): the same look as the side tabs, the
+-- choice read from the check mark. Their symbol and mask stay; the frame art and the checked texture go; the client's dimming of a
+-- disabled tab stays.
+local function styleSidebarTabs(frame)
+    local list = tabList("PaperDollSidebarTab", SIDEBAR_TABS)
+    if #list > 0 then
+        Window.Tabs(list, frame, { checked = true, edge = "BOTTOM", globals = { "PaperDollFrame_UpdateSidebarTabs" } })
+    end
+end
+
+-- The client's bar between the columns: a child of the right column without a key (the column does not name it), whose regions
+-- are all textures of the divider atlas. Nothing else is taken for it.
+local function atlasOf(region)
+    if type(region) ~= "table" or type(region.GetObjectType) ~= "function" or region:GetObjectType() ~= "Texture"
+        or type(region.GetAtlas) ~= "function" then
+        return nil
+    end
+    local ok, atlas = pcall(region.GetAtlas, region)
+    atlas = ok and C.plain(atlas) or nil
+    return type(atlas) == "string" and atlas or nil
+end
+
+local function dividerArt(host)
+    local found = {}
+    if type(host.GetChildren) ~= "function" then
+        return found
+    end
+    local keyed = {}
+    for _, value in pairs(host) do
+        if type(value) == "table" then
+            keyed[value] = true
+        end
+    end
+    for _, child in ipairs({ host:GetChildren() }) do
+        local regions = type(child) == "table" and type(child.GetRegions) == "function" and { child:GetRegions() } or {}
+        local all = #regions > 0 and not keyed[child]
+        for _, region in ipairs(regions) do
+            all = all and atlasOf(region) == DIVIDER_ATLAS
+        end
+        if all then
+            for _, region in ipairs(regions) do
+                found[#found + 1] = region
+            end
+        end
+    end
+    return found
+end
+
+-- Units the right column starts below the top of the window; the fine line starts under the head (Kit.HEAD.height), not above.
+local function drop(frame, right)
+    local gap = 0
+    if type(frame.GetTop) == "function" and type(right.GetTop) == "function" then
+        local ok1, a = pcall(frame.GetTop, frame)
+        local ok2, b = pcall(right.GetTop, right)
+        a, b = ok1 and C.plain(a) or nil, ok2 and C.plain(b) or nil
+        if type(a) == "number" and type(b) == "number" and a >= b then
+            gap = a - b
+        end
+    end
+    return math.max(Kit.HEAD.height - gap, 0)
+end
+
+-- The old bar goes (by alpha, Restore gives it back); a fine line in the design's line colour stands in its place on an own frame
+-- of the right column, so it leaves with the column. The frame is made out of combat only.
+local function styleDivider(frame)
+    local right = frame.RightPaneHost
+    if type(right) ~= "table" then
+        return
+    end
+    for _, region in ipairs(dividerArt(right)) do
+        Window.Fade(region, false, frame)
+    end
+    local own = state.divider
+    if not own then
+        if C.inCombat() then
+            E.AfterCombat("zui_skins_character_divider", function()
+                local f = characterFrame()
+                if f and SK.Active(AREA) then
+                    SK.Run(AREA, styleDivider, f)
+                end
+            end)
+            return
+        end
+        local line = CreateFrame("Frame", nil, right)
+        line:EnableMouse(false)
+        own = { frame = line }
+        own.line = Kit.Line(line, "ARTWORK", 1, function(texture, px)
+            line:SetWidth(px)
+            texture:ClearAllPoints()
+            texture:SetAllPoints(line)
+        end)
+        state.divider = own
+    end
+    if not C.inCombat() then
+        own.frame:ClearAllPoints()
+        own.frame:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -drop(frame, right))
+        own.frame:SetPoint("BOTTOMLEFT", right, "BOTTOMLEFT", 0, RIGHT_INSET)
+    end
+    own.frame:Show()
 end
 
 local function stylePanes(frame)
@@ -298,6 +402,8 @@ local function paint(frame)
     C.guard(key .. ".panes", stylePanes, frame)
     C.guard(key .. ".toggle", styleToggle, frame)
     C.guard(key .. ".tabs", styleTabs, frame)
+    C.guard(key .. ".sidebartabs", styleSidebarTabs, frame)
+    C.guard(key .. ".divider", styleDivider, frame)
     for _, name in ipairs(SLOTS) do
         C.guard(key .. "." .. name, styleSlot, _G[name])
     end
@@ -399,6 +505,9 @@ local function restore()
     local frame = characterFrame()
     if frame then
         Window.Restore(frame)
+    end
+    if state.divider then
+        state.divider.frame:Hide()
     end
     Kit.RestoreFont(_G.CharacterLevelText)
     Kit.RestoreFont(_G.PetCharacterLevelText)
