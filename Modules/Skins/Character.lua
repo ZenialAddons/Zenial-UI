@@ -75,6 +75,9 @@ local function styleSlot(slot)
     if type(slot) == "table" then
         Window.Slot(slot, equipped, { quiet = true, contrast = true })
         state.slots[slot] = true
+        if SK.CharacterHead then
+            C.guard(SK.Key(AREA) .. ".head.slot", SK.CharacterHead.Slot, slot) -- the inner shadow edge of head B only
+        end
     end
 end
 
@@ -416,6 +419,9 @@ local function paint(frame)
     if SK.CharacterLists then
         C.guard(key .. ".lists", SK.CharacterLists.Paint, frame)
     end
+    if SK.CharacterHead then
+        C.guard(key .. ".head", SK.CharacterHead.Paint, frame) -- variant A: nothing added (Core/ProbeHead.lua picks the variant)
+    end
     Kit.SetFont(_G.CharacterLevelText, "body")
     Kit.SetFont(_G.PetCharacterLevelText, "body")
 end
@@ -456,10 +462,16 @@ local function listen(on)
         E.On("PLAYER_EQUIPMENT_CHANGED", onEquipment, "skins")
         E.On("UNIT_INVENTORY_CHANGED", onInventory, "skins")
         E.On("GET_ITEM_INFO_RECEIVED", onItemInfo, "skins")
+        if SK.CharacterHead then
+            SK.CharacterHead.Listen(true)
+        end
     else
         E.Off("PLAYER_EQUIPMENT_CHANGED", onEquipment)
         E.Off("UNIT_INVENTORY_CHANGED", onInventory)
         E.Off("GET_ITEM_INFO_RECEIVED", onItemInfo)
+        if SK.CharacterHead then
+            SK.CharacterHead.Listen(false)
+        end
     end
 end
 
@@ -482,6 +494,14 @@ local function Apply()
     listen(true)
 end
 SK.CharacterApply = Apply
+
+-- The choice of the head variant changed (the probe window of Core/ProbeHead.lua): paint the window again, at once.
+function SK.CharacterHeadChanged()
+    local frame = characterFrame()
+    if frame and SK.Active(AREA) then
+        SK.Run(AREA, paint, frame)
+    end
+end
 
 -- After the client's own update of a slot: the art it brought back and the crop it reset are set again.
 local function onSlotUpdate(slot)
@@ -508,6 +528,9 @@ end
 local function restore()
     listen(false)
     state.rehooked = nil
+    if SK.CharacterHead then
+        SK.CharacterHead.Restore()
+    end
     local frame = characterFrame()
     if frame then
         Window.Restore(frame)
