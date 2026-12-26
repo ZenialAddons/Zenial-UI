@@ -8,15 +8,14 @@ local type, pairs, ipairs, pcall = type, pairs, ipairs, pcall
 -- Area "character", the list pages of the character window: Skills, Reputation and Currencies (SkillsFrame, ReputationFrame,
 -- TokenFrame of Blizzard_TokenUI, which can load after the window). One helper styles all three, because the client builds them from
 -- the same parts: a ScrollBox of pooled rows (a header button, an entry button with a Content frame, sometimes a progress bar), a
--- scroll bar and a detail pane (CharacterFrameSidePaneTemplate). What changes: the header art and the brown end lines of the list go,
--- a header gets a calm heading font and a fine line, an entry a design font and its own selection (an accent edge and a light tint
--- for the chosen row, a neutral tint for the mouse over), the progress bars a flat track and a design font with an outline on the
--- numbers, the scroll bar the design bar, the detail pane design fonts, a fine line instead of its ornament and the same bars.
--- The client keeps everything with a meaning: the fill colour and the text of a bar, the at-war tint of a faction, the colour of a
--- title, the collapse and expand buttons and what a click does. A row is styled when the ScrollBox has initialised it, so a reused
--- row is styled again and nothing stacks (own parts are made once per row). The client's frames are never moved, resized, hidden or
--- scripted; own parts are made out of combat (in combat only alpha, colour and font calls happen, the rest follows the end of
--- combat); the right column is never opened or closed. Switching the area off gives everything back.
+-- scroll bar and a detail pane (CharacterFrameSidePaneTemplate). The building blocks are the window engine's (Window.Section,
+-- Window.Row, Window.Bar, Window.Check, Window.Empty, Window.Scroll narrow, Window.Font): a header is a rubric (own fold glyph, line,
+-- mouse over), an entry a row (own selection: raised tint and an accent edge), a progress bar a flat track with a gloss, a check
+-- box of the detail pane the design box, the scroll bars the narrow bar. The client keeps everything with a meaning: the fill colour
+-- and the text of a bar, the at-war tint of a faction, the colour of a title, the collapse state and what a click does. A pooled row
+-- is painted again at every initialisation (the engine makes its parts once per frame); the client's frames are never moved, resized,
+-- hidden or scripted; own parts are made out of combat by the engine (in combat only alpha, colour and font calls happen, the rest
+-- follows the end of combat); the right column is never opened or closed. Switching the area off gives everything back.
 local AREA = "character"
 local Window = SK.Window
 
@@ -31,20 +30,17 @@ local ATLAS = {
     endLine = "UI-Character-Info-ScrollLine-Long",
 }
 local LINE_INSET = 6
-local TRACK_HEIGHT = 15
-local SELECT_ALPHA, HOVER_ALPHA = 0.14, 0.06
 local weak = { __mode = "k" }
 
 local state = {
     frame = nil,                      -- the CharacterFrame the pages belong to
-    rows = setmetatable({}, weak),    -- list or detail row -> { line, tint, edge, hover, mode }
-    bars = setmetatable({}, weak),    -- progress bar -> { host }
+    rows = setmetatable({}, weak),    -- list or detail row -> { line, entry }
+    handles = setmetatable({}, weak), -- list row -> the engine's Section or Row handle
     panes = setmetatable({}, weak),   -- detail pane -> { line }
     lists = setmetatable({}, weak),   -- ScrollBox -> true (callback registered)
     painted = {},                     -- page key -> true (the page existed at the last paint)
     hooked = setmetatable({}, weak),  -- row or pane -> true (hook set)
     labels = setmetatable({}, weak),  -- detail label -> colour record
-    fonts = setmetatable({}, weak),   -- font string -> true (the area gave it a font)
     owner = {},
 }
 
@@ -59,12 +55,6 @@ end
 
 local function near(a, b)
     return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 0.02
-end
-
-local function setFont(object, role, size, flags)
-    if Kit.SetFont(object, role, size, flags) then
-        state.fonts[object] = true
-    end
 end
 
 local function atlasOf(region)
@@ -192,79 +182,16 @@ local function rowLine(row, rec)
     return rec.line
 end
 
--- Mouse over of a rubric: an own tint in the highlight layer, which the client shows under the mouse by itself (its own brown
--- highlight is gone with the art). Made once, out of combat.
-local function rowHover(row, rec)
-    if not rec.hover then
-        if C.inCombat() then
-            again()
-            return nil
-        end
-        if type(row.CreateTexture) ~= "function" then
-            return nil
-        end
-        rec.hover = row:CreateTexture(nil, "HIGHLIGHT")
-        rec.hover:SetAllPoints(row)
-        D.register(rec.hover, function()
-            local r, g, b = D.color("text")
-            rec.hover:SetColorTexture(r, g, b, HOVER_ALPHA)
-        end)
-        local r, g, b = D.color("text")
-        rec.hover:SetColorTexture(r, g, b, HOVER_ALPHA)
-    end
-    return rec.hover
-end
-
 -- Progress bars ------------------------------------------------------------------------------------------------------------
 
-local function fillHeight(bar)
-    local fill = bar.Fill
-    if type(fill) == "table" and type(fill.GetHeight) == "function" then
-        local ok, h = pcall(fill.GetHeight, fill)
-        h = ok and C.plain(h) or nil
-        if type(h) == "number" and h >= 4 and h <= 40 then
-            return h
-        end
-    end
-    return TRACK_HEIGHT
-end
-
-local function placeTrack(bar, host)
-    local area = type(bar.FillArea) == "table" and bar.FillArea or bar
-    local px = Kit.Px(host, 1)
-    host:ClearAllPoints()
-    host:SetPoint("LEFT", area, "LEFT", -px, 0)
-    host:SetPoint("RIGHT", area, "RIGHT", px, 0)
-    host:SetHeight(fillHeight(bar) + px * 2)
-end
-
--- The bar keeps its fill (colour, width, mask) and its text; the framed blue track art goes, a flat track lies behind the fill, the
--- numbers take the design number font with an outline so that they read on a short fill as well.
+-- The bar keeps its fill (colour, width, mask) and its text; the engine takes the framed track art, lays a flat track behind the
+-- fill and a gloss over it and sets the number font.
 local function styleBar(bar)
     local frame = state.frame
     if not frame then
         return
     end
-    local rec = state.bars[bar]
-    if not rec then
-        rec = {}
-        state.bars[bar] = rec
-    end
-    for _, region in ipairs(atlasRegions(bar, ATLAS.track)) do
-        Window.Fade(region, false, frame)
-    end
-    setFont(bar.Text, "number", nil, Kit.Flags("thin"))
-    if not rec.host then
-        if C.inCombat() then
-            again()
-        else
-            rec.host = Kit.Host(bar, { surface = "panel", level = -1 })
-            placeTrack(bar, rec.host)
-        end
-    end
-    if rec.host then
-        rec.host:Show()
-    end
+    Window.Bar(bar, { owner = frame, text = bar.Text, fill = bar.Fill, area = bar.FillArea, art = atlasRegions(bar, ATLAS.track) })
 end
 
 -- Rows ---------------------------------------------------------------------------------------------------------------------
@@ -293,64 +220,50 @@ local function plainTint(highlight)
     return r == nil or (near(r, 1) and near(g, 1) and near(b, 1))
 end
 
-local function paintMarks(row, rec)
-    if not rec.tint then
-        return
+-- The fold state of a rubric: what the client's own symbol shows (its atlas), else the element data; nil when neither says.
+local function collapsedOf(row, icon)
+    local region = icon
+    if type(icon) == "table" and type(icon.GetNormalTexture) == "function" then
+        local ok, normal = pcall(icon.GetNormalTexture, icon)
+        region = ok and normal or nil
     end
-    local mode = rec.mode
-    rec.tint:SetShown(mode ~= nil)
-    rec.edge:SetShown(mode == "selected")
-    if mode == "selected" then
-        local r, g, b = D.color("accent")
-        rec.tint:SetColorTexture(r, g, b, SELECT_ALPHA)
-        rec.edge:SetColorTexture(r, g, b, 1)
-        rec.edge:SetWidth(Kit.Px(row, 2))
-    elseif mode == "hover" then
-        local r, g, b = D.color("text")
-        rec.tint:SetColorTexture(r, g, b, HOVER_ALPHA)
+    local atlas = atlasOf(region)
+    if atlas then
+        atlas = atlas:lower()
+        if atlas:find("plus", 1, true) or atlas:find("closed", 1, true) then
+            return true
+        elseif atlas:find("minus", 1, true) or atlas:find("open", 1, true) then
+            return false
+        end
     end
-end
-
-local function makeMarks(row, rec)
-    if rec.tint then
-        return
+    local data = field(row, "elementData")
+    if type(data) == "table" then
+        if type(data.isCollapsed) == "boolean" then
+            return data.isCollapsed
+        elseif type(data.collapsed) == "boolean" then
+            return data.collapsed
+        elseif type(data.isExpanded) == "boolean" then
+            return not data.isExpanded
+        end
     end
-    if C.inCombat() then
-        again()
-        return
-    end
-    if type(row.CreateTexture) ~= "function" then
-        return
-    end
-    rec.tint = row:CreateTexture(nil, "BACKGROUND")
-    rec.tint:SetAllPoints(row)
-    rec.edge = row:CreateTexture(nil, "BACKGROUND")
-    rec.edge:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
-    rec.edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
-    D.register(rec.tint, function()
-        paintMarks(row, rec)
-    end)
+    return nil
 end
 
 -- The selection and the mouse over of an entry, read from the client's own answers (IsSelected, IsMouseOver); the client's white
 -- highlight gives way to them, its at-war tint stays.
 local function paintSelection(row)
-    local rec = state.rows[row]
-    local highlight = field(row.Content, "BackgroundHighlight")
-    if not rec or type(highlight) ~= "table" then
+    local handle = state.handles[row]
+    local highlight = field(field(row, "Content"), "BackgroundHighlight")
+    if not handle or type(highlight) ~= "table" then
         return
     end
-    local mode
+    local selected, hover = false, false
     if plainTint(highlight) then
-        if ask(row, "IsSelected") then
-            mode = "selected"
-        elseif ask(row, "IsMouseOver") then
-            mode = "hover"
-        end
+        selected = ask(row, "IsSelected")
+        hover = not selected and ask(row, "IsMouseOver")
         highlight:SetAlpha(0)
     end
-    rec.mode = mode
-    paintMarks(row, rec)
+    handle.Paint({ selected = selected, hover = hover })
 end
 
 local function onHighlight(row)
@@ -380,30 +293,29 @@ local function styleRow(row)
         return
     end
     local rec = rowRec(row)
-    if kind == "header" then
-        for _, region in ipairs(atlasRegions(row, ATLAS.header)) do
-            Window.Fade(region, false, frame)
+    if kind == "header" or kind == "sub" then
+        local header = kind == "header"
+        local text = header and row.Name or row.Text
+        local icon = header and row.StateIcon or row.ToggleCollapseButton
+        if header then
+            for _, region in ipairs(atlasRegions(row, ATLAS.header)) do
+                Window.Fade(region, false, frame)
+            end
         end
-        setFont(row.Name, "strong")
-        rowLine(row, rec)
-        rowHover(row, rec)
-    elseif kind == "entry" then
-        setFont(row.Content.Name, "body")
-        setFont(row.Content.Count, "strong")
+        local handle = Window.Section(row, { owner = frame, text = text, icon = icon })
+        state.handles[row] = handle or nil
+        if handle then
+            handle.Paint({ collapsed = collapsedOf(row, icon), sub = not header })
+        end
+    else
+        rec.entry = true
         for _, bar in ipairs(barsIn(row.Content)) do
             styleBar(bar)
         end
+        local content = row.Content
+        state.handles[row] = Window.Row(row, { owner = frame, name = content.Name, value = content.Count, highlight = false }) or nil
         hookRow(row)
-        makeMarks(row, rec)
         paintSelection(row)
-    else
-        setFont(row.Text, "body")
-    end
-    if rec.line then
-        rec.line:SetShown(kind == "header")
-    end
-    if rec.hover then
-        rec.hover:SetShown(kind == "header")
     end
 end
 
@@ -449,14 +361,14 @@ local function styleDetailRows(pane)
             local category = type(row.Background) == "table" and row.Value == nil
             if category then
                 Window.Fade(row.Background, false, frame)
-                setFont(row.Label, "strong")
+                Window.Font(row.Label, "section", frame)
                 local line = rowLine(row, rec)
                 if line then
                     line:Show()
                 end
             else
-                setFont(row.Label, "body")
-                setFont(row.Value, "strong")
+                Window.Font(row.Label, "row", frame)
+                Window.Font(row.Value, "value", frame)
                 styleLabel(row.Label)
                 if rec.line then
                     rec.line:Hide()
@@ -487,7 +399,36 @@ local function onRefresh(pane)
     end
 end
 
-local function stylePane(pane)
+-- The check boxes of the detail pane (at war, inactive, show as experience bar and the like): every CheckButton in the pane and its
+-- child frames, plus the global names the reputation pane is known to use.
+local CHECK_GLOBALS = { reputation = { "ReputationDetailAtWarCheckBox", "ReputationDetailInactiveCheckBox",
+    "ReputationDetailMainScreenCheckBox" } }
+
+local function checkBoxes(pane, pageKey)
+    local found, seen = {}, {}
+    local function add(object)
+        if type(object) == "table" and not seen[object] and type(object.GetChecked) == "function" then
+            seen[object] = true
+            found[#found + 1] = object
+        end
+    end
+    local function walk(frame, depth)
+        for _, child in ipairs(childrenOf(frame)) do
+            if type(child) == "table" and type(child.GetObjectType) == "function" and child:GetObjectType() == "CheckButton" then
+                add(child)
+            elseif depth > 1 then
+                walk(child, depth - 1)
+            end
+        end
+    end
+    walk(pane, 2)
+    for _, name in ipairs(CHECK_GLOBALS[pageKey] or {}) do
+        add(_G[name])
+    end
+    return found
+end
+
+local function stylePane(pane, pageKey)
     local frame = state.frame
     if type(pane) ~= "table" or not frame then
         return
@@ -497,10 +438,15 @@ local function stylePane(pane)
         rec = {}
         state.panes[pane] = rec
     end
-    setFont(pane.Title, "strong")
-    setFont(pane.Subtitle, "body")
-    setFont(pane.EmptyText, "body")
-    setFont(descriptionText(pane.Description), "body")
+    Window.Font(pane.Title, "detailTitle", frame)
+    Window.Font(pane.Subtitle, "detailSub", frame)
+    styleLabel(pane.Subtitle)
+    if type(pane.EmptyText) == "table" then
+        Window.Empty(pane, { text = pane.EmptyText })
+    end
+    local description = descriptionText(pane.Description)
+    Window.Font(description, "detailText", frame)
+    styleLabel(description)
     local divider = pane.Divider
     if type(divider) == "table" then
         Window.Fade(divider, false, frame)
@@ -521,7 +467,10 @@ local function stylePane(pane)
         styleBar(bar)
     end
     if type(pane.DescriptionScrollBar) == "table" then
-        Window.Scroll(pane.DescriptionScrollBar)
+        Window.Scroll(pane.DescriptionScrollBar, { narrow = true })
+    end
+    for _, box in ipairs(checkBoxes(pane, pageKey)) do
+        Window.Check(box, { owner = frame })
     end
     if type(pane.Refresh) == "function" and SK.Once(state.hooked, pane) then
         C.guard(SK.Key(AREA) .. ".lists.hook", function()
@@ -539,7 +488,7 @@ end
 local function styleList(page)
     local list = page.frame.ScrollBox
     if type(page.frame.ScrollBar) == "table" then
-        Window.Scroll(page.frame.ScrollBar)
+        Window.Scroll(page.frame.ScrollBar, { narrow = true })
     end
     for _, region in ipairs(atlasFrames(list, ATLAS.endLine)) do
         Window.Fade(region, false, state.frame)
@@ -589,7 +538,7 @@ function Lists.Paint(frame)
             local rec = { frame = pageFrame }
             C.guard(key .. "." .. page.key .. ".list", styleList, rec)
             C.guard(key .. "." .. page.key .. ".rows", styleRows, rec)
-            C.guard(key .. "." .. page.key .. ".detail", stylePane, pageFrame[page.detail])
+            C.guard(key .. "." .. page.key .. ".detail", stylePane, pageFrame[page.detail], page.key)
         end
     end
 end
@@ -597,21 +546,13 @@ end
 function Lists.Restore()
     E.Off("ADDON_LOADED", onAddonLoaded)
     for row, rec in pairs(state.rows) do
-        rec.mode = nil
-        for _, part in ipairs({ "line", "tint", "edge", "hover" }) do
-            if rec[part] then
-                rec[part]:Hide()
-            end
+        if rec.line then
+            rec.line:Hide()
         end
         local content = field(row, "Content")
         local highlight = field(content, "BackgroundHighlight")
-        if type(highlight) == "table" and type(row.RefreshBackgroundHighlightOpacity) == "function" then
+        if rec.entry and type(highlight) == "table" and type(row.RefreshBackgroundHighlightOpacity) == "function" then
             pcall(row.RefreshBackgroundHighlightOpacity, row) -- the client sets its own highlight again
-        end
-    end
-    for _, rec in pairs(state.bars) do
-        if rec.host then
-            rec.host:Hide()
         end
     end
     for _, rec in pairs(state.panes) do
@@ -625,8 +566,4 @@ function Lists.Restore()
             mute.Unmute(rec, label)
         end
     end
-    for object in pairs(state.fonts) do
-        Kit.RestoreFont(object)
-    end
-    state.fonts = setmetatable({}, weak)
 end
