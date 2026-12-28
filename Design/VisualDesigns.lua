@@ -256,7 +256,9 @@ PARAMS.signature = {
     divider = { width = 2, color = { 0.29, 0.33, 0.38, 1 }, color2 = { 0.03, 0.035, 0.05, 1 } },
     headerRow = { height = 14, compactHeight = 12 },
     cap = { ends = 2, fallbackWidth = 3 },
-    castEnd = { texture = MEDIA .. "CastEndSignature.tga", ratio = 0.5 }, -- the cut end of the cast bar (Modules/Castbars/Cast.lua)
+    -- the cut end of the cast bar (Modules/Castbars/Cast.lua); `shape` (Design/BarShape.lua): the bar itself reaches into the end
+    -- piece and ends on its slope, as the bars of the unit frames do
+    castEnd = { texture = MEDIA .. "CastEndSignature.tga", ratio = 0.5, shape = { profile = "cut", depth = 0.5, max = 0.5 } },
     classLine = false, -- the classification shows only as the double cut (elite gold, rare silver), never as a gold line round the plate
     classBar = "slant", -- the segment bar of the class bar as parallelograms at the same angle (Modules/ClassBar/Combo.lua)
     activeNotch = MEDIA .. "NotchSignature.tga", -- the gold corner notch of the active / pressed action slot (Modules/ActionBars/Display.lua)
@@ -328,6 +330,17 @@ PARAMS.tactical.plateEnd = { texture = MEDIA .. "PlateEndTactical.tga", ratio = 
 -- barShape: the end of the health bar of a nameplate is not straight. Fill, background, contour and highlights take the form
 -- (Design/BarShape.lua says what the fields mean); a family without it keeps the rectangle.
 PARAMS.signature.barShape = { profile = "cut", depth = 0.5, max = 0.16, edge = { 0.36, 0.40, 0.46 }, accent = { 0.95, 0.64, 0.23 } }
+-- plateColors: the colours a nameplate style (Modules/Nameplates/PlateStyle.lua) takes from the family: the edge of its forms, the accent of
+-- their slanted end and the body behind name and level. What a family leaves out comes from the theme.
+PARAMS.signature.plateColors = { edge = { 0.36, 0.40, 0.46 }, accent = { 0.95, 0.64, 0.23 }, body = { 0.075, 0.09, 0.115 } }
+PARAMS.modern.plateColors = { body = { 0.07, 0.08, 0.1 } }
+PARAMS.classic.plateColors = { edge = { 0.62, 0.54, 0.36 }, accent = { 1, 0.86, 0.5 }, body = { 0.2, 0.161, 0.118 } }
+PARAMS.suess.plateColors = { edge = { 0.74, 0.66, 0.94 }, accent = { 1, 0.62, 0.84 }, body = { 0.278, 0.216, 0.31 } }
+PARAMS.comic.plateColors = { edge = { 0.9, 0.85, 0.69 }, accent = { 0.949, 0.761, 0.188 }, body = { 0.098, 0.094, 0.133 } }
+PARAMS.minimal.plateColors = { edge = { 0.82, 0.84, 0.88 }, body = { 0.05, 0.055, 0.065 } }
+PARAMS.tactical.plateColors = { edge = { 0.66, 0.72, 0.78 }, accent = { 0.62, 0.82, 0.74 }, body = { 0.059, 0.149, 0.125 } }
+PARAMS.alliance.plateColors = { edge = { 0.58, 0.64, 0.72 }, accent = { 0.93, 0.76, 0.36 }, body = { 0.102, 0.133, 0.188 } }
+PARAMS.horde.plateColors = { edge = { 0.72, 0.46, 0.26 }, accent = { 0.86, 0.24, 0.18 }, body = { 0.176, 0.137, 0.133 } }
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
 

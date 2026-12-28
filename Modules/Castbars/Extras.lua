@@ -165,6 +165,9 @@ local function applyLatency(bar, kind, isNew)
     -- strip and marks sit on zuiOver; sb may be scaled by Art.fitScale, so the width is read in the units of zuiOver
     -- (SetAllPoints(sb)), not of sb
     local width = bar.zuiOver:GetWidth()
+    if type(width) == "number" then
+        width = width + (bar.zuiEndReach or 0) -- (a bar that ends on the slope of its end piece is that much wider than zuiOver)
+    end
     if type(latency) ~= "number" or type(startMs) ~= "number" or type(endMs) ~= "number" or type(width) ~= "number"
         or width <= 0 or endMs <= startMs then
         hideStrip(bar)
@@ -187,6 +190,9 @@ local function applyLatency(bar, kind, isNew)
         strip:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 0, 0)
     end
     strip:SetWidth(w)
+    if bar.zuiEndMask then
+        bar.zuiEndMask:Put(strip)
+    end
     strip:Show()
     return true
 end
@@ -231,6 +237,9 @@ local function applyTicks(bar, kind)
     -- strip and marks sit on zuiOver; sb may be scaled by Art.fitScale, so the width is read in the units of zuiOver
     -- (SetAllPoints(sb)), not of sb
     local width = bar.zuiOver:GetWidth()
+    if type(width) == "number" then
+        width = width + (bar.zuiEndReach or 0)
+    end
     if not count or type(width) ~= "number" or width <= 0 then
         hideTicks(bar)
         return true

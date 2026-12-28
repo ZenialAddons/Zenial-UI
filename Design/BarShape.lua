@@ -10,6 +10,7 @@ local setmetatable, pairs, pcall, type = setmetatable, pairs, pcall, type
 --   { profile = "cut", depth = 0.5, max = 0.16, edge = { r, g, b }, accent = { r, g, b } }
 --   profile  a name of BarShape.ENDS: the line of the end from the top edge to the bottom edge
 --   depth    how far the end is cut in, as a part of the height of the bar; max: at most this part of its width
+--   both     true: the left end has the same profile, turned by half a turn (a parallelogram, two cut corners)
 --   edge     the colour of the contour; accent: the colour of its right end (nil: the same as edge)
 -- A new form is one more profile in ENDS and in _dev/tools/make_zui_shape_media.py (which draws the files in Media/Shapes).
 --
@@ -17,8 +18,15 @@ local setmetatable, pairs, pcall, type = setmetatable, pairs, pcall, type
 --                               size: the numbers are worked out once, never per plate and never on an event.
 --   geometry:Outline(offset, thickness) -> the pieces of a contour whose outer edge lies `offset` outside the bar; kept as well
 --   geometry:Inset(v0, v1)   -> how much of the right end is missing between two heights (0 = bottom, 1 = top), in units
---   BarShape.Mask(frame)     -> a mask object: mask:Shape(anchor, geometry | nil), mask:Put(texture)
---   BarShape.Contour(frame, layer, sublevel) -> a drawn contour: contour:Place(anchor, geometry, offset, thickness),
+--   geometry:InsetLeft(v0, v1) -> the same for the left end (0 on a bar with one end)
+--   geometry:Brackets(offset, thickness, armX, armY) -> the corner pieces of that contour only: the shaped ends with the lines that
+--                               leave them, `armX` long along the bar and at most `armY` upright
+--   geometry:End(offset, thickness) -> the pieces of the right end alone (the accent of a contour)
+--   geometry:Cells(count, thickness) -> the lines that part the bar into `count` cells, along the slope of its end
+--   BarShape.Mask(frame)     -> a mask object: mask:Shape(anchor, geometry | nil), mask:Put(texture [, "left"]) ("left": only the
+--                               left end, for a texture whose right end another mask cuts)
+--   BarShape.Contour(frame, layer, sublevel) -> a drawn contour: contour:Place(anchor, geometry, offset, thickness) or
+--                               contour:Put(anchor, pieces) (the pieces of Brackets or Cells),
 --                               contour:SetColor(r, g, b, a [, r, g, b of the right end]), contour:SetShown(on)
 --   BarShape.Glow(frame, layer, sublevel)    -> the glow round the contour: glow:Place(anchor, geometry), SetColor, SetShown
 -- The bar itself stays a rectangle: click area, stacking bounds and anchors do not change.
@@ -33,10 +41,11 @@ local WHITE = "Interface\\Buttons\\WHITE8X8"
 -- `depth` is the depth the glow files are drawn for.
 BarShape.ENDS = {
     cut = { file = "Cut", points = { { 0, 1 }, { 1, 0 } }, depth = 0.5 },
+    chamfer = { file = "Chamfer", points = { { 0, 1 }, { 0, 0.4 }, { 1, 0 } }, depth = 0.4 },
 }
 
 -- The files (keep in step with make_zui_shape_media.py)
-BarShape.MASKS = 7 -- Mask<End><n>: the cut takes the share 1 / 2^(n + 1) of the file
+BarShape.MASKS = 7 -- Mask<End><n>: the cut takes the share 1 / 2^(n + 1) of the file; Mask<End>L<n>: the same for a left end
 BarShape.STROKE_BASE, BarShape.STROKE_STEP, BarShape.STROKES = 0.04, 1.15, 29
 BarShape.GLOW_BASE, BarShape.GLOW_STEP, BarShape.GLOWS = 4, 1.25, 12
 local GLOW_MARGIN, GLOW_CAP, GLOW_MID = 12, 6, 4
@@ -69,6 +78,10 @@ function Geo:Inset(v0, v1)
         end
     end
     return u * self.cut
+end
+
+function Geo:InsetLeft(v0, v1)
+    return self.both and self:Inset(1 - v1, 1 - v0) or 0
 end
 
 -- The right end moved outwards by `o`: corner points from the top to the bottom (x, y from the lower left corner of the bar). Every
@@ -109,27 +122,28 @@ local function strokeFile(ratio, height)
     return MEDIA .. ("Stroke%s%02d.tga"):format(size, n), BarShape.STROKE_BASE * BarShape.STROKE_STEP ^ n
 end
 
--- The pieces of a contour. rects: { x, y, w, h } of the plain ones (top, bottom, left and the upright parts of the right end), strokes:
--- { x, y, w, h, file, flip } of the slanted ones; `first` = the number of the first rect that belongs to the right end.
+-- The pieces of a contour. rects: { x, y, w, h } of the plain ones (top, bottom, the left end and the upright parts of the right end),
+-- strokes: { x, y, w, h, file, flip } of the slanted ones; `first` / `firstStroke` = the number of the first rect / stroke that belongs to
+-- the right end. On a bar with two ends the pieces of the left end are those of the right end turned about the middle of the bar (a
+-- slanted stroke is the same file: it is its own half turn).
 local function outline(geo, o, t)
-    local h = geo.h
+    local w, h = geo.w, geo.h
     local corner, edges, on = moved(geo, o)
     local n = #corner
-    local out = { first = 4, rects = { { -o, h + o - t, 0, t }, { -o, -o, 0, t }, { -o, -o + t, t, h + 2 * o - 2 * t } },
-        strokes = {} }
+    local right, strokes = {}, {}
     local thick = {} -- how wide each part of the right end is drawn on a level line
     for i = 1, n - 1 do
         local edge = edges[i]
         local x1, y1, x0, y0 = corner[i][1], corner[i][2], corner[i + 1][1], corner[i + 1][2]
         local run = abs(x1 - x0)
         if run < 1e-3 then
-            out.rects[#out.rects + 1] = { x1 - t, y0, t, y1 - y0 }
+            right[#right + 1] = { x1 - t, y0, t, y1 - y0 }
             thick[i] = t
         else
             local file, ratio = strokeFile(t * edge.stretch / run, y1 - y0)
             local width = run * (1 + ratio)
             -- the outer edge of the file lies exactly on the contour; the thickness is that of the nearest file
-            out.strokes[#out.strokes + 1] = { max(x0, x1) - width, y0, width, y1 - y0, file, edge.slope < 0 }
+            strokes[#strokes + 1] = { max(x0, x1) - width, y0, width, y1 - y0, file, edge.slope < 0 }
             thick[i] = run * ratio
         end
     end
@@ -137,8 +151,120 @@ local function outline(geo, o, t)
     local function lineEnd(i, y0, y1)
         return max(on(edges[i], y0), on(edges[i], y1)) - thick[i]
     end
-    out.rects[1][3] = lineEnd(1, h + o - t, h + o) + o
-    out.rects[2][3] = lineEnd(n - 1, -o, -o + t) + o
+    local top, bottom = lineEnd(1, h + o - t, h + o), lineEnd(n - 1, -o, -o + t)
+    local out = { rects = {}, strokes = {} }
+    if geo.both then
+        out.rects[1] = { w - bottom, h + o - t, top - (w - bottom), t }
+        out.rects[2] = { w - top, -o, bottom - (w - top), t }
+        for i = 1, #right do
+            local r = right[i]
+            out.rects[#out.rects + 1] = { w - r[1] - r[3], h - r[2] - r[4], r[3], r[4] }
+        end
+        for i = 1, #strokes do
+            local s = strokes[i]
+            out.strokes[i] = { w - s[1] - s[3], h - s[2] - s[4], s[3], s[4], s[5], s[6] }
+        end
+    else
+        out.rects[1] = { -o, h + o - t, top + o, t }
+        out.rects[2] = { -o, -o, bottom + o, t }
+        out.rects[3] = { -o, -o + t, t, h + 2 * o - 2 * t }
+    end
+    out.first, out.firstStroke = #out.rects + 1, #out.strokes + 1
+    for i = 1, #right do
+        out.rects[#out.rects + 1] = right[i]
+    end
+    for i = 1, #strokes do
+        out.strokes[#out.strokes + 1] = strokes[i]
+    end
+    return out
+end
+
+-- The corner pieces of the contour: the shaped part of each end and the lines that leave it. A bar with one end has the right angle
+-- of its upper left corner as the second piece.
+local function brackets(geo, o, t, arm, armY)
+    local full = geo:Outline(o, t)
+    local w, h = geo.w, geo.h
+    local out = { rects = {}, strokes = {} }
+    local line = full.rects[2]
+    local pieces = { { line[1] + line[3] - arm, line[2], arm, t } }
+    for i = full.first, #full.rects do
+        local r = full.rects[i]
+        pieces[#pieces + 1] = { r[1], r[2], r[3], min(r[4], armY) }
+    end
+    for i = 1, #pieces do
+        local r = pieces[i]
+        out.rects[#out.rects + 1] = r
+        if geo.both then
+            out.rects[#out.rects + 1] = { w - r[1] - r[3], h - r[2] - r[4], r[3], r[4] }
+        end
+    end
+    for i = full.firstStroke, #full.strokes do
+        local s = full.strokes[i]
+        out.strokes[#out.strokes + 1] = s
+        if geo.both then
+            out.strokes[#out.strokes + 1] = { w - s[1] - s[3], h - s[2] - s[4], s[3], s[4], s[5], s[6] }
+        end
+    end
+    if not geo.both then
+        out.rects[#out.rects + 1] = { -o, h + o - t, arm, t }
+        out.rects[#out.rects + 1] = { -o, h + o - armY, t, armY - t }
+    end
+    out.first, out.firstStroke = #out.rects + 1, #out.strokes + 1 -- one colour: no piece counts as the right end
+    return out
+end
+
+function Geo:Brackets(o, t, armX, armY)
+    local key = o .. ":" .. t .. ":" .. armX .. ":" .. armY
+    local out = self.brackets[key]
+    if not out then
+        out = brackets(self, o, t, armX, armY)
+        self.brackets[key] = out
+    end
+    return out
+end
+
+function Geo:End(o, t)
+    local key = o .. ":" .. t
+    local out = self.ends[key]
+    if not out then
+        local full = self:Outline(o, t)
+        out = { rects = {}, strokes = {}, first = 1, firstStroke = 1 }
+        for i = full.first, #full.rects do
+            out.rects[#out.rects + 1] = full.rects[i]
+        end
+        for i = full.firstStroke, #full.strokes do
+            out.strokes[#out.strokes + 1] = full.strokes[i]
+        end
+        self.ends[key] = out
+    end
+    return out
+end
+
+-- The lines between `count` cells of the same width. A straight cut gives them its slope; any other end leaves them upright.
+function Geo:Cells(count, t)
+    local key = count .. ":" .. t
+    local out = self.cells[key]
+    if out then
+        return out
+    end
+    local w, h, cut, points = self.w, self.h, self.cut, self.points
+    out = { rects = {}, strokes = {} }
+    local slanted = #points == 2 and points[1][1] == 0 and points[2][1] == 1
+    if slanted then
+        local stretch = sqrt(1 + (cut / h) ^ 2)
+        local file, ratio = strokeFile(t * stretch / cut, h)
+        local width, half = cut * (1 + ratio), cut * ratio / 2
+        local base = (w - cut) / count
+        for i = 1, count - 1 do
+            out.strokes[i] = { i * base - half, 0, width, h, file, false }
+        end
+    else
+        for i = 1, count - 1 do
+            out.rects[i] = { i * w / count - t / 2, 0, t, h }
+        end
+    end
+    out.first, out.firstStroke = #out.rects + 1, #out.strokes + 1
+    self.cells[key] = out
     return out
 end
 
@@ -164,7 +290,7 @@ local function glowOf(geo, profile)
     local drawn = height * profile.depth
     local f, fx = h / height, cut / drawn -- the file at the size of the bar; its right cap at the depth of the cut
     local body = 2 * GLOW_CAP + GLOW_MID + drawn + 2 * GLOW_MARGIN
-    return { file = MEDIA .. ("Glow%s%02d.tga"):format(profile.file, n), out = GLOW_MARGIN * f, outRight = GLOW_MARGIN * fx,
+    return { both = geo.both, file = MEDIA .. ("Glow%s%02d.tga"):format(profile.file, n), out = GLOW_MARGIN * f, outRight = GLOW_MARGIN * fx,
         left = (GLOW_MARGIN + GLOW_CAP) * f, right = (GLOW_CAP + drawn + GLOW_MARGIN) * fx,
         u1 = (GLOW_MARGIN + GLOW_CAP) / body, u2 = (GLOW_MARGIN + GLOW_CAP + GLOW_MID) / body }
 end
@@ -193,8 +319,10 @@ local function build(spec, w, h)
     if not n then
         return nil
     end
-    local geo = setmetatable({ spec = spec, w = w, h = h, cut = cut, points = profile.points, outlines = {},
-        mask = { file = MEDIA .. ("Mask%s%d.tga"):format(profile.file, n), width = width } }, Geo)
+    local geo = setmetatable({ spec = spec, w = w, h = h, cut = cut, points = profile.points, both = spec.both == true, outlines = {},
+        brackets = {}, cells = {}, ends = {},
+        mask = { file = MEDIA .. ("Mask%s%d.tga"):format(profile.file, n), width = width,
+            left = spec.both == true and MEDIA .. ("Mask%sL%d.tga"):format(profile.file, n) or nil } }, Geo)
     geo.glow = glowOf(geo, profile)
     return geo
 end
@@ -267,20 +395,38 @@ function BarShape.Mask(frame)
         C.LogFailure("barshape.mask", mask)
         return nil
     end
-    return setmetatable({ mask = mask, on = setmetatable({}, { __mode = "k" }) }, Mask)
+    return setmetatable({ frame = frame, mask = mask, on = setmetatable({}, { __mode = "k" }) }, Mask)
 end
 
--- Gives the mask the shape of the geometry on `anchor` (the bar); nil takes it off every texture that has it.
+local function unmask(texture, mask)
+    pcall(texture.RemoveMaskTexture, texture, mask)
+end
+
+local function addMask(texture, mask)
+    local ok, err = pcall(texture.AddMaskTexture, texture, mask)
+    if not ok then
+        C.LogFailure("barshape.mask", err)
+    end
+end
+
+-- Gives the mask the shape of the geometry on `anchor` (the bar); nil takes it off every texture that has it. A geometry with two ends
+-- has a second mask for the left end (made with the first one).
 function Mask:Shape(anchor, geo)
-    if self.geo == geo then
+    if self.geo == geo and self.anchor == anchor then
         return
     end
-    self.geo = geo
+    self.geo, self.anchor = geo, anchor
     if not geo then
-        for texture in pairs(self.on) do
+        for texture, part in pairs(self.on) do
             self.on[texture] = nil
-            pcall(texture.RemoveMaskTexture, texture, self.mask)
+            if part ~= "left" then
+                unmask(texture, self.mask)
+            end
+            if self.leftOn then
+                unmask(texture, self.left)
+            end
         end
+        self.leftOn = false
         return
     end
     local mask, m = self.mask, geo.mask
@@ -288,16 +434,66 @@ function Mask:Shape(anchor, geo)
     mask:ClearAllPoints()
     mask:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
     mask:SetSize(m.width, geo.h)
+    local leftOn = m.left ~= nil
+    if leftOn then
+        local left = self.left
+        if not left then
+            local ok, made = pcall(makeMask, self.frame)
+            if not ok or not made then
+                C.LogFailure("barshape.mask", made)
+                leftOn = false
+            else
+                left = made
+                self.left = left
+            end
+        end
+        if leftOn then
+            left:SetTexture(m.left, WRAP, WRAP)
+            left:ClearAllPoints()
+            left:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+            left:SetSize(m.width, geo.h)
+        end
+    end
+    if leftOn ~= (self.leftOn == true) then
+        -- the textures that are cut already gain or lose the left end
+        for texture, part in pairs(self.on) do
+            if leftOn then
+                addMask(texture, self.left)
+            else
+                unmask(texture, self.left)
+                if part == "left" then
+                    self.on[texture] = nil
+                end
+            end
+        end
+        self.leftOn = leftOn
+    end
 end
 
--- Cuts a texture; one that is cut already costs a look.
-function Mask:Put(texture)
-    if texture and self.geo and not self.on[texture] then
-        self.on[texture] = true
-        local ok, err = pcall(texture.AddMaskTexture, texture, self.mask)
-        if not ok then
-            C.LogFailure("barshape.mask", err)
+-- Cuts a texture; one that is cut already costs a look. `part` "left": only the left end (nothing on a bar with one end), for a
+-- texture whose right end another mask cuts.
+function Mask:Put(texture, part)
+    if not texture or not self.geo then
+        return
+    end
+    local want = part == "left" and "left" or true
+    local have = self.on[texture]
+    if have == want then
+        return
+    end
+    if want == "left" then
+        if have then
+            unmask(texture, self.mask)
+        elseif self.leftOn then
+            addMask(texture, self.left)
         end
+        self.on[texture] = self.leftOn and "left" or nil
+        return
+    end
+    self.on[texture] = true
+    addMask(texture, self.mask)
+    if self.leftOn and not have then
+        addMask(texture, self.left)
     end
 end
 
@@ -325,7 +521,10 @@ local function piece(self, list, i, slanted)
 end
 
 function Contour:Place(anchor, geo, o, t)
-    local out = geo:Outline(o, t)
+    return self:Put(anchor, geo:Outline(o, t))
+end
+
+function Contour:Put(anchor, out)
     if self.out == out and self.anchor == anchor then
         return
     end
@@ -358,7 +557,11 @@ function Contour:SetColor(r, g, b, a, er, eg, eb)
         end
     end
     for i = 1, self.nStrokes do
-        self.strokes[i]:SetVertexColor(er, eg, eb, a)
+        if i < self.out.firstStroke then
+            self.strokes[i]:SetVertexColor(r, g, b, a)
+        else
+            self.strokes[i]:SetVertexColor(er, eg, eb, a)
+        end
     end
 end
 
@@ -396,10 +599,18 @@ function Glow:Place(anchor, geo)
     for i = 1, 3 do
         self[i]:SetTexture(g.file)
     end
-    self[1]:SetTexCoord(0, g.u1, 0, 1)
+    if g.both then
+        -- the left cap is the right one turned by half a turn
+        x0 = -g.outRight
+        x1 = x0 + g.right
+        self[1]:SetTexCoord(1, g.u2, 1, 0)
+        put(self[1], anchor, x0, y, g.right, h)
+    else
+        self[1]:SetTexCoord(0, g.u1, 0, 1)
+        put(self[1], anchor, x0, y, g.left, h)
+    end
     self[2]:SetTexCoord(g.u1, g.u2, 0, 1)
     self[3]:SetTexCoord(g.u2, 1, 0, 1)
-    put(self[1], anchor, x0, y, g.left, h)
     put(self[2], anchor, x1, y, x2 - x1, h)
     put(self[3], anchor, x2, y, g.right, h)
 end

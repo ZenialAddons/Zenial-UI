@@ -270,7 +270,7 @@ BarParts.Register("text", {
             x, w = 0, (NP.BaseSize(P))
         else
             w = TEXT_W[format] or TEXT_W.percent
-            x = justify == "LEFT" and TEXT_PAD or -TEXT_PAD - NP.ShapeInset(P, D.type.tiny)
+            x = justify == "LEFT" and TEXT_PAD + NP.ShapeInsetLeft(P, D.type.tiny) or -TEXT_PAD - NP.ShapeInset(P, D.type.tiny)
         end
         fs:ClearAllPoints()
         fs:SetPoint(justify, P, justify, x, 0)

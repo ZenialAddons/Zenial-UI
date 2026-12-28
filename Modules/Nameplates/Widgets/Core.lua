@@ -45,6 +45,8 @@ Widgets.Register("health", {
         -- the visual design of the bar (Look.lua); `internal`: the value of a design that never chose, not offered as a choice
         look = { type = "string", default = "unset", values = { "unset", "global", "fixed", "own" }, internal = "unset" },
         lookDesign = { type = "string" },
+        -- the style of the plate (PlateStyle.lua); "standard": what the visual design gives by itself
+        style = { type = "string", default = "standard", values = { "standard", "blade", "double", "brackets", "rail", "cells" } },
         -- the highlights (Widgets/Effects.lua): a switch each, the look, the colour (none stored: the token of the section), the
         -- thickness of the lines
         target = { type = "boolean", default = false },

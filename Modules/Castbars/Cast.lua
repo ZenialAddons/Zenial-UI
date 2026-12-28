@@ -145,6 +145,114 @@ local function familyEnd(bar, view)
     tex:Show()
 end
 
+-- The end piece of a family whose bar ends on the slope of the piece (params.castEnd.shape, a shape of Design/BarShape.lua): the width
+-- the bar reaches into the piece, and the shape. Only at the right end (with the icon on the right the piece is the left end and stays
+-- a piece beside the bar).
+local function endShape(bar, view)
+    local spec = view and view.params and view.params.castEnd
+    if not (spec and spec.shape and ns.BarShape) or (bar.zuiCfg and bar.zuiCfg.icon == "right") then
+        return 0, nil
+    end
+    -- the lowest performance level draws no masks, a client without them cannot cut: the rectangle beside the end piece
+    if ns.Perf and ns.Perf.profile == "performance" then
+        return 0, nil
+    end
+    if bar.zuiEndMask == nil then
+        bar.zuiEndMask = ns.BarShape.Mask(bar.zuiBar) or false
+    end
+    if not bar.zuiEndMask then
+        return 0, nil
+    end
+    return math.max(1, math.floor(heightOf(bar) * (spec.ratio or 0.5) + 0.5)), spec.shape
+end
+
+-- The contour of the interruptible state (an enemy cast) on a bar with a slanted end: the outline of bar and end piece instead of the
+-- four straight lines, and the pulse ring around both. Without a shape the lines are the rectangle again.
+local function alertShape(bar)
+    local alert = bar.zuiAlert
+    if not alert then
+        return
+    end
+    local shape, reach = bar.zuiEndShape, bar.zuiEndReach or 0
+    local w = (bar.zuiW or bar:GetWidth() or 0) + reach
+    local h = heightOf(bar)
+    local geo = shape and not alert.markOnly and w > h and ns.BarShape.Get(shape, w, h) or nil
+    local line = alert.shapeLine
+    if not geo then
+        if line and alert.shaped then
+            alert.shaped = false
+            line:SetShown(false)
+            for i = 1, 4 do
+                alert.lines[i]:SetShown(not alert.markOnly)
+            end
+        end
+        return
+    end
+    if not line then
+        alert.box = CreateFrame("Frame", nil, alert)
+        line = ns.BarShape.Contour(alert, "OVERLAY")
+        alert.shapeLine = line
+    end
+    alert.shaped = true
+    alert.box:ClearAllPoints()
+    alert.box:SetPoint("TOPLEFT", alert, "TOPLEFT", 0, 0)
+    alert.box:SetPoint("BOTTOMRIGHT", alert, "BOTTOMRIGHT", reach, 0)
+    for i = 1, 4 do
+        alert.lines[i]:SetShown(false)
+    end
+    local t = px(2)
+    line:Place(alert.box, geo, 0, t)
+    local wr, wg, wb = D.color("warning")
+    line:SetColor(wr, wg, wb, 1)
+    line:SetShown(true)
+    alert.ring:ClearAllPoints()
+    alert.ring:SetPoint("TOPLEFT", alert, "TOPLEFT", -t, t)
+    alert.ring:SetPoint("BOTTOMRIGHT", alert, "BOTTOMRIGHT", reach + t, -t)
+end
+
+-- Cuts the bar on the slope of its end piece: fill, background and the stripes take the mask, the accent of the family lies on the
+-- slope. Runs with the layout and when the bar gets its size; no shape (another design, an art theme) takes everything off again.
+local function cutEnd(bar)
+    local sb = bar.zuiBar
+    local shape, mask = bar.zuiEndShape, bar.zuiEndMask
+    alertShape(bar)
+    -- (the size the layout gave the bar, from the frame the owner sized: no size is read from a frame the anchors alone size)
+    local w = (bar.zuiW or bar:GetWidth() or 0) - (bar.zuiEndLess or 0)
+    local h = bar.zuiEndH or 0
+    local geo = shape and w > h and h > 0 and ns.BarShape.Get(shape, w, h) or nil
+    if not geo or not mask then
+        if mask then
+            mask:Shape(nil, nil)
+        end
+        if bar.zuiEndLine then
+            bar.zuiEndLine:SetShown(false)
+        end
+        return
+    end
+    mask:Shape(sb, geo)
+    local list = D.barTextures(sb)
+    for i = 1, #list do
+        mask:Put(list[i])
+    end
+    mask:Put(bar.zuiStripes)
+    local line = bar.zuiEndLine
+    if not line then
+        line = ns.BarShape.Contour(bar.zuiOver, "OVERLAY", -1)
+        bar.zuiEndLine = line
+    end
+    local view = familyView(bar)
+    local plate = view and view.params and view.params.plateColors
+    local r, g, b
+    if plate and plate.accent then
+        r, g, b = plate.accent[1], plate.accent[2], plate.accent[3]
+    else
+        r, g, b = D.color("accent")
+    end
+    line:Put(sb, geo:End(0, px(2)))
+    line:SetColor(r, g, b, 1)
+    line:SetShown(true)
+end
+
 -- The rail of a family that has one (params.castRule { height }: Modern, issue #55): one strip of the user's accent along the foot of the
 -- whole bar (icon and body), the same rail as at the foot of player and target. On the frame over the bar (under the texts' frame level
 -- it would hide behind the fill), inside the bar: it covers the lowest pixels of the fill, never the name or the time. Made once per bar,
@@ -356,6 +464,9 @@ local function readyStripes(bar)
     if stripes and bar.zuiStripesReady then
         stripes:ClearAllPoints()
         stripes:SetAllPoints(bar.zuiBar:GetStatusBarTexture())
+        if bar.zuiEndMask then
+            bar.zuiEndMask:Put(stripes) -- (the bar ends on the slope of its end piece)
+        end
         return stripes
     end
 end
@@ -1032,6 +1143,8 @@ local function layoutAlert(bar, h, grow, themed)
     alert.knobBack:SetSize(knob + 2 * t, knob + 2 * t)
     alert.knobBack:SetVertexColor(0, 0, 0, 0.85)
     anchorMark(bar, alert, true)
+    alert.shaped = alert.shapeLine ~= nil -- (the lines above are the rectangle again)
+    alertShape(bar)
 end
 
 -- What an enemy bar grows (0 for any other bar and for a bar in an art theme): a quarter of its height, 2 to ENEMY_GROW_MAX.
@@ -1092,11 +1205,38 @@ local function layout(bar)
     -- bar of 16 and more); at the side of the icon the icon is the edge
     local e = (bar.zuiEnemy and grow > 0) and (h >= 16 and px(2) or px(1)) or 0
     local eLeft, eRight = side == "left" and 0 or e, side == "right" and 0 or e
+    -- a family whose bar ends on the slope of its end piece: the bar reaches into the piece, texts and marks keep the old room
+    local reach, shape = endShape(bar, familyView(bar))
+    if shape and h - 2 * px(1) - 2 * e < 4 then
+        reach, shape = 0, nil -- (too low for a form)
+    end
+    bar.zuiEndShape, bar.zuiEndReach = shape, reach
     sb:ClearAllPoints()
     sb:SetPoint("TOPLEFT", body, "TOPLEFT", lead + eLeft, -px(1) - e)
-    sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1) - eRight, px(1) + e)
-    over:SetAllPoints(sb)
+    sb:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1) - eRight + reach, px(1) + e)
+    over:ClearAllPoints()
+    over:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, 0)
+    over:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", -px(1) - eRight, px(1) + e)
+    -- what the fill is narrower than the bar, and its height
+    bar.zuiEndLess = ((side == "left" or side == "right") and h or 0) + lead + eLeft + px(1) + eRight - reach
+    bar.zuiEndH = h - 2 * px(1) - 2 * e
+    if shape and not bar.zuiEndHooked then
+        bar.zuiEndHooked = true
+        bar:HookScript("OnSizeChanged", function()
+            cutEnd(bar) -- (a bar the owner anchors on two sides gets its width after the layout)
+        end)
+        local styled = sb.zuiOnStyle
+        sb.zuiOnStyle = function(...)
+            if styled then
+                styled(...)
+            end
+            cutEnd(bar) -- (a new fill texture)
+        end
+    end
     Art.Apply(bar)
+    if shape or bar.zuiEndMask then
+        cutEnd(bar) -- (after the art: it may give the bar another fill texture)
+    end
 
     -- the shield at its place (cfg.shieldSide: "right" by default, "left", or "icon" over the spell icon, which is "left" without an
     -- icon); at the ends of the bar the time and the name always leave room for it. Then the time at the right; the name takes what

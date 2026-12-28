@@ -146,7 +146,7 @@ local function layoutOf(draft, id, inst)
         for _, section in ipairs(lay.sections) do
             if section.key == "shape" then
                 lay.look = NP.LookOf(draft.design)
-                section.keys = lay.look == "fixed" and { "look", "lookDesign" } or { "look" }
+                section.keys = lay.look == "fixed" and { "style", "look", "lookDesign" } or { "style", "look" }
             end
             if section.switch then
                 lay.on[section.switch] = options[section.switch] == true

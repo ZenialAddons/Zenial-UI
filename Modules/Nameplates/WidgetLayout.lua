@@ -495,8 +495,10 @@ function Layout.Arrange(plan, metrics)
         end
     end
     -- the zones beside the bar start behind its target arrows
+    -- (and behind the body a style puts round the bar: metrics.roomRight, see the end of this function)
     local arrowL, arrowR = arrowsOf(base, H)
-    cursor.left, cursor.right = cursor.left + arrowL, cursor.right + arrowR
+    local roomL, roomR = metrics.roomLeft or 0, metrics.roomRight or 0
+    cursor.left, cursor.right = cursor.left + roomL + arrowL, cursor.right + roomR + arrowR
 
     for _, inst in ipairs(plan.widgets) do
         local size = sizes[inst.id]
@@ -576,11 +578,11 @@ function Layout.Arrange(plan, metrics)
         boxes.visual.r = max(boxes.visual.r, cursor.right + tail)
     end
     -- the arrows (and what the zone start keeps free before them) count in the visible box
-    if arrowL > 0 then
-        boxes.visual.l = max(boxes.visual.l, plan.starts.left + arrowL)
+    if arrowL > 0 or roomL > 0 then
+        boxes.visual.l = max(boxes.visual.l, plan.starts.left + roomL + arrowL)
     end
-    if arrowR > 0 then
-        boxes.visual.r = max(boxes.visual.r, plan.starts.right + arrowR)
+    if arrowR > 0 or roomR > 0 then
+        boxes.visual.r = max(boxes.visual.r, plan.starts.right + roomR + arrowR)
     end
     for _, inst in ipairs(plan.widgets) do
         local rect = rects[inst.id]
@@ -601,6 +603,16 @@ function Layout.Arrange(plan, metrics)
                     end
                 end
             end
+        end
+    end
+    -- the body of a style (PlateStyle.lua) follows the rects above the bar and takes room right of it: when that room is another one
+    -- than this pass used, the layout runs once more with it (the rects above the bar do not depend on it)
+    if not metrics.rooming and NP.PlateStyle then
+        local room, left = NP.PlateStyle.Room(plan, base, rects, W, H, metrics.detail)
+        if room ~= roomR or left ~= roomL then
+            metrics.roomRight, metrics.roomLeft, metrics.rooming = room > 0 and room or nil, left > 0 and left or nil, true
+            rects, boxes = Layout.Arrange(plan, metrics)
+            metrics.rooming = nil
         end
     end
     return rects, boxes

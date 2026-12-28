@@ -65,6 +65,7 @@ local OPTIONS = {
         font = FONT,
     },
     health = {
+        style = p("Stil", "Style"),
         look = p("Darstellung", "Look"),
         lookDesign = p("Design", "Design"),
         textFormat = p("Anzeige", "Display"),
@@ -205,7 +206,7 @@ local function highlightKeys(key)
 end
 local SECTIONS = {
     health = {
-        { key = "shape", keys = { "look", "lookDesign" } },
+        { key = "shape", keys = { "style", "look", "lookDesign" } },
         { key = "text", keys = { "textFormat", "textJustify" } },
         { key = "target", switch = "target", keys = { "targetStyle", "targetColor", "targetThickness", "targetArrows" } },
         { key = "mouse", switch = "mouse", keys = highlightKeys("mouse") },
@@ -274,6 +275,14 @@ local VALUES = {
         inside = p("Im Balken", "Inside the bar"),
     },
     ["health.textJustify"] = JUSTIFY,
+    ["health.style"] = {
+        standard = p("Standard", "Standard"),
+        blade = p("Klinge", "Blade"),
+        double = p("Doppelschnitt", "Double cut"),
+        brackets = p("Klammern", "Brackets"),
+        rail = p("Schiene", "Rail"),
+        cells = p("Zellen", "Cells"),
+    },
     ["health.look"] = {
         global = p("Globales Design", "Global design"),
         fixed = p("Festes Design", "Fixed design"),

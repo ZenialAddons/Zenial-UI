@@ -288,7 +288,17 @@ function NP.StyleClassBorder(P)
     P.classShown = nil -- the marks are painted again with the next update
     if P.shape then
         cf.contour = cf.contour or ns.BarShape.Contour(cf, "OVERLAY")
-        cf.contour:Place(P, P.shape, 0, t)
+        local style = P.plateStyle
+        if style and style.brackets then
+            -- a second pair of corner pieces outside the first
+            cf.contour:Put(P, P.shape:Brackets(px(7), px(1), P.baseW * 0.14, P.baseH * 0.5))
+        elseif style and not style.tab then
+            -- a second line outside the form (the highlights lie on the form itself); not where a name plate stands on the bar
+            local anchor, shape = NP.Outer(P)
+            cf.contour:Place(anchor, shape, px(4), px(1))
+        else
+            cf.contour:Place(P, P.shape, 0, t)
+        end
         cf.contour:SetShown(true)
         for i = 1, #SIDES do
             lines[SIDES[i]]:Hide()
@@ -640,7 +650,7 @@ local function styleFamily(P)
     if NP.StyleShape(P) then
         familyHide(P)
         P.border:Hide() -- (the health bar shows it again with every style)
-        P.familyId = view.id
+        P.familyId = view and view.id or nil
         return
     end
     if not view then
@@ -821,6 +831,7 @@ function NP.Style(P)
     -- the layout keeps the room for the number of the DoT forecast free behind the right row and says where it starts
     P.dotPlace = dotPlaceOf(P)
     metrics.tailRight = NP.DotReserve(P.dotPlace)
+    metrics.detail = P.detail -- (the lowest level draws no body of a style: no room for it)
     local rects, boxes = NP.Layout.Arrange(plan, metrics)
     P.rects, P.boxes = rects, boxes
     P.dotShift = (metrics.tailX or metrics.w) - metrics.w

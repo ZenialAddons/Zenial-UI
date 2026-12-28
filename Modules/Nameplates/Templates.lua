@@ -332,9 +332,69 @@ BUILD.nameonly = function(s)
 end
 
 -- id, bar width, bar height, build function key, name and sentence (the first four are the texts of the presets)
+-- The five styles of the plate (PlateStyle.lua): the form comes from the option `style` of the bar, the template puts name and level
+-- where the form of the style expects them.
+local function styled(s, style, options)
+    bar(s)
+    options = options or {}
+    options.style = style
+    options.look = "global" -- the colours of the style are those of the visual design of the profile
+    barOptions(s, options)
+    effect(s, "effectTarget", { thickness = 2 })
+end
+
+local function rest(s, gapAbove, gapBelow)
+    castBar(s, 10)
+    s.list[#s.list].placement.gap = gapBelow or 3
+    auraRows(s, 16, { purge = false, steal = false })
+    s.list[#s.list].placement.gap = gapAbove or 0
+    crowd(s, 10)
+    raidMark(s, 20)
+    questMark(s)
+end
+
+BUILD.blade = function(s)
+    styled(s, "blade", { textFormat = "percent", textJustify = "RIGHT", targetArrows = "both" })
+    zoned(s, "name", "name", s.w - LEVEL_W, NAMES.small, "above", 0, "start", 0, { font = "small", justify = "LEFT", rankIcon = false })
+    onBar(s, "level", "level", LEVEL_W, NAMES.small, "BOTTOMRIGHT", 0, s.zones.above.start, { font = "small", justify = "RIGHT" }, nil,
+        "TOPRIGHT")
+    rest(s, 5, 7)
+end
+
+BUILD.double = function(s)
+    s.zones.left = { start = 38 } -- the level and its chip stand left of the bar: the left row starts behind them
+    styled(s, "double", { textFormat = "percent", textJustify = "RIGHT" })
+    nameRow(s, "small", "default")
+    -- (left of the bar: it counts in the width the plate draws on)
+    onBar(s, "level", "level", 20, s.h, "BOTTOMRIGHT", -11, 0, { font = "small", justify = "RIGHT" }, { visual = "x" }, "BOTTOMLEFT")
+    rest(s)
+end
+
+BUILD.brackets = function(s)
+    s.zones.above.start, s.zones.below.start = 6, 5
+    styled(s, "brackets", { textFormat = "percent" })
+    nameRow(s, "small", "default")
+    rest(s)
+end
+
+BUILD.rail = function(s)
+    s.zones.above.start = 0
+    styled(s, "rail")
+    local name = zoned(s, "name", "name", 70, NAMES.small, "above", 0, "start", 0, { font = "small", justify = "LEFT", rankIcon = false })
+    name.placement.offset = LEVEL_W - 1 -- (behind the level, which stands 3 in from the left end)
+    onBar(s, "level", "level", LEVEL_W - 4, NAMES.small, "BOTTOMLEFT", 3, 0, { font = "small" }, nil, "TOPLEFT")
+    rest(s, 3)
+end
+
+BUILD.cells = function(s)
+    styled(s, "cells")
+    nameRow(s, "small", "default", true)
+    rest(s)
+end
+
 local ORDER = {
     { "plain", 120, 12 }, { "compact", 100, 8 }, { "numbers", 150, 16 }, { "bare", 120, 12 },
-    { "modern", 130, 16 }, { "minimal", 110, 6 }, { "pvp", 120, 12 }, { "tank", 130, 14 }, { "raid", 160, 16 },
+    { "modern", 130, 16 }, { "blade", 130, 16 }, { "double", 130, 16 }, { "brackets", 130, 14 }, { "rail", 130, 8 }, { "cells", 130, 14 }, { "minimal", 110, 6 }, { "pvp", 120, 12 }, { "tank", 130, 14 }, { "raid", 160, 16 },
     { "questing", 100, 8 }, { "highcontrast", 140, 14 }, { "boss", 180, 18 }, { "nameonly", 100, 3 }, { "combo", 130, 14 },
 }
 
@@ -346,6 +406,13 @@ local TEXTS = {
     bare = { L("Leer", "Bare"), L("Nur der Lebensbalken, zum Selbstbauen.", "Only the health bar, to build on.") },
     modern = { L("Modern", "Modern"), L("Der Allrounder: Name, Prozent, Zauberleiste, eigene Debuffs.",
         "The all-rounder: name, percent, cast bar, your own debuffs.") },
+    blade = { L("Klinge", "Blade"), L("Gehäuse um Name, Stufe und Balken mit schrägem Ende.",
+        "A body round name, level and bar with a slanted end.") },
+    double = { L("Doppelschnitt", "Double cut"), L("Schräger Balken, die Stufe als Plättchen davor.",
+        "Slanted bar, the level on a chip before it.") },
+    brackets = { L("Klammern", "Brackets"), L("Gekappte Ecken und Eckklammern um den Balken.", "Cut corners and corner brackets round the bar.") },
+    rail = { L("Schiene", "Rail"), L("Namensplatte auf einem schmalen Lebensbalken.", "A name plate on a narrow health bar.") },
+    cells = { L("Zellen", "Cells"), L("Schräger Balken in zehn Zellen.", "Slanted bar in ten cells.") },
     minimal = { L("Minimal", "Minimal"), L("Dünner Balken mit Name und Zauberleiste.", "Thin bar with name and cast bar.") },
     pvp = { L("PvP", "PvP"), L("Klassenfarbe, Ressource, Kontrollverlust und Fokus.", "Class colour, power, crowd control and focus.") },
     tank = { L("Tank", "Tank"), L("Bedrohung und Zauberwarnung, nur eigene Debuffs.", "Threat and cast warning, only your own debuffs.") },

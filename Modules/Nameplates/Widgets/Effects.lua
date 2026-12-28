@@ -105,7 +105,7 @@ end
 local function draw(P, el, set, style, thickness, r, g, b, a, lit)
     local glow = glows(style, lit)
     el.zGlow = glow
-    local shape = P.shape
+    local anchor, shape = NP.Outer(P)
     if el.zContour then
         el.zContour:SetShown(false)
     end
@@ -122,12 +122,12 @@ local function draw(P, el, set, style, thickness, r, g, b, a, lit)
         end
         if glow then
             el.zShapeGlow = el.zShapeGlow or ns.BarShape.Glow(el, "OVERLAY", 3)
-            el.zShapeGlow:Place(P, shape)
+            el.zShapeGlow:Place(anchor, shape)
             el.zShapeGlow:SetColor(r, g, b, a)
             el.zShapeGlow:SetShown(true)
         elseif lit ~= false then
             el.zContour = el.zContour or ns.BarShape.Contour(el, "OVERLAY")
-            el.zContour:Place(P, shape, px(1), px(thickness))
+            el.zContour:Place(anchor, shape, px(1), px(thickness))
             el.zContour:SetColor(r, g, b, a)
             el.zContour:SetShown(true)
         end
@@ -341,12 +341,13 @@ Register("target", {
         local left, right = P.arrowL, P.arrowR
         left:SetSize(size, size)
         left:ClearAllPoints()
-        left:SetPoint("RIGHT", P, "LEFT", -px(3), 0)
+        local outer = NP.Outer(P) -- (the body of a style where the plate has one)
+        left:SetPoint("RIGHT", outer, "LEFT", -px(3), 0)
         left:SetVertexColor(r, g, b)
         left:SetShown(shown[1])
         right:SetSize(size, size)
         right:ClearAllPoints()
-        right:SetPoint("LEFT", P, "RIGHT", px(3), 0)
+        right:SetPoint("LEFT", outer, "RIGHT", px(3), 0)
         right:SetVertexColor(r, g, b)
         right:SetShown(shown[2])
         hl:Show()

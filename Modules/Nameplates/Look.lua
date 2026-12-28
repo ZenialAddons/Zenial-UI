@@ -15,7 +15,10 @@ local px = ns.Pixel.px
 --            The unedited standard plaque wears the design of the profile (NP.IsPlainStandard), every other design is its own.
 -- The first change of an unedited template and a copy of one store "global" (NP.AdoptLook); a design a player already changed stays
 -- unset until the player chooses.
---   NP.ResolveLook(P)          sets P.lookView (view of the visual design or nil) and P.shape (geometry of ns.BarShape or nil)
+-- The option `style` names a style of the plate (PlateStyle.lua): it gives the bar its shape whatever design the plate wears, the design
+-- gives the colours. "standard" (the default, never stored) is what the design gives by itself.
+--   NP.ResolveLook(P)          sets P.lookView (view of the visual design or nil), P.plateStyle (the style or nil) and P.shape
+--                              (geometry of ns.BarShape or nil)
 --   NP.LookOf(design, id)      what the designer shows: "global" | "fixed" | "own", id of the visual design that is drawn (or nil)
 --   NP.AdoptLook(design)       a copy with "global" where nothing is chosen
 --   NP.UsesLook(design)        does the design store one of the options (decides the version of the book and of an export)
@@ -91,7 +94,8 @@ function NP.ResolveLook(P)
         inst = nil -- the bar is switched off after an error: nothing is drawn round it
     end
     local view = inst and viewOf(P, inst.options) or nil
-    local spec = view and view.params and view.params.barShape
+    local style = inst and inst.options and NP.PlateStyles[inst.options.style] or nil
+    local spec = style and style.bar or (view and view.params and view.params.barShape)
     local shape
     -- the lowest performance level draws no masks: the bar and its contour are the complete rectangle
     if spec and (P.detail or 1) >= 2 then
@@ -100,7 +104,10 @@ function NP.ResolveLook(P)
             shape = nil
         end
     end
-    P.lookView, P.shape = view, shape
+    P.lookView, P.shape, P.plateStyle = view, shape, shape and style or nil
+    if not (P.plateStyle and P.plateStyle.case) then
+        P.outerGeo, P.outerBox = nil, nil -- the highlights follow the bar again, before they are drawn
+    end
     if P.shapeMask then
         P.shapeMask:Shape(P, shape)
     end
@@ -115,10 +122,13 @@ end
 function NP.CutBar(P)
     if P.shape then
         local list = D.barTextures(P.bar)
+        -- the end of the filling of a style has a mask of its own (PlateStyle.Fill): the bar cuts only its left end
+        local fill = P.plateStyle and P.plateStyle.fill and P.bar:GetStatusBarTexture() or nil
         for i = 1, #list do
-            P.shapeMask:Put(list[i])
+            P.shapeMask:Put(list[i], list[i] == fill and "left" or nil)
         end
     end
+    NP.PlateStyle.Fill(P)
 end
 
 function NP.CutDots(P)
@@ -127,6 +137,7 @@ function NP.CutDots(P)
         for i = 1, #list do
             P.shapeMask:Put(list[i])
         end
+        NP.PlateStyle.Fill(P)
     end
 end
 
@@ -139,6 +150,15 @@ function NP.ShapeInset(P, size)
     return shape:Inset(0.5 - half, 0.5 + half)
 end
 
+function NP.ShapeInsetLeft(P, size)
+    local shape = P.shape
+    if not shape then
+        return 0
+    end
+    local half = size / shape.h / 2
+    return shape:InsetLeft(0.5 - half, 0.5 + half)
+end
+
 function NP.StyleShape(P)
     local shape = P.shape
     local frame = P.shapeFrame
@@ -146,6 +166,7 @@ function NP.StyleShape(P)
         if frame then
             frame:Hide()
         end
+        NP.PlateStyle.Clear(P)
         return false
     end
     if not frame then
@@ -155,13 +176,32 @@ function NP.StyleShape(P)
         frame:EnableMouse(false)
         P.shapeFrame, P.shapeContour = frame, ns.BarShape.Contour(frame, "BORDER")
     end
-    local contour, spec = P.shapeContour, shape.spec
-    local edge, accent = spec.edge, spec.accent or spec.edge
+    local contour, style = P.shapeContour, P.plateStyle
+    local edge, accent = NP.PlateColors(P)
+    local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
     contour:Place(P, shape, 0, px(1))
-    contour:SetColor(edge[1], edge[2], edge[3], D.surfaceAlpha(ns.Theme.borderAlpha), accent[1], accent[2], accent[3])
+    if style then
+        contour:SetColor(edge[1], edge[2], edge[3], alpha) -- (the style draws its accent itself)
+    else
+        contour:SetColor(edge[1], edge[2], edge[3], alpha, accent[1], accent[2], accent[3])
+    end
     contour:SetShown(true)
     frame:Show()
     NP.CutBar(P)
+    -- the forms of the style; an error leaves the plain shaped bar
+    local was = P.outerGeo
+    local changed = C.guard("plates.style", NP.PlateStyle.Apply, P)
+    if changed == nil and C.broken["plates.style"] then
+        changed = NP.PlateStyle.Clear(P)
+        if P.plateStyle then
+            P.plateStyle = nil
+            NP.CutBar(P) -- (the filling takes the whole mask of the bar again)
+        end
+    end
+    if (changed or was ~= P.outerGeo) and P.baseInst then
+        NP.BarParts.Acquire(P, P.baseInst) -- the highlights follow another contour now
+    end
+    contour:SetShown(P.outerGeo == nil) -- inside a body the bar has no line of its own
     return true
 end
 
@@ -183,7 +223,8 @@ end
 function NP.UsesLook(design)
     local inst = barOf(design)
     local o = inst and inst.options
-    return type(o) == "table" and ((o.look ~= nil and o.look ~= UNSET) or o.lookDesign ~= nil)
+    return type(o) == "table" and ((o.look ~= nil and o.look ~= UNSET) or o.lookDesign ~= nil
+        or (o.style ~= nil and o.style ~= "standard"))
 end
 
 function NP.AdoptLook(design)
