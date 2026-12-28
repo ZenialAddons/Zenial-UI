@@ -13,6 +13,13 @@ NP.defaults = {
     width = 120,
     height = 12,
     classColors = true,
+    -- telling hostile players from friendly ones:
+    -- classColorScope: whose bar takes the class colour while classColors is on: all | hostile (friendly players keep the reaction colour)
+    -- playerNames: the name of a player in the colour of its reaction: off | hostile (red for the ones to attack) | both (and green)
+    -- playerBorder: a red outline round the bar of a hostile player
+    classColorScope = "all",
+    playerNames = "hostile",
+    playerBorder = false,
     -- role "auto" follows ns.Situation.role; "TANK" and "DAMAGER" fix it
     threat = { enabled = true, role = "auto" },
     -- scale: the plate of the target is drawn larger (1 = off)

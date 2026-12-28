@@ -24,6 +24,8 @@ local type, error, tostring, pairs, pcall = type, error, tostring, pairs, pcall
 -- def (all fields optional):
 --   switch    the key of a boolean option of `health` that switches the section; nil = always on
 --   minDetail the lowest performance detail the section is drawn at (default 1)
+--   on(P)     (optional) asked when the bar is styled: a plain false and the plate has no such section (a setting of the module
+--             instead of an option of the design, or a section for one kind of plate only)
 --   events(inst) -> events, globalEvents, messages   what it listens to while it is on (arrays of names or nil)
 --   make(P) -> el        its element (nil: off on this plate); without make the element is the plate itself
 --   style(P, el, inst)   gives the element its look and its place from the options (each style of the plate)
@@ -54,7 +56,7 @@ function BarParts.Register(key, def)
     if def.minDetail ~= nil and type(def.minDetail) ~= "number" then
         error("bar section " .. key .. ": minDetail must be a number", 2)
     end
-    for _, field in pairs({ "events", "make", "style", "update", "clear", "preview", "bind", "unbind" }) do
+    for _, field in pairs({ "events", "make", "style", "update", "clear", "preview", "bind", "unbind", "on" }) do
         if def[field] ~= nil and type(def[field]) ~= "function" then
             error("bar section " .. key .. ": " .. field .. " must be a function", 2)
         end
@@ -165,6 +167,7 @@ function BarParts.Acquire(P, inst)
         local def = order[i]
         local key = def.key
         local wanted = switchedOn(def, inst) and detail >= (def.minDetail or 1) and not C.broken[def.guardKey]
+            and (def.on == nil or def.on(P) == true)
         local el = wanted and cache[key]
         if wanted and not el then
             el = guarded(def, make, def, P)

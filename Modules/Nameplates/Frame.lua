@@ -239,6 +239,29 @@ local ROW = {
     inside = { "LEFT", "LEFT", "RIGHT", "CENTER", "CENTER", 0 },
 }
 
+-- The justification of a text of the plate; `key` = the field of the plate that remembers it. Seen in the game (2026-12-28): after
+-- another design became the standard, the names stood centred in their new room until /reload, although the left justification
+-- had been set. Anchor and justification had changed, width and text had not: the client kept the line where it had laid it out.
+-- So a justification that changes sets the text anew, emptied first (the same text again is no change for the client, as in
+-- Design/Fonts.lua). A secret text is handed back untouched.
+function NP.Justify(P, fs, key, value)
+    fs:SetJustifyH(value)
+    local was = P[key]
+    if was == value then
+        return
+    end
+    P[key] = value
+    if was == nil then
+        return -- (the first one of this frame: nothing was laid out with another)
+    end
+    local text = fs:GetText()
+    if text == nil or (not C.secret(text) and text == "") then
+        return
+    end
+    fs:SetText("")
+    fs:SetText(text)
+end
+
 function NP.PlaceName(P, w)
     if P.nameGeneric then
         return NP.PlaceNameRect(P) -- the name of a stored design stands at its rect (Widgets/Core.lua)
@@ -249,7 +272,7 @@ function NP.PlaceName(P, w)
     if not P.barOn then
         name:SetPoint("CENTER", P, "CENTER", 0, 0)
         name:SetWidth(w + 60)
-        name:SetJustifyH("CENTER")
+        NP.Justify(P, name, "nameJustify", "CENTER")
         return
     end
     local pos = P.rowPos or "above"
@@ -267,17 +290,17 @@ function NP.PlaceName(P, w)
         badge:SetPoint(row[1], P, row[2], x0, y)
         name:SetPoint(row[1], badge, row[3], px(2), 0)
         name:SetWidth(math.max(x1 - x0 - size - px(2) + extra, least))
-        name:SetJustifyH("LEFT")
+        NP.Justify(P, name, "nameJustify", "LEFT")
     elseif P.showLevel or pos == "inside" then
         -- after the level, left-aligned, up to the right end of the bar: centred between two level widths the name
         -- had room for a handful of letters
         name:SetPoint(row[1], P, row[2], x0, y)
         name:SetWidth(math.max(x1 - x0 + extra, least))
-        name:SetJustifyH("LEFT")
+        NP.Justify(P, name, "nameJustify", "LEFT")
     else
         name:SetPoint(row[4], P, row[5], 0, y)
         name:SetWidth(w + (P.rowWide and 2 * NAME_OVER or 0))
-        name:SetJustifyH("CENTER")
+        NP.Justify(P, name, "nameJustify", "CENTER")
     end
 end
 
@@ -740,7 +763,9 @@ function NP.Style(P)
     P.scaledUp = false
     NP.ApplyScale(P)
     P.threatOn = bar and P.hostile and sub(db, "threat").enabled == true
-    P.classColors = db.classColors == true
+    P.classColors = db.classColors == true and (db.classColorScope ~= "hostile" or P.hostile == true)
+    local names = db.playerNames
+    P.playerNames = (names == "hostile" or names == "both") and names or nil
     P.dim = clamp(db.nonTargetAlpha, 1, 0.1, 1)
     if P.dim >= 0.999 then
         P:SetAlpha(1)

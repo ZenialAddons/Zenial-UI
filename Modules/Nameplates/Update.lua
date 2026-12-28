@@ -221,7 +221,8 @@ local function cacheColor(P, fs, key, kg, kb, r, g, b)
 end
 
 -- The colour of the name: the setting of the plate (default, white, the class of a player, the reaction of the unit). The
--- default is the text colour; a plate without a bar takes the class colour of players when class colours are on.
+-- default is the text colour; a plate without a bar takes the class colour of players when class colours are on, and the name of
+-- a player takes the colour of its reaction when the module says so (playerNames).
 function NP.UpdateNameColor(P)
     if not P.showName then
         return
@@ -239,6 +240,18 @@ function NP.UpdateNameColor(P)
         local _, class = UnitClass(unit)
         if not secret(class) and class then
             cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.classColor(class))
+            return
+        end
+    end
+    -- a design that leaves the colour of the name open: players by their reaction (the setting playerNames), red for the ones the
+    -- own character can attack and, with "both", green for the others
+    local names = P.playerNames
+    if names and mode ~= "class" and yes(UnitIsPlayer(unit)) then
+        if P.hostile then
+            cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.color("danger"))
+            return
+        elseif names == "both" then
+            cacheColor(P, fs, NAME_KEY, NAME_G, NAME_B, D.color("success"))
             return
         end
     end

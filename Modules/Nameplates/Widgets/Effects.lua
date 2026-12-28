@@ -639,6 +639,53 @@ effect("low", {
     end,
 })
 
+-- Hostile player --------------------------------------------------------------------------------------------------------------------
+
+-- A red outline round the bar of a player the own character can attack. One setting of the module for every design (playerBorder),
+-- so no option of `health`: the section is only on hostile plates while the setting is on (a change of the setting restyles the
+-- plates, a unit that turns hostile gets a new plate style). Whether the unit is a player is asked once per unit, with the full
+-- update; the answer may be a secret and only sets the alpha. Two pixels: the target outline of the plate lies above it.
+local FOE_THICKNESS = 2
+
+Register("foe", {
+    minDetail = 2,
+    own = {}, -- (no event of its own: only the full update reaches it)
+    on = function(P)
+        local M = NP.M
+        return P.hostile == true and M ~= nil and M.db ~= nil and M.db.playerBorder == true
+    end,
+    make = function(P)
+        local el = CreateFrame("Frame", nil, overlayOf(P))
+        el:SetFrameLevel(P.zOverlay:GetFrameLevel() + 1)
+        el:EnableMouse(false)
+        el:Hide()
+        el:SetAlpha(ALPHA_OFF)
+        return el
+    end,
+    style = function(P, el)
+        reset(el)
+        placeOnBar(P, el)
+        local r, g, b, a = colorOf(nil, "danger")
+        draw(P, el, lines(el), "outline", FOE_THICKNESS, r, g, b, a)
+        el:Show()
+    end,
+    update = function(P, el, _, event)
+        if event == nil then
+            follow(el, UnitIsPlayer(P.unit))
+        end
+    end,
+    unbind = function(_, el)
+        reset(el)
+    end,
+    clear = function(_, el)
+        reset(el)
+        el:Hide()
+    end,
+    preview = function(_, el, _, sample)
+        el:SetAlpha((sample ~= nil and sample.player == true) and ALPHA_ON or ALPHA_OFF)
+    end,
+})
+
 -- Boss -----------------------------------------------------------------------------------------------------------------------------
 
 -- UnitClassification is a string, so a secret answer cannot be told: then nothing is shown.

@@ -31,8 +31,38 @@ Schema.Add("nameplates.behavior", {
             "Opacity of the plates that are not your target. At 1 nothing changes.") },
 
     { type = "header", label = L("Farben", "Colours") },
-    { type = "toggle", path = P .. "classColors",
-        label = L("Klassenfarben bei Spielern", "Class colours for players") },
+    -- one choice over two stored values: classColors (on or off, as ever) and classColorScope (for whom)
+    { type = "select", path = P .. "classColorScope",
+        label = L("Klassenfarben bei Spielern", "Class colours for players"),
+        values = { { "all", L("Alle", "All") }, { "hostile", L("Nur Gegner", "Enemies only") }, { "off", L("Aus", "Off") } },
+        get = function()
+            if ns.DB.Get(P .. "classColors") ~= true then
+                return "off"
+            end
+            return ns.DB.Get(P .. "classColorScope") == "hostile" and "hostile" or "all"
+        end,
+        set = function(value)
+            if value == "off" then
+                ns.DB.Set(P .. "classColors", false)
+                return
+            end
+            ns.DB.Set(P .. "classColorScope", value == "hostile" and "hostile" or "all")
+            ns.DB.Set(P .. "classColors", true)
+        end,
+        reset = function()
+            ns.DB.Reset(P .. "classColorScope")
+            ns.DB.Reset(P .. "classColors")
+        end,
+        isDefault = function()
+            return ns.DB.IsDefault(P .. "classColorScope") and ns.DB.IsDefault(P .. "classColors")
+        end },
+    { type = "select", path = P .. "playerNames",
+        label = L("Namen von Spielern färben", "Colour the names of players"),
+        desc = L("Gilt, solange das Design keine eigene Namensfarbe hat.", "Applies while the design has no name colour of its own."),
+        values = { { "off", L("Aus", "Off") }, { "hostile", L("Gegner rot", "Enemies red") },
+            { "both", L("Gegner rot, Freunde grün", "Enemies red, friends green") } } },
+    { type = "toggle", path = P .. "playerBorder",
+        label = L("Roter Rahmen bei gegnerischen Spielern", "Red outline on enemy players") },
     { type = "toggle", path = P .. "threat.enabled",
         label = L("Bedrohungsfarben", "Threat colours") },
     { type = "select", path = P .. "threat.role",
@@ -161,6 +191,7 @@ local function drawPlate(stage, i, db, def, behind)
     if def.threat then
         sample.threat = def.threat
     end
+    sample.player = def.class ~= nil or nil -- (the plate in a class colour is a hostile player: its name and outline)
     NP.FillPreview(P, sample)
     paintBar(P, db, def)
     if behind then

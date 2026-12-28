@@ -140,7 +140,7 @@ local function placeNameRect(P, inst, rect, env)
         badge:SetPoint("LEFT", P, "BOTTOMLEFT", rect.x, rect.y + rect.h / 2)
         name:SetPoint("LEFT", badge, "RIGHT", px(2), 0)
         name:SetWidth(math.max(rect.w - size - px(2), 1))
-        name:SetJustifyH("LEFT")
+        NP.Justify(P, name, "nameJustify", "LEFT")
         return
     end
     local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
@@ -150,7 +150,7 @@ local function placeNameRect(P, inst, rect, env)
         extra = (point == "CENTER" or point == "TOP" or point == "BOTTOM") and 2 * NP.NAME_OVER or NP.NAME_OVER
     end
     name:SetWidth(rect.w + extra)
-    name:SetJustifyH(o.justify)
+    NP.Justify(P, name, "nameJustify", o.justify)
 end
 
 -- For NP.PlaceName (Frame.lua): the name of a stored design is placed again after the badge came or went.
@@ -258,7 +258,7 @@ Widgets.Register("level", {
     Apply = function(P, level, inst, rect, env)
         level:SetWidth(rect.w)
         put(P, level, inst, rect, env)
-        level:SetJustifyH(inst.options.justify)
+        NP.Justify(P, level, "levelJustify", inst.options.justify)
         level:Show()
     end,
     Park = function(P, _, inst, rect, env)

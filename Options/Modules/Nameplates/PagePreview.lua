@@ -344,7 +344,9 @@ function NP.FillPreview(P, sample)
     if P.showName then
         P.nameText:SetText(sample.name)
         local mode = P.nameColorMode
-        P.nameText:SetTextColor(D.color(mode == "white" and "white" or (mode == "reaction" and "danger" or "text")))
+        -- (the example is a unit to attack: a player among them has the red name of the setting playerNames)
+        local red = mode == "reaction" or (mode == "default" and sample.player == true and P.playerNames ~= nil)
+        P.nameText:SetTextColor(D.color(mode == "white" and "white" or (red and "danger" or "text")))
     end
     fillClass(P, sample.classification)
     fillLevel(P, sample)
