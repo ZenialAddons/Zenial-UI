@@ -12,7 +12,8 @@ local px = ns.Pixel.px
 --   fixed    always the design named by `lookDesign`; an unknown one draws like "own"
 --   own      no visual design: the design looks as it was made
 --   unset    nothing was ever chosen (the default of the schema, never stored, no choice of the designer): the rule from before the option.
---            The unedited standard plaque wears the design of the profile (NP.IsPlainStandard), every other design is its own.
+--            The unedited default template wears the design of the profile, also as the chosen standard or by a rule
+--            (NP.IsPlainStandard); every other design is its own.
 -- The first change of an unedited template and a copy of one store "global" (NP.AdoptLook); a design a player already changed stays
 -- unset until the player chooses.
 -- The option `style` names a style of the plate (PlateStyle.lua): it gives the bar its shape whatever design the plate wears, the design

@@ -6,7 +6,8 @@ local C, E, DB, NP = ns.C, ns.E, ns.DB, ns.NP
 -- is always the game's own plate. Its look follows game settings (CVars), and those are what this file sets while the player is
 -- inside, by the setting friendly.instance:
 --   game  nothing is written
---   name  the plates are on and show only the name
+--   name  the plates are on and show only the name (full plates: the game draws no name on a simplified one, so with only the
+--         name nothing at all would be left of it)
 --   bar   the game's large health bar ("Modern"): the name in the class colour and the health value in the bar, the level beside it
 -- The values from before the first write are kept account-wide like the CVars (DB.global.plateInstance) and go back outside, also
 -- after a logout inside. A value the player changed in the game meanwhile is theirs and stays. Writes wait for the end of combat.
@@ -23,11 +24,14 @@ local function enum(group, name, fallback)
     return type(value) == "number" and value or fallback
 end
 
+local SIMPLE = { "nameplateSimplifiedTypes", false, enum("NamePlateSimplifiedType", "FriendlyPlayer", 3) }
+
 -- { CVar, value } or { CVar, value, bit of the CVar }
 local WANTED = {
     name = {
         { SHOW, true },
         { ONLY_NAME, true },
+        SIMPLE,
     },
     bar = {
         { SHOW, true },
@@ -39,7 +43,7 @@ local WANTED = {
         { "nameplateInfoDisplay", true, enum("NamePlateInfoDisplay", "CurrentHealthValue", 2) },
         { "nameplateInfoDisplay", false, enum("NamePlateInfoDisplay", "CurrentHealthPercent", 1) },
         -- a simplified plate shows neither the size nor the health value
-        { "nameplateSimplifiedTypes", false, enum("NamePlateSimplifiedType", "FriendlyPlayer", 3) },
+        SIMPLE,
     },
 }
 

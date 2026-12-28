@@ -807,20 +807,17 @@ function NP.StandardDesign(book)
     return NP.DEFAULT_DESIGN
 end
 
--- Does this plate show the unedited standard plaque: a bar plate of a live unit to which no rule gave a design (P.designId; a rule
--- that names "legacy" gives the design the profile uses anyway and leaves it nil), in a book that holds no fallback of its own (nothing or "legacy") and no edit of the default
--- template. Such a plate wears the visual design of the profile without a choice of its own (Look.lua). An example plate answers for
--- the design it shows: the default template as it came, or none of its own (it shows the standard then). Reads only.
+-- Does this plate show the unedited default template (NP.DEFAULT_DESIGN as it came with the addon)? However the plate got it: nothing
+-- chosen (no fallback or "legacy"), the template set as the standard by hand, or a rule that names it (P.designId). Such a plate wears
+-- the visual design of the profile without a choice of its own (Look.lua). An edit of the default template, another standard design
+-- and a rule that names another design keep their own look. An example plate answers for the design it shows: the default template
+-- as it came, or none of its own (it shows the standard of the book then). Reads only.
 function NP.IsPlainStandard(P)
-    if P.mode ~= "bar" or P.designId ~= nil then
+    if P.mode ~= "bar" then
         return false
     end
     local book = NP.Book()
     if type(book) ~= "table" or NP.BookNewer(book) then
-        return false
-    end
-    local fallback = book.fallback
-    if fallback ~= nil and fallback ~= "legacy" then
         return false
     end
     local templates = NP.Templates
@@ -829,7 +826,14 @@ function NP.IsPlainStandard(P)
         return false
     end
     local shown = P.preview == true and P.previewDesign
-    return type(shown) ~= "table" or shown.id == code.id and NP.SameContent(shown, code)
+    if type(shown) == "table" then
+        return shown.id == code.id and NP.SameContent(shown, code)
+    end
+    local id = P.designId
+    if id == nil then
+        id = NP.StandardDesign(book)
+    end
+    return id == NP.DEFAULT_DESIGN
 end
 
 function NP.MakeStandard(id)
