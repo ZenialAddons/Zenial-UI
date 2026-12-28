@@ -7,11 +7,17 @@ local Read = Controls.Read
 
 -- The list popup of select boxes (the boxes themselves are in ControlsWidgets.lua) and colour.
 
-local floor, max, min = math.floor, math.max, math.min
+local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
 -- List popup ----------------------------------------------------------------------------------------------------------
+-- A list whose entries carry a hint shows label and hint as a block of its own: the list is as wide as its longest line needs
+-- (HINT_MIN_W .. HINT_MAX_W, never wider than the room left of the box), so a hint stays on one line where it can; where it cannot,
+-- every row is high enough for two lines. A fine rule separates the rows. Without that a wrapped hint ran into the next label.
 
-local MAX_VISIBLE, ITEM_H, HINT_H = 8, 26, 40
+local MAX_VISIBLE, ITEM_H = 8, 26
+local HINT_VISIBLE, HINT_H, HINT_H2 = 6, 44, 58 -- rows shown; the row with a hint of one line and of two lines
+local HINT_MIN_W, HINT_MAX_W = 300, 460
+local LABEL_L, LABEL_R = 10, 28 -- the room left of the texts and right of them (the check mark)
 
 local Popup = { items = {}, active = 0, offset = 0, values = {} }
 Controls.Popup = Popup
@@ -28,6 +34,8 @@ local function restylePopup()
         item.check:SetVertexColor(D.color("accent"))
         local r, g, b = D.color("accent")
         item.active:SetColorTexture(r, g, b, 0.16)
+        r, g, b = D.color("lineStrong")
+        item.rule:SetColorTexture(r, g, b, 0.6)
     end
     Popup.bar:SetColorTexture(D.color("lineStrong"))
 end
@@ -45,6 +53,15 @@ local function getItem(i)
     item.label:SetJustifyH("LEFT")
     item.hint = D.text(item, "body", "small")
     item.hint:SetJustifyH("LEFT")
+    item.hint:SetJustifyV("TOP")
+    item.label:SetWordWrap(false)
+    if item.hint.SetMaxLines then
+        item.hint:SetMaxLines(2)
+    end
+    item.rule = item:CreateTexture(nil, "BORDER")
+    item.rule:SetHeight(1)
+    item.rule:SetPoint("TOPLEFT", item, "TOPLEFT", LABEL_L, 0)
+    item.rule:SetPoint("TOPRIGHT", item, "TOPRIGHT", -LABEL_L, 0)
     item.check = Controls.Icon(item, "check", 14, "accent")
     item.check:SetPoint("RIGHT", item, "RIGHT", -8, 0)
     item:SetScript("OnEnter", function()
@@ -85,15 +102,16 @@ local function layout()
             item.label:ClearAllPoints()
             item.hint:ClearAllPoints()
             if hint then
-                item.label:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -5)
-                item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
-                item.hint:SetPoint("TOPLEFT", item, "TOPLEFT", 10, -21)
-                item.hint:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+                item.label:SetPoint("TOPLEFT", item, "TOPLEFT", LABEL_L, -7)
+                item.label:SetPoint("RIGHT", item, "RIGHT", -LABEL_R, 0)
+                item.hint:SetPoint("TOPLEFT", item, "TOPLEFT", LABEL_L, -25)
+                item.hint:SetPoint("RIGHT", item, "RIGHT", -LABEL_R, 0)
             else
-                item.label:SetPoint("LEFT", item, "LEFT", 10, 0)
-                item.label:SetPoint("RIGHT", item, "RIGHT", -28, 0)
+                item.label:SetPoint("LEFT", item, "LEFT", LABEL_L, 0)
+                item.label:SetPoint("RIGHT", item, "RIGHT", -LABEL_R, 0)
             end
         end
+        item.rule:SetShown(Popup.hinted and i > 1)
         if hint then
             item.hint:SetText(entry[3])
             item.hint:Show()
@@ -185,6 +203,10 @@ local function create()
     Popup.catcher, Popup.frame = catcher, frame
     Popup.bar = frame:CreateTexture(nil, "OVERLAY")
     Popup.itemH = ITEM_H
+    -- two texts without a width, never shown: they measure a label and a hint in the font of the rows
+    Popup.measureLabel, Popup.measureHint = D.text(frame, "body", "body"), D.text(frame, "body", "small")
+    Popup.measureLabel:Hide()
+    Popup.measureHint:Hide()
     frame:SetScript("OnHide", function()
         catcher:Hide()
         local owner = Popup.owner
@@ -223,6 +245,12 @@ local function create()
     D.register(Popup, restylePopup)
 end
 
+local function textWidth(fs, text)
+    fs:SetText(text)
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    return type(w) == "number" and w or 0
+end
+
 -- values: { { value, label, hint }, ... }. Anchored below `anchor`, above it when there is no room.
 function Popup.Open(owner, anchor, values, current, onPick, width)
     create()
@@ -234,8 +262,27 @@ function Popup.Open(owner, anchor, values, current, onPick, width)
         end
     end
     Popup.owner, Popup.values, Popup.current, Popup.onPick = owner, values, current, onPick
-    Popup.itemH = hasHint and HINT_H or ITEM_H
-    Popup.visible = min(n, MAX_VISIBLE)
+    Popup.hinted = hasHint
+    Popup.visible = min(n, hasHint and HINT_VISIBLE or MAX_VISIBLE)
+    width = width or 0
+    Popup.itemH = ITEM_H
+    if hasHint then
+        local need = 0
+        for i = 1, n do
+            need = max(need, textWidth(Popup.measureLabel, values[i][2]))
+            if values[i][3] then
+                need = max(need, textWidth(Popup.measureHint, values[i][3]))
+            end
+        end
+        need = ceil(need) + 4 + LABEL_L + LABEL_R + (n > Popup.visible and 10 or 4)
+        local most = HINT_MAX_W
+        local right = anchor:GetRight()
+        if right and right - 8 < most then
+            most = right - 8 -- the list grows to the left of the box and stays on the screen
+        end
+        width = max(width, HINT_MIN_W, min(most, need))
+        Popup.itemH = need > width and HINT_H2 or HINT_H
+    end
     Popup.height = Popup.visible * Popup.itemH + 8
     local active = 1
     for i = 1, n do
@@ -245,7 +292,7 @@ function Popup.Open(owner, anchor, values, current, onPick, width)
     end
     Popup.active = active
     Popup.offset = max(0, min(n - Popup.visible, active - 1 - floor(Popup.visible / 2)))
-    frame:SetSize(max(width or 0, hasHint and 300 or 0), Popup.height)
+    frame:SetSize(width, Popup.height)
     frame:ClearAllPoints()
     local bottom = anchor:GetBottom()
     if bottom and bottom - Popup.height - 8 < 0 then
