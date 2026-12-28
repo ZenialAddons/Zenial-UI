@@ -202,7 +202,7 @@ local function paintIdentityLine(frame)
         tex:SetShown(false)
         return
     end
-    local line = view.params.identity.line
+    local line = Identity.Of(view, frame.zuiIdArt).line
     local c = line and line.color or WHITE
     local r, g, b = c[1], c[2], c[3]
     local key = frame.zuiPortraitKey
@@ -273,7 +273,8 @@ end
 -- (full while the 3D model is shown, which needs a ground).
 local function paintBack(frame)
     local back, view = frame.zuiIdBack, frame.zuiGeo.design
-    local c = view and view.params.identity.body
+    local id = view and Identity.Of(view, frame.zuiIdArt)
+    local c = id and id.body
     if not back then
         return
     end
@@ -678,7 +679,10 @@ local function layoutIdentity(frame)
     frame.zuiIdPaintRing = ring
     ring:Begin()
     local rim = D.surfaceAlpha(clamp01(view.settings.borderAlpha))
-    ring:Single("PortraitFrame", Identity.File(art, "Portrait", "Frame"), spec.rect, spec.atlas, pb, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+    -- (the grey frame of a frame style takes the edge colour of the family, as the rim of its plate does)
+    local e = Identity.Of(view, art).edge
+    ring:Single("PortraitFrame", Identity.File(art, "Portrait", "Frame"), spec.rect, spec.atlas, pb, mirror, "ARTWORK", 0,
+        e and e[1] or 1, e and e[2] or 1, e and e[3] or 1, rim)
     frame.zuiIdPortLine = nil
     if spec.parts.Line and ring:Single("PortraitLine", Identity.File(art, "Portrait", "Line"), spec.rect, spec.atlas, pb, mirror,
         "ARTWORK", 1, 1, 1, 1, 1) then

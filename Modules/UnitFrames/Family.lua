@@ -590,7 +590,7 @@ local function lineColor(frame, view, rail)
     if r then
         return r, g, b, rim
     end
-    local line = view.params.identity.line
+    local line = Identity.Of(view, frame.zuiIdArt).line
     if line and line.show then
         local c = line.color
         return c[1], c[2], c[3], (c[4] or 1) * rim
@@ -670,7 +670,7 @@ function Family.ApplyIdentityMasks(frame)
     local art = frame.zuiIdArt
     -- a slot without a mask file in the recipe gets no mask: a mask texture without a file would hide the whole fill
     local list
-    if art.health.mask then
+    if art.health.mask or art.health.cut then
         list = fillList(frame)
         addTextures(list, hb)
         list[#list + 1] = frame.zuiPred and frame.zuiPred:GetStatusBarTexture() or nil
@@ -682,7 +682,7 @@ function Family.ApplyIdentityMasks(frame)
         end
         Identity.ApplyMask(frame, "health", list)
     end
-    if art.power and art.power.mask and frame.zuiIdMaskPower then
+    if art.power and (art.power.mask or art.power.cut) and frame.zuiIdMaskPower then
         list = fillList(frame)
         addTextures(list, pb)
         list[#list + 1] = frame.zuiPowerCost
@@ -809,7 +809,7 @@ end
 
 function Family.LayoutIdentity(frame, view)
     local geo, art, box = frame.zuiGeo, frame.zuiIdArt, frame.zuiIdBox
-    local id = view.params.identity
+    local id = Identity.Of(view, art) -- (an art of a frame style: the colours of the family on the forms of the style)
     local mirror = geo.mirror == true
     local perf = ns.Perf.profile == "performance"
     local settings = view.settings
@@ -874,7 +874,16 @@ function Family.LayoutIdentity(frame, view)
                 c[1], c[2], c[3], bodyAlpha)
         end
         if parts.Rim then
-            plate:Strip("PlateRim", Identity.File(art, element, "Rim"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 0, 1, 1, 1, rim)
+            -- the rim of a family is painted in its colours; the grey rim of a style takes the edge colour of the family (id.edge)
+            local e = id.edge
+            plate:Strip("PlateRim", Identity.File(art, element, "Rim"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 0,
+                e and e[1] or 1, e and e[2] or 1, e and e[3] or 1, rim)
+        end
+        if parts.Accent and id.accent then
+            -- the accent of a style (the edge on its cut): above the line of a state, which runs round the body beside it
+            local c = id.accent
+            plate:Strip("PlateAccent", Identity.File(art, element, "Accent"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 3,
+                c[1], c[2], c[3], rim)
         end
         if parts.Line then
             if plate:Strip("PlateLine", Identity.File(art, element, "Line"), rect, atlas, capL, capR, pbox, mirror, "BORDER", 1, 1, 1, 1, 0) then
@@ -909,7 +918,7 @@ function Family.LayoutIdentity(frame, view)
     Identity.Pattern(hb, (not perf) and hs.pattern or nil, box.health.w, box.health.h)
     local maskOn = (not perf) and Identity.Masks(frame) ~= false
     -- a resource mask that is a gap for the number (ps.gap, minimal) only while the number shows: else the line stays whole
-    local powerMask = ps.mask ~= nil and (not ps.gap or frame.zuiPowerShowText == true)
+    local powerMask = (ps.mask ~= nil or ps.cut ~= nil) and (not ps.gap or frame.zuiPowerShowText == true)
     if frame.zuiIdMaskArt ~= art or frame.zuiIdMaskOn ~= maskOn or frame.zuiIdMaskPower ~= powerMask then
         Identity.ClearMasks(frame)
         frame.zuiIdMaskArt, frame.zuiIdMaskOn, frame.zuiIdMaskPower = art, maskOn, powerMask
@@ -918,11 +927,20 @@ function Family.LayoutIdentity(frame, view)
         end
     end
     if maskOn then
+        -- a cut (a frame style) is as deep as the height of the bar asks for at the angle of the plate: the caps of the plate scale
+        -- with box.sx and its height with box.sy, so the end of the bar stays parallel to the cut at every size and bar height
+        local slope = box.sx / box.sy
         if hs.mask then
             Identity.SetMask(frame, "health", mirror and Identity.Mirror(hs.mask.file) or hs.mask.file, box.health)
+        elseif hs.cut then
+            Identity.SetCut(frame, "health", box.health.h * hs.cut * slope, box.health, mirror)
         end
         if powerMask then
-            Identity.SetMask(frame, "power", mirror and Identity.Mirror(ps.mask.file) or ps.mask.file, box.power)
+            if ps.mask then
+                Identity.SetMask(frame, "power", mirror and Identity.Mirror(ps.mask.file) or ps.mask.file, box.power)
+            else
+                Identity.SetCut(frame, "power", box.power.h * ps.cut * slope, box.power, mirror)
+            end
         end
         if not frame.zuiIdHook then
             frame.zuiIdHook = function()

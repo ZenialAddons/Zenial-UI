@@ -80,7 +80,20 @@ end
 -- The portrait shape stays the player's choice in a family with arts of its own for the round portrait (modern).
 local function portraitShapeByDesign()
     local design = chosenDesign()
-    return setByDesign() and design.params.identity.Pr == nil
+    return setByDesign() and (design.params.identity.Pr == nil or ns.Identity.Style() ~= nil)
+end
+
+-- The frame styles that have art (Design/Identity.lua STYLES), after "as the design".
+local STYLE_LABELS = {
+    blade = L("Klinge", "Blade"), double = L("Doppelschnitt", "Double cut"), brackets = L("Klammern", "Brackets"),
+    rail = L("Schiene", "Rail"), cells = L("Zellen", "Cells"),
+}
+local function frameStyles()
+    local values = { { "design", L("Wie das Design", "As the design") } }
+    for _, id in ipairs(ns.Identity.STYLES) do
+        values[#values + 1] = { id, STYLE_LABELS[id] or id }
+    end
+    return values
 end
 
 local function portraitStyleByDesign()
@@ -349,6 +362,19 @@ Schema.Add("appearance", {
         end },
 
     { type = "header", label = L("Rahmenform", "Frame shape") },
+    { type = "select", path = "theme.frameStyle",
+        label = L("Stil der Einheitenframes", "Unit frame style"),
+        desc = function()
+            if not setByDesign() then
+                return L("Nicht mit „Bisherige Darstellung“.", "Not with \"Previous look\".")
+            end
+            return L("Die Form des Stils in den Farben des Designs. Gilt für Spieler, Ziel und die kleinen Frames.",
+                "The form of the style in the colours of the design. Applies to player, target and the small frames.")
+        end,
+        disabled = function()
+            return not setByDesign()
+        end,
+        values = frameStyles },
     { type = "select", path = "theme.corner",
         label = L("Ecken", "Corners"),
         desc = designNote(L("In der Leistungsstufe „Schnell“ immer eckig.",

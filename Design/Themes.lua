@@ -86,8 +86,9 @@ local function copy(value)
     return value
 end
 
--- The font face is no part of a preset: choosing a style keeps the chosen font.
-local defaults = { preset = "modern", fontFace = "noto" }
+-- The font face is no part of a preset: choosing a style keeps the chosen font. The same holds for the frame style (frameStyle: the
+-- forms of the unit frames, "design" = those of the visual design; Design/Identity.lua Style).
+local defaults = { preset = "modern", fontFace = "noto", frameStyle = "design" }
 for _, key in ipairs(KEYS) do
     defaults[key] = copy(Themes.presets.modern.style[key])
 end
@@ -160,7 +161,7 @@ end
 local lastSignature
 
 local function signature()
-    local t, parts = ns.Theme, { tostring(ns.Theme.fontFace) }
+    local t, parts = ns.Theme, { tostring(ns.Theme.fontFace) .. "/" .. tostring(ns.Theme.frameStyle) }
     for i, key in ipairs(KEYS) do
         local value = t[key]
         if type(value) == "table" then
