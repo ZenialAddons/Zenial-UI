@@ -14,7 +14,10 @@ local huge = math.huge
 -- A design that does not compile stays in the book on purpose: a later editor can show the problem and repair it. Only what is
 -- not a design at all (no valid id, no widget list) is dropped on the way in.
 
-NP.BOOK_SCHEMA = 3
+-- The version of a book follows what is in it: 4 only when a design chose its look (the options `look` and `lookDesign` of the health
+-- bar), which a reader of version 3 would take for a broken design; every other book stays readable for older versions.
+NP.BOOK_SCHEMA = 4
+local PLAIN_SCHEMA = 3
 NP.DEFAULT_DESIGN = "tpl.modern"
 
 local MAX_DESIGNS = 40
@@ -150,6 +153,17 @@ local function cleanDesign(key, design, edit)
     return out
 end
 
+local function schemaOf(book)
+    for _, list in pairs({ book.designs or false, book.templateEdits or false }) do
+        for _, design in pairs(list or {}) do
+            if NP.UsesLook(design) then
+                return NP.BOOK_SCHEMA
+            end
+        end
+    end
+    return PLAIN_SCHEMA
+end
+
 local function cleanBook(value)
     local version = value.schemaVersion
     if type(version) == "number" and version > NP.BOOK_SCHEMA and version < huge then
@@ -224,7 +238,7 @@ local function cleanBook(value)
     if count == 0 and editCount == 0 and (rules == nil or #rules == 0) and fallback == "legacy" and notice == nil then
         return {} -- nothing but the defaults: stored as nothing
     end
-    local book = { schemaVersion = NP.BOOK_SCHEMA, fallback = fallback, notice = notice }
+    local book = { fallback = fallback, notice = notice }
     if count > 0 then
         book.designs = designs
     end
@@ -234,6 +248,7 @@ local function cleanBook(value)
     if rules and #rules > 0 then
         book.rules = rules
     end
+    book.schemaVersion = schemaOf(book)
     return book
 end
 
@@ -596,7 +611,7 @@ local function editable()
 end
 
 local function commit(nb)
-    nb.schemaVersion = NP.BOOK_SCHEMA -- every write stores the current version
+    nb.schemaVersion = schemaOf(nb) -- every write stores the version its content needs
     nb.notice = nil -- the sentence about discarded designs is shown until the next write
     if not ns.DB.Set(BOOK, nb) then
         return false, "write"
@@ -737,6 +752,24 @@ function NP.DesignData(id, book)
     return designOf(book, id)
 end
 
+-- Two designs that hold the same, whatever their name and revision are.
+function NP.SameContent(a, b)
+    if a == b then
+        return true
+    end
+    for key, value in pairs(a) do
+        if key ~= "name" and key ~= "revision" and not deepEqual(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if key ~= "name" and key ~= "revision" and a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+
 function NP.TemplateEdited(id, book)
     book = book == nil and NP.Book() or book
     if type(book) ~= "table" or NP.BookNewer(book) or type(id) ~= "string" then
@@ -776,9 +809,10 @@ end
 
 -- Does this plate show the unedited standard plaque: a bar plate of a live unit to which no rule gave a design (P.designId; a rule
 -- that names "legacy" gives the design the profile uses anyway and leaves it nil), in a book that holds no fallback of its own (nothing or "legacy") and no edit of the default
--- template. Only such a plate takes the look of a global visual design family; every other plate keeps its own design. Reads only.
+-- template. Such a plate wears the visual design of the profile without a choice of its own (Look.lua). An example plate answers for
+-- the design it shows: the default template as it came, or none of its own (it shows the standard then). Reads only.
 function NP.IsPlainStandard(P)
-    if P.mode ~= "bar" or P.preview == true or P.designId ~= nil then
+    if P.mode ~= "bar" or P.designId ~= nil then
         return false
     end
     local book = NP.Book()
@@ -791,7 +825,11 @@ function NP.IsPlainStandard(P)
     end
     local templates = NP.Templates
     local code = type(templates) == "table" and type(templates.Get) == "function" and templates.Get(NP.DEFAULT_DESIGN) or nil
-    return code ~= nil and designOf(book, NP.DEFAULT_DESIGN) == code
+    if code == nil or designOf(book, NP.DEFAULT_DESIGN) ~= code then
+        return false
+    end
+    local shown = P.preview == true and P.previewDesign
+    return type(shown) ~= "table" or shown.id == code.id and NP.SameContent(shown, code)
 end
 
 function NP.MakeStandard(id)

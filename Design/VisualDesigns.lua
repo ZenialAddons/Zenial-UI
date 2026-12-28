@@ -319,12 +319,15 @@ PARAMS.suess.button = shape("Suess")
 PARAMS.classic.button = shape("Classic")
 PARAMS.tactical.button = shape("Tactical")
 PARAMS.minimal.button = shape("Minimal")
--- Signature has none: its slanted stroke belongs to a slanted end, and the plaque of a nameplate ends straight
+-- Signature has none: the bar itself is cut (barShape)
 PARAMS.horde.plateEnd = { texture = MEDIA .. "CastEndHorde.tga", ratio = 0.45 }
 PARAMS.alliance.plateEnd = { texture = MEDIA .. "CastEndAlliance.tga", ratio = 0.45 }
 PARAMS.suess.plateEnd = { texture = MEDIA .. "PlateEndSuess.tga", ratio = 0.5 }
 PARAMS.classic.plateEnd = { texture = MEDIA .. "PlateEndClassic.tga", ratio = 0.5 }
 PARAMS.tactical.plateEnd = { texture = MEDIA .. "PlateEndTactical.tga", ratio = 0.5 }
+-- barShape: the end of the health bar of a nameplate is not straight. Fill, background, contour and highlights take the form
+-- (Design/BarShape.lua says what the fields mean); a family without it keeps the rectangle.
+PARAMS.signature.barShape = { profile = "cut", depth = 0.5, max = 0.16, edge = { 0.36, 0.40, 0.46 }, accent = { 0.95, 0.64, 0.23 } }
 VisualDesigns.PARAMS = PARAMS
 VisualDesigns.MEDIA = MEDIA
 

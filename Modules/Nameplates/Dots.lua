@@ -1,6 +1,6 @@
 local ADDON, ns = ...
 
-local C, NP = ns.C, ns.NP
+local C, D, NP = ns.C, ns.D, ns.NP
 
 local pairs = pairs
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
@@ -46,9 +46,10 @@ end
 -- The widget stands behind what is on the right of the bar (NP.Style: P.dotShift).
 local function place(P, w)
     local shift = P.dotShift or 0
-    if w.shiftX ~= shift then
-        w.shiftX = shift
-        w.styleVer = nil -- the window is anchored again with the next style
+    local inset = NP.ShapeInset(P, D.type.tiny)
+    if w.shiftX ~= shift or w.insetX ~= inset then
+        w.shiftX, w.insetX = shift, inset
+        w.styleVer = nil -- the window and the number are anchored again with the next style
     end
 end
 
@@ -63,6 +64,7 @@ local function create(P, W)
         place(P, w)
         W.Style(w)
         P.dotW = w
+        NP.CutDots(P)
     end
     return w
 end
@@ -124,6 +126,7 @@ function NP.DotStyle(P, width, height)
     W.Size(w, width, height)
     place(P, w)
     W.Style(w)
+    NP.CutDots(P)
     if not P.barOn then
         W.Hide(w)
     end

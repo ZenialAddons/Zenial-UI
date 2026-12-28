@@ -100,6 +100,12 @@ local function targets(frame)
     add(frame.zuiLowTex)
     add(frame.zuiPowerCost)
     add(frame.zuiRegenBar and frame.zuiRegenBar:GetStatusBarTexture())
+    if frame.zuiDotW then
+        local dots = ns.Dots.Widget.Textures(frame.zuiDotW)
+        for i = 1, #dots do
+            add(dots[i])
+        end
+    end
     return list
 end
 

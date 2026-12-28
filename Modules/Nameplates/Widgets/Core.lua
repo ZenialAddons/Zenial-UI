@@ -42,6 +42,9 @@ Widgets.Register("health", {
         textFormat = { type = "string", default = "percent", values = { "none", "percent", "current", "both", "deficit" } },
         textJustify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
         rank = { type = "boolean", default = false },
+        -- the visual design of the bar (Look.lua); `internal`: the value of a design that never chose, not offered as a choice
+        look = { type = "string", default = "unset", values = { "unset", "global", "fixed", "own" }, internal = "unset" },
+        lookDesign = { type = "string" },
         -- the highlights (Widgets/Effects.lua): a switch each, the look, the colour (none stored: the token of the section), the
         -- thickness of the lines
         target = { type = "boolean", default = false },

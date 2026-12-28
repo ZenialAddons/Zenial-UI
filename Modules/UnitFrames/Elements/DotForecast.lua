@@ -47,6 +47,9 @@ local function widgetOf(frame)
         frame.zuiDotW = w
         W.Size(w, frame.zuiGeo.barWidth)
         W.Style(w)
+        -- the bar may be cut by a mask (the round frames, a design with an identity): the strips take it too
+        UF.Pill.Refresh(frame)
+        UF.Family.ApplyIdentityMasks(frame)
     end
     return w
 end

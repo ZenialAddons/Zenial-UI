@@ -21,7 +21,10 @@ local huge = math.huge
 -- Reading keeps only the fields below and drops everything else silently (normalisation, not a refusal): the names of a design
 -- are cleaned (NP.StripName), what a design text may carry is listed in NP.DesignFields.
 
-local VERSION = 2
+-- The version of the text follows what the design holds: 3 only when it chose its look (`look`, `lookDesign` of the health bar), so an
+-- older version says that the design is from a newer one instead of calling it broken; every other design still exports as 2. Both are
+-- read; a text of version 2 has no choice in it and keeps its own look.
+local VERSION, OLDEST = 3, 2
 local MAX_TEXT = 256 * 1024 -- the container limit of Core/Serialize; a longer text is "large" without being decoded
 NP.MAX_DESIGN_TEXT = MAX_TEXT
 local NEUTRAL = "imported" -- the id a design has while it is only read: valid in the stored form, no dot, never a stored design
@@ -170,9 +173,9 @@ local function read(text)
         return nil, "text"
     end
     local version = data.zuiDesign
-    if type(version) == "number" and version < VERSION then
+    if type(version) == "number" and version < OLDEST then
         return nil, "older"
-    elseif version == VERSION and type(data.design) == "table" then
+    elseif (version == VERSION or version == OLDEST) and type(data.design) == "table" then
         -- the shape of an export of this version
     elseif type(version) == "number" and version > VERSION then
         return nil, "newer"
@@ -317,12 +320,15 @@ function NP.SaveDesign(id, design)
         return false, "broken", errors
     end
     if edit then
+        if NP.SameContent(clean, NP.Templates.Get(id)) then
+            clean = nil -- every change was taken back: the template is unedited again
+        end
         local edits = {}
         for key, value in pairs(type(nb.templateEdits) == "table" and nb.templateEdits or {}) do
             edits[key] = value
         end
         edits[id] = clean
-        nb.templateEdits = edits
+        nb.templateEdits = next(edits) ~= nil and edits or nil
     else
         nb.designs[id] = clean
     end
@@ -343,7 +349,10 @@ function NP.ExportDesign(id)
     if type(design) ~= "table" then
         return nil, "design"
     end
-    local ok, text = pcall(ns.Serialize.Encode, { zuiDesign = VERSION, design = design })
+    if NP.IsPristineTemplate(id) then
+        design = NP.AdoptLook(design) -- the text is a copy of the template
+    end
+    local ok, text = pcall(ns.Serialize.Encode, { zuiDesign = NP.UsesLook(design) and VERSION or OLDEST, design = design })
     if not ok then
         return nil, "text"
     elseif type(text) ~= "string" then

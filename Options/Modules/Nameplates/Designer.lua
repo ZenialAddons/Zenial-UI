@@ -111,7 +111,7 @@ local function openDraft(id)
     S.selected = nil
     local data = dataOf(id)
     S.base = data and copy(data) or nil
-    S.draft = data and NP.Draft.Open(data, { clock = GetTime }) or nil
+    S.draft = data and NP.Draft.Open(data, { clock = GetTime, adopt = NP.IsPristineTemplate(id) }) or nil
 end
 
 local function standard()
@@ -529,6 +529,9 @@ local function build(content)
                 refresh()
                 return
             end
+            if NP.IsPristineTemplate(S.current) then
+                design = NP.AdoptLook(design)
+            end
             id, key = call(NP.PutDesign, design, { name = name })
             ok = id ~= nil
         else
@@ -751,7 +754,7 @@ local function build(content)
             if (S.quiet or 0) > 0 then
                 return
             end
-            if path == nil or string.sub(path, 1, 22) == "modules.nameplates.des" then
+            if path == nil or path == "visualDesign" or string.sub(path, 1, 22) == "modules.nameplates.des" then
                 self:Refresh()
             end
         end)

@@ -431,6 +431,9 @@ function T.Duplicate(id, name)
     end
     local newId = NP.FreshDesignId(book)
     local design = NP.DeepCopy(NP.DesignData(id, book) or template) -- an edited template is copied as it is edited
+    if NP.IsPristineTemplate(id) then
+        design = NP.AdoptLook(design)
+    end
     design.id, design.name, design.revision = newId, label, 1
     designs[newId] = design
     local nb = {}

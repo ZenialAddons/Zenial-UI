@@ -65,6 +65,8 @@ local OPTIONS = {
         font = FONT,
     },
     health = {
+        look = p("Darstellung", "Look"),
+        lookDesign = p("Design", "Design"),
         textFormat = p("Anzeige", "Display"),
         textJustify = ALIGNMENT,
         rank = p("Rangrahmen", "Rank border"),
@@ -195,6 +197,7 @@ local SECTION_TITLES = {
     uninterruptible = p("Nicht unterbrechbar", "Not interruptible"),
     show = p("Anzeigen", "Show"),
     look = p("Aussehen", "Look"),
+    shape = p("Form und Rahmen", "Shape and border"),
     arrange = p("Anordnung", "Arrangement"),
 }
 local function highlightKeys(key)
@@ -202,6 +205,7 @@ local function highlightKeys(key)
 end
 local SECTIONS = {
     health = {
+        { key = "shape", keys = { "look", "lookDesign" } },
         { key = "text", keys = { "textFormat", "textJustify" } },
         { key = "target", switch = "target", keys = { "targetStyle", "targetColor", "targetThickness", "targetArrows" } },
         { key = "mouse", switch = "mouse", keys = highlightKeys("mouse") },
@@ -270,6 +274,11 @@ local VALUES = {
         inside = p("Im Balken", "Inside the bar"),
     },
     ["health.textJustify"] = JUSTIFY,
+    ["health.look"] = {
+        global = p("Globales Design", "Global design"),
+        fixed = p("Festes Design", "Fixed design"),
+        own = p("Eigene Darstellung", "Own look"),
+    },
     ["health.textFormat"] = {
         none = p("Kein Text", "No text"),
         percent = p("Prozent", "Percent"),

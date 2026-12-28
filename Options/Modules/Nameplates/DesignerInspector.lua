@@ -144,6 +144,10 @@ local function layoutOf(draft, id, inst)
         local options = NP.Widgets.Normalize(kind, inst.options)
         lay.on = {}
         for _, section in ipairs(lay.sections) do
+            if section.key == "shape" then
+                lay.look = NP.LookOf(draft.design)
+                section.keys = lay.look == "fixed" and { "look", "lookDesign" } or { "look" }
+            end
             if section.switch then
                 lay.on[section.switch] = options[section.switch] == true
                 lay.hasSwitches = true
@@ -236,7 +240,8 @@ local function signature(id, inst, lay, locked)
             switches[#switches + 1] = lay.on[section.switch] and "1" or "0"
         end
     end
-    return table.concat({ id, inst.kind, lay.place and "p" or "-", lay.size or "-", locked and "l" or "-", table.concat(switches) }, "|")
+    return table.concat({ id, inst.kind, lay.place and "p" or "-", lay.size or "-", locked and "l" or "-", table.concat(switches),
+        lay.look == "fixed" and "fixed" or "-" }, "|")
 end
 
 -- The value a setting shows: the stored one, else the default of the schema (an effect's colour: the colour of its palette token).
@@ -483,7 +488,9 @@ end
 local function optionLabels(kind, key, def)
     local values = {}
     for _, value in ipairs(def.values or {}) do
-        values[#values + 1] = { value, Words.Value(kind, key, value) or tostring(value) }
+        if value ~= def.internal then
+            values[#values + 1] = { value, Words.Value(kind, key, value) or tostring(value) }
+        end
     end
     return values
 end
@@ -532,6 +539,68 @@ local function buildOption(st, id, kind, key, label)
     end
 end
 
+-- The look of the bar (Modules/Nameplates/Look.lua): the visual design of the profile, a fixed one, or none. A design that
+-- never chose shows what it does. Choosing "fixed" starts with the visual design that is in use, in the same step.
+local lookSteps = 0
+
+local function lookDesigns()
+    local values = {}
+    for _, design in ipairs(ns.VisualDesigns.List()) do
+        if design.art then
+            values[#values + 1] = { design.id, design.title }
+        end
+    end
+    return values
+end
+
+local function buildLook(st, id, kind)
+    local values = optionLabels(kind, "look", NP.Widgets.Get(kind).schema.look)
+    local entry
+    entry = addRow(st, "look", "select", { label = Words.Option(kind, "look"), values = values,
+        get = function()
+            local draft = Designer.Draft()
+            return draft and (NP.LookOf(draft.design))
+        end,
+        set = function(value)
+            lookSteps = lookSteps + 1
+            change(st, entry, function(draft, look, key)
+                local ok, problem = draft:SetOption(id, "look", look, key)
+                if not ok then
+                    return ok, problem
+                end
+                local fixed
+                if look == "fixed" then
+                    local list, designId = lookDesigns(), (ns.VisualDesigns.Effective())
+                    fixed = list[1] and list[1][1]
+                    for _, design in ipairs(list) do
+                        if design[1] == designId then
+                            fixed = designId
+                        end
+                    end
+                end
+                return draft:SetOption(id, "lookDesign", fixed, key)
+            end, value, "look:" .. lookSteps) -- both settings are one step to undo, a second choice is another one
+        end })
+    entry.option = true
+end
+
+local function buildLookDesign(st, id, kind)
+    local entry
+    entry = addRow(st, "lookDesign", "select", { label = Words.Option(kind, "lookDesign"), values = lookDesigns(),
+        get = function()
+            local draft = Designer.Draft()
+            return draft and valueOf(draft, id, kind, "lookDesign")
+        end,
+        set = function(value)
+            change(st, entry, function(draft, v, key)
+                return draft:SetOption(id, "lookDesign", v, key)
+            end, value)
+        end })
+    entry.option = true
+end
+
+local BUILD = { look = buildLook, lookDesign = buildLookDesign }
+
 -- A small heading over a run of cells.
 local function buildHeading(st, key, title)
     local header = addRow(st, key, "header", { label = title })
@@ -546,7 +615,7 @@ local function buildSection(st, id, kind, section)
     end
     buildHeading(st, "section:" .. section.key, section.title)
     for _, key in ipairs(section.keys) do
-        buildOption(st, id, kind, key)
+        (section.key == "shape" and BUILD[key] or buildOption)(st, id, kind, key)
     end
 end
 

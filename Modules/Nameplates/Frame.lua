@@ -66,12 +66,14 @@ local MIN_BASE_W, MIN_BASE_H = 20, 2
 
 function NP.SetBase(P, plan, bar)
     local w, h
+    P.baseInst = nil -- the bar of the plan (nil: none, or switched off)
     if bar then
         local list = plan.widgets
         for i = 1, #list do
             local inst = list[i]
             if inst.kind == "health" then
                 if inst.enabled and inst.visible then
+                    P.baseInst = inst
                     w, h = inst.width, inst.height
                     w = w < MIN_BASE_W and MIN_BASE_W or w
                     h = h < MIN_BASE_H and MIN_BASE_H or h
@@ -85,6 +87,7 @@ function NP.SetBase(P, plan, bar)
         w, h = clamp(db.width, 120, 40, 400), clamp(db.height, 12, 4, 40)
     end
     P.baseW, P.baseH = w, h
+    NP.ResolveLook(P) -- the visual design and the shape of the bar: everything that is placed on it asks for them
     return w, h
 end
 
@@ -282,6 +285,21 @@ end
 function NP.StyleClassBorder(P)
     local cf = P.classFrame
     local lines, t = cf.lines, px(2)
+    P.classShown = nil -- the marks are painted again with the next update
+    if P.shape then
+        cf.contour = cf.contour or ns.BarShape.Contour(cf, "OVERLAY")
+        cf.contour:Place(P, P.shape, 0, t)
+        cf.contour:SetShown(true)
+        for i = 1, #SIDES do
+            lines[SIDES[i]]:Hide()
+        end
+        return
+    elseif cf.contour then
+        cf.contour:SetShown(false)
+        for i = 1, #SIDES do
+            lines[SIDES[i]]:Show()
+        end
+    end
     for i = 1, #SIDES do
         lines[SIDES[i]]:ClearAllPoints()
     end
@@ -297,8 +315,6 @@ function NP.StyleClassBorder(P)
     lines.right:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 0, -t)
     lines.right:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 0, t)
     lines.right:SetWidth(t)
-    -- the marks are painted again with the next update
-    P.classShown = nil
 end
 
 -- Takes the marks away and puts the name back (the plate lets go of its unit, or the highlight is off).
@@ -540,8 +556,8 @@ end
 -- material in one 9-slice; the panel keeps its transparent fill, the bar carries the tinted background). The target line sits on
 -- P.hl, the frame whose alpha follows "is the target" (NP.UpdateTarget), so it shows exactly with the user's target highlight and
 -- a secret answer keeps it off. Both are made once and kept in the plate's pool. Nothing is written to the book or the settings.
--- A plate with a rule, an own or an edited design, an own fallback, a name-only plate and the example plate keep what they have;
--- "legacy", the raid compatibility design and an unknown id give no view (and no Resolve).
+-- Which visual design a plate wears is P.lookView (Look.lua); "legacy", the raid compatibility design and an unknown id give none.
+-- A family with a shape of the bar (params.barShape) draws none of this: the contour of the bar is its frame (NP.StyleShape).
 -- The end piece of the family (params.plateEnd { texture, ratio }: the cut of Signature, the notch of the Horde, the point of the
 -- Alliance, the round cap of UwU, the brass cap of Classic, the cut nose of Tactical) outside the far end of the plaque, as on the cast
 -- bar: one texture on the border frame (above the bar, beside it), made once and kept in the plate's pool, width = ratio x height. Only
@@ -620,16 +636,23 @@ end
 
 local function styleFamily(P)
     local VD = ns.VisualDesigns
-    local view = VD and NP.IsPlainStandard(P) and VD.ViewFor() or nil
+    local view = P.lookView
+    if NP.StyleShape(P) then
+        familyHide(P)
+        P.border:Hide() -- (the health bar shows it again with every style)
+        P.familyId = view.id
+        return
+    end
     if not view then
         return familyHide(P)
     end
-    -- the standard plaque is 130 x 16 and cannot be resized without an edit (which keeps its own look): always the compact plate
+    -- the bar of a nameplate is a small surface: always the compact plate
     local border = VD.Style(view, "borderCompact", "compact")
     if not border then
         return familyHide(P)
     end
-    if view.family == "comic" and border.plate and not border.plate.endTexture then
+    -- (a low bar has no room for the end piece: its corners would lie on top of each other)
+    if view.family == "comic" and border.plate and not border.plate.endTexture and P.baseH >= 14 then
         -- the compact comic plate has no slant of its own: the plaque takes the slanted end piece of the large plate (copies, the
         -- shared parameters stay as they are)
         local big = ns.VisualDesigns.PARAMS.comic
@@ -663,8 +686,8 @@ end
 -- The width the end piece of the family takes beside the plaque (0 where none is drawn): the same decision as styleFamily.
 local function familyEndRoom(P)
     local VD = ns.VisualDesigns
-    local view = VD and NP.IsPlainStandard(P) and VD.ViewFor() or nil
-    local spec = familyEndSpec(view)
+    local view = P.lookView
+    local spec = not P.shape and familyEndSpec(view) or nil
     if not spec then
         return 0
     end
@@ -696,7 +719,7 @@ function NP.Style(P)
 
     -- the base surface of the plate: the size of the design's bar (the flat settings when it has none); every reader below takes it
     -- from P.baseW / P.baseH
-    local oldBaseW, oldBaseH = P.baseW, P.baseH
+    local oldBaseW, oldBaseH, oldInst = P.baseW, P.baseH, P.baseInst
     local w, h = NP.SetBase(P, plan, bar)
 
     P.barOn = bar
@@ -733,7 +756,8 @@ function NP.Style(P)
             -- undo the first pass: the elements go back to what the plate's own plan shows, as the first failure path does
             P.noCast, P.noAuras, P.detail = wasCast, wasAuras, oldDetail
             if oldBaseW then
-                P.baseW, P.baseH = oldBaseW, oldBaseH
+                P.baseW, P.baseH, P.baseInst = oldBaseW, oldBaseH, oldInst
+                NP.ResolveLook(P)
                 P:SetSize(oldBaseW, oldBaseH)
                 metrics.w, metrics.h = oldBaseW, oldBaseH
             end
@@ -750,6 +774,7 @@ function NP.Style(P)
                     end
                 end
                 acquire(P, P.plan, metrics)
+                styleFamily(P)
             end
             return noPlan(P, secondKinds)
         end

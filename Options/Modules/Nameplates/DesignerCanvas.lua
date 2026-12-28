@@ -201,10 +201,31 @@ local function newOutline(parent)
     return o
 end
 
-local function paintOutline(o, thickness)
+-- shape: the geometry of the bar when it is not a rectangle (Design/BarShape.lua): the outline follows it.
+local function paintOutline(o, thickness, shape)
     local r, g, b = D.color("accent")
     o.fill:SetColorTexture(r, g, b, 0.14)
     local f, t = o.frame, thickness
+    if shape and not o.contour then
+        o.contour, o.mask = ns.BarShape.Contour(f, "OVERLAY"), ns.BarShape.Mask(f)
+    end
+    if o.contour then
+        o.contour:SetShown(shape ~= nil)
+        if o.mask then
+            o.mask:Shape(f, shape)
+        end
+    end
+    for _, line in pairs(o.lines) do
+        line:SetShown(shape == nil)
+    end
+    if shape then
+        o.contour:Place(f, shape, 0, t)
+        o.contour:SetColor(r, g, b, 1)
+        if o.mask then
+            o.mask:Put(o.fill)
+        end
+        return
+    end
     local top, bottom, left, right = o.lines.top, o.lines.bottom, o.lines.left, o.lines.right
     for _, line in pairs(o.lines) do
         line:SetColorTexture(r, g, b, 1)
@@ -244,7 +265,7 @@ local function outlineAt(P, rect)
     o.frame:ClearAllPoints()
     o.frame:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", x, y)
     o.frame:SetSize(w, h)
-    paintOutline(o, max(1, 1.5 / (zoom * scale)))
+    paintOutline(o, max(1, 1.5 / (zoom * scale)), P.baseInst and rect == P.rects[P.baseInst.id] and P.shape or nil)
     o.frame:Show()
 end
 

@@ -11,7 +11,9 @@ local insert, remove = table.insert, table.remove
 -- canvas needs. Pure: no frame, no event, no client call, no write to the profile (the player saves with NP.PutDesign). Nothing here
 -- changes a table that was given in or handed out: every operation builds a NEW design (unchanged parts are shared, a changed part is
 -- a new table) and pushes one history step; a refused operation changes nothing and pushes nothing.
---   local draft = NP.Draft.Open(design [, { clock = fn, limit = 100 }])    nil, "design" when it is no design
+--   local draft = NP.Draft.Open(design [, { clock = fn, limit = 100, adopt = true }])    nil, "design" when it is no design
+--                       adopt: an unedited template: its first change also makes it follow the visual design of the profile (NP.AdoptLook),
+--                       in the same step, so taking the step back gives the unedited template again
 --   draft.design        the current design (plain tables, read only: never change it, the operations replace it)
 --   draft:Design()      a copy of the current design (what NP.PutDesign takes); draft:Dirty()
 --   draft:Plan()        the compiled plan of the current design, or nil, errors
@@ -360,6 +362,16 @@ local function commit(self, candidate, key)
     if equal(candidate, self.design) then
         return true
     end
+    if self.adopt then
+        local adopted = NP.AdoptLook(candidate)
+        if not equal(adopted, candidate) then
+            candidate = adopted
+            a, why = accept(self, candidate)
+            if not a then
+                return false, why
+            end
+        end
+    end
     local before = self.design
     local now = self.clock()
     local last = self.undo[#self.undo]
@@ -405,6 +417,7 @@ function Draft.Open(design, opts)
         stamp = 0,
         fallbackW = 120,
         fallbackH = 12,
+        adopt = opts.adopt == true,
     }, Class)
 end
 

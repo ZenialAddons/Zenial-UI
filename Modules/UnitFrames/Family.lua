@@ -676,6 +676,10 @@ function Family.ApplyIdentityMasks(frame)
         list[#list + 1] = frame.zuiPred and frame.zuiPred:GetStatusBarTexture() or nil
         list[#list + 1] = frame.zuiLowTex
         list[#list + 1] = hb and hb.zuiIdPattern
+        local dots = frame.zuiDotW and ns.Dots.Widget.Textures(frame.zuiDotW)
+        for i = 1, dots and #dots or 0 do
+            list[#list + 1] = dots[i]
+        end
         Identity.ApplyMask(frame, "health", list)
     end
     if art.power and art.power.mask and frame.zuiIdMaskPower then

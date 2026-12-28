@@ -116,6 +116,7 @@ local function newSegment(clip, bar, level, index)
     line:SetWidth(Pixel.px(1))
     line:SetPoint("TOPLEFT", own, "TOPLEFT", 0, 0)
     line:SetPoint("BOTTOMLEFT", own, "BOTTOMLEFT", 0, 0)
+    s.line = line
     s:Hide()
     return s
 end
@@ -163,7 +164,8 @@ local function applyStyle(w)
     local where = w.numKey and cfg and cfg[w.numKey]
     num:ClearAllPoints()
     if where == "inside" then
-        num:SetPoint("RIGHT", w.bar, "RIGHT", -Pixel.px(3), 0)
+        -- insetX: the right end of the bar is cut (a shape of the bar)
+        num:SetPoint("RIGHT", w.bar, "RIGHT", -Pixel.px(3) - (w.insetX or 0), 0)
         num:SetJustifyH("RIGHT")
     elseif where == "above" then
         num:SetPoint("BOTTOMLEFT", win, "TOPLEFT", 0, Pixel.px(1))
@@ -239,6 +241,21 @@ function W.New(host, bar, opts)
         STATS.widgetFailed = STATS.widgetFailed + 1
     end
     return w
+end
+
+-- The textures that lie on the bar (the strips and their hairlines), always the same table: a host whose bar is no rectangle puts its
+-- mask on them.
+function W.Textures(w)
+    local list = w.textures
+    if not list then
+        list = {}
+        for i = 1, MAX_SEG do
+            list[#list + 1] = w.seg[i]:GetStatusBarTexture()
+            list[#list + 1] = w.seg[i].line
+        end
+        w.textures = list
+    end
+    return list
 end
 
 -- Size and style ------------------------------------------------------------------------------------------------------

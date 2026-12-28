@@ -16,7 +16,6 @@ local setBar, secret = D.setBar, C.secret
 -- and the raid marker only travel to widget sinks; the colour decisions use plain data (tap state, reaction,
 -- class of players) and skip a secret threat status.
 
-local SIDES = { "top", "bottom", "left", "right" }
 local MARK = { elite = "+", rare = "R", rareelite = "R+", worldboss = "B" }
 local RAID_ROWS, RAID_COLUMNS = 4, 4
 
@@ -539,10 +538,7 @@ function NP.UpdateClass(P)
         local Class = ns.UF.Class
         if border then
             local r, g, b = Class.Colors(kind)
-            local lines = P.classFrame.lines
-            for i = 1, #SIDES do
-                lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
-            end
+            NP.PaintClassBorder(P, r, g, b)
         end
         if badge then
             Class.SetBadge(P.classBadge, kind)

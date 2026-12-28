@@ -707,6 +707,7 @@ NP.BarParts.Register("absorb", {
         onBar(P, el)
         bar:SetStatusBarTexture(D.tex[ns.Theme.barTexture] or D.tex.BarSoft)
         bar:SetStatusBarColor(r, g, b, ABSORB_ALPHA)
+        NP.Cut(P, bar:GetStatusBarTexture())
         bar:SetValue(0)
         bar:Hide()
         el.text:SetText("")
@@ -799,6 +800,7 @@ NP.BarParts.Register("range", {
     end,
     style = function(P, el, inst)
         onBar(P, el)
+        NP.Cut(P, el.veil)
         el.zInst = inst
         el.veil:SetColorTexture(D.color("black"))
         el:SetAlpha(ALPHA_OFF)

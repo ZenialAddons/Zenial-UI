@@ -10,7 +10,6 @@ local C, D, L, NP = ns.C, ns.D, ns.L, ns.NP
 -- auras) is drawn with the same icons and the same layout (NP.NewPreviewAuras); the crowd control icon is one such icon.
 
 local ICONS = "Interface\\Icons\\"
-local SIDES = { "top", "bottom", "left", "right" }
 local RAID_ROWS, RAID_COLUMNS, SKULL = 4, 4, 8
 local OWN_GROUPS, BUFF_GROUPS = { "own" }, { "purge", "important" }
 
@@ -227,10 +226,7 @@ local function fillClass(P, kind)
     if (border or badge) and kind and Class then
         if border then
             local r, g, b = Class.Colors(kind)
-            local lines = P.classFrame.lines
-            for i = 1, #SIDES do
-                lines[SIDES[i]]:SetColorTexture(r, g, b, 1)
-            end
+            NP.PaintClassBorder(P, r, g, b)
         end
         if badge then
             Class.SetBadge(P.classBadge, kind)
@@ -313,8 +309,7 @@ local function fillDots(P, sample)
                 return
             end
             P.dotW = w
-            W.Size(w, NP.BaseSize(P))
-            W.Style(w)
+            NP.DotStyle(P, NP.BaseSize(P))
         end
         W.Preview(w, sample.health, sample.healthMax, Dots.Sample(sample.dots))
     elseif w and w.on then

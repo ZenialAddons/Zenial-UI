@@ -101,10 +101,38 @@ end
 
 -- The drawing of a section into `el` with the line set `set`: the glow (the glow texture as a nine-slice that follows the frame's
 -- alpha) or, when the style is the outline or the performance profile has no glow, the lines `thickness` pixels wide; `lit` false
--- hides both (the old look's arrows without the outline).
-local function draw(el, set, style, thickness, r, g, b, a, lit)
+-- hides both (the old look's arrows without the outline). On a bar with a shape both follow the contour (Design/BarShape.lua).
+local function draw(P, el, set, style, thickness, r, g, b, a, lit)
     local glow = glows(style, lit)
     el.zGlow = glow
+    local shape = P.shape
+    if el.zContour then
+        el.zContour:SetShown(false)
+    end
+    if el.zShapeGlow then
+        el.zShapeGlow:SetShown(false)
+    end
+    if shape then
+        -- the bar has a shape: the outline and the glow follow its contour, the lines of the rectangle stay away
+        if el.zSlice then
+            el.zSlice:SetShown(false)
+        end
+        for i = 1, #SIDES do
+            set[SIDES[i]]:Hide()
+        end
+        if glow then
+            el.zShapeGlow = el.zShapeGlow or ns.BarShape.Glow(el, "OVERLAY", 3)
+            el.zShapeGlow:Place(P, shape)
+            el.zShapeGlow:SetColor(r, g, b, a)
+            el.zShapeGlow:SetShown(true)
+        elseif lit ~= false then
+            el.zContour = el.zContour or ns.BarShape.Contour(el, "OVERLAY")
+            el.zContour:Place(P, shape, px(1), px(thickness))
+            el.zContour:SetColor(r, g, b, a)
+            el.zContour:SetShown(true)
+        end
+        return
+    end
     if glow then
         local slice = el.zSlice
         if not slice then
@@ -151,7 +179,10 @@ local function drawSplit(P, frame, set, key, style, thickness, r, g, b, a, lit)
     if glows(style, lit) then
         local el = glowFrame(P, key)
         placeOnBar(P, el)
-        draw(el, set, style, thickness, r, g, b, a, lit)
+        if frame.zContour then
+            frame.zContour:SetShown(false) -- the outline that was drawn before lies in the other frame
+        end
+        draw(P, el, set, style, thickness, r, g, b, a, lit)
         el:Show()
         P[key .. "On"] = true
         return
@@ -160,7 +191,7 @@ local function drawSplit(P, frame, set, key, style, thickness, r, g, b, a, lit)
         P[key]:Hide()
     end
     P[key .. "On"] = false
-    draw(frame, set, style, thickness, r, g, b, a, lit)
+    draw(P, frame, set, style, thickness, r, g, b, a, lit)
 end
 
 -- Animations ----------------------------------------------------------------------------------------------------------------------
@@ -258,7 +289,7 @@ local function effect(key, def)
             reset(el)
             placeOnBar(P, el)
             local r, g, b, a = colorOf(o[colorKey], def.token)
-            draw(el, lines(el), o[styleKey], o[thicknessKey], r, g, b, a)
+            draw(P, el, lines(el), o[styleKey], o[thicknessKey], r, g, b, a)
             if def.prepare then
                 def.prepare(el, inst)
             end
