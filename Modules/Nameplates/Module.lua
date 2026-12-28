@@ -9,8 +9,9 @@ local secret = C.secret
 -- The nameplates module: its own look for the client's plates (ARCHITECTURE section 5, API_CAPABILITIES A6).
 -- The plate is only an anchor: a ZenialUI frame is parented to it, anchored to its centre and never measured
 -- against it, and the client's own visual (plate.UnitFrame) is made invisible with SetAlpha(0) while the frame is
--- attached. Forbidden plates are never touched. The clickable area is ZenialUI's own (Click.lua); the only game
--- setting that is written is the stacking of enemy plates, and only when the player chose it.
+-- attached. Forbidden plates are never touched. The clickable area is ZenialUI's own (Click.lua); the game
+-- settings that are written are the stacking of enemy plates (Click.lua) and the look of friendly players in dungeons and
+-- raids (Instance.lua), and only when the player chose it.
 local M = ns.Modules.New("nameplates", {
     title = L("Namensplaketten", "Nameplates"),
     desc = L("Eigene Darstellung der Namensplaketten mit Lebensbalken, Zielhervorhebung, Bedrohungsfarben, Castbar und Debuffs.",
@@ -855,6 +856,7 @@ function M:OnEnable()
     scan()
     syncGlobals() -- (the cached plans of an unchanged version still need their events)
     NP.ApplyStacking()
+    NP.SyncInstance()
 end
 
 function M:OnSettings()
@@ -862,6 +864,7 @@ function M:OnSettings()
     reconcile()
     syncHover()
     NP.ApplyStacking()
+    NP.SyncInstance()
 end
 
 function M:OnTheme()

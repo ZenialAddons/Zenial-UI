@@ -20,7 +20,8 @@ NP.defaults = {
     nonTargetAlpha = 1, -- 1 = no dimming
     -- the game's own setting for stacking enemy plates: game (leave it) | stack | overlap
     stacking = "game",
-    friendly = { style = "name" }, -- bar | name | off
+    -- style: bar | name | off; instance: the game's own plates in dungeons and raids (Instance.lua): game (leave them) | name | bar
+    friendly = { style = "name", instance = "game" },
 }
 
 DB.RegisterDefaults("modules.nameplates", NP.defaults)

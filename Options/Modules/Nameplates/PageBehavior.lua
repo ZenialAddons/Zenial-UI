@@ -55,6 +55,12 @@ Schema.Add("nameplates.behavior", {
         desc = L("Ändert eine Einstellung des Spiels.", "Changes a setting of the game."),
         disabled = function() return ns.NP.FriendlyOptionOn() or ns.C.inCombat() end,
         run = function() ns.NP.EnableFriendlyOption() end },
+    { type = "select", path = P .. "friendly.instance",
+        hidden = function() return not ns.NP.InstanceAvailable() end,
+        label = L("Mitspieler in Dungeons und Raids", "Players in dungeons and raids"),
+        desc = L("Dort sind nur die Plaketten des Spiels möglich.", "Only the game's own plates are possible there."),
+        values = { { "game", L("Wie im Spiel eingestellt", "As set in the game") },
+            { "name", L("Nur Name", "Name only") }, { "bar", L("Lebensbalken", "Health bar") } } },
 })
 
 -- The preview strip of this page: a small scene of example plates (NP.NewPreviewPlate, NP.Style, NP.FillPreview; the example plate
