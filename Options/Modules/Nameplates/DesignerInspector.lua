@@ -21,7 +21,7 @@ local floor = math.floor
 --                                            is anchored at (x, -y) of the card's body, w wide, and the rows stand in it
 --   Designer.InspectorFailed(container)      the call failed: the area shows nothing for this part
 --   Designer.InspectorUI                    the handles of the area (tests): { rows = { { key, kind, row, control } ... },
---                                            Get(key), header, note, problem, drag }
+--                                            Get(key), header, note, problem, hint, drag }
 -- A slider drag and a colour picker only show the value on the canvas while they run; the write (one, with the last value) comes when
 -- the slider lets go or the picker is confirmed. A cancelled picker writes nothing.
 
@@ -681,7 +681,7 @@ function Designer.InspectorFailed(container)
     local inst = draft and id and instOf(draft, id)
     st.failedFor = inst and (id .. "|" .. tostring(inst.kind)) or false
     st.notes:Reset()
-    st.ui.note, st.ui.problem = nil, nil
+    st.ui.note, st.ui.problem, st.ui.hint = nil, nil, nil
     clear(st)
     container:SetHeight(0)
 end
@@ -692,7 +692,7 @@ function Designer.FillInspector(container, body, x, y, w)
     container:SetPoint("TOPLEFT", body, "TOPLEFT", x, -y)
     container:SetWidth(w)
     st.notes:Reset()
-    st.ui.note, st.ui.problem = nil, nil
+    st.ui.note, st.ui.problem, st.ui.hint = nil, nil, nil
     local draft, id = Designer.Draft(), Designer.Selected()
     local inst = draft and id and instOf(draft, id)
     local height = 0
@@ -772,6 +772,14 @@ function Designer.FillInspector(container, body, x, y, w)
     heading:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
     heading:SetHeight(24)
     height = 28
+    -- what the kind has to say about the part (Widgets spec.Hint), between the heading and the settings
+    local spec = NP.Widgets.Get(inst.kind)
+    local hint = spec and type(spec.Hint) == "function" and spec.Hint(inst) or nil
+    if type(hint) == "string" and hint ~= "" then
+        local n, h = note(st, hint, "muted", height, w)
+        st.ui.hint = n
+        height = height + h
+    end
     height = place(st, container, w, height)
     local problem = st.problem
     if problem and problem.part == id and problem.draft == draft and problem.design == draft.design then

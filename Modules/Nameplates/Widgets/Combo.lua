@@ -445,10 +445,11 @@ Widgets.Register("comboPoints", {
     capabilities = { "secretSafe" },
     globalEvents = { "PLAYER_TARGET_CHANGED" },
     messages = { "ZUI_COMBO" },
-    -- hostile plates of a class that has combo points: on any other plate the instance is off and takes no room
+    -- hostile plates of a class that has combo points: on any other plate the instance is off and takes no room. An example plate
+    -- shows the part for every class (a design is also built on a character without combo points; Hint says so there)
     Acquire = function(P)
         local cbar = ns.CBar
-        if not P.hostile or not cbar or not style() or not cbar.Applies("combo") then
+        if not P.hostile or not cbar or not style() or not (P.preview or cbar.Applies("combo")) then
             return nil
         end
         local el = P.comboEl
@@ -497,6 +498,13 @@ Widgets.Register("comboPoints", {
             clear(el)
             el:Hide()
             el.zRoom = nil -- (not acquired: no arrangement to keep up to date)
+        end
+    end,
+    -- the designer, for a character whose class has no combo points: the example shows what the game never will
+    Hint = function()
+        local cbar = ns.CBar
+        if cbar and not cbar.Applies("combo") then
+            return L("Im Spiel nur bei Klassen mit Combopunkten.", "In the game only for classes with combo points.")
         end
     end,
     -- the designer: three of five points, the energy bar at a part

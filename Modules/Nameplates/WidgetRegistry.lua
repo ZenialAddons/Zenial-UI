@@ -22,6 +22,7 @@ local sort = table.sort
 -- `spec.Room(P, handle, inst)` (optional): asked right after Acquire gave a handle; a plain false means nothing of the part is to be
 -- seen on this plate now, so it keeps its handle but takes no room and no gap in its zone (Frame.lua acquire). A kind that answers it
 -- asks for a new arrangement of the plate itself when its answer changes.
+-- `spec.Hint(inst)` (optional): one sentence the designer shows under the heading of a selected part, or nil.
 local Widgets = {}
 NP.Widgets = Widgets
 
