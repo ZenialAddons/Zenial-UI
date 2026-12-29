@@ -88,7 +88,8 @@ local function paint()
     Controls.Button.Paint(button)
 end
 
--- "Blizzard-Bank": Blizzard's window as it is (to buy tabs and put bags into them), pressed again the ZENIAL view.
+-- "Blizzard-Bank": Blizzard's window as it is, pressed again the ZENIAL view. (The bag sockets and buying one are in the
+-- ZENIAL window too: Sockets.lua.)
 local function toggleBlizzard()
     if not (atBank and adopted) then
         return
@@ -140,6 +141,7 @@ local function build()
     Bags.bank = win
     win.close:SetScript("OnClick", closeClicked)
     blizzardButton(win)
+    Bags.Sockets.Build(win)
 end
 
 -- Events ------------------------------------------------------------------------------------------------------------------
@@ -226,6 +228,7 @@ end
 local function money()
     if shown() then
         Bags.Bar.Money(win)
+        Bags.Sockets.Update(win) -- the price turns red without the money for it
     end
 end
 

@@ -323,6 +323,7 @@ function Proto:Layout()
     local width = columns * step - Window.GAP
     local content, placed = self.content, self.placed
     local barHeight = Bags.Bar.Arrange(self, width)
+    local foot = self.Foot and self:Foot(width) or 0 -- a row under the slots (the bank: its bag sockets, Sockets.lua)
     local y, used = 0, 0
     local sections = self.sections or {}
     for i = 1, #sections do
@@ -393,7 +394,7 @@ function Proto:Layout()
     if type(screen) ~= "number" or screen <= 0 then
         screen = 768
     end
-    local view = min(height, max(3 * step, floor(screen * Window.MAX_HEIGHT) - top - Window.PAD))
+    local view = min(height, max(3 * step, floor(screen * Window.MAX_HEIGHT) - top - Window.PAD - foot))
     local scrollWidth = width + (height > view and Window.SCROLL_W or 0)
     local scroll = self.scroll
     if self.top ~= top then
@@ -404,12 +405,12 @@ function Proto:Layout()
     scroll.frame:SetSize(scrollWidth, view)
     content:SetWidth(scrollWidth)
     scroll:SetContentHeight(height)
-    local fw, fh = scrollWidth + 2 * Window.PAD, top + view + Window.PAD
+    local fw, fh = scrollWidth + 2 * Window.PAD, top + view + Window.PAD + foot
     self.frame:SetSize(fw, fh)
     -- The layout item keeps the largest size of the window and the window hangs from its top: the head stays where it is when
     -- the content gets shorter (a filter, a view, an emptier bag); only the bottom edge follows the content.
     if not C.inCombat() then
-        hold(self, width + Window.SCROLL_W + 2 * Window.PAD, max(floor(screen * Window.MAX_HEIGHT), top + 3 * step + Window.PAD))
+        hold(self, width + Window.SCROLL_W + 2 * Window.PAD, max(floor(screen * Window.MAX_HEIGHT), top + 3 * step + Window.PAD + foot))
     end
     Window.inLayout = false
     Buttons.Settled()

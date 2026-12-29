@@ -363,6 +363,8 @@ local function coins(money)
     return format("%dg %ds %dc", floor(money / 10000), floor(money / 100) % 100, money % 100)
 end
 
+Bar.Coins = coins
+
 -- The money of the character, with the client's own coin text.
 function Bar.Money(win)
     local getMoney = _G.GetMoney
