@@ -440,11 +440,18 @@ local function placeModel(frame)
     end
 end
 
+-- The view on the head. SetUnit resets the camera of the model, and a model that is still loading takes its camera only once
+-- it is there (seen on the small target of target: the chest instead of the head), so the view is set again after both.
+local function headView(model)
+    pcall(model.SetPortraitZoom, model, 1)
+end
+
 local function createModel(frame)
     local model = CreateFrame("PlayerModel", nil, frame.zuiPortrait)
     model:SetAllPoints(frame.zuiPortrait)
     model:SetFrameLevel(frame.zuiPortrait:GetFrameLevel() + 1)
-    pcall(model.SetPortraitZoom, model, 1)
+    headView(model)
+    pcall(model.SetScript, model, "OnModelLoaded", headView)
     frame.zuiPortraitModel = model
     if frame.zuiGeo and frame.zuiGeo.identity then
         placeModel(frame)
@@ -466,6 +473,7 @@ local function trySetModel(frame, unit)
     if not ok then
         logFailure("model", res)
     end
+    headView(model)
     return ok and res == true
 end
 

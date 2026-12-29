@@ -270,6 +270,16 @@ UF.Element("power", {
         local fs = frame.zuiPowerText
         fs:ClearAllPoints()
         fs:SetPoint("CENTER", frame.zuiPower, "CENTER", 0, 0)
+        -- a frame style: the value is not taller than its bar (the font is 10, the bar of a style 8)
+        local art, box = frame.zuiIdArt, frame.zuiIdBox
+        local size = "tiny"
+        if frame.zuiGeo.identity and art and art.zuiStyle and box and box.power and box.power.shown then
+            size = ns.Identity.FitSize("tiny", box.power.h)
+        end
+        if frame.zuiPowerFit ~= size then
+            frame.zuiPowerFit = size
+            D.font(fs, "number", size, "theme")
+        end
         if frame.zuiPowerCost then
             updateCost(frame)
         end
