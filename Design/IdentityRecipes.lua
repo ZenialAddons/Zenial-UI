@@ -1217,8 +1217,8 @@ IDENTITY.blade = {
             capR = 36,
             parts = { Body = true, Rim = true, Line = true, Accent = true },
         },
-        health = { rect = { 51, 18, 172, 20 }, ax = "S", plain = { 51, 18, 162, 20 }, cut = 0.5, tip = true },
-        power = { rect = { 51, 41, 160.5, 8 }, ax = "S", plain = { 51, 41, 156, 8 }, cut = 0.5 },
+        health = { rect = { 51, 18, 172, 19 }, ax = "S", plain = { 51, 18, 162, 19 }, cut = 0.5, tip = true },
+        power = { rect = { 51, 40, 161, 7 }, ax = "S", plain = { 51, 40, 156, 7 }, cut = 0.5 },
         portrait = {
             rect = { 6, 6, 40, 40 },
             atlas = { 64, 64 },
@@ -1228,7 +1228,7 @@ IDENTITY.blade = {
         },
         name = { text = { 53, 3, 145, 13 }, justify = "LEFT", ax = "S" },
         level = { text = { 200, 3, 24, 13 }, ax = "R", justify = "RIGHT" },
-        value = { text = { 116, 18, 96, 20 }, justify = "RIGHT", ax = "R" },
+        value = { text = { 116, 18, 96, 19 }, justify = "RIGHT", ax = "R" },
         elite = {
             {
                 name = "Slash",

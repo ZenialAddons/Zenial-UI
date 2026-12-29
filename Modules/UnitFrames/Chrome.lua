@@ -150,6 +150,43 @@ function UF.PortraitRing(frame)
     return "off"
 end
 
+-- The seam of a frame style: the combo points of the target frame as a strip between the health bar and the resource
+-- (Elements/Combo.lua asks for it while its strip shows). The health bar gives the room the gap between the two bars lacks; without
+-- a resource the strip stands under the health bar, inside the room the bar had. Nothing lies on the health bar then. The box of
+-- the strip goes into frame.zuiSeam (nil: no seam, the strip lies on the bottom of the health bar as before).
+local SEAM_REF, SEAM_MIN, SEAM_MARGIN = 4, 3, 1 -- the height of the strip in ref px and at least, the room above and below it
+
+local function placeSeam(frame, box)
+    frame.zuiSeam = nil
+    if not (UF.ComboSeam and UF.ComboSeam(frame)) then
+        return
+    end
+    local health, power = box.health, box.power
+    local strip = max(SEAM_MIN, floor(SEAM_REF * (box.sy or 1) + 0.5))
+    local give = strip + SEAM_MARGIN
+    if power.shown then
+        give = give + SEAM_MARGIN - (box.gap or 0)
+    end
+    if give < 0 then
+        give = 0
+    end
+    local least = UF.Family and UF.Family.MIN_HEALTH or 4
+    if health.h - give < least then
+        return
+    end
+    health.h = health.h - give
+    local seam = frame.zuiSeamBox or {}
+    frame.zuiSeamBox = seam
+    seam.l, seam.w, seam.t, seam.h = power.l, power.w, health.t + health.h + SEAM_MARGIN, strip
+    frame.zuiSeam = seam
+    -- the value of the health bar stands in the bar: its box ends with it
+    local value = box.value
+    local bottom = health.t + health.h
+    if value and value.shown and value.t >= health.t and value.t < bottom and value.t + value.h > bottom then
+        value.h = bottom - value.t
+    end
+end
+
 -- Geometry in root units. Bars start after the edge and the portrait on the leading side.
 -- The boxes of a frame with an identity (Design/Identity.lua Place) in frame.zuiIdBox, the geometry numbers the other elements read
 -- (top, bottom, barLeft, barRight, barWidth, powerH) taken from the health box. The power height the settings ask for counts only
@@ -170,6 +207,7 @@ local function placeIdentity(frame)
     local bare = UF.PortraitStyle(frame) == "none"
     -- no portrait: the variant of the recipe without one (art.bare), name and bars take the room of the portrait
     Identity.Place(geo.identity, frame.zuiW, frame.zuiH, geo.mirror, topFree, want, box, bare)
+    placeSeam(frame, box)
     if bare then
         UF.Family.DropPortraitBound(frame, geo.identity, box) -- spec 5.4: no portrait, no portrait ornaments
     elseif frame.zuiIdLevelFb then
