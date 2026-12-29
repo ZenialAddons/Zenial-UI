@@ -692,6 +692,22 @@ function Family.ApplyIdentityMasks(frame)
             list[#list + 1] = dots[i]
         end
         Identity.ApplyMask(frame, "health", list)
+        -- the slanted end of the fill (a frame style): the fill and the forecast that lies on its end
+        local fill = hb and hb:GetStatusBarTexture()
+        local trail = hb and hb.zuiTrailFrame and hb.zuiTrailFrame:GetStatusBarTexture() or nil
+        local ibox = frame.zuiIdBox
+        if Identity.SetTip(frame, fill, trail, frame.zuiIdTip, ibox and ibox.health, ibox and ibox.mirror) then
+            list = fillList(frame)
+            list[1] = fill
+            -- (the moving bands of the animated bar style lie on the fill)
+            local motion = hb.zuiMotionObj
+            list[#list + 1] = motion and motion.flow or nil
+            list[#list + 1] = motion and motion.band or nil
+            for i = 1, dots and #dots or 0 do
+                list[#list + 1] = dots[i]
+            end
+            Identity.ApplyTip(frame, list, frame.zuiPred and frame.zuiPred:GetStatusBarTexture() or nil, trail)
+        end
     end
     if art.power and (art.power.mask or art.power.cut) and frame.zuiIdMaskPower then
         list = fillList(frame)
@@ -721,6 +737,7 @@ function Family.HideIdentity(frame)
         p:Hide()
     end
     frame.zuiIdEliteN, frame.zuiIdLineSig, frame.zuiIdMaskOn, frame.zuiIdMaskArt, frame.zuiIdMaskPower = nil, nil, nil, nil, nil
+    frame.zuiIdTip = nil
     frame.zuiIdInk = nil
     Identity.ClearMasks(frame)
     if frame.zuiIdCells then
@@ -944,6 +961,7 @@ function Family.LayoutIdentity(frame, view)
         -- a cut (a frame style) is as deep as the height of the bar asks for at the angle of the plate: the caps of the plate scale
         -- with box.sx and its height with box.sy, so the end of the bar stays parallel to the cut at every size and bar height
         local slope = box.sx / box.sy
+        frame.zuiIdTip = hs.tip and hs.cut and box.health.h * hs.cut * slope or nil
         if hs.mask then
             Identity.SetMask(frame, "health", mirror and Identity.Mirror(hs.mask.file) or hs.mask.file, box.health)
         elseif hs.cut then
@@ -967,6 +985,7 @@ function Family.LayoutIdentity(frame, view)
         end
         Family.ApplyIdentityMasks(frame)
     else
+        frame.zuiIdTip = nil
         if hb.zuiOnStyle == frame.zuiIdHook then
             hb.zuiOnStyle = nil
         end

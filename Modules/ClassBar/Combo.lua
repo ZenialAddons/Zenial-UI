@@ -99,7 +99,7 @@ end
 local function slanted()
     local VD = ns.VisualDesigns
     local view = VD and VD.ViewFor()
-    return view ~= nil and view.params ~= nil and view.params.classBar == "slant"
+    return view ~= nil and ns.Identity.ClassBar(view.params) == "slant"
 end
 
 local function setMax(max)

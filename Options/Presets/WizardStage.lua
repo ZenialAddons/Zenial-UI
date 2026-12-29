@@ -318,7 +318,7 @@ local function drawCombo(self, it, H)
     local VD = ns.VisualDesigns
     local design = VD and VD.ViewFor({ preview = true })
     if view.Slant then
-        view:Slant(design ~= nil and design.params ~= nil and design.params.classBar == "slant")
+        view:Slant(design ~= nil and ns.Identity.ClassBar(design.params) == "slant")
     end
     view:Style(cfg.style)
     view:Layout(w, h, CBar.Gap and CBar.Gap() or 2, 5)

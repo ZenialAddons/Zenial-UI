@@ -108,7 +108,8 @@ end
 -- its far end (the left end when the icon sits on the right), as wide as ratio x height so the angle of the cut stays. Made once per
 -- bar on the first family with an end, then only shown, hidden or resized when design, height or icon side change.
 local function familyEnd(bar, view)
-    local spec = view and view.params and view.params.castEnd
+    -- (a chosen frame style gives its own piece, drawn in a colour of the family: Identity.CastEnd)
+    local spec, tint = ns.Identity.CastEnd(view)
     local body = bar.zuiBody
     local tex = bar.zuiFamEnd
     if not spec or not body then
@@ -122,6 +123,11 @@ local function familyEnd(bar, view)
     local left = bar.zuiCfg and bar.zuiCfg.icon == "right"
     local alpha = D.surfaceAlpha(ns.Theme.borderAlpha)
     local key = spec.texture .. (left and "L" or "R") .. h .. "|" .. alpha
+    local r, g, b = 1, 1, 1
+    if tint then
+        r, g, b = tint[1], tint[2], tint[3]
+        key = key .. "|" .. r .. "," .. g .. "," .. b
+    end
     if bar.zuiFamEndKey == key then
         return
     end
@@ -141,7 +147,7 @@ local function familyEnd(bar, view)
         tex:SetPoint("BOTTOMLEFT", body, "BOTTOMRIGHT", 0, 0)
     end
     tex:SetWidth(math.max(1, math.floor(h * (spec.ratio or 0.5) + 0.5)))
-    tex:SetVertexColor(1, 1, 1, alpha)
+    tex:SetVertexColor(r, g, b, alpha)
     tex:Show()
 end
 
@@ -149,7 +155,7 @@ end
 -- the bar reaches into the piece, and the shape. Only at the right end (with the icon on the right the piece is the left end and stays
 -- a piece beside the bar).
 local function endShape(bar, view)
-    local spec = view and view.params and view.params.castEnd
+    local spec = ns.Identity.CastEnd(view)
     if not (spec and spec.shape and ns.BarShape) or (bar.zuiCfg and bar.zuiCfg.icon == "right") then
         return 0, nil
     end

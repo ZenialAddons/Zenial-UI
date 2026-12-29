@@ -628,7 +628,7 @@ local function familySeg(on)
     end
     local VD = ns.VisualDesigns
     local view = VD and VD.ViewFor()
-    local shape = view and view.params and view.params.classBar
+    local shape = view and ns.Identity.ClassBar(view.params) -- (a chosen frame style names its own form)
     if shape ~= "slant" and FAMILY_SEG[shape] then
         return shape
     end

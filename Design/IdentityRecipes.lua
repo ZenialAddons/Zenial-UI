@@ -1217,7 +1217,7 @@ IDENTITY.blade = {
             capR = 36,
             parts = { Body = true, Rim = true, Line = true, Accent = true },
         },
-        health = { rect = { 51, 18, 172, 20 }, ax = "S", plain = { 51, 18, 162, 20 }, cut = 0.5 },
+        health = { rect = { 51, 18, 172, 20 }, ax = "S", plain = { 51, 18, 162, 20 }, cut = 0.5, tip = true },
         power = { rect = { 51, 41, 160.5, 8 }, ax = "S", plain = { 51, 41, 156, 8 }, cut = 0.5 },
         portrait = {
             rect = { 6, 6, 40, 40 },
@@ -1323,7 +1323,7 @@ IDENTITY.double = {
             capR = 25,
             parts = { Body = true, Rim = true, Line = true },
         },
-        health = { rect = { 50, 18, 179, 20 }, ax = "S", plain = { 61, 18, 157, 20 }, cut = 0.5, cutBoth = true },
+        health = { rect = { 50, 18, 179, 20 }, ax = "S", plain = { 61, 18, 157, 20 }, cut = 0.5, cutBoth = true, tip = true },
         power = { rect = { 44.5, 41, 173, 8 }, ax = "S", plain = { 50, 41, 162, 8 }, cut = 0.5, cutBoth = true },
         portrait = {
             rect = { 3, 3, 55, 46 },
@@ -1368,7 +1368,7 @@ IDENTITY.double = {
             capR = 20,
             parts = { Body = true, Rim = true, Line = true },
         },
-        health = { rect = { 34, 3, 81, 20 }, ax = "S", plain = { 45, 3, 59, 20 }, cut = 0.5, cutBoth = true },
+        health = { rect = { 34, 3, 81, 20 }, ax = "S", plain = { 45, 3, 59, 20 }, cut = 0.5, cutBoth = true, tip = true },
         power = { rect = { 32.5, 24, 72, 2 }, ax = "S", plain = { 34, 24, 69, 2 }, cut = 0.5, cutBoth = true },
         portrait = {
             rect = { 0, 0, 39, 28 },
@@ -1533,7 +1533,7 @@ IDENTITY.rail = {
             capR = 30,
             parts = { Body = true, Rim = true, Line = true, Accent = true },
         },
-        health = { rect = { 52, 18, 178, 20 }, ax = "S", plain = { 52, 18, 168, 20 }, cut = 0.5 },
+        health = { rect = { 52, 18, 178, 20 }, ax = "S", plain = { 52, 18, 168, 20 }, cut = 0.5, tip = true },
         power = { rect = { 52, 41, 166.5, 8 }, ax = "S", plain = { 52, 41, 162, 8 }, cut = 0.5 },
         portrait = {
             rect = { 3, 3, 43, 46 },
@@ -1569,7 +1569,7 @@ IDENTITY.rail = {
             capR = 22,
             parts = { Body = true, Rim = true, Line = true, Accent = true },
         },
-        health = { rect = { 31, 3, 81.5, 20 }, ax = "S", plain = { 31, 3, 71.5, 20 }, cut = 0.5 },
+        health = { rect = { 31, 3, 81.5, 20 }, ax = "S", plain = { 31, 3, 71.5, 20 }, cut = 0.5, tip = true },
         power = { rect = { 31, 24, 71, 2 }, ax = "S", plain = { 31, 24, 70, 2 }, cut = 0.5 },
         portrait = {
             rect = { 0, 0, 26, 28 },
@@ -1631,7 +1631,7 @@ IDENTITY.cells = {
             capR = 25,
             parts = { Body = true, Rim = true, Line = true, Accent = true },
         },
-        health = { rect = { 50, 18, 179, 20 }, ax = "S", plain = { 61, 18, 157, 20 }, cut = 0.5, cutBoth = true, cells = true },
+        health = { rect = { 50, 18, 179, 20 }, ax = "S", plain = { 61, 18, 157, 20 }, cut = 0.5, cutBoth = true, cells = true, tip = true },
         power = { rect = { 44.5, 41, 173, 8 }, ax = "S", plain = { 50, 41, 162, 8 }, cut = 0.5, cutBoth = true },
         portrait = {
             rect = { 3, 3, 55, 46 },
@@ -1667,7 +1667,7 @@ IDENTITY.cells = {
             capR = 20,
             parts = { Body = true, Rim = true, Line = true },
         },
-        health = { rect = { 34, 3, 81, 20 }, ax = "S", plain = { 45, 3, 59, 20 }, cut = 0.5, cutBoth = true, cells = true },
+        health = { rect = { 34, 3, 81, 20 }, ax = "S", plain = { 45, 3, 59, 20 }, cut = 0.5, cutBoth = true, cells = true, tip = true },
         power = { rect = { 32.5, 24, 72, 2 }, ax = "S", plain = { 34, 24, 69, 2 }, cut = 0.5, cutBoth = true },
         portrait = {
             rect = { 0, 0, 39, 28 },

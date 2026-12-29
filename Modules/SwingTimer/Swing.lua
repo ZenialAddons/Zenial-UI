@@ -230,8 +230,7 @@ end
 -- The end of the family on the right of a row (see the head of the file); hidden when there is none.
 local function familyEnd(row, view, spec, h)
     local cap = row.cap
-    local params = view and view.params
-    local cut = params and params.castEnd
+    local cut, tint = ns.Identity.CastEnd(view) -- (the piece of a chosen frame style, in a colour of the family)
     local wanted = spec ~= nil and not spec.reduced and view.family ~= "modern" and view.family ~= "minimal"
     if not wanted then
         if cap then
@@ -248,7 +247,7 @@ local function familyEnd(row, view, spec, h)
         -- the cut end of the family outside the bar, as wide as ratio x height so the angle stays (Modules/Castbars/Cast.lua)
         cap:SetTexture(cut.texture)
         cap:SetTexCoord(0, 1, 0, 1)
-        cap:SetVertexColor(1, 1, 1, D.surfaceAlpha(ns.Theme.borderAlpha))
+        cap:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1, D.surfaceAlpha(ns.Theme.borderAlpha))
         cap:SetPoint("TOPLEFT", row.frame, "TOPRIGHT", 0, 0)
         cap:SetPoint("BOTTOMLEFT", row.frame, "BOTTOMRIGHT", 0, 0)
         cap:SetWidth(math.max(1, math.floor(h * (cut.ratio or 0.5) + 0.5)))

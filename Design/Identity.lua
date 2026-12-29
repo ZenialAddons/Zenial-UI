@@ -11,6 +11,8 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 -- This file only reads recipes and settings: it writes no setting, and Place / Recipe allocate nothing after the first call.
 --   Identity.Recipe(view, scope, key, W, H, bracket)   -> art, letter | nil: the recipe of the frame, nil = the frame draws as before
 --   Identity.Style()                                   -> the set of arts of the chosen frame style (theme.frameStyle) | nil
+--   Identity.ClassBar(params)                          -> the form of the class bar segments: of the style, else of the design | nil
+--   Identity.CastEnd(view)                             -> the end piece of the cast bar (style, else design), its colour | nil
 --   Identity.Of(view, art)                             -> the identity `art` is drawn with: the family's, or a style's in its colours
 --   Identity.SetCut(frame, slot, cut, box, mirror)     the mask of a bar that ends on a cut of `cut` px (a style, exact at every size)
 --   Identity.File(art, element, part)                  -> media name of `<Fam><Art><Element><Part>` (cached)
@@ -30,6 +32,7 @@ local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 --   zoneCap  optional: { near, far } caps in texels, so the grown zone is drawn as a strip (its ends keep their shape)
 --   (level.bare: a level that sits on the portrait names its place without one, a rect at the far end (ax R); without it such a level
 --   falls back into the name zone or is dropped, Family.DropPortraitBound)
+--   (health.tip: the end of the health fill is slanted like the cut, Identity.SetTip)
 --   (health.plain, power.plain: the rect of a masked bar in the performance profile, which draws no masks: the bar ends straight
 --   before a cut instead of running into it)
 --   (health.cut, power.cut: the far end of the bar is a cut of this many ref px per ref px of height, in the place of a mask file;
@@ -133,6 +136,55 @@ do
             end
         end
     end
+end
+
+-- What stands beside the unit frames in the form of a style: the segments of the class bar (a form of Modules/ClassBar/ComboStyle.lua,
+-- false: the plain segments) and the end piece of the cast bar and the swing timer (a neutral piece in `tint`, with the shape of
+-- Design/BarShape.lua the bar ends on).
+local FAMILY_MEDIA = "Interface\\AddOns\\ZenialUI\\Media\\Families\\"
+local END_CUT = { texture = FAMILY_MEDIA .. "CastEndStyleCut.tga", ratio = 0.5, shape = { profile = "cut", depth = 0.5, max = 0.5 } }
+local END_CHAMFER = { texture = FAMILY_MEDIA .. "CastEndStyleChamfer.tga", ratio = 0.4,
+    shape = { profile = "chamfer", depth = 0.4, max = 0.4 } }
+local STYLE_PARTS = {
+    blade = { classBar = "slant", castEnd = END_CUT, tint = "accent" },
+    rail = { classBar = "slant", castEnd = END_CUT, tint = "accent" },
+    double = { classBar = "slant", castEnd = END_CUT, tint = "edge" },
+    cells = { classBar = "slant", castEnd = END_CUT, tint = "edge" },
+    brackets = { classBar = false, castEnd = END_CHAMFER, tint = "edge" },
+}
+
+-- The parts of the chosen style for a design (its params); nil without a style and for the look of before.
+local function styleParts(params)
+    if not (params and params.identity) then
+        return nil
+    end
+    local key = ns.Theme and ns.Theme.frameStyle
+    local set = key and ns.IdentityRecipes and ns.IdentityRecipes[key]
+    return set and set.style == true and STYLE_PARTS[key] or nil
+end
+
+-- The form of the segments of the class bar: the one of the chosen style, else the one of the design (params.classBar); nil = plain.
+function Identity.ClassBar(params)
+    local parts = styleParts(params)
+    if parts then
+        return parts.classBar or nil
+    end
+    return params and params.classBar or nil
+end
+
+-- The end piece of the cast bar { texture, ratio, shape } and the colour it is drawn in (nil: as it is): the one of the chosen style in
+-- the edge or accent colour of the family, else the one of the design (params.castEnd).
+function Identity.CastEnd(view)
+    local params = view and view.params
+    if not params then
+        return nil
+    end
+    local parts = styleParts(params)
+    if parts then
+        local id = Identity.Of(view, Identity.Style().P)
+        return parts.castEnd, id and id[parts.tint] or nil
+    end
+    return params.castEnd
 end
 
 -- The set of arts of the chosen style; nil with "as the design" and for a style without recipes.
@@ -904,8 +956,7 @@ local function cutFile(profile, kind, n)
     return file
 end
 
-local function nearMask(frame, holder, slot)
-    local key = NEAR[slot]
+local function extraMask(frame, holder, key)
     local mask = holder[key]
     if mask == nil then
         local ok, made = pcall(frame.CreateMaskTexture, frame)
@@ -917,6 +968,10 @@ local function nearMask(frame, holder, slot)
         holder.done[key] = setmetatable({}, { __mode = "k" })
     end
     return mask
+end
+
+local function nearMask(frame, holder, slot)
+    return extraMask(frame, holder, NEAR[slot])
 end
 
 function Identity.SetCut(frame, slot, cut, box, mirror, profile, both)
@@ -1019,6 +1074,83 @@ function Identity.ClearMasks(frame)
     for slot, key in pairs(NEAR) do
         clearSlot(holder, key)
         holder[slot .. "Both"] = false
+    end
+    clearSlot(holder, "healthTip")
+    clearSlot(holder, "healthPred")
+    clearSlot(holder, "healthTrail")
+    holder.tipOn = false
+end
+
+-- The slanted end of the health fill (health.tip of a frame style): a mask that hangs on the far edge of the fill texture and so
+-- travels with it without a line of code per health event. It has the slope of the cut of the bar, so the end of the fill stays
+-- parallel to the end of the bar and meets it at full health. A second mask cuts the near end of the incoming heals (which start
+-- at the end of the fill) at the same slope: a slanted gap stays between the two, the end of the heals keeps its place. A third
+-- one hangs on the damage trail under the fill (`trail`, its texture or nil), whose end would show in the cut otherwise.
+-- cut nil or <= 0: the masks come off. Returns true when the end is slanted.
+function Identity.SetTip(frame, fill, trail, cut, box, mirror)
+    local holder = Identity.Masks(frame)
+    if not holder then
+        return false
+    end
+    local n, width
+    if fill and cut and cut > 0 and usable(box) then
+        for i = 1, CUT_FILES do
+            width = cut * 2 ^ (i + 1)
+            if width >= box.w then
+                n = i
+                break
+            end
+        end
+    end
+    local tip = n and extraMask(frame, holder, "healthTip")
+    if not tip then
+        if holder.tipOn then
+            clearSlot(holder, "healthTip")
+            clearSlot(holder, "healthPred")
+            clearSlot(holder, "healthTrail")
+            holder.tipOn = false
+        end
+        return false
+    end
+    mirror = mirror == true
+    -- (the fill of a mirrored frame still grows to the right: its end leans the other way, as the near end of such a bar does)
+    tip:SetTexture(cutFile("Cut", mirror and 4 or 1, n), WRAP, WRAP)
+    tip:ClearAllPoints()
+    tip:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+    tip:SetSize(width, box.h)
+    local pred = extraMask(frame, holder, "healthPred")
+    if pred then
+        pred:SetTexture(cutFile("Cut", mirror and 2 or 3, n), WRAP, WRAP)
+        pred:ClearAllPoints()
+        pred:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
+        pred:SetSize(width, box.h)
+    end
+    local under = trail and extraMask(frame, holder, "healthTrail")
+    if under then
+        under:SetTexture(cutFile("Cut", mirror and 4 or 1, n), WRAP, WRAP)
+        under:ClearAllPoints()
+        under:SetPoint("TOPRIGHT", trail, "TOPRIGHT", 0, 0)
+        under:SetSize(width, box.h)
+    end
+    holder.tipOn = true
+    return true
+end
+
+-- Puts the mask of the slanted end on the fill and on what lies on its end (`list`), the others on the incoming heals and the trail.
+function Identity.ApplyTip(frame, list, pred, trail)
+    local holder = frame.zuiIdMasks
+    if not (holder and holder.tipOn) then
+        return
+    end
+    local tip, done = holder.healthTip, holder.done.healthTip
+    for i = 1, #list do
+        putMask(list[i], tip, done)
+    end
+    if pred and holder.healthPred then
+        putMask(pred, holder.healthPred, holder.done.healthPred)
+    end
+    if trail and holder.healthTrail then
+        putMask(trail, holder.healthTrail, holder.done.healthTrail)
     end
 end
 
