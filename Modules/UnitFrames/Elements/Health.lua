@@ -16,7 +16,8 @@ local function reactionColor(unit)
     if UnitIsTapDenied(unit) and not UnitPlayerControlled(unit) then
         return D.color("muted")
     end
-    local reaction = UnitReaction("player", unit)
+    -- (how the unit stands to the player: the other way round a neutral creature reads as hostile)
+    local reaction = UnitReaction(unit, "player")
     if not reaction or secret(reaction) then
         return D.color("muted")
     end

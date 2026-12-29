@@ -31,15 +31,27 @@ local function yes(value)
     return not secret(value) and value and true or false
 end
 
-local function reactionColor(unit)
-    local reaction = UnitReaction("player", unit)
+-- True while the unit fights the player: it is in combat and the player is on its threat table.
+local function fightsPlayer(unit)
+    if not yes(UnitAffectingCombat(unit)) then
+        return false
+    end
+    local status = UnitThreatSituation("player", unit)
+    return not secret(status) and status ~= nil
+end
+
+-- The colour of how the unit stands to the player. The question goes from the unit to the player: the other way round the client
+-- answers "hostile" for a neutral creature (the player may attack it), so it would look like an aggressive one. `fight`: a neutral
+-- unit that fights the player counts as an enemy (the health bar; the name keeps the plain stand).
+local function reactionColor(unit, fight)
+    local reaction = UnitReaction(unit, "player")
     if not reaction or secret(reaction) then
         return D.color("muted")
     end
     if reaction < 4 then
         return D.color("danger")
     elseif reaction == 4 then
-        return D.color("warning")
+        return D.color(fight and fightsPlayer(unit) and "danger" or "warning")
     end
     return D.color("success")
 end
@@ -188,7 +200,7 @@ function NP.UpdateColor(P)
             return
         end
     end
-    paint(P, D.tint(reactionColor(unit)))
+    paint(P, D.tint(reactionColor(unit, true)))
 end
 
 -- Health, name, level -------------------------------------------------------------------------------------------------------

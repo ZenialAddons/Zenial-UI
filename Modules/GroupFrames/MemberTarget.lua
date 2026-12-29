@@ -47,7 +47,7 @@ local function paint(frame, unit)
     if not secret(class) and class and not secret(player) and player then
         r, g, b = D.barClassColor(class)
     else
-        local reaction = UnitReaction("player", unit)
+        local reaction = UnitReaction(unit, "player") -- (the stand of the unit to the player: a neutral creature stays neutral)
         if not secret(reaction) and reaction then
             r, g, b = D.tint(D.color(reaction < 4 and "danger" or (reaction == 4 and "warning" or "success")))
         else
