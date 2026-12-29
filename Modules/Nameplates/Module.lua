@@ -320,6 +320,7 @@ local function bind(P, unit, plate, hostile, mode)
     P:SetPoint("CENTER", plate, "CENTER", 0, 0)
     -- the design the rules give this unit (nothing of the frame's last unit survives; without an enabled rule: nil)
     NP.Context.Rebuild(P)
+    NP.HoldName(P, true) -- (a name that needs another row lays the plate out again once, after everything is bound)
     if P.styleVer ~= NP.version or P.styledMode ~= mode or P.styledHostile ~= hostile or P.styledDesign ~= P.designId then
         NP.Style(P)
     else
@@ -333,6 +334,7 @@ local function bind(P, unit, plate, hostile, mode)
     NP.BindExtras(P)
     NP.UpdateAll(P)
     NP.BindWidgets(P)
+    NP.HoldName(P, false)
     reveal(P, false)
     return true
 end

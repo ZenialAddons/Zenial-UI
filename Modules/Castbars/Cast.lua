@@ -1312,16 +1312,17 @@ local function layout(bar)
     local time = bar.zuiTime
     time:ClearAllPoints()
     time:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
-    time:SetWidth(TIME_WIDTH)
+    -- cfg.timeWidth (nameplates): the room of the time where the bar is short; the name takes the rest
+    local timeW = (type(cfg.timeWidth) == "number" and cfg.timeWidth > 0) and cfg.timeWidth or TIME_WIDTH
+    time:SetWidth(timeW)
     time:SetJustifyH("RIGHT")
     if cfg.showTime then
-        reserve = reserve + TIME_WIDTH + px(2)
+        reserve = reserve + timeW + px(2)
     end
     local name = bar.zuiName
     name:ClearAllPoints()
     name:SetPoint("LEFT", over, "LEFT", start, 0)
-    -- cfg.nameShare (nameplates): the name takes at most this share of the body, the client cuts the rest with "…"; the plates of a
-    -- pack stand that close that a full-width spell name would run into the name of the plate beside
+    -- cfg.nameShare: the name takes at most this share of the body, the client cuts the rest with "…"
     local share, bodyW = cfg.nameShare, bar.zuiW
     if type(share) == "number" and share > 0 and share < 1 and bodyW then
         if side == "left" or side == "right" then
@@ -1434,7 +1435,8 @@ end
 -- cfg: width, height, icon ("left" | "right" | "none"), showName, showTime, showShield, colorCast, colorChannel,
 -- colorShielded, flashOnInterrupt (the settings table of one bar); optional: shieldSide ("icon" | "left" | "right", default
 -- "right"), shieldBar ("gray" | "hatch" | "none", default "gray"), shieldSize (default max(height - 6, 8); an enemy bar: its height
--- + 2), nameShare (the most of the body the name takes, 0..1; default: all that is free).
+-- + 2), nameShare (the most of the body the name takes, 0..1; default: all that is free), timeWidth (the room of the time; default
+-- TIME_WIDTH).
 -- extra: { owner = module id for the events, onIdle = function(bar) called when a real cast display ends }.
 function Cast.Create(parent, cfg, extra)
     extra = extra or {}

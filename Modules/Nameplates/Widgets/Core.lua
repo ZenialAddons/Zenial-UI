@@ -125,32 +125,136 @@ local function rowFields(P, o)
     P.nameColorMode = o.colorMode
 end
 
+-- A long name (option `long`): "cut" leaves it to the client ("Purpurrote Ga..."), "over" lets it reach over the free side, "fit"
+-- makes room in steps: the name as it is, then in a smaller font, then in two lines of the smaller font (the row grows by a line,
+-- the layout of the plate follows: Measure below). The name may be a secret string, so nothing here reads it: the client is asked
+-- how wide the text it shows is (GetUnboundedStringWidth, IsTruncated and GetNumLines answer plainly for a secret text by
+-- SimpleFontStringAPIDocumentation.lua; unconfirmed in the game). Where it gives no plain answer the name stays as it was (cut).
+local NAME_SMALLER, NAME_SMALLEST = 2, 9
+
+-- A plain answer of the font string, nil when the method is missing, raises or answers with a secret.
+local function ask(fs, method, kind)
+    local f = fs[method]
+    if not f then
+        return nil
+    end
+    local ok, v = pcall(f, fs)
+    if ok and not C.secret(v) and type(v) == kind then
+        return v
+    end
+    return nil
+end
+
+-- Does the text of the font string fit `room` in one line? nil: the client does not say.
+local function fits(fs, room)
+    local w = ask(fs, "GetUnboundedStringWidth", "number")
+    if w then
+        return w <= room + 0.5
+    end
+    local cut = ask(fs, "IsTruncated", "boolean")
+    if cut ~= nil then
+        return not cut
+    end
+    return nil
+end
+
+-- Font and lines of the name (P.nameSize, P.nameWrap: what the font string has now).
+local function nameLook(P, fs, size, lines)
+    if P.nameSize ~= size then
+        P.nameSize = size
+        D.font(fs, "strong", size, "theme")
+    end
+    if P.nameWrap ~= lines then
+        P.nameWrap = lines
+        fs:SetWordWrap(lines > 1)
+        if fs.SetMaxLines then
+            fs:SetMaxLines(lines > 1 and lines or 0)
+        end
+    end
+end
+
+local function smallSize(o)
+    return math.max(NAME_SMALLEST, (D.type[o.font] or D.type.small) - NAME_SMALLER)
+end
+
+-- Gives the name the look that fits `room` and returns the lines it takes (1 or 2).
+local function fitName(P, inst, room)
+    local fs, o = P.nameText, inst.options
+    nameLook(P, fs, o.font, 1)
+    if o.long ~= "fit" or not o.show then
+        return 1
+    end
+    local fit = fits(fs, room)
+    if fit == nil or fit then
+        return 1
+    end
+    local small = smallSize(o)
+    nameLook(P, fs, small, 1)
+    if fits(fs, room) then
+        return 1
+    end
+    nameLook(P, fs, small, 2)
+    local lines = ask(fs, "GetNumLines", "number")
+    if lines and lines < 2 then
+        nameLook(P, fs, small, 1) -- one word: nothing to break, the client cuts it
+        return 1
+    end
+    return 2
+end
+
+-- The width of the name in a rect `w` wide and `h` high: the badge of a unit with a mark stands before it.
+local function badgeSize(P, o, h)
+    if NP.BadgeShown(P) and P.classBadge then
+        return math.max(math.min(o.badge, h), 1)
+    end
+    return nil
+end
+
+-- The layout gave the name another number of lines than it takes now (another unit on a frame that keeps its style, a name that
+-- arrived late, a badge that came or went): the plate is laid out again. Not while it is being bound or settled (P.nameHold).
+local function settle(P)
+    if P.nameHold or not P.bound or P.nameLines == P.nameLaid then
+        return
+    end
+    P.nameHold = true
+    for _ = 1, 2 do
+        NP.RestylePlate(P)
+        if P.nameLines == P.nameLaid then
+            break
+        end
+    end
+    P.nameHold = nil
+end
+
 -- The name of a stored design stands at its rect. A unit with a mark has its badge at the start of the rect and the name behind
--- it (the width of a name is never measured, so it is left-aligned then); without a mark the name is placed by its own anchor and
--- justification, and a name that is not shortened may reach over the free side by NAME_OVER (both sides when centred).
+-- it (left-aligned then); without a mark the name is placed by its own anchor and justification, and a name that is not shortened
+-- may reach over the free side by NAME_OVER (both sides when centred).
 local function placeNameRect(P, inst, rect, env)
     local o = inst.options
     local name = P.nameText
     name:ClearAllPoints()
-    local badge = NP.BadgeShown(P) and P.classBadge
-    if badge then
-        local size = math.max(math.min(o.badge, rect.h), 1)
+    local size = badgeSize(P, o, rect.h)
+    if size then
+        local badge = P.classBadge
         badge:ClearAllPoints()
         badge:SetSize(size, size)
         badge:SetPoint("LEFT", P, "BOTTOMLEFT", rect.x, rect.y + rect.h / 2)
         name:SetPoint("LEFT", badge, "RIGHT", px(2), 0)
-        name:SetWidth(math.max(rect.w - size - px(2), 1))
+        local room = math.max(rect.w - size - px(2), 1)
+        name:SetWidth(room)
         NP.Justify(P, name, "nameJustify", "LEFT")
+        P.nameLines = fitName(P, inst, room)
         return
     end
     local point, relPoint, x, y = NP.Layout.Anchor(inst, rect, env)
     name:SetPoint(point, P, relPoint, x, y)
     local extra = 0
-    if not o.shorten then
+    if o.long == "over" then
         extra = (point == "CENTER" or point == "TOP" or point == "BOTTOM") and 2 * NP.NAME_OVER or NP.NAME_OVER
     end
     name:SetWidth(rect.w + extra)
     NP.Justify(P, name, "nameJustify", o.justify)
+    P.nameLines = fitName(P, inst, rect.w + extra)
 end
 
 -- For NP.PlaceName (Frame.lua): the name of a stored design is placed again after the badge came or went.
@@ -159,6 +263,25 @@ function NP.PlaceNameRect(P)
     local rect = P.rects and P.rects[inst.id]
     if rect then
         placeNameRect(P, inst, rect, P.metrics)
+        settle(P)
+    end
+end
+
+-- For NP.UpdateName (Update.lua): another text stands in the name of a stored design.
+function NP.FitPlateName(P)
+    local inst = P.nameGeneric
+    if not inst or inst.options.long ~= "fit" then
+        return
+    end
+    P.nameLines = fitName(P, inst, P.nameText:GetWidth())
+    settle(P)
+end
+
+-- For bind (Module.lua): while a unit is bound to the frame the plate is not laid out again; once at the end.
+function NP.HoldName(P, hold)
+    P.nameHold = hold or nil
+    if not hold then
+        settle(P)
     end
 end
 
@@ -178,12 +301,21 @@ Widgets.Register("name", {
         -- the name of a name-only plate sets the row options above and `legacy`; every other design uses the generic ones below
         legacy = { type = "boolean", default = false },
         justify = { type = "string", default = "CENTER", values = { "LEFT", "CENTER", "RIGHT" } },
+        -- a long name: cut by the client, made to fit (smaller, then two lines) or reaching over the free side
+        long = { type = "string", default = "fit", values = { "cut", "fit", "over" } },
+        -- what older versions stored in place of `long` (Stored below); no longer read
         shorten = { type = "boolean", default = true },
         -- the rank icon before the name (only while the name is shown, from detail 2 on as ever)
         rankIcon = { type = "boolean", default = true },
     },
     capabilities = { "secretSafe" },
     events = { "UNIT_NAME_UPDATE", "UNIT_FACTION" },
+    -- a design stored before `long`: only "not shortened" was a choice of its own, every other name gets the default
+    Stored = function(given, out)
+        if given.long == nil and given.shorten == false then
+            out.long = "over"
+        end
+    end,
     Acquire = function(P, inst)
         local o = inst.options
         P.showName = o.show
@@ -197,8 +329,33 @@ Widgets.Register("name", {
             P.rowX0, P.rowX1, P.rowBadge, P.rowWide = nil, nil, nil, nil -- a reused frame keeps no row of a name-only plate
             P.nameColorMode = o.colorMode
         end
-        D.font(P.nameText, "strong", o.font, "theme")
+        P.nameSize = nil
+        nameLook(P, P.nameText, o.font, 1)
         return P.nameText
+    end,
+    -- a name in two lines needs a higher row: the name of the unit is written and fitted before the layout
+    Measure = function(P, name, inst, env)
+        local o = inst.options
+        P.nameLaid, P.nameLines = 1, 1
+        if o.legacy or o.long ~= "fit" or not o.show then
+            return nil
+        end
+        if P.unit then
+            C.SetUnitName(name, P.unit)
+        end
+        local w, h = inst.width or 0, inst.height or 0
+        local size = badgeSize(P, o, h)
+        local lines = fitName(P, inst, size and math.max(w - size - px(2), 1) or w)
+        P.nameLaid, P.nameLines = lines, lines
+        if lines < 2 then
+            return nil
+        end
+        local tall = math.max(h, 2 * (smallSize(o) + 2))
+        -- a name with a fixed place moves no row: what stands in the rows above the bar starts higher by the second line
+        if inst.placement and inst.placement.mode ~= "zone" and (inst.y or 0) >= 0 then
+            env.liftAbove = tall - h
+        end
+        return w, tall
     end,
     -- the row has a place even while the name is hidden (the level stands in it); the name renderer does the rest
     Apply = function(P, name, inst, rect, env)
@@ -225,6 +382,8 @@ Widgets.Register("name", {
         P.classBadgeOn = false
         NP.ClassMarksChanged(P)
         P.nameGeneric = nil
+        P.nameLaid, P.nameLines = nil, nil
+        nameLook(P, P.nameText, P.nameSize, 1) -- (one line again; the next design sets its font)
         P.rowPos, P.rowY = nil, nil
         if o then
             rowFields(P, o)
@@ -417,7 +576,9 @@ local function castShield(height)
     return math.max(height + 2, 10)
 end
 
-local CAST_NAME_SHARE = 0.55
+-- The room of the time on the cast bar of a plate: "10.5" in the small font. The bar is short, and the spell name takes everything
+-- up to the time (seen in the game on 2026-12-29: "Zomb…" beside a time with empty room on both sides).
+local CAST_TIME_WIDTH = 28
 
 local function ownCastCfg(P, inst, shared)
     local own = P.castCfgOwn
@@ -449,9 +610,8 @@ local function ownCastCfg(P, inst, shared)
     own.shieldSide = o.shield
     own.shieldBar = o.shieldBar
     own.shieldSize = castShield(own.height)
-    -- the spell name ends a little past the middle of the bar: the plates of a pack overlap, and a full-width name ran into the
-    -- name of the plate beside (the client cuts it with "…")
-    own.nameShare = CAST_NAME_SHARE
+    own.nameShare = nil -- (the table is reused: no share of an older style)
+    own.timeWidth = CAST_TIME_WIDTH
     return own
 end
 

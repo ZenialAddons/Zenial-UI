@@ -50,7 +50,8 @@ local OPTIONS = {
         font = FONT,
         colorMode = p("Farbe", "Colour"),
         justify = ALIGNMENT,
-        shorten = p("Lange Namen kürzen", "Shorten long names"),
+        long = p("Lange Namen", "Long names"),
+        shorten = p("Lange Namen kürzen", "Shorten long names"), -- (hidden: replaced by `long`)
         badge = p("Größe des Symbols vor dem Namen", "Size of the icon before the name"),
         legacy = OWN_LOOK,
         row = p("Platz des Namens", "Position of the name"),
@@ -158,7 +159,7 @@ OPTIONS.auras = {
 }
 
 local HIDDEN = {
-    name = { legacy = true, row = true, x0 = true, x1 = true, wide = true },
+    name = { legacy = true, row = true, x0 = true, x1 = true, wide = true, shorten = true }, -- (shorten: replaced by `long`)
     level = { right = true }, -- only read by the old name row
     auras = { rowWidth = true }, -- the templates fit the rows to the bar
 }
@@ -268,6 +269,11 @@ local VALUES = {
         reaction = p("Nach Gesinnung", "By reaction"),
     },
     justify = JUSTIFY,
+    ["name.long"] = {
+        cut = p("Abschneiden", "Cut off"),
+        fit = p("Verkleinern, dann zwei Zeilen", "Smaller, then two lines"),
+        over = p("Nicht kürzen", "Do not shorten"),
+    },
     ["name.row"] = {
         none = p("Nicht gesetzt", "Not set"),
         above = p("Über dem Balken", "Above the bar"),

@@ -220,6 +220,10 @@ function Widgets.Normalize(kind, options)
             out[key] = copy(def.default)
         end
     end
+    -- a kind may read what an older version stored under another key (`given` is what was stored, `out` the copy)
+    if spec.Stored then
+        spec.Stored(given, out)
+    end
     return out
 end
 

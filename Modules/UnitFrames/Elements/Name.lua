@@ -236,16 +236,105 @@ local function roomWidth(frame, fs)
     end
 end
 
+-- A name that does not fit its room is written in a smaller font before it is cut (the name boxes of the frames hold one line, so
+-- there is no second line as on the nameplates). frame.zuiNameSmall: the name has the smaller font now; the layout sets the font of
+-- its box (frame.zuiNameFit, frame.zuiNameOutline) and clears the flag.
+local NAME_SMALLER, NAME_SMALLEST = 2, 9
+
+local function sizeNumber(size)
+    return type(size) == "number" and size or (D.type[size] or D.type.body)
+end
+
+-- The smaller size for the font of the layout, nil when that is as small as a name gets.
+local function smallerSize(base)
+    local n = sizeNumber(base)
+    local small = math.max(NAME_SMALLEST, n - NAME_SMALLER)
+    return small < n and small or nil
+end
+
+local function nameFont(frame, small)
+    small = small == true
+    if (frame.zuiNameSmall == true) == small then
+        return
+    end
+    frame.zuiNameSmall = small
+    local base = frame.zuiNameFit or "body"
+    D.font(frame.zuiName, "strong", small and smallerSize(base) or base, frame.zuiNameOutline or "theme")
+end
+
+-- The width of the text the font string shows, uncut; nil when the client does not say (a secret text may refuse the measure).
+local function shownWidth(fs)
+    local f = fs.GetUnboundedStringWidth
+    if not f then
+        return nil
+    end
+    local ok, w = pcall(f, fs)
+    if ok and not secret(w) and type(w) == "number" then
+        return w
+    end
+    return nil
+end
+
+-- Picks the font of the name for its room. A readable name is measured once per name, room and font; a secret one is written and
+-- the client is asked for the width of what it shows (at the font it has: the other size is tried only when it would change).
+local function stepName(frame)
+    local fs, room = frame.zuiName, frame.zuiNameRoom
+    local base = frame.zuiNameFit or "body"
+    local smaller = smallerSize(base)
+    if type(room) ~= "number" or not smaller then
+        nameFont(frame, false)
+        return
+    end
+    local plain = frame.zuiNamePlain
+    if plain ~= nil then
+        local c = frame.zuiNameStep
+        if not c then
+            c = {}
+            frame.zuiNameStep = c
+        end
+        local scale = ns.Theme and ns.Theme.fontScale
+        if c.text ~= plain or c.room ~= room or c.base ~= base or c.scale ~= scale then
+            nameFont(frame, false)
+            local w = UF.TextWidth(fs, plain)
+            c.text, c.room, c.base, c.scale = plain, room, base, scale
+            c.small = w ~= nil and w > room - FIT_RESERVE
+        end
+        nameFont(frame, c.small)
+        return
+    end
+    frame.zuiNameStep = nil
+    if not frame.unit then
+        return
+    end
+    C.SetUnitName(fs, frame.unit)
+    local w = shownWidth(fs)
+    if not w then
+        return -- no plain answer: the font stays as it is
+    end
+    if frame.zuiNameSmall then
+        -- back to the font of the layout when the name would fit in it (the widths follow the sizes)
+        if w ~= frame.zuiNameSmallW and w * sizeNumber(base) / smaller <= room - FIT_RESERVE then
+            nameFont(frame, false)
+            local wide = shownWidth(fs)
+            if wide and wide > room - FIT_RESERVE then
+                frame.zuiNameSmallW = w -- (it does not after all: this width is not tried again)
+                nameFont(frame, true)
+            end
+        end
+    elseif w > room - FIT_RESERVE then
+        frame.zuiNameSmallW = nil
+        nameFont(frame, true)
+    end
+end
+
 -- The name in its room: a readable name (frame.zuiNamePlain) cut to whole characters, a secret one as the client cuts it. A cut that
 -- keeps fewer than NAME_FLOOR characters shows the first three, never an empty name (measured once per cut, FitCached). Not a name
 -- between two anchors (one line, in front of the value or the raid marker): there the letters would run into the value, which goes
 -- first.
 local function showName(frame)
     local fs, plain = frame.zuiName, frame.zuiNamePlain
+    stepName(frame) -- (a name too wide for its room: the smaller font first; a secret name is written there)
     if plain == nil then
-        if frame.unit then
-            C.SetUnitName(fs, frame.unit)
-        end
         return
     end
     local out, kept, whole = UF.FitCached(frame, "zuiNameFitCache", fs, plain, frame.zuiNameRoom)
@@ -314,6 +403,7 @@ local function updateName(frame)
     end
     local unit, fs = frame.unit, frame.zuiName
     frame.zuiNamePlain = C.FullName(unit)
+    stepName(frame) -- (before the value of the small frame is weighed against the name)
     if frame.zuiNameValueFixed then
         -- another unit (or name): the widest health text of this one
         local base = frame.zuiNameValueFixed - UF.HealthTextWidth(frame, frame.zuiNamePlain)
@@ -534,6 +624,7 @@ function layoutIdentity(frame)
     local nameSize = nb.shown and Identity.FitSize("body", nb.h) or "body"
     if frame.zuiNameOutline ~= want or frame.zuiNameFit ~= nameSize then
         frame.zuiNameOutline, frame.zuiNameFit = want, nameSize
+        frame.zuiNameSmall, frame.zuiNameStep = nil, nil
         D.font(name, "strong", nameSize, want)
     end
     -- the level text in the name zone sits on the light zone like the name: ink, no outline
@@ -700,6 +791,7 @@ UF.Element("name", {
         end
         if frame.zuiNameOutline == "none" or frame.zuiNameFit ~= nil then
             frame.zuiNameOutline, frame.zuiNameFit = "theme", nil
+            frame.zuiNameSmall, frame.zuiNameStep = nil, nil
             D.font(name, "strong", "body", "theme")
         end
         if frame.zuiLevelOutline == "none" or frame.zuiLevelBoxFit ~= nil or frame.zuiLevelFit ~= nil then

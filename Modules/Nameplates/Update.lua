@@ -275,6 +275,7 @@ function NP.UpdateName(P)
         return
     end
     C.SetUnitName(P.nameText, P.unit)
+    NP.FitPlateName(P) -- (a long name of a stored design: smaller, then two lines)
     NP.UpdateNameColor(P)
 end
 

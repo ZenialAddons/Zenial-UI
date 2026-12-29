@@ -841,6 +841,7 @@ function NP.Style(P)
     for _, size in pairs(sizes) do
         size.w, size.h = nil, nil
     end
+    metrics.liftAbove = nil -- (set by the name when it takes a second line at a fixed place, Widgets/Core.lua)
     for i = 1, #widgets do
         local inst = widgets[i]
         local spec = NP.Widgets.Get(inst.kind)
