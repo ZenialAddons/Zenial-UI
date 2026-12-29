@@ -724,11 +724,22 @@ function layoutIdentity(frame)
         elseif lb.shown then
             level:SetPoint("TOPLEFT", frame, "TOPLEFT", lb.l, -lb.t)
             level:SetSize(lb.w, lb.h)
-            -- the level text in a box of the plate: the letters stay inside the box
+            -- the level text in a box of the plate: the letters stay inside the box, and the widest level ("88") fits its width
+            -- (a number too wide for the box would be cut to dots)
             local levelSize = Identity.FitSize("small", lb.h)
-            if frame.zuiLevelBoxFit ~= levelSize then
-                frame.zuiLevelBoxFit, frame.zuiLevelFit = levelSize, nil
+            if frame.zuiLevelBoxFit ~= levelSize or frame.zuiLevelBoxW ~= lb.w then
+                frame.zuiLevelBoxFit, frame.zuiLevelBoxW, frame.zuiLevelFit = levelSize, lb.w, nil
                 D.font(level, "number", levelSize, wantLevel)
+                if type(level.GetStringWidth) == "function" then
+                    local keep = level:GetText()
+                    level:SetText("88")
+                    local w = level:GetStringWidth()
+                    level:SetText(keep or "")
+                    if type(w) == "number" and not C.secret(w) and w > lb.w and w > 0 then
+                        local base = type(levelSize) == "number" and levelSize or (D.type.small or 10)
+                        D.font(level, "number", math.max(6, math.floor(base * lb.w / w)), wantLevel) -- (whole sizes: rounded up it would not fit)
+                    end
+                end
             end
             placed = true
         end

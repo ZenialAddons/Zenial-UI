@@ -46,7 +46,7 @@ IDENTITY.classic = {
             rect = { 0, -4, 56, 56 },
             atlas = { 64, 64 },
             ax = "L",
-            model = { 13, 9, 30, 30 },
+            model = { 10, 6, 36, 36 },
             parts = { Frame = true, Mask = true, Line = true },
         },
         name = { text = { 58, 5, 174, 12 }, justify = "LEFT", ax = "S" },
@@ -179,6 +179,7 @@ IDENTITY.suess = {
             rect = { 56, 19, 166, 17 },
             ax = "S",
             mask = { file = "SuessPHealthMask", atlas = { 256, 32 } },
+            seam = { 4.5, 4.5 },
         },
         power = {
             rect = { 60, 39, 158, 7 },
@@ -339,6 +340,7 @@ IDENTITY.comic = {
             rect = { 52, 19, 187, 21 },
             ax = "S",
             mask = { file = "ComicPHealthMask", atlas = { 256, 32 } },
+            seam = { 0, 4 },
             plain = { 52, 19, 178, 21 },
         },
         power = { rect = { 52, 41, 176, 6 }, ax = "S" },
@@ -586,6 +588,7 @@ IDENTITY.alliance = {
             rect = { 50, 18, 186, 19 },
             ax = "S",
             mask = { file = "AlliancePHealthMask", atlas = { 256, 32 } },
+            seam = { 0, 5.5 },
             plain = { 50, 18, 179, 19 },
         },
         power = {
@@ -710,6 +713,7 @@ IDENTITY.horde = {
             rect = { 54, 18, 180, 19 },
             ax = "S",
             mask = { file = "HordePHealthMask", atlas = { 256, 32 } },
+            seam = { 0, 14 },
             plain = { 54, 18, 165, 19 },
         },
         power = {
@@ -922,6 +926,7 @@ IDENTITY.signature = {
             rect = { 55, 16, 169, 21 },
             ax = "S",
             mask = { file = "SignaturePHealthMask", atlas = { 256, 32 } },
+            seam = { 0, 10 },
             plain = { 55, 16, 158, 21 },
         },
         power = {
@@ -1542,8 +1547,8 @@ IDENTITY.rail = {
             model = { 7, 6, 36, 35 },
             parts = { Frame = true, Mask = true, Line = true },
         },
-        name = { text = { 75, 4.5, 101, 12 }, justify = "LEFT", ax = "L" },
-        level = { text = { 56, 4.5, 17, 12 }, ax = "L", justify = "LEFT" },
+        name = { text = { 77, 4.5, 99, 12 }, justify = "LEFT", ax = "L" },
+        level = { text = { 55, 4.5, 20, 12 }, ax = "L", justify = "LEFT" },
         value = { text = { 118, 18, 96, 20 }, justify = "RIGHT", ax = "R" },
         elite = {
             {

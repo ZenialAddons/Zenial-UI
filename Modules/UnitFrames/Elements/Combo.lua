@@ -9,9 +9,9 @@ local secret = C.secret
 -- The combo points of the player on the target frame (rogue and druid only). The drawing is ClassBar/ComboStyle.lua: the count
 -- goes into its sinks untouched (it may be a secret value in combat), the maximum is a plain number that only sizes the parts.
 -- The strip sits inside the frame at the bottom of the health bar, above the frame or below it; a design family with an identity
--- keeps its shape (the health bar already stands in the box of its recipe). With a frame style (theme.frameStyle) the strip inside
--- the frame is a seam instead: its own row between the health bar and the resource (Chrome.lua placeSeam), so nothing lies on the
--- health bar; the bars are placed again when the strip appears or goes (a druid changing form), as for a resource. The target frame itself listens to the events of the
+-- keeps its shape (the health bar already stands in the box of its recipe). On a frame with an identity (a design or a frame
+-- style) the strip inside the frame is a seam instead: a row of its own under the health bar (Chrome.lua placeSeam), so nothing
+-- lies on the health bar; the bars are placed again when the strip appears or goes (a druid changing form), as for a resource. The target frame itself listens to the events of the
 -- target (its power element already takes UNIT_POWER_UPDATE for that unit), so the power events of the player come to a small
 -- private frame (as in ManaRegen.lua), only while the element is on; COMBO_TARGET_CHANGED and a target switch go through the library.
 local FEED_EVENTS = { "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
@@ -97,7 +97,8 @@ end
 local function seamWanted(frame)
     local cfg, art = frame.zuiCfg, frame.zuiIdArt
     local combo = cfg and cfg.combo
-    if not (art and art.zuiStyle and frame.zuiIdLetter == "P" and enabled(frame, cfg)) then
+    local letter = frame.zuiIdLetter
+    if not (art and (letter == "P" or letter == "Pr") and enabled(frame, cfg)) then
         return false
     end
     local at = combo.position
