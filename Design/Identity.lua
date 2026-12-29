@@ -2,7 +2,7 @@ local ADDON, ns = ...
 
 local C, D = ns.C, ns.D
 
-local floor, max, min = math.floor, math.max, math.min
+local floor, ceil, max, min = math.floor, math.ceil, math.max, math.min
 local pcall, pairs, ipairs, setmetatable = pcall, pairs, ipairs, setmetatable
 
 -- The strong identity of the design families (modern, classic, suess, comic, tactical, alliance, horde, minimal, signature): the shape of the plate,
@@ -876,23 +876,54 @@ function Identity.SetMask(frame, slot, file, box)
     return true
 end
 
--- The mask of a bar whose far end is a cut `cut` px deep over its whole height (a frame style: health.cut / power.cut of the recipe).
--- Not a file stretched over the box (its angle would change with the size of the frame) but the mask files of Design/BarShape.lua:
--- MaskCut<n> holds the cut in the share 1 / 2^(n + 1) of its width, so laid on the far edge and (cut * 2^(n + 1)) wide the cut has
--- exactly this depth; the file may reach beyond the near edge of the bar. A mirrored frame has the cut at the left (MaskCutM<n>).
--- A bar too long for every file (or a cut of nothing) keeps its straight end: a white mask over the box.
+-- The mask of a bar whose far end is a cut `cut` px deep (a frame style: health.cut / power.cut of the recipe). Not a file
+-- stretched over the box (its angle would change with the size of the frame) but the mask files of Design/BarShape.lua: Mask<End><n>
+-- holds the cut in the share 1 / 2^(n + 1) of its width, so laid on the far edge and (cut * 2^(n + 1)) wide the cut has exactly this
+-- depth; the file may reach beyond the near edge of the bar.
+--   profile  "Cut" (the default: a slope over the whole height) or "Chamfer" (the lower far corner alone)
+--   both     the near end has the same slope (a parallelogram): a second mask of the frame, made with the first need
+-- A mirrored frame has the far end at the left: the files ...M<n> (far) and ...LM<n> (near). A bar too long for every file (or a cut
+-- of nothing) keeps its straight ends: a white mask over the box.
 local SHAPES = "Interface\\AddOns\\ZenialUI\\Media\\Shapes\\"
 local CUT_FILES = 7 -- BarShape.MASKS
-local cutFiles = { [false] = {}, [true] = {} }
+local CUT_NAMES = { Cut = { "MaskCut", "MaskCutM", "MaskCutL", "MaskCutLM" }, Chamfer = { "MaskChamfer", "MaskChamferM" } }
+local NEAR = { health = "healthNear", power = "powerNear" }
+local cutFiles = {}
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
-function Identity.SetCut(frame, slot, cut, box, mirror)
+local function cutFile(profile, kind, n)
+    local key = profile .. kind .. n
+    local file = cutFiles[key]
+    if not file then
+        file = SHAPES .. CUT_NAMES[profile][kind] .. n .. ".tga"
+        cutFiles[key] = file
+    end
+    return file
+end
+
+local function nearMask(frame, holder, slot)
+    local key = NEAR[slot]
+    local mask = holder[key]
+    if mask == nil then
+        local ok, made = pcall(frame.CreateMaskTexture, frame)
+        mask = ok and made or false
+        if not mask then
+            C.LogFailure("identity.mask", made)
+        end
+        holder[key] = mask
+        holder.done[key] = setmetatable({}, { __mode = "k" })
+    end
+    return mask
+end
+
+function Identity.SetCut(frame, slot, cut, box, mirror, profile, both)
     local holder = Identity.Masks(frame)
     local mask = holder and holder[slot]
     if not mask or not usable(box) then
         return false
     end
     mirror = mirror == true
+    profile = CUT_NAMES[profile] and profile or "Cut"
     local n, width
     if cut > 0 then
         for i = 1, CUT_FILES do
@@ -904,28 +935,47 @@ function Identity.SetCut(frame, slot, cut, box, mirror)
         end
     end
     mask:ClearAllPoints()
+    holder[slot .. "Both"] = false
     if not n then
         mask:SetTexture(WHITE, WRAP, WRAP)
         mask:SetPoint("TOPLEFT", frame, "TOPLEFT", box.l, -box.t)
         mask:SetSize(box.w, box.h)
         return true
     end
-    local file = cutFiles[mirror][n]
-    if not file then
-        file = SHAPES .. (mirror and "MaskCutM" or "MaskCut") .. n .. ".tga"
-        cutFiles[mirror][n] = file
-    end
-    mask:SetTexture(file, WRAP, WRAP)
+    mask:SetTexture(cutFile(profile, mirror and 2 or 1, n), WRAP, WRAP)
     if mirror then
         mask:SetPoint("TOPLEFT", frame, "TOPLEFT", box.l, -box.t)
     else
         mask:SetPoint("TOPRIGHT", frame, "TOPLEFT", box.l + box.w, -box.t)
     end
     mask:SetSize(width, box.h)
+    local near = both and profile == "Cut" and NEAR[slot] and nearMask(frame, holder, slot)
+    if near then
+        near:SetTexture(cutFile(profile, mirror and 4 or 3, n), WRAP, WRAP)
+        near:ClearAllPoints()
+        if mirror then
+            near:SetPoint("TOPRIGHT", frame, "TOPLEFT", box.l + box.w, -box.t)
+        else
+            near:SetPoint("TOPLEFT", frame, "TOPLEFT", box.l, -box.t)
+        end
+        near:SetSize(width, box.h)
+        holder[slot .. "Both"] = true -- (ApplyMask puts the second mask on as well)
+    end
     return true
 end
 
--- Puts the mask of the slot on the textures of `list` that do not have it yet (a repeated call costs nothing).
+local function putMask(texture, mask, done)
+    if not done[texture] then
+        done[texture] = true
+        local ok, err = pcall(texture.AddMaskTexture, texture, mask)
+        if not ok then
+            C.LogFailure("identity.mask", err)
+        end
+    end
+end
+
+-- Puts the mask of the slot on the textures of `list` that do not have it yet (a repeated call costs nothing); the mask of the near
+-- end too where SetCut placed one.
 function Identity.ApplyMask(frame, slot, list)
     local holder = Identity.Masks(frame)
     local mask = holder and holder[slot]
@@ -933,14 +983,23 @@ function Identity.ApplyMask(frame, slot, list)
         return
     end
     local done = holder.done[slot]
+    local near = holder[slot .. "Both"] and holder[NEAR[slot]] or nil
+    local nearDone = near and holder.done[NEAR[slot]]
     for i = 1, #list do
         local texture = list[i]
-        if not done[texture] then
-            done[texture] = true
-            local ok, err = pcall(texture.AddMaskTexture, texture, mask)
-            if not ok then
-                C.LogFailure("identity.mask", err)
-            end
+        putMask(texture, mask, done)
+        if near then
+            putMask(texture, near, nearDone)
+        end
+    end
+end
+
+local function clearSlot(holder, slot)
+    local mask, done = holder[slot], holder.done[slot]
+    if mask and done then
+        for texture in pairs(done) do
+            done[texture] = nil
+            pcall(texture.RemoveMaskTexture, texture, mask)
         end
     end
 end
@@ -952,13 +1011,45 @@ function Identity.ClearMasks(frame)
         return
     end
     for i = 1, #SLOTS do
-        local slot = SLOTS[i]
-        local mask, done = holder[slot], holder.done[slot]
-        for texture in pairs(done) do
-            done[texture] = nil
-            pcall(texture.RemoveMaskTexture, texture, mask)
-        end
+        clearSlot(holder, SLOTS[i])
     end
+    for slot, key in pairs(NEAR) do
+        clearSlot(holder, key)
+        holder[slot .. "Both"] = false
+    end
+end
+
+-- The lines that part a bar of a frame style into cells (health.cells of the recipe): one tiled file over the box of the bar, above
+-- the fill. A tile is two cuts wide and holds one line at the slope of the cut, so the lines stay parallel to the ends of the bar
+-- at every size; they are counted from the far end (half a tile before it). The caller masks the texture like the fill.
+-- cut <= 0 or `on` false hides it.
+function Identity.Cells(frame, parent, on, box, cut, mirror, r, g, b)
+    local t = frame.zuiIdCells
+    if not (on and cut and cut > 0 and usable(box)) then
+        if t then
+            t:Hide()
+        end
+        return nil
+    end
+    if not t then
+        t = parent:CreateTexture(nil, "OVERLAY", nil, 2)
+        frame.zuiIdCells = t
+    end
+    t:SetTexture(Identity.Media("PatternCells"), "REPEAT", "CLAMP")
+    -- the far end lies half a tile into a tile; whole tiles are added so that the coordinates stay positive
+    local tiles = box.w / (2 * cut)
+    local far = ceil(tiles) + 0.5
+    if mirror then
+        t:SetTexCoord(far, far - tiles, 0, 1)
+    else
+        t:SetTexCoord(far - tiles, far, 0, 1)
+    end
+    t:SetVertexColor(r, g, b, 1)
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT", frame, "TOPLEFT", box.l, -box.t)
+    t:SetSize(box.w, box.h)
+    t:Show()
+    return t
 end
 
 -- The tiled pattern under the fill of a bar (above the bar background, under trail and fill). The optional size (the box of the

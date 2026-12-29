@@ -460,6 +460,16 @@ function Family.Layout(frame)
 end
 
 -- A family with an identity (Design/Identity.lua, Design/IdentityRecipes.lua) ---------------------------------------------------
+
+-- The colour of a piece of art: white for a family (its art is painted), for a piece of a frame style that names a tint ("edge",
+-- "accent", "body") that colour of the identity the frame is drawn with (Identity.Of).
+local function tintOf(id, key, alpha)
+    local c = key and id[key]
+    if c then
+        return c[1], c[2], c[3], alpha
+    end
+    return 1, 1, 1, alpha
+end
 -- UF.LayoutBars has placed the boxes (frame.zuiIdBox, Identity.Place); the elements have laid out their parts (name, level, health
 -- text, portrait). This draws the rest on painter frames without a click area, as children of the unit frame:
 --   Plate (+0, under the bars)  shadow, body, rim and line of the plate (3-slice strips)
@@ -676,6 +686,7 @@ function Family.ApplyIdentityMasks(frame)
         list[#list + 1] = frame.zuiPred and frame.zuiPred:GetStatusBarTexture() or nil
         list[#list + 1] = frame.zuiLowTex
         list[#list + 1] = hb and hb.zuiIdPattern
+        list[#list + 1] = frame.zuiIdCells
         local dots = frame.zuiDotW and ns.Dots.Widget.Textures(frame.zuiDotW)
         for i = 1, dots and #dots or 0 do
             list[#list + 1] = dots[i]
@@ -933,13 +944,13 @@ function Family.LayoutIdentity(frame, view)
         if hs.mask then
             Identity.SetMask(frame, "health", mirror and Identity.Mirror(hs.mask.file) or hs.mask.file, box.health)
         elseif hs.cut then
-            Identity.SetCut(frame, "health", box.health.h * hs.cut * slope, box.health, mirror)
+            Identity.SetCut(frame, "health", box.health.h * hs.cut * slope, box.health, mirror, hs.cutEnd, hs.cutBoth)
         end
         if powerMask then
             if ps.mask then
                 Identity.SetMask(frame, "power", mirror and Identity.Mirror(ps.mask.file) or ps.mask.file, box.power)
             else
-                Identity.SetCut(frame, "power", box.power.h * ps.cut * slope, box.power, mirror)
+                Identity.SetCut(frame, "power", box.power.h * ps.cut * slope, box.power, mirror, ps.cutEnd, ps.cutBoth)
             end
         end
         if not frame.zuiIdHook then
@@ -981,9 +992,9 @@ function Family.LayoutIdentity(frame, view)
         if zone.ax == "S" or caps then
             deco:Strip("Zone", file, zone.rect, zone.atlas, zone.capL or (caps and caps[1]) or 0,
                 zone.capR or (caps and caps[2]) or 0, box.zone, mirror, "ARTWORK", 0,
-                1, 1, 1, rim)
+                tintOf(id, zone.tint, rim))
         else
-            deco:Single("Zone", file, zone.rect, zone.atlas, box.zone, mirror, "ARTWORK", 0, 1, 1, 1, rim)
+            deco:Single("Zone", file, zone.rect, zone.atlas, box.zone, mirror, "ARTWORK", 0, tintOf(id, zone.tint, rim))
         end
     end
 
@@ -1001,7 +1012,8 @@ function Family.LayoutIdentity(frame, view)
         ornTex[i] = false
         if it.above then
             needTop = true
-        elseif box.orn[i].shown and deco:Single(numbered("Orn", i), it.file, it.rect, it.atlas, box.orn[i], mirror, "ARTWORK", 1, 1, 1, 1, rim) then
+        elseif box.orn[i].shown
+            and deco:Single(numbered("Orn", i), it.file, it.rect, it.atlas, box.orn[i], mirror, "ARTWORK", 1, tintOf(id, it.tint, rim)) then
             ornTex[i] = deco.tex[numbered("Orn", i)]
         end
     end
@@ -1011,14 +1023,15 @@ function Family.LayoutIdentity(frame, view)
         local it = bare.orn[i]
         if box.bareOrn[i].shown then
             deco:Single(numbered("BareOrn", i), it.file, it.rect, it.atlas, box.bareOrn[i], mirror ~= (it.flip == true), "ARTWORK", 1,
-                1, 1, 1, rim)
+                tintOf(id, it.tint, rim))
         end
     end
     -- the level ground (not in the head of a plain frame: only with a level on)
     local level = art.level
     local sprite = level and level.sprite
     if sprite and levelOn and box.levelSprite.shown then
-        if deco:Single("LevelSprite", sprite.file, sprite.rect, sprite.atlas, box.levelSprite, mirror, "ARTWORK", 3, 1, 1, 1, rim) then
+        if deco:Single("LevelSprite", sprite.file, sprite.rect, sprite.atlas, box.levelSprite, mirror, "ARTWORK", 3,
+            tintOf(id, sprite.tint, rim)) then
             levelTex = deco.tex.LevelSprite
         end
     end
@@ -1071,6 +1084,14 @@ function Family.LayoutIdentity(frame, view)
         if ps.seg and id.body and box.power.shown then
             Identity.Segments(deco, "PowerSeg", box.power, ps.seg[1], ps.seg[2], id.body[1], id.body[2], id.body[3], 1)
         end
+    end
+    -- the cells of a frame style: lines at the slope of the ends of the bar, masked like its fill (not in the performance profile,
+    -- which draws no masks)
+    local cellsOn = hs.cells and hs.cut and maskOn and id.body
+    local cells = Identity.Cells(frame, deco.frame, cellsOn, box.health, cellsOn and box.health.h * hs.cut * box.sx / box.sy,
+        mirror, id.body and id.body[1], id.body and id.body[2], id.body and id.body[3])
+    if cells then
+        Family.ApplyIdentityMasks(frame)
     end
     -- the shadow of the portrait (comic)
     local portrait = art.portrait
