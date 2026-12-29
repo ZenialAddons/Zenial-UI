@@ -612,6 +612,7 @@ local function ownCastCfg(P, inst, shared)
     own.shieldSize = castShield(own.height)
     own.nameShare = nil -- (the table is reused: no share of an older style)
     own.timeWidth = CAST_TIME_WIDTH
+    own.nameFit = true -- (a spell name too wide for its room: the smaller font first)
     return own
 end
 

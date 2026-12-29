@@ -612,6 +612,8 @@ end
 
 -- Presenting a cast ---------------------------------------------------------------------------------------------------
 
+local fitName -- (below, with the fonts of the bar: a spell name too wide for its room gets a smaller font)
+
 -- The label of a cast: its display text, the second answer of UnitCastingInfo / UnitChannelInfo and what Blizzard's bar
 -- shows ("Opening" for the spell "Opening - No Text" of a clicked item); the spell name when the text is missing or empty.
 -- A secret text cannot be compared and goes on as it is.
@@ -635,6 +637,7 @@ local function fillInfo(bar, unit, kind)
     else
         bar.zuiName:SetText("")
     end
+    fitName(bar)
     bar.zuiIcon.tex:SetTexture(icon)
     if issecret(castID) then
         bar.castID = nil
@@ -845,6 +848,7 @@ local function finish(bar, how)
         D.barColor(sb, D.color("danger"))
         familyWarn(bar, true)
         bar.zuiName:SetText(how == "failed" and WORD_FAILED or WORD_INTERRUPT)
+        fitName(bar)
         beginEnd(bar, HOLD)
     else
         alertOff(bar) -- the contour and the mark go with the cast, not with the fade
@@ -996,6 +1000,7 @@ function Cast.SetPreview(bar, fake)
     sb:SetMinMaxValues(0, 1)
     sb:SetValue(fake.progress or 0.5)
     bar.zuiName:SetText(fake.name or "")
+    fitName(bar)
     bar.zuiIcon.tex:SetTexture(fake.icon)
     plainShield(bar, fake.interruptible == false, "cast")
     if cfg.showTime then
@@ -1016,8 +1021,42 @@ local function textSize(bar)
     return (bar.zuiH or 20) < 14 and "tiny" or "small"
 end
 
+-- cfg.nameFit (nameplates): a spell name wider than its room (bar.zuiNameRoom, from the layout) is written two sizes smaller, never
+-- below NAME_SMALLEST. The name may be a secret string, so the font string is asked for the width of the text it shows; without a
+-- plain answer the font of the bar stays.
+local NAME_SMALLER, NAME_SMALLEST = 2, 9
+
+local function nameFont(bar, small)
+    if (bar.zuiNameSmall == true) == small then
+        return
+    end
+    bar.zuiNameSmall = small
+    local size = textSize(bar)
+    if small then
+        size = math.max(NAME_SMALLEST, (D.type[size] or D.type.small) - NAME_SMALLER)
+    end
+    D.font(bar.zuiName, "strong", size, bar.zuiTextOutline)
+end
+
+fitName = function(bar)
+    local cfg, room = bar.zuiCfg, bar.zuiNameRoom
+    local fs = bar.zuiName
+    local measure = fs.GetUnboundedStringWidth
+    local base = D.type[textSize(bar)] or D.type.small
+    if not (cfg and cfg.nameFit) or type(room) ~= "number" or not measure or base - NAME_SMALLEST < 1 then
+        nameFont(bar, false)
+        return
+    end
+    nameFont(bar, false)
+    local ok, w = pcall(measure, fs)
+    if ok and not issecret(w) and type(w) == "number" and w > room then
+        nameFont(bar, true)
+    end
+end
+
 local function styleText(bar)
     local outline = Art.Outline(bar)
+    bar.zuiTextOutline, bar.zuiNameSmall = outline, false
     D.font(bar.zuiName, "strong", textSize(bar), outline)
     D.font(bar.zuiTime, "number", (bar.zuiH or 20) < 14 and "tiny" or "small", outline)
 end
@@ -1324,6 +1363,7 @@ local function layout(bar)
     name:SetPoint("LEFT", over, "LEFT", start, 0)
     -- cfg.nameShare: the name takes at most this share of the body, the client cuts the rest with "…"
     local share, bodyW = cfg.nameShare, bar.zuiW
+    bar.zuiNameRoom = nil
     if type(share) == "number" and share > 0 and share < 1 and bodyW then
         if side == "left" or side == "right" then
             bodyW = bodyW - h
@@ -1332,6 +1372,11 @@ local function layout(bar)
         name:SetWidth(math.max(1, math.min(room, math.floor(bodyW * share))))
     else
         name:SetPoint("RIGHT", over, "RIGHT", -reserve, 0)
+        if bodyW then
+            -- the room of the name for cfg.nameFit: the width of `over` (the body less its edges), less both ends
+            local iconW = (side == "left" or side == "right") and h or 0
+            bar.zuiNameRoom = math.max(1, bodyW - iconW - lead - eLeft - px(1) - eRight - start - reserve)
+        end
     end
     name:SetJustifyH("LEFT")
     name:SetShown(cfg.showName)
@@ -1436,7 +1481,7 @@ end
 -- colorShielded, flashOnInterrupt (the settings table of one bar); optional: shieldSide ("icon" | "left" | "right", default
 -- "right"), shieldBar ("gray" | "hatch" | "none", default "gray"), shieldSize (default max(height - 6, 8); an enemy bar: its height
 -- + 2), nameShare (the most of the body the name takes, 0..1; default: all that is free), timeWidth (the room of the time; default
--- TIME_WIDTH).
+-- TIME_WIDTH), nameFit (true: a spell name too wide for its room is written in a smaller font).
 -- extra: { owner = module id for the events, onIdle = function(bar) called when a real cast display ends }.
 function Cast.Create(parent, cfg, extra)
     extra = extra or {}
