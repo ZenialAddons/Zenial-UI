@@ -250,16 +250,19 @@ function Identity.Recipe(view, scope, key, W, H, bracket)
             end
         end
     elseif scope == "party" or (scope == "raid" and (bracket == "small" or bracket == "medium")) then
-        art = identity.G
+        -- (a chosen frame style gives the cells as well)
+        local style = Identity.Style()
+        art = style and style.G or identity.G
         if fits(art, W, H) then
             return art, "G"
         end
-        art = identity.R
+        art = style and style.R or identity.R
         if fits(art, W, H) then
             return art, "R"
         end
     elseif scope == "raid" and bracket == "large" then
-        art = identity.R
+        local style = Identity.Style()
+        art = style and style.R or identity.R
         if fits(art, W, H) then
             return art, "R"
         end

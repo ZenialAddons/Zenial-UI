@@ -723,6 +723,9 @@ function Family.HideIdentity(frame)
     frame.zuiIdEliteN, frame.zuiIdLineSig, frame.zuiIdMaskOn, frame.zuiIdMaskArt, frame.zuiIdMaskPower = nil, nil, nil, nil, nil
     frame.zuiIdInk = nil
     Identity.ClearMasks(frame)
+    if frame.zuiIdCells then
+        frame.zuiIdCells:Hide() -- the cell lines of a frame style
+    end
     local hb, pb = frame.zuiHealth, frame.zuiPower
     if hb then
         Identity.Pattern(hb, nil)

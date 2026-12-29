@@ -250,7 +250,9 @@ local function paintIdentityLine(frame)
         r, g, b = D.color("accent")
         a = rim
     else
-        local line = view.params.identity.line
+        -- (the line of the family, or none on a frame style: Identity.Of)
+        local id = Identity.Of(view, frame.zuiIdArt)
+        local line = id and id.line
         if line and line.show then
             local c = line.color
             r, g, b, a = c[1], c[2], c[3], (c[4] or 1) * rim

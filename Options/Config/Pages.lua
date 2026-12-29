@@ -368,8 +368,7 @@ Schema.Add("appearance", {
             if not setByDesign() then
                 return L("Nicht mit „Bisherige Darstellung“.", "Not with \"Previous look\".")
             end
-            return L("Die Form des Stils in den Farben des Designs. Gilt für Spieler, Ziel und die kleinen Frames.",
-                "The form of the style in the colours of the design. Applies to player, target and the small frames.")
+            return L("Die Form des Stils in den Farben des Designs.", "The form of the style in the colours of the design.")
         end,
         disabled = function()
             return not setByDesign()
