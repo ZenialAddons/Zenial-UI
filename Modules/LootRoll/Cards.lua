@@ -10,16 +10,31 @@ local NEUTRAL_ICON = 134400
 -- A card keeps its place while it exists: arriving decisions change its texts, never its size or
 -- the position of its buttons. Gaps between cards close only while no card behind them is still open,
 -- or at once when a card was closed with its X.
+--
+-- A card has two lines beside its icon: the item and the time left, below them the choices (while the roll runs) or the result.
+-- The time left is also a thin bar on the lower edge. The list of the group and the own choice open below the card. With the
+-- setting "compact" every roll is one line instead (wider, no list). A new roll flashes once in the colour of its quality, so
+-- it is noticed. The header of the window shows only while it is placed (layout editor); the window is dragged at a card.
 
-local WIDTH, LARGE_H, COMPACT_H, GAP = 340, 112, 26, 4
-local HEADER_H, TOGGLE_W = 22, 96
-local LARGE_SLOTS, LIST_ROWS, ROW_H = 3, 8, 14
-local LIST_H = LIST_ROWS * ROW_H + 8
-local BAR_WIDTH = WIDTH - 64
+local CARD_W, CARD_H, ROW_W, COMPACT_H, GAP = 240, 46, 340, 26, 4
+local HEADER_H = 22
+local LIST_ROWS, ROW_H = 8, 14
+local LIST_H = (LIST_ROWS + 1) * ROW_H + 8 -- a line for the own choice, then the players
+local ICON, PAD, SMALL = 36, 4, 18 -- the icon of a card, its room to the edge, the X and the list button
+local TEXT_X = PAD + ICON + 6 -- where the two lines start
+local BTN_W, BTN_H, BTN_GAP, LINE2 = 54, 18, 3, 23 -- the choices of a card and the top of their line
+local BAR_WIDTH = CARD_W - 2
 local URGENT = 10 -- seconds: from here the time left and its bar take the warning colour (issue #62)
+local FLASH_TIME, FLASH_TIMES, FLASH_ALPHA = 0.5, 2, 0.6
 
 local function settings() return ns.LootRoll.Settings() end
 local function state() return ns.LootRoll.state end
+local function width() return settings().compact and ROW_W or CARD_W end
+-- The header shows only while the window is placed.
+local function headShown() return C.moving == true or C.editing == true end
+
+-- The rolls that already flashed (by their table: an id is used again for a later roll).
+C.flashed = setmetatable({}, {__mode = "k"})
 
 -- Colours of the ZENIAL UI design by the key the Utility cards used.
 local TONES = {text = "text", muted = "muted", dim = "muted", gold = "accent", online = "success"}
@@ -93,7 +108,7 @@ local function ownText(roll)
     local text = tr("Du: ", "You: ") .. kindLabel(kind)
     local automatic = roll.ownChoice and roll.ownSource == "auto" or (not roll.ownChoice and roll.pendingSource == "auto")
     if automatic then text = text .. tr(" (automatisch)", " (automatic)") end
-    return text
+    return text, automatic == true
 end
 
 -- Long status line and its colour key; short form for compact cards.
@@ -131,17 +146,14 @@ C.HEADER_H = HEADER_H
 
 -- Width and height of the window with `n` rolls at once (header and cards, scale 1, no list open).
 function C.StackSize(n)
-    local h = HEADER_H
-    for slot = 1, n or 0 do
-        h = h + GAP + (slot <= LARGE_SLOTS and LARGE_H or COMPACT_H)
-    end
-    return WIDTH, h
+    local compact = settings().compact
+    return width(), HEADER_H + (n or 0) * (GAP + (compact and COMPACT_H or CARD_H))
 end
 
 local function holderSpec()
     local scale = settings().scale
     local d = C.DEFAULT
-    return {title = tr("Loot-Würfe", "Loot rolls"), group = "interface", size = {WIDTH * scale, HEADER_H * scale},
+    return {title = tr("Loot-Würfe", "Loot rolls"), group = "interface", size = {width() * scale, HEADER_H * scale},
         resizable = false, scalable = false, protected = false,
         default = {point = d.point, anchor = d.anchor, x = d.x, y = d.y}}
 end
@@ -172,13 +184,21 @@ local function createAnchor()
     if C.anchor then return C.anchor end
     local holder = C.Holder()
     local anchor = CreateFrame("Frame", "ZenialUILootRoll", holder)
-    anchor:SetSize(WIDTH, HEADER_H)
+    anchor:SetSize(width(), HEADER_H)
     anchor:SetScale(settings().scale)
     anchor:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
     anchor:SetFrameStrata("MEDIUM")
+    -- The cards live in a frame of their own on the place of the header, so they show without it.
+    local stack = CreateFrame("Frame", nil, holder)
+    stack:SetSize(width(), HEADER_H)
+    stack:SetScale(settings().scale)
+    stack:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+    stack:SetFrameStrata("MEDIUM")
+    stack:Hide()
+    C.stack = stack
     holder:SetMovable(true)
     anchor:RegisterForDrag("LeftButton")
-    -- The header is the handle of the window: it can be dragged whenever it is on screen (not while the layout editor
+    -- The header is a handle of the window: it can be dragged whenever it is on screen (not while the layout editor
     -- is open: the editor moves the item then).
     anchor:EnableMouse(true)
     anchor:SetScript("OnDragStart", function()
@@ -220,15 +240,15 @@ local function createRows(card)
     if card.rows then return end
     card.rows = {}
     for index = 1, LIST_ROWS do
-        local y = -(LARGE_H + 2 + (index - 1) * ROW_H)
+        local y = -(CARD_H + 3 + index * ROW_H) -- (the first line below the card is the own choice)
         local row = {
             name = label(card, "body", "small", "text"),
             kind = label(card, "body", "small", "dim"),
             roll = label(card, "body", "small", "text"),
         }
-        row.name:SetPoint("TOPLEFT", 10, y); row.name:SetWidth(170); row.name:SetWordWrap(false)
-        row.kind:SetPoint("TOPLEFT", 186, y); row.kind:SetWidth(90); row.kind:SetWordWrap(false)
-        row.roll:SetPoint("TOPRIGHT", -10, y); row.roll:SetWidth(50); row.roll:SetJustifyH("RIGHT")
+        row.name:SetPoint("TOPLEFT", 10, y); row.name:SetWidth(118); row.name:SetWordWrap(false)
+        row.kind:SetPoint("TOPLEFT", 132, y); row.kind:SetWidth(62); row.kind:SetWordWrap(false)
+        row.roll:SetPoint("TOPRIGHT", -10, y); row.roll:SetWidth(34); row.roll:SetJustifyH("RIGHT")
         card.rows[index] = row
     end
 end
@@ -246,20 +266,66 @@ local function cardButton(card)
     return button
 end
 
+-- A new roll flashes in the colour of its quality: a light over the card that fades, twice.
+local function flash(card, r, g, b)
+    local tex = card.flash
+    if type(tex.CreateAnimationGroup) ~= "function" then return end
+    local group = card.flashAnim
+    if not group then
+        group = tex:CreateAnimationGroup()
+        for order = 1, FLASH_TIMES do
+            local alpha = group:CreateAnimation("Alpha")
+            alpha:SetOrder(order)
+            alpha:SetFromAlpha(FLASH_ALPHA)
+            alpha:SetToAlpha(0)
+            alpha:SetDuration(FLASH_TIME)
+            alpha:SetSmoothing("OUT")
+        end
+        group:SetToFinalAlpha(true)
+        group:SetScript("OnFinished", function() tex:Hide() end)
+        card.flashAnim = group
+    end
+    tex:SetColorTexture(r, g, b, 1)
+    tex:Show()
+    group:Stop()
+    group:Play()
+end
+
+local function stopFlash(card)
+    if card.flashAnim then card.flashAnim:Stop() end
+    card.flash:Hide()
+end
+
 local function createCard()
     local card = table.remove(C.pool)
     if card then return card end
-    card = CreateFrame("Frame", nil, C.anchor)
-    card:SetSize(WIDTH, LARGE_H)
+    card = CreateFrame("Frame", nil, C.stack)
+    card:SetSize(CARD_W, CARD_H)
     card:EnableMouse(true)
+    -- the window is dragged at a card (not while the layout editor is open: the editor moves the item then)
+    card:RegisterForDrag("LeftButton")
+    card:SetScript("OnDragStart", function()
+        if not C.editing then C.holder:StartMoving() end
+    end)
+    card:SetScript("OnDragStop", function() stopDrag(C.holder) end)
     D.panel(card, {surface = "panel"})
+    -- the light of the flash lies over the whole card, its buttons included (a frame of its own above them; it takes no mouse)
+    local light = CreateFrame("Frame", nil, card)
+    light:SetPoint("TOPLEFT", -2, 2)
+    light:SetPoint("BOTTOMRIGHT", 2, -2)
+    if card.GetFrameLevel then light:SetFrameLevel((card:GetFrameLevel() or 0) + 10) end
+    card.flash = light:CreateTexture(nil, "OVERLAY")
+    card.flash:SetAllPoints(light)
+    if card.flash.SetBlendMode then card.flash:SetBlendMode("ADD") end
+    card.flash:SetAlpha(0) -- only the flash gives it light
+    card.flash:Hide()
     -- visual design family: plate, inner line and body of the family (compact plate while the card is compact: applyMode)
     card.famOpts = {}
     ns.Kit.FamilyTrack(card, card.famOpts)
 
     local icon = CreateFrame("Button", nil, card)
-    icon:SetPoint("TOPLEFT", 8, -8)
-    icon:SetSize(40, 40)
+    icon:SetPoint("TOPLEFT", PAD, -PAD)
+    icon:SetSize(ICON, ICON)
     D.panel(icon, {surface = "bg", shadow = false})
     icon.tex = icon:CreateTexture(nil, "ARTWORK")
     icon.tex:SetPoint("TOPLEFT", 3, -3)
@@ -284,11 +350,10 @@ local function createCard()
 
     card.name = label(card, "strong", "label", "text")
     card.name:SetWordWrap(false)
-    card.name:SetJustifyH("LEFT") -- a name of two lines reads from the icon on
+    card.name:SetJustifyH("LEFT")
     card.sub = label(card, "body", "small", "gold")
     card.sub:SetWordWrap(false)
     card.sub:SetJustifyH("LEFT")
-    card.barBack = card:CreateTexture(nil, "BACKGROUND")
     card.barFill = card:CreateTexture(nil, "ARTWORK")
     -- the time left is the second thing to read after the item: strong, in the text colour (warning colour near the end)
     card.seconds = label(card, "strong", "body", "text")
@@ -305,16 +370,17 @@ local function createCard()
         card.buttons[index] = button
     end
 
-    card.toggle = ns.Config.Kit.Button(card)
-    card.toggle.pick = function()
+    card.toggle = ns.Config.IconButton(card, "down", SMALL)
+    card.toggle.icon:SetSize(10, 10)
+    card.toggle:SetScript("OnClick", function()
         if card.rollID == nil then return end
         C.expanded[card.rollID] = not C.expanded[card.rollID] or nil
         C.Refresh()
-    end
-    card.toggle.frame:HookScript("OnEnter", function(self)
+    end)
+    card.toggle:HookScript("OnEnter", function(self)
         showTip(self, function(tip) tip:SetText(tr("Gruppenliste ein- oder ausklappen", "Show or hide the group list"), 1, 1, 1, 1, true) end)
     end)
-    card.toggle.frame:HookScript("OnLeave", hideTip)
+    card.toggle:HookScript("OnLeave", hideTip)
 
     card.close = ns.Config.IconButton(card, "close", 18)
     card.close.icon:SetSize(10, 10)
@@ -349,32 +415,29 @@ local function paintButton(button, text, width, height, enabled, primary, small)
     D.font(button.text, "strong", small and "small" or "body")
 end
 
--- Large and compact cards share one frame; the mode moves the parts.
+-- Cards and compact lines share one frame; the mode moves the parts. `large` is the card of two lines.
 local function applyMode(card, large)
     if card.large == large then return end
     card.large = large
     card.famOpts.compact = not large
     ns.Kit.Family(card, card.famOpts)
+    card:SetWidth(large and CARD_W or ROW_W)
     card.icon:ClearAllPoints(); card.name:ClearAllPoints(); card.sub:ClearAllPoints()
-    card.barBack:ClearAllPoints(); card.barFill:ClearAllPoints(); card.seconds:ClearAllPoints()
-    card.status:ClearAllPoints(); card.toggle.frame:ClearAllPoints(); card.close:ClearAllPoints()
-    -- a long item name breaks onto a second line on the large card (whole words, then the line below follows it); the compact card
-    -- keeps one line
-    card.name:SetWordWrap(large)
-    if card.name.SetMaxLines then card.name:SetMaxLines(large and 2 or 1) end
+    card.barFill:ClearAllPoints(); card.seconds:ClearAllPoints()
+    card.status:ClearAllPoints(); card.toggle:ClearAllPoints(); card.close:ClearAllPoints()
     if large then
-        card.close:SetPoint("TOPRIGHT", -4, -4)
-        card.icon:SetPoint("TOPLEFT", 8, -8); card.icon:SetSize(40, 40)
-        card.name:SetPoint("TOPLEFT", 56, -6); card.name:SetWidth(WIDTH - 84)
-        card.sub:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -2); card.sub:SetWidth(WIDTH - 66)
-        card.barBack:SetPoint("TOPLEFT", 8, -60); card.barBack:SetSize(BAR_WIDTH, 6)
-        card.barFill:SetPoint("TOPLEFT", 8, -60); card.barFill:SetSize(BAR_WIDTH, 6)
-        card.seconds:SetPoint("TOPRIGHT", -8, -56); card.seconds:SetWidth(44)
-        card.status:SetPoint("TOPLEFT", 8, -94); card.status:SetWidth(WIDTH - 22 - TOGGLE_W)
-        card.toggle.frame:SetPoint("TOPRIGHT", -8, -92)
+        -- line 1: the item, the time left, the X; line 2: the choices or the result, the list button
+        card.close:SetPoint("TOPRIGHT", -3, -3)
+        card.icon:SetPoint("TOPLEFT", PAD, -PAD); card.icon:SetSize(ICON, ICON)
+        card.name:SetPoint("TOPLEFT", TEXT_X, -5); card.name:SetWidth(CARD_W - TEXT_X - 50)
+        card.seconds:SetPoint("TOPRIGHT", -(PAD + SMALL + 2), -5); card.seconds:SetWidth(24)
+        card.barFill:SetPoint("BOTTOMLEFT", 1, 1); card.barFill:SetSize(BAR_WIDTH, 2)
+        card.status:SetPoint("TOPLEFT", TEXT_X, -(LINE2 + 3)); card.status:SetWidth(CARD_W - TEXT_X - PAD - SMALL - BTN_GAP)
+        card.toggle:SetPoint("TOPRIGHT", -PAD, -LINE2)
+        card.sub:SetPoint("TOPLEFT", 10, -(CARD_H + 3)); card.sub:SetWidth(CARD_W - 20)
         for index, button in ipairs(card.buttons) do
             button.frame:ClearAllPoints()
-            button.frame:SetPoint("TOPLEFT", 8 + (index - 1) * 110, -70)
+            button.frame:SetPoint("TOPLEFT", TEXT_X + (index - 1) * (BTN_W + BTN_GAP), -LINE2)
             button.paintText = nil
         end
     else
@@ -382,20 +445,16 @@ local function applyMode(card, large)
         card.icon:SetPoint("TOPLEFT", 4, -3); card.icon:SetSize(20, 20)
         card.name:SetPoint("TOPLEFT", 28, -7); card.name:SetWidth(78)
         -- One field: time left while the roll runs, the short status afterwards.
-        card.seconds:SetPoint("TOPLEFT", 108, -8); card.seconds:SetWidth(44); card.seconds:SetJustifyH("CENTER")
+        card.seconds:SetPoint("TOPLEFT", 108, -8); card.seconds:SetWidth(44)
         -- The buttons end left of the X, so a card that moves up never puts a button under it.
         for index, button in ipairs(card.buttons) do
             button.frame:ClearAllPoints()
             button.frame:SetPoint("TOPLEFT", 156 + (index - 1) * 53, -2)
             button.paintText = nil
         end
+        card.sub:Hide(); card.status:Hide(); card.barFill:Hide(); card.toggle:Hide()
     end
-    card.sub:SetShown(large)
-    card.status:SetShown(large)
     card.seconds:SetJustifyH(large and "RIGHT" or "CENTER")
-    card.barBack:SetShown(large)
-    card.barFill:SetShown(large)
-    card.toggle.frame:SetShown(large)
     card.icon.count:SetShown(large)
 end
 
@@ -436,7 +495,6 @@ local function render(card, roll, large, now)
     card.name:SetText(roll.name or "?")
     card.name:SetTextColor(r, g, b)
     card.icon.count:SetText((roll.count or 1) > 1 and tostring(roll.count) or "")
-    card.barBack:SetColorTexture(D.color("bg"))
 
     local pending = roll.status == "PENDING"
     card.close:SetShown(not pending)
@@ -447,48 +505,61 @@ local function render(card, roll, large, now)
     local urgent = pending and left <= URGENT
     card.barFill:SetColorTexture(D.color(urgent and "warning" or "accent"))
     card.seconds:SetText(running and string.format("%d", math.ceil(left)) or "")
+    local automatic = false
     if large then
         tint(card.seconds, urgent and "warning" or "text")
         local fraction = (running and roll.duration and roll.duration > 0) and math.min(1, left / roll.duration) or 0
         card.barFill:SetWidth(math.max(1, BAR_WIDTH * fraction))
         card.barFill:SetShown(running)
-        local parts = {ownText(roll)}
+        local own
+        own, automatic = ownText(roll)
+        local parts = {own}
         if roll.bop then parts[#parts + 1] = clientText("ITEM_BIND_ON_PICKUP", tr("Beim Aufheben gebunden", "Binds when picked up")) end
         tint(card.sub, "gold")
         card.sub:SetText(table.concat(parts, "  |  "))
     end
 
+    -- the choices of a card give their line to the result once the roll no longer runs; a compact line keeps them
+    local choices = running or not large
     local counts = kindCounts(roll)
     for index, button in ipairs(card.buttons) do
         local action = roll.offers[index]
         button.action = action
-        button.frame:SetShown(action ~= nil)
+        button.frame:SetShown(action ~= nil and choices)
         if action ~= nil then
             local enabled = pending and roll.allowed[action] == true and not roll.native
             local chosen = roll.ownChoice or (roll.pendingChoice and M.ActionKind(roll.pendingChoice))
             local count = counts and counts[M.ActionKind(action)]
-            paintButton(button, actionLabel(action) .. (count and (" " .. count) or ""), large and 104 or 51, 22, enabled,
-                chosen == M.ActionKind(action), not large)
+            paintButton(button, actionLabel(action) .. (count and (" " .. count) or ""), large and BTN_W or 51, large and BTN_H or 22,
+                enabled, chosen == M.ActionKind(action), true)
         end
     end
 
     local text, key, short = statusText(roll)
     card.status:SetText(large and text or "")
     tint(card.status, key)
-    if not large then
+    if large then
+        card.status:SetShown(not choices)
+    else
         card.seconds:SetText(running and string.format("%d", math.ceil(left)) or short)
         tint(card.seconds, running and (urgent and "warning" or "text") or key)
     end
 
     local expanded = large and C.expanded[roll.rollID] == true
     if large then
-        paintButton(card.toggle, expanded and tr("Zuklappen", "Collapse") or tr("Aufklappen", "Expand"), TOGGLE_W, 16, true, false, true)
-        card.toggle.frame:SetShown(#roll.players > 0 or expanded)
+        if card.toggleOpen ~= expanded then
+            card.toggleOpen = expanded
+            D.setIcon(card.toggle.icon, expanded and "up" or "down")
+        end
+        -- the list holds the group and the own choice (the chosen button already shows a choice made by hand): its button
+        -- shows once there is something to read
+        card.toggle:SetShown(#roll.players > 0 or expanded or automatic == true)
+        card.sub:SetShown(expanded)
     end
     card:EnableMouseWheel(expanded)
     if expanded then renderList(card, roll) end
     showList(card, expanded)
-    card:SetHeight(large and (LARGE_H + (expanded and LIST_H or 0)) or COMPACT_H)
+    card:SetHeight(large and (CARD_H + (expanded and LIST_H or 0)) or COMPACT_H)
 end
 
 ----------------------------------------------------------------------
@@ -500,6 +571,7 @@ local function release(rollID)
     C.slots[rollID], C.expanded[rollID] = nil, nil
     if not card then return end
     card.rollID, card.listOffset = nil, nil
+    stopFlash(card)
     card:Hide()
     C.pool[#C.pool + 1] = card
 end
@@ -554,11 +626,14 @@ function C.Refresh(close)
     local current = shown(state())
     if #current.order == 0 then
         releaseAll()
-        if C.anchor and not C.moving and not C.editing then C.anchor:Hide() end
+        if C.stack then C.stack:Hide() end
+        if C.anchor and not headShown() then C.anchor:Hide() end
         return
     end
     local anchor = createAnchor()
-    anchor:Show()
+    local stack = C.stack
+    stack:Show()
+    anchor:SetShown(headShown())
     assignSlots(current, close)
     for rollID in pairs(C.cards) do
         if not current.rolls[rollID] or current.rolls[rollID].dismissed then release(rollID) end
@@ -570,18 +645,27 @@ function C.Refresh(close)
     local bySlot, maxSlot = {}, 0
     for _, rollID in ipairs(current.order) do
         local card = C.cards[rollID]
+        local roll = current.rolls[rollID]
+        local fresh = false
         if not card then
             card = createCard()
             card.rollID = rollID
             C.cards[rollID] = card
             card:Show()
+            -- a roll that just started is new on screen: it flashes once
+            if roll.status == "PENDING" and not C.flashed[roll] then
+                C.flashed[roll] = true
+                fresh = true
+            end
         end
         local slot = C.slots[rollID]
         bySlot[slot], maxSlot = card, math.max(maxSlot, slot)
-        render(card, current.rolls[rollID], slot <= LARGE_SLOTS and not compactAll, now)
+        render(card, roll, not compactAll, now)
+        if fresh then flash(card, qualityColor(roll.quality)) end
     end
-    -- An empty place keeps its height so the cards behind it do not move. The cards start next to the header.
-    local y = GAP
+    -- An empty place keeps its height so the cards behind it do not move. The cards start on the place of the header, or
+    -- next to it while it shows.
+    local y = headShown() and (HEADER_H + GAP) or 0
     for slot = 1, maxSlot do
         local card = bySlot[slot]
         local height
@@ -590,12 +674,12 @@ function C.Refresh(close)
             C.heights[slot] = height
         else
             -- An empty place keeps the height it last had, e.g. after an opened list, until the gap closes.
-            height = C.heights[slot] or ((slot <= LARGE_SLOTS and not compactAll) and LARGE_H or COMPACT_H)
+            height = C.heights[slot] or (compactAll and COMPACT_H or CARD_H)
         end
         if card then
             card:ClearAllPoints()
-            if up then card:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, y)
-            else card:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -y) end
+            if up then card:SetPoint("BOTTOMLEFT", stack, "BOTTOMLEFT", 0, y)
+            else card:SetPoint("TOPLEFT", stack, "TOPLEFT", 0, -y) end
         end
         y = y + height + GAP
     end
@@ -610,11 +694,9 @@ end
 function C.SetMoving(active)
     local anchor = createAnchor()
     C.moving = active == true
-    if C.moving then
-        anchor:Show()
-    elseif #state().order == 0 and not C.editing then
-        anchor:Hide()
-    end
+    anchor:SetShown(headShown())
+    -- the cards stand next to the header while it shows, on its place otherwise
+    if #state().order > 0 then C.Refresh() end
 end
 
 -- Registers the layout item (so the editor lists it before the first roll).
@@ -631,7 +713,9 @@ end, "lootroll")
 -- A new scale or direction, or another profile.
 function C.SettingsChanged()
     if not C.anchor then return end
-    C.anchor:SetScale(settings().scale)
+    local scale = settings().scale
+    C.anchor:SetScale(scale); C.anchor:SetWidth(width())
+    C.stack:SetScale(scale); C.stack:SetWidth(width())
     C.Holder()
     C.Refresh()
 end
@@ -642,5 +726,6 @@ end, "lootroll")
 
 function C.HideAll()
     releaseAll()
+    if C.stack then C.stack:Hide() end
     if C.anchor then C.anchor:Hide() end
 end

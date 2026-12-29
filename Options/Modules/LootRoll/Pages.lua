@@ -19,7 +19,7 @@ Schema.Add("lootroll", {
         label = L("Weitere Würfe erscheinen", "More rolls appear") },
     { type = "toggle", path = "modules.lootroll.compact",
         label = L("Alle Würfe kompakt anzeigen", "Show all rolls compact"),
-        desc = L("Eine Zeile je Wurf statt der großen Karten.", "One line per roll instead of the large cards.") },
+        desc = L("Eine Zeile je Wurf statt der Karten.", "One line per roll instead of the cards.") },
     { type = "select", path = "modules.lootroll.historySize", values = LR.HISTORY_VALUES,
         label = L("Verlauf: Anzahl Einträge", "History: number of entries") },
     { type = "header", label = L("Verlauf und Vorschau", "History and preview") },
