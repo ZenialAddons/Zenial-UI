@@ -564,13 +564,18 @@ function layoutIdentity(frame)
     -- the value of the small frame was dropped (Health.lua): the name takes its room when both are on one row
     local vb = box.value
     local ownWidth = right - left
-    if frame.zuiIdValueCut and vb.shown and vb.t < nb.t + nb.h and vb.t + vb.h > nb.t then
+    -- the target of target of a frame style keeps the side of its name when mirrored: the name changes often in a fight, so
+    -- it starts at the same place whatever its length (the arts of the designs keep the name at the portrait). With the
+    -- health text off it starts at the edge of the bar, in the room of the value, and not in the middle of the bar.
+    local keep = mirror and art.zuiStyle ~= nil and frame.zuiKey == "targettarget"
+    local free = frame.zuiIdValueCut or (keep and frame.zuiHealthShowText ~= true)
+    if free and vb.shown and vb.t < nb.t + nb.h and vb.t + vb.h > nb.t then
         left = math.min(left, vb.l)
         right = math.max(right, vb.l + vb.w)
     end
     frame.zuiNameRoomOwn = ownWidth - bs
     local justify = spec and spec.justify or "LEFT"
-    if mirror then
+    if mirror and not keep then
         justify = SWAP[justify]
     end
     local y = -nb.t

@@ -36,6 +36,7 @@ local atlasKnown = {}
 -- one wins: the state of the unit (offline, dead, in combat, resting), the leader or the assistant, the PvP flag (the badge
 -- in the size of the row).
 local EDGE_OUT, LINE_MIN = 3, 8
+local BOTTOM_IN = 3 -- two lines and the boxes of an identity: the icons stand this far over the bottom of the health bar
 local SLOTS = { { "offline", "dead", "combat", "resting" }, { "leader", "assist" }, { "pvp" } }
 
 -- The size of an icon in the current arrangement.
@@ -240,7 +241,7 @@ local function place(frame, wanted)
         end
         return
     end
-    local x = 3
+    local x, barH = 3, frame.zuiStatusBarH
     for i = 1, #ORDER do
         local tex = frame.zuiStatus[ORDER[i]]
         if wanted[ORDER[i]] then
@@ -248,7 +249,13 @@ local function place(frame, wanted)
             local size = iconSize(frame, ORDER[i])
             tex:SetSize(size, size)
             local point = mirror and "BOTTOMRIGHT" or "BOTTOMLEFT"
-            tex:SetPoint(point, hb, point, mirror and -x or x, 3)
+            -- BOTTOM_IN over the bottom of the bar; the badge (larger than the other icons) never above the middle of the
+            -- bar: in a low bar (the 20 of a frame style) it would stand 2 above the value text otherwise
+            local y = BOTTOM_IN
+            if size > SIZE and barH then
+                y = math.max(0, math.min(BOTTOM_IN, floor((barH - size) / 2)))
+            end
+            tex:SetPoint(point, hb, point, mirror and -x or x, y)
             tex:Show()
             x = x + SIZE + GAP
         else
@@ -266,7 +273,13 @@ local function arrange(frame)
     local compact = geo.identity ~= nil and geo.idLetter == "C"
     local line = compact or (not geo.identity and not geo.twoLine and not (geo.header and geo.header > 0))
     frame.zuiStatusLine = line or nil
+    local top, ph = geo.top or 0, geo.powerH or 0
+    local barH = frame.zuiH - top - (geo.bottom or 0) - (ph > 0 and ph + ns.Pixel.px(1) or 0)
     if not line then
+        -- the height of the health bar for the icons in its bottom corner: the box of the recipe, else the bar of the frame
+        local hbox = geo.identity ~= nil and frame.zuiIdBox and frame.zuiIdBox.health
+        local h = hbox and hbox.h or barH
+        frame.zuiStatusBarH = type(h) == "number" and h > 0 and h or nil
         return
     end
     local out = EDGE_OUT
@@ -274,8 +287,6 @@ local function arrange(frame)
         local gap = ns.Theme and ns.Theme.gap
         out = math.max(0, math.min(out, (type(gap) == "number" and gap or 4) - 1))
     end
-    local top, ph = geo.top or 0, geo.powerH or 0
-    local barH = frame.zuiH - top - (geo.bottom or 0) - (ph > 0 and ph + ns.Pixel.px(1) or 0)
     local font = D.type.body or 12
     for i = 1, 2 do
         local fs = i == 1 and frame.zuiName or frame.zuiLevel
