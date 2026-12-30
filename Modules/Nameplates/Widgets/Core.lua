@@ -126,7 +126,8 @@ local function rowFields(P, o)
 end
 
 -- A long name (option `long`): "cut" leaves it to the client ("Purpurrote Ga..."), "over" lets it reach over the free side, "fit"
--- makes room in steps: the name as it is, then in a smaller font, then in two lines of the smaller font (the row grows by a line,
+-- makes room in steps: the name as it is, then in a smaller font, then in two lines of the smaller font, broken at a space, or inside
+-- the word when the name is a single one ("Fleischschinderräuber"; the row grows by a line,
 -- the layout of the plate follows: Measure below). The name may be a secret string, so nothing here reads it: the client is asked
 -- how wide the text it shows is (GetUnboundedStringWidth, IsTruncated and GetNumLines answer plainly for a secret text by
 -- SimpleFontStringAPIDocumentation.lua; unconfirmed in the game). Where it gives no plain answer the name stays as it was (cut).
@@ -158,8 +159,8 @@ local function fits(fs, room)
     return nil
 end
 
--- Font and lines of the name (P.nameSize, P.nameWrap: what the font string has now).
-local function nameLook(P, fs, size, lines)
+-- Font and lines of the name (P.nameSize, P.nameWrap, P.nameSplit: what the font string has now). split: a line may end inside a word.
+local function nameLook(P, fs, size, lines, split)
     if P.nameSize ~= size then
         P.nameSize = size
         D.font(fs, "strong", size, "theme")
@@ -170,6 +171,11 @@ local function nameLook(P, fs, size, lines)
         if fs.SetMaxLines then
             fs:SetMaxLines(lines > 1 and lines or 0)
         end
+    end
+    split = split == true
+    if (P.nameSplit == true) ~= split and fs.SetNonSpaceWrap then
+        P.nameSplit = split
+        fs:SetNonSpaceWrap(split)
     end
 end
 
@@ -196,8 +202,12 @@ local function fitName(P, inst, room)
     nameLook(P, fs, small, 2)
     local lines = ask(fs, "GetNumLines", "number")
     if lines and lines < 2 then
-        nameLook(P, fs, small, 1) -- one word: nothing to break, the client cuts it
-        return 1
+        nameLook(P, fs, small, 2, true) -- one word: broken inside the word
+        lines = ask(fs, "GetNumLines", "number")
+        if lines and lines < 2 then
+            nameLook(P, fs, small, 1) -- the client does not break it: it cuts the word
+            return 1
+        end
     end
     return 2
 end
