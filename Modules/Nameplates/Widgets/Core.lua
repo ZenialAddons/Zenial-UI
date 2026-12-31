@@ -127,10 +127,12 @@ end
 
 -- A long name (option `long`): "cut" leaves it to the client ("Purpurrote Ga..."), "over" lets it reach over the free side, "fit"
 -- makes room in steps: the name as it is, then in a smaller font, then in two lines of the smaller font, broken at a space, or inside
--- the word when the name is a single one ("Fleischschinderräuber"; the row grows by a line,
+-- a word that is wider than the line ("Fleischschinderräuber"; the row grows by a line,
 -- the layout of the plate follows: Measure below). The name may be a secret string, so nothing here reads it: the client is asked
--- how wide the text it shows is (GetUnboundedStringWidth, IsTruncated and GetNumLines answer plainly for a secret text by
--- SimpleFontStringAPIDocumentation.lua; unconfirmed in the game). Where it gives no plain answer the name stays as it was (cut).
+-- how wide the text it shows is (GetUnboundedStringWidth and IsTruncated answer plainly for a secret text by
+-- SimpleFontStringAPIDocumentation.lua; unconfirmed in the game). GetNumLines is not asked: 2.5.4 did, to find out whether a word has
+-- to be broken, and on a screenshot (2026-12-31) the row had grown while the word was still cut. Where the client gives no plain
+-- answer the name stays as it was (cut).
 local NAME_SMALLER, NAME_SMALLEST = 2, 9
 
 -- A plain answer of the font string, nil when the method is missing, raises or answers with a secret.
@@ -159,8 +161,9 @@ local function fits(fs, room)
     return nil
 end
 
--- Font and lines of the name (P.nameSize, P.nameWrap, P.nameSplit: what the font string has now). split: a line may end inside a word.
-local function nameLook(P, fs, size, lines, split)
+-- Font and lines of the name (P.nameSize, P.nameWrap: what the font string has now). In two lines a word wider than the line is broken
+-- inside; other lines still end at a space. P.nameStale: the text was not laid out with these lines yet (reflow).
+local function nameLook(P, fs, size, lines)
     if P.nameSize ~= size then
         P.nameSize = size
         D.font(fs, "strong", size, "theme")
@@ -171,11 +174,24 @@ local function nameLook(P, fs, size, lines, split)
         if fs.SetMaxLines then
             fs:SetMaxLines(lines > 1 and lines or 0)
         end
+        if fs.SetNonSpaceWrap then
+            fs:SetNonSpaceWrap(lines > 1)
+        end
+        P.nameStale = true
     end
-    split = split == true
-    if (P.nameSplit == true) ~= split and fs.SetNonSpaceWrap then
-        P.nameSplit = split
-        fs:SetNonSpaceWrap(split)
+end
+
+-- The client lays a text out again only when the text changes, not when just its way of wrapping does, and the same text again is no
+-- change: it is taken out and written back. It may be a secret (written back without being read).
+local function reflow(P, fs)
+    if not P.nameStale then
+        return
+    end
+    P.nameStale = nil
+    local text = fs:GetText()
+    if type(text) ~= "nil" then
+        fs:SetText("")
+        fs:SetText(text)
     end
 end
 
@@ -183,8 +199,7 @@ local function smallSize(o)
     return math.max(NAME_SMALLEST, (D.type[o.font] or D.type.small) - NAME_SMALLER)
 end
 
--- Gives the name the look that fits `room` and returns the lines it takes (1 or 2).
-local function fitName(P, inst, room)
+local function fitLook(P, inst, room)
     local fs, o = P.nameText, inst.options
     nameLook(P, fs, o.font, 1)
     if o.long ~= "fit" or not o.show then
@@ -200,16 +215,14 @@ local function fitName(P, inst, room)
         return 1
     end
     nameLook(P, fs, small, 2)
-    local lines = ask(fs, "GetNumLines", "number")
-    if lines and lines < 2 then
-        nameLook(P, fs, small, 2, true) -- one word: broken inside the word
-        lines = ask(fs, "GetNumLines", "number")
-        if lines and lines < 2 then
-            nameLook(P, fs, small, 1) -- the client does not break it: it cuts the word
-            return 1
-        end
-    end
     return 2
+end
+
+-- Gives the name the look that fits `room` and returns the lines it takes (1 or 2).
+local function fitName(P, inst, room)
+    local lines = fitLook(P, inst, room)
+    reflow(P, P.nameText)
+    return lines
 end
 
 -- The width of the name in a rect `w` wide and `h` high: the badge of a unit with a mark stands before it.
@@ -394,6 +407,7 @@ Widgets.Register("name", {
         P.nameGeneric = nil
         P.nameLaid, P.nameLines = nil, nil
         nameLook(P, P.nameText, P.nameSize, 1) -- (one line again; the next design sets its font)
+        reflow(P, P.nameText)
         P.rowPos, P.rowY = nil, nil
         if o then
             rowFields(P, o)
