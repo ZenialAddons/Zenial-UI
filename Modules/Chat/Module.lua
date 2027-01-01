@@ -111,6 +111,14 @@ function M:OnEnable()
     CH.ApplyQuiet(true)
     self:On("ZUI_SCALE_CHANGED", Kit.Rescale)
     self:On("UI_SCALE_CHANGED", Kit.Rescale)
+    -- The client keeps a font size of its own for each window and sets it again whenever it loads the chat windows.
+    self:On("UPDATE_CHAT_WINDOWS", function()
+        E.NextFrame("zui_chat_font", function()
+            if CH.Active() then
+                E.AfterCombat("zui_chat_font", CH.SetFonts)
+            end
+        end)
+    end)
 end
 
 -- What a setting changes: the opacity the panels, size and outline the fonts, the switch the button column.

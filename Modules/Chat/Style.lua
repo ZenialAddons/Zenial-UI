@@ -14,6 +14,7 @@ local type, ipairs, pairs = type, ipairs, pairs
 -- combat; plain regions (art, tab text and colours) are changed at any time.
 local tabs = setmetatable({}, { __mode = "k" })    -- tab -> own record, so the client's tab functions find their window
 local mice = setmetatable({}, { __mode = "k" })    -- button -> its mouse state as found
+local columns = setmetatable({}, { __mode = "k" }) -- art of a button column hidden by CH.ApplyButtons
 
 -- The windows -------------------------------------------------------------------------------------------------------------
 
@@ -250,12 +251,34 @@ local function setMouse(button, on)
     return true
 end
 
+-- The dark strip behind the buttons of a window. The client fades this art in again with the window, but only the parts
+-- that are shown, so without the buttons it is hidden and not only transparent.
+local function columnArt(frame, hide)
+    local name = nameOf(frame)
+    for _, region in ipairs(texturesOf(frame)) do
+        local part = nameOf(region)
+        if name and part and part:find(name .. "ButtonFrame", 1, true) == 1 then
+            if hide and region:IsShown() then
+                columns[region] = true
+                region:Hide()
+            elseif not hide and columns[region] then
+                columns[region] = nil
+                region:Show()
+            end
+        end
+    end
+    return true
+end
+
 -- Alpha 0 and no mouse on the column's buttons, or the state they had. Out of combat: the mouse of these frames belongs to
 -- the client's restricted environment.
 function CH.ApplyButtons()
     local cfg = CH.Cfg()
     if not cfg then
         return
+    end
+    for _, frame in ipairs(CH.Windows()) do
+        C.guard("chat.buttons", columnArt, frame, cfg.hideButtons == true)
     end
     for _, button in ipairs(buttonList()) do
         if cfg.hideButtons == true then
