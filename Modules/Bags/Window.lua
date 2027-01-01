@@ -226,13 +226,15 @@ function Proto:IsShown()
     return self.frame:IsShown() == true
 end
 
--- A section header: a plain frame with the title, the count and a muted extra (out of combat, from Layout).
+-- A section header: a plain frame with the title, the count and a muted extra (out of combat, from Layout). In the bag window it
+-- is a button: a right click on a bag opens its menu (Assign.lua).
 local function header(self, i)
     local head = self.heads[i]
     if head then
         return head
     end
-    local frame = CreateFrame("Frame", nil, self.content)
+    local assign = self.kind == "bags"
+    local frame = CreateFrame(assign and "Button" or "Frame", nil, self.content)
     frame:SetHeight(Window.HEAD - 4)
     local title = D.text(frame, "strong", "small")
     title:SetPoint("LEFT", frame, "LEFT", 0, 0)
@@ -248,6 +250,9 @@ local function header(self, i)
         extra:SetTextColor(D.color("muted"))
     end)
     head = { frame = frame, title = title, count = count, extra = extra }
+    if assign then
+        Bags.Assign.Attach(head)
+    end
     self.heads[i] = head
     return head
 end
