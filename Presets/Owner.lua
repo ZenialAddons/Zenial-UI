@@ -12,32 +12,45 @@ local Presets, DB, L = ns.Presets, ns.DB, ns.L
 -- picked. The smart.* values of the list follow Smart Layout: switched off in the assistant, they are left out. The layouts
 -- and auto stay as they are; a choice without owner = true never writes any of it.
 -- Not part of it: positions and every size the layout editor sets (cast bars, unit frames, swing timer, DoT bars, tank and
--- threat panels, data bars), class spells (cooldowns, notifications), the buttons the minimap keeps, HUD width and the
--- performance level, character data.
+-- threat panels, data bars), class spells (cooldowns, notifications, proc effects, quick spells) and the single reminders, the
+-- chat font size, the buttons the minimap keeps, HUD width and the performance level, character data.
 
 -- Settings of the profile: { path, value }, written through DB.Set.
 Presets.OWNER_SETTINGS = {
     -- look
     { "theme.fontFace", "russo" },
     { "theme.portrait", "model" },
+    { "theme.frameStyle", "blade" },
     { "general.animLevel", 3 },
     -- player, auras
     { "modules.unitframes.player.power.fiveSecond", true },
     { "modules.auras.pvpEmphasis", true },
     -- party
-    { "modules.groupframes.party.width", 140 },
-    { "modules.groupframes.party.height", 38 },
-    { "modules.groupframes.party.power.mode", "none" },
+    { "modules.groupframes.party.width", 148 },
+    { "modules.groupframes.party.height", 50 },
+    { "modules.groupframes.party.power.mode", "healers" },
     { "modules.groupframes.party.ownBuffs.enabled", false },
+    { "modules.groupframes.party.actions.enabled", true },
+    { "modules.groupframes.party.memberCast.enabled", true },
+    { "modules.groupframes.party.memberTarget.enabled", true },
     -- raid
-    { "modules.groupframes.raid.power.mode", "none" },
+    { "modules.groupframes.raid.power.mode", "healers" },
+    { "modules.groupframes.raid.range.alpha", 0.6 },
     { "modules.groupframes.raid.sizes.large.width", 62 },
     { "modules.groupframes.raid.sizes.large.height", 26 },
     { "modules.groupframes.raid.sizes.medium.width", 70 },
     { "modules.groupframes.raid.sizes.medium.height", 32 },
     { "modules.groupframes.raid.sizes.small.width", 78 },
     { "modules.groupframes.raid.sizes.small.height", 36 },
-    -- modules (the nameplate design book follows below)
+    -- nameplates (the design book follows below)
+    { "modules.nameplates.friendly.style", "bar" },
+    { "modules.nameplates.friendly.instance", "name" },
+    { "modules.nameplates.playerBorder", true },
+    -- notifications, reminders
+    { "notify.intensity", 3 },
+    { "notify.fixClick", true },
+    { "modules.reminders.mounted", true },
+    -- modules
     { "modules.bags.enabled", true },
     { "modules.lootroll.enabled", true },
     { "modules.threat.enabled", true },
@@ -49,15 +62,20 @@ Presets.OWNER_SETTINGS = {
     { "modules.damagetext.selfShow", false },
     { "modules.damagetext.worldGravity", -0.5 },
     { "modules.procfx.enabled", true },
+    { "modules.procfx.cards.enabled", true },
+    { "modules.procfx.cards.anim", "slam" },
+    { "modules.procfx.cards.sources.spell", true },
     { "modules.killstreak.enabled", true },
     { "modules.killstreak.targets", "players" },
     { "modules.radial.enabled", true },
     { "modules.damagemeter.enabled", true },
     { "modules.dotbars.enabled", true },
+    { "modules.skins.character", true },
     { "modules.skins.micromenuButtons", true },
     { "modules.skins.bagbarButtons", true },
     { "modules.skins.trackerColors", true },
     { "modules.tooltip.anchor", "cursor" },
+    { "modules.tooltip.hideInCombat", true },
     { "modules.chat.hideButtons", true },
     { "modules.minimap.hideDial", true },
     { "modules.minimap.collectButtons", true },
@@ -93,19 +111,20 @@ Presets.OWNER_HEALER = {
     { "modules.unitframes.target.health.text", "deficit" },
 }
 
--- The nameplate design book of the owner, as saved: an edit of the Modern template (the default design, NP.DEFAULT_DESIGN) and
--- the fallback "legacy", which resolves to that default design (NP.StandardDesign), so the plates are drawn with the edit. It
+-- The nameplate design book of the owner, as saved: his edits of the templates Blade, Double cut and Modern, and the fallback
+-- "tpl.blade" (NP.StandardDesign), so the plates are drawn with the edit of Blade. The names of the templates are the ones of
+-- Templates.lua in the language of the client. It
 -- holds no class- or character-specific content (no spell ids, no names). Written as one value of the open path, so the
 -- design book validates it.
 Presets.OWNER_BOOK_PATH = "modules.nameplates.designBook"
 Presets.OWNER_BOOK = {
-    fallback = "legacy",
-    schemaVersion = 3,
+    fallback = "tpl.blade",
+    schemaVersion = 4,
     templateEdits = {
-        ["tpl.modern"] = {
-            id = "tpl.modern",
-            name = "Modern",
-            revision = 52,
+        ["tpl.blade"] = {
+            id = "tpl.blade",
+            name = L("Klinge", "Blade"),
+            revision = 21,
             schemaVersion = 2,
             widgets = {
                 {
@@ -116,7 +135,12 @@ Presets.OWNER_BOOK = {
                     id = "health",
                     kind = "health",
                     options = {
+                        look = "global",
+                        style = "blade",
                         target = true,
+                        targetArrows = "both",
+                        targetThickness = 2,
+                        textJustify = "RIGHT",
                     },
                     placement = {
                         mode = "fixed",
@@ -127,6 +151,303 @@ Presets.OWNER_BOOK = {
                     width = 130,
                     x = 0,
                     y = 0,
+                },
+                {
+                    id = "name",
+                    kind = "name",
+                    options = {
+                        justify = "LEFT",
+                        rankIcon = false,
+                    },
+                    priority = 10,
+                    width = 102,
+                },
+                {
+                    height = 14,
+                    id = "level",
+                    kind = "level",
+                    options = {
+                        justify = "RIGHT",
+                    },
+                    placement = {
+                        mode = "fixed",
+                    },
+                    point = "BOTTOMRIGHT",
+                    relativePoint = "TOPRIGHT",
+                    relativeTo = "health",
+                    width = 28,
+                    x = 0,
+                    y = 2,
+                },
+                {
+                    id = "castbar",
+                    kind = "castbar",
+                    options = {
+                        shield = "icon",
+                    },
+                    placement = {
+                        align = "start",
+                        gap = 7,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "below",
+                    },
+                    width = 123,
+                },
+                {
+                    id = "auras",
+                    kind = "auras",
+                    options = {
+                        ownSize = 19,
+                        perRow = 7,
+                        purge = false,
+                        rowWidth = 130,
+                        size = 16,
+                        steal = false,
+                    },
+                    placement = {
+                        align = "start",
+                        gap = 5,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "above",
+                    },
+                    priority = 20,
+                    width = 130,
+                },
+                {
+                    id = "crowdControl",
+                    kind = "crowdControl",
+                    priority = 10,
+                },
+                {
+                    height = 20,
+                    id = "raidMarker",
+                    kind = "raidMarker",
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "above",
+                    },
+                    priority = 40,
+                    width = 20,
+                },
+                {
+                    id = "questMark",
+                    kind = "questMark",
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "left",
+                    },
+                    priority = 20,
+                },
+                {
+                    height = 10,
+                    id = "comboPoints",
+                    kind = "comboPoints",
+                    options = {
+                        others = true,
+                    },
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        zone = "above",
+                    },
+                    priority = 30,
+                    sized = true,
+                    width = 131,
+                },
+            },
+            zones = {
+                above = {
+                    start = 2,
+                },
+                below = {
+                    start = 0,
+                },
+            },
+        },
+        ["tpl.double"] = {
+            id = "tpl.double",
+            name = L("Doppelschnitt", "Double cut"),
+            revision = 2,
+            schemaVersion = 2,
+            widgets = {
+                {
+                    bounds = {
+                        hit = "xy",
+                    },
+                    height = 16,
+                    id = "health",
+                    kind = "health",
+                    options = {
+                        look = "global",
+                        style = "double",
+                        target = true,
+                        targetThickness = 2,
+                        textJustify = "RIGHT",
+                    },
+                    placement = {
+                        mode = "fixed",
+                    },
+                    point = "BOTTOMLEFT",
+                    relativePoint = "BOTTOMLEFT",
+                    relativeTo = "plate",
+                    width = 130,
+                    x = 0,
+                    y = 0,
+                },
+                {
+                    height = 14,
+                    id = "name",
+                    kind = "name",
+                    options = {
+                        rankIcon = false,
+                    },
+                    placement = {
+                        align = "start",
+                        gap = 0,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "above",
+                    },
+                    priority = 0,
+                    width = 130,
+                },
+                {
+                    bounds = {
+                        visual = "x",
+                    },
+                    height = 16,
+                    id = "level",
+                    kind = "level",
+                    options = {
+                        justify = "RIGHT",
+                    },
+                    point = "BOTTOMRIGHT",
+                    relativePoint = "BOTTOMLEFT",
+                    relativeTo = "health",
+                    width = 20,
+                },
+                {
+                    height = 10,
+                    id = "castbar",
+                    kind = "castbar",
+                    placement = {
+                        align = "start",
+                        gap = 3,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "below",
+                    },
+                    priority = 0,
+                    width = 130,
+                },
+                {
+                    id = "auras",
+                    kind = "auras",
+                    options = {
+                        ownSize = 19,
+                        perRow = 7,
+                        purge = false,
+                        rowWidth = 130,
+                        size = 16,
+                        steal = false,
+                    },
+                    placement = {
+                        align = "start",
+                        gap = 0,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "above",
+                    },
+                    priority = 20,
+                    width = 130,
+                },
+                {
+                    height = 32,
+                    id = "crowdControl",
+                    kind = "crowdControl",
+                    placement = {
+                        align = "center",
+                        gap = 4,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "left",
+                    },
+                    priority = 10,
+                    width = 32,
+                },
+                {
+                    height = 20,
+                    id = "raidMarker",
+                    kind = "raidMarker",
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "above",
+                    },
+                    priority = 40,
+                    width = 20,
+                },
+                {
+                    bounds = {
+                        stack = "y",
+                        visual = "xy",
+                    },
+                    height = 14,
+                    id = "questMark",
+                    kind = "questMark",
+                    placement = {
+                        align = "center",
+                        gap = 2,
+                        mode = "zone",
+                        offset = 0,
+                        zone = "left",
+                    },
+                    priority = 0,
+                    width = 8,
+                },
+            },
+            zones = {
+                above = {
+                    start = 2,
+                },
+                below = {
+                    start = 0,
+                },
+                left = {
+                    start = 38,
+                },
+            },
+        },
+        ["tpl.modern"] = {
+            id = "tpl.modern",
+            name = "Modern",
+            revision = 53,
+            schemaVersion = 2,
+            widgets = {
+                {
+                    bounds = {
+                        hit = "xy",
+                    },
+                    height = 16,
+                    id = "health",
+                    kind = "health",
+                    options = {
+                        look = "global",
+                        target = true,
+                    },
+                    relativePoint = "BOTTOMLEFT",
+                    width = 130,
                 },
                 {
                     id = "name",
